@@ -1,0 +1,62 @@
+using System.Runtime.InteropServices;
+
+namespace WinNotch.Windowing;
+
+// Installed only while the capsule is expanded. Mouse input is always passed on.
+internal sealed class OutsideClicks : IDisposable
+{
+    readonly Window window;
+    readonly Func<Point, bool> contains;
+    readonly Hook callback;
+    nint handle;
+    bool disposed;
+    internal bool Active => handle != 0;
+
+    internal OutsideClicks(Window window, Func<Point, bool> contains)
+    {
+        this.window = window;
+        this.contains = contains;
+        callback = OnMouse;
+    }
+
+    internal void Start()
+    {
+        if (disposed || handle != 0) return;
+        handle = SetWindowsHookExW(14, callback, GetModuleHandleW(null), 0);
+        if (handle == 0) Trace.TraceWarning("Не удалось установить обработчик кликов: {0}", Marshal.GetLastWin32Error());
+    }
+
+    internal void Stop()
+    {
+        if (handle == 0) return;
+        UnhookWindowsHookEx(handle);
+        handle = 0;
+    }
+
+    nint OnMouse(int code, nint message, nint data)
+    {
+        if (code >= 0 && message is 0x0201 or 0x0204 or 0x0207 or 0x020B)
+        {
+            var p = Marshal.PtrToStructure<MouseData>(data).Position;
+            if (window.IsVisible && !contains(window.PointFromScreen(new Point(p.X, p.Y))))
+                window.Dispatcher.BeginInvoke(() => Outside?.Invoke());
+        }
+        return CallNextHookEx(handle, code, message, data);
+    }
+
+    internal event Action? Outside;
+    public void Dispose() { disposed = true; Stop(); }
+
+    [StructLayout(LayoutKind.Sequential)] struct Position { public int X, Y; }
+    [StructLayout(LayoutKind.Sequential)] struct MouseData
+    {
+        public Position Position;
+        public uint MouseDataValue, Flags, Time;
+        public nuint ExtraInfo;
+    }
+    delegate nint Hook(int code, nint message, nint data);
+    [DllImport("user32.dll", SetLastError = true)] static extern nint SetWindowsHookExW(int id, Hook callback, nint module, uint thread);
+    [DllImport("user32.dll")] static extern bool UnhookWindowsHookEx(nint hook);
+    [DllImport("user32.dll")] static extern nint CallNextHookEx(nint hook, int code, nint message, nint data);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern nint GetModuleHandleW(string? name);
+}

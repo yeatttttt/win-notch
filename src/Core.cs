@@ -16,7 +16,6 @@ internal sealed class Core : IDisposable
     Meter mini = null!, full = null!;
     bool connected, listening;
     Preferences preferences = new();
-    Options? options;
     Tray tray = null!;
     internal Tray Icon => tray;
     internal Capsule Window => window;
@@ -24,19 +23,18 @@ internal sealed class Core : IDisposable
 
     internal void Settings()
     {
-        if (options == null)
-        {
-            options = new(preferences);
-            options.Closed += (_,_) => options = null;
-            options.Saved += value => { preferences = value; Apply(); };
-            options.Show();
-        }
-        options?.Activate();
+        if (tray.Hidden) tray.Toggle();
+        if (!window.IsVisible) window.Show();
+        var options = new Options(preferences);
+        options.Cancelled += window.ClosePage;
+        options.Saved += value => { preferences = value; Apply(); window.ClosePage(); };
+        window.OpenPage("Настройки", options);
     }
 
     void Apply()
     {
         window.HoverToOpen = preferences.HoverToOpen;
+        window.CapsuleMode = preferences.Style;
         desktop.Apply(preferences.Monitor, preferences.Fullscreen, tray.Hidden);
         Update();
     }

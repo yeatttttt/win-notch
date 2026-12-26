@@ -5,6 +5,8 @@ using System.Windows.Interop;
 
 class Checks
 {
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern bool SetWindowPos(nint h, nint after, int x, int y, int width, int height, uint flags);
     static void Check(bool success, string name)
     {
         if (!success) throw new Exception(name);
@@ -106,7 +108,13 @@ class Checks
                 await Task.Delay(350);
                 var h = new WindowInteropHelper(w).Handle;
                 var b = Screen.PrimaryScreen!.Bounds;
-                bool Hit(int x,int y) => Host.WindowFromPoint(new(b.Left+b.Width/2+x,b.Top+y)) == h;
+                // Keep the test window clear of the user's running capsule.
+                SetWindowPos(h, -1, b.Left + b.Width / 2 - 211, b.Top + 100, 0, 0, 0x11);
+                bool Hit(int x,int y)
+                {
+                    var p = w.PointToScreen(new System.Windows.Point(211 + x, y));
+                    return Host.WindowFromPoint(new((int)p.X, (int)p.Y)) == h;
+                }
                 Check(Hit(0,22) && !Hit(145,22), "alpha hit test");
                 Check(Host.GetForegroundWindow() == focus, "no activation");
                 var clock = System.Diagnostics.Stopwatch.StartNew();
@@ -128,6 +136,33 @@ class Checks
                 w.Toggle();
                 await Task.Delay(700);
                 Check(!Hit(95,150) && !w.Expanded && w.Panel.Opacity==0, "collapsed");
+                w.CapsuleMode = WinNotch.Settings.CapsuleStyle.Notch;
+                await Task.Delay(700);
+                Check(w.Body.Clip.FillContains(new System.Windows.Point(211, 1)) &&
+                    !w.Body.Clip.FillContains(new System.Windows.Point(100, 1)), "notch touches screen edge");
+                w.Toggle();
+                await Task.Delay(700);
+                Check(w.Expanded && w.Body.Clip.FillContains(new System.Windows.Point(211, 150)), "notch expands");
+                Check(w.OutsideHookActive, "outside mouse hook registered");
+                w.CloseFromOutside();
+                await Task.Delay(700);
+                Check(!w.Expanded && !w.OutsideHookActive, "outside click closes pinned panel and removes hook");
+                w.CapsuleMode = WinNotch.Settings.CapsuleStyle.Island;
+                await Task.Delay(700);
+                Check(!w.Body.Clip.FillContains(new System.Windows.Point(211, 1)), "island remains inset");
+                var optionsPage = new WinNotch.Settings.Options(new());
+                w.OpenPage("Настройки", optionsPage);
+                await Task.Delay(700);
+                Check(w.PageOpen && w.PageScroll.Content == optionsPage && w.Expanded, "settings embedded");
+                w.ClosePage();
+                Check(!w.PageOpen && w.ShowingTools, "return to tools from embedded page");
+                var voicePage = new WinNotch.Voice.VoiceNote();
+                w.OpenPage("Диктовка", voicePage);
+                await Task.Delay(300);
+                Check(w.PageScroll.Content == voicePage, "dictation embedded");
+                w.ClosePage();
+                w.Toggle();
+                await Task.Delay(750);
                 w.HoverToOpen = true;
                 w.Body.RaiseEvent(new System.Windows.Input.MouseEventArgs(System.Windows.Input.Mouse.PrimaryDevice, 0)
                     { RoutedEvent = System.Windows.Input.Mouse.MouseEnterEvent });
@@ -152,10 +187,10 @@ class Checks
                 if (args.Contains("--view"))
                 {
                     var opts = new WinNotch.Settings.Options(new());
-                    opts.Show();
+                    w.OpenPage("Настройки", opts);
                     await Task.Delay(500);
-                    Snapshot(opts,"artifacts/settings.png");
-                    opts.Close();
+                    Snapshot(w,"artifacts/settings.png");
+                    w.ClosePage();
                 }
                 if (args.Contains("--media"))
                 {

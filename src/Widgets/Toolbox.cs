@@ -7,7 +7,6 @@ using System.Windows.Media.Imaging;
 using Windows.Graphics.Imaging;
 using Windows.Media.Ocr;
 using Windows.Storage.Streams;
-using WinNotch.Integration;
 using ZXing;
 using ZXing.Common;
 using FormatException = System.FormatException;
@@ -16,31 +15,37 @@ namespace WinNotch.Widgets;
 
 internal sealed class Toolbox : IDisposable
 {
-    ClipboardHistory? history;
     readonly List<string> files = [];
-    readonly Dictionary<string, Window> windows = [];
+    internal event Action<string, FrameworkElement>? Opened;
     static string Note => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WinNotch", "note.txt");
 
     void Open(string title, Action<StackPanel, TextBlock> build)
     {
-        if (windows.TryGetValue(title, out var existing)) { existing.Activate(); return; }
-        var body = new StackPanel { Margin = new(20) };
+        var body = new StackPanel { Margin = new(6) };
         var status = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new(0,8,0,0) };
-        var window = new Window
-        {
-            Title = title + " · WinNotch", Width = 480, SizeToContent = SizeToContent.Height, MaxHeight = 660,
-#pragma warning disable WPF0001
-            ThemeMode = ThemeMode.Dark,
-#pragma warning restore WPF0001
-            Background = new SolidColorBrush(Color.FromRgb(32,32,32)),
-            WindowStartupLocation = WindowStartupLocation.CenterScreen, FontSize = 14,
-            Content = new ScrollViewer { Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto }
-        };
         build(body, status);
         body.Children.Add(status);
-        windows.Add(title, window);
-        window.Closed += (_, _) => windows.Remove(title);
-        window.Show();
+        body.PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key != Key.V || Keyboard.Modifiers != ModifierKeys.Control) return;
+            if (Clipboard.ContainsImage())
+            {
+                if (title == "QR-код") { e.Handled = true; _ = DecodePaste(); }
+                else if (title == "Текст с изображения") { e.Handled = true; _ = OcrPaste(); }
+            }
+        };
+        Opened?.Invoke(title, body);
+
+        async Task DecodePaste()
+        {
+            try { if (body.Tag is Func<BitmapSource, Task> paste) await paste(ReadImage()); }
+            catch (Exception ex) { status.Text = ex.Message; }
+        }
+        async Task OcrPaste()
+        {
+            try { if (body.Tag is Func<BitmapSource, Task> paste) await paste(ReadImage()); }
+            catch (Exception ex) { status.Text = ex.Message; }
+        }
     }
 
     static void Button(Panel parent, string label, Action click, TextBlock status)
@@ -92,35 +97,6 @@ internal sealed class Toolbox : IDisposable
             });
             status.Text = "Заметка сохранена";
         }, status);
-    });
-
-    internal void ShowClipboard() => Open("Буфер обмена", (body, status) =>
-    {
-        var clipboard = history ??= new ClipboardHistory();
-        var toggle = new CheckBox { Content = "Запоминать скопированный текст до выхода",
-            IsChecked = clipboard.Enabled, Margin = new(0,0,0,8) };
-        body.Children.Add(toggle);
-        var list = new ListBox { Height = 190 };
-        body.Children.Add(list);
-        void Refresh()
-        {
-            list.ItemsSource = clipboard.Entries.Select(text => text.Length <= 120 ? text : text[..120] + "…").ToArray();
-        }
-        Refresh();
-        clipboard.Changed += Refresh;
-        body.Unloaded += (_, _) => clipboard.Changed -= Refresh;
-        toggle.Click += (_, _) =>
-        {
-            if (clipboard.SetEnabled(toggle.IsChecked == true)) return;
-            status.Text = "Не удалось подключиться к буферу обмена.";
-            toggle.IsChecked = false;
-        };
-        Button(body, "Скопировать выбранное", () =>
-        {
-            int index = list.SelectedIndex;
-            if (index >= 0) Clipboard.SetText(clipboard.Entries[index]);
-        }, status);
-        Button(body, "Очистить историю WinNotch", clipboard.Clear, status);
     });
 
     internal void ShowShelf() => Open("Полка файлов", (body, status) =>
@@ -240,6 +216,13 @@ internal sealed class Toolbox : IDisposable
     internal void ShowQr() => Open("QR-код", (body, status) =>
     {
         var editor = Editor(body, 80);
+        body.Tag = (Func<BitmapSource, Task>)(async image =>
+        {
+            var decoded = await Task.Run(() => DecodeQr(image));
+            if (decoded == null) { status.Text = "QR-код не найден."; return; }
+            editor.Text = decoded;
+            status.Text = "QR-код прочитан";
+        });
         var preview = new Image { Width = 220, Height = 220, Visibility = Visibility.Collapsed, Margin = new(0,10,0,0) };
         body.Children.Add(preview);
         Button(body, "Создать QR-код", () =>
@@ -262,39 +245,20 @@ internal sealed class Toolbox : IDisposable
         }, status);
     });
 
-    internal void ShowImageTool(bool color) => Open(color ? "Пипетка" : "Текст с изображения", (body, status) =>
+    internal void ShowImageTool() => Open("Текст с изображения", (body, status) =>
     {
-        var result = Editor(body, color ? 34 : 140);
-        if (color)
+        var result = Editor(body, 100);
+        body.Tag = (Func<BitmapSource, Task>)(async image =>
         {
-            var preview = new Image { Stretch = Stretch.Uniform, HorizontalAlignment = HorizontalAlignment.Center,
-                MaxWidth = 420, MaxHeight = 320, Margin = new(0,10,0,0), Cursor = Cursors.Cross };
-            body.Children.Add(preview);
-            Button(body, "Вставить изображение", () =>
-            {
-                preview.Source = ReadImage();
-                status.Text = "Щёлкните по нужной точке изображения.";
-            }, status);
-            preview.MouseLeftButtonUp += (_, e) =>
-            {
-                if (preview.Source is not BitmapSource image || preview.ActualWidth <= 0 || preview.ActualHeight <= 0) return;
-                Point p = e.GetPosition(preview);
-                int x = Math.Clamp((int)(p.X / preview.ActualWidth * image.PixelWidth), 0, image.PixelWidth - 1);
-                int y = Math.Clamp((int)(p.Y / preview.ActualHeight * image.PixelHeight), 0, image.PixelHeight - 1);
-                var pixel = new byte[4];
-                image.CopyPixels(new Int32Rect(x, y, 1, 1), pixel, 4, 0);
-                result.Text = $"#{pixel[2]:X2}{pixel[1]:X2}{pixel[0]:X2}";
-            };
-        }
-        else
+            result.Text = await Task.Run(() => Recognize(image));
+            status.Text = result.Text.Length == 0 ? "Текст не найден." : "Распознавание завершено";
+        });
+        AsyncButton(body, "Распознать изображение из буфера", async () =>
         {
-            AsyncButton(body, "Распознать изображение из буфера", async () =>
-            {
-                var image = ReadImage();
-                result.Text = await Task.Run(() => Recognize(image));
-                status.Text = result.Text.Length == 0 ? "Текст не найден." : "Распознавание завершено";
-            }, status);
-        }
+            var image = ReadImage();
+            result.Text = await Task.Run(() => Recognize(image));
+            status.Text = result.Text.Length == 0 ? "Текст не найден." : "Распознавание завершено";
+        }, status);
         Button(body, "Скопировать результат", () =>
         {
             if (result.Text.Length > 0) Clipboard.SetText(result.Text);
@@ -316,9 +280,5 @@ internal sealed class Toolbox : IDisposable
         return (await engine.RecognizeAsync(bitmap)).Text;
     }
 
-    public void Dispose()
-    {
-        foreach (var window in windows.Values.ToArray()) window.Close();
-        history?.Dispose();
-    }
+    public void Dispose() { }
 }

@@ -4,8 +4,10 @@ using System.Text.Json;
 
 namespace WinNotch.Settings;
 
+internal enum CapsuleStyle { Island, Notch }
+
 internal sealed record Preferences(string Monitor = "", bool Fullscreen = true, bool Visualizer = true, bool Alerts = true,
-    bool HoverToOpen = true)
+    bool HoverToOpen = true, CapsuleStyle Style = CapsuleStyle.Island)
 {
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     static string FileName => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WinNotch", "settings.json");

@@ -10,6 +10,17 @@ internal static class Host
     [DllImport("user32.dll")] static extern bool SetWindowPos(nint h, nint after, int x, int y, int w, int height, uint flags);
     [DllImport("user32.dll")] internal static extern nint GetForegroundWindow();
     [DllImport("user32.dll")] internal static extern nint WindowFromPoint(System.Drawing.Point pixel);
+    [DllImport("user32.dll")] static extern bool SetForegroundWindow(nint h);
+
+    internal static void Input(Window window, bool enabled)
+    {
+        var h = new WindowInteropHelper(window).Handle;
+        if (h == 0) return;
+        const int exStyle = -20, noActivate = 0x08000000;
+        int flags = GetWindowLongW(h, exStyle);
+        SetWindowLongW(h, exStyle, enabled ? flags & ~noActivate : flags | noActivate);
+        if (enabled) SetForegroundWindow(h);
+    }
 
     public static void Configure(Window window)
     {

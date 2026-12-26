@@ -43,7 +43,6 @@
    </DockPanel>
   </Border>
   <UniformGrid Columns="3" Height="158">
-   <Button Content="Буфер обмена" Click="ClipboardClick"/>
    <Button Content="Заметка" Click="NotesClick"/>
    <Button Content="Полка файлов" Click="ShelfClick"/>
    <Button Content="Ножницы" Click="SnipClick"/>
@@ -51,12 +50,9 @@
    <Button Content="Пипетка" Click="ColorClick"/>
    <Button Content="QR-код" Click="QrClick"/>
    <Button Content="Чистая ссылка" Click="LinkClick"/>
-   <Button Content="Телефон" Click="PhoneClick"/>
    <Button Content="Диктовка" Click="VoiceClick" ToolTip="Записать голосовую заметку в Obsidian"/>
   </UniformGrid>
   <DockPanel Margin="0,6,0,0">
-   <Button x:Name="Coffee" DockPanel.Dock="Left" Content="Кофе · выкл." Click="CoffeeClick"
-           ToolTip="Удерживает компьютер от автоматического сна"/>
    <Button DockPanel.Dock="Right" Content="Настройки" Click="SettingsClick"/>
    <TextBlock x:Name="Status" VerticalAlignment="Center" HorizontalAlignment="Center"
               Foreground="#C3C9D8" TextTrimming="CharacterEllipsis" FontSize="11"/>

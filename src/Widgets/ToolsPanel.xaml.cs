@@ -1,4 +1,3 @@
-using System.Runtime.InteropServices;
 using Windows.System;
 
 namespace WinNotch.Widgets;
@@ -7,15 +6,24 @@ public partial class ToolsPanel : System.Windows.Controls.UserControl, IDisposab
 {
     readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(250) };
     readonly Toolbox toolbox = new();
-    Voice.VoiceNote? voice;
+    readonly Windowing.ColorPicker picker = new();
     TimeSpan duration = TimeSpan.FromMinutes(25), remaining = TimeSpan.FromMinutes(25);
     long deadline;
-    bool coffee;
     internal event Action? Media, Settings, Finished;
+    internal event Action<string, FrameworkElement>? Opened;
+    internal event Action<string>? Picked;
 
     public ToolsPanel()
     {
         InitializeComponent();
+        toolbox.Opened += (title, content) => Opened?.Invoke(title, content);
+        picker.Picked += value =>
+        {
+            try { System.Windows.Clipboard.SetText(value); }
+            catch (Exception ex) { Trace.TraceWarning(ex.Message); }
+            Picked?.Invoke(value);
+        };
+        picker.Cancelled += () => Picked?.Invoke("Пипетка отменена");
         timer.Tick += (_, _) =>
         {
             remaining = Stopwatch.GetElapsedTime(Stopwatch.GetTimestamp(), deadline);
@@ -75,19 +83,6 @@ public partial class ToolsPanel : System.Windows.Controls.UserControl, IDisposab
         RefreshTimer();
     }
 
-    void CoffeeClick(object sender, RoutedEventArgs e)
-    {
-        const uint continuous = 0x80000000, systemRequired = 1;
-        if (SetThreadExecutionState(continuous | (coffee ? 0u : systemRequired)) == 0)
-        {
-            Status.Text = "Режим недоступен";
-            return;
-        }
-        coffee = !coffee;
-        Coffee.Content = coffee ? "Кофе · вкл." : "Кофе · выкл.";
-        Status.Text = "";
-    }
-
     async Task Launch(string uri, string error)
     {
         try { Status.Text = await Launcher.LaunchUriAsync(new Uri(uri)) ? "" : error; }
@@ -102,30 +97,26 @@ public partial class ToolsPanel : System.Windows.Controls.UserControl, IDisposab
         await Task.Delay(350);
         await Launch("ms-screenclip:", "Ножницы недоступны");
     }
-    async void PhoneClick(object sender, RoutedEventArgs e) => await Launch(
-        "ms-settings:mobile-devices-addphone-direct", "Телефон недоступен");
-    void ClipboardClick(object sender, RoutedEventArgs e) => toolbox.ShowClipboard();
     void NotesClick(object sender, RoutedEventArgs e) => toolbox.ShowNotes();
     void ShelfClick(object sender, RoutedEventArgs e) => toolbox.ShowShelf();
     void LinkClick(object sender, RoutedEventArgs e) => toolbox.ShowLink();
     void QrClick(object sender, RoutedEventArgs e) => toolbox.ShowQr();
-    void OcrClick(object sender, RoutedEventArgs e) => toolbox.ShowImageTool(false);
-    void ColorClick(object sender, RoutedEventArgs e) => toolbox.ShowImageTool(true);
+    void OcrClick(object sender, RoutedEventArgs e) => toolbox.ShowImageTool();
+    void ColorClick(object sender, RoutedEventArgs e)
+    {
+        Snipping?.Invoke();
+        Picked?.Invoke(picker.Start() ? "Пипетка · щёлкните по цвету, Esc — отмена" : "Пипетка недоступна");
+    }
     void VoiceClick(object sender, RoutedEventArgs e)
     {
-        if (voice != null) { voice.Activate(); return; }
-        voice = new Voice.VoiceNote();
-        voice.Closed += (_, _) => voice = null;
-        voice.Show();
+        Opened?.Invoke("Диктовка", new Voice.VoiceNote());
     }
 
     public void Dispose()
     {
         timer.Stop();
-        if (coffee) SetThreadExecutionState(0x80000000);
+        picker.Dispose();
         toolbox.Dispose();
-        voice?.Close();
     }
 
-    [DllImport("kernel32.dll")] static extern uint SetThreadExecutionState(uint flags);
 }

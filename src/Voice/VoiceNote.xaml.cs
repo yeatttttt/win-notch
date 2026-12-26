@@ -4,7 +4,7 @@ using System.Windows.Controls;
 
 namespace WinNotch.Voice;
 
-public partial class VoiceNote : Window
+public partial class VoiceNote : UserControl, IDisposable
 {
     readonly CancellationTokenSource lifetime = new();
     readonly DispatcherTimer clock = new() { Interval = TimeSpan.FromSeconds(1) };
@@ -21,51 +21,35 @@ public partial class VoiceNote : Window
         {
             try { vault = await Task.Run(ObsidianNotes.LoadVault); ShowVault(); }
             catch (Exception ex) { Status.Text = ex.Message; }
-            finally { Browse.IsEnabled = true; }
         };
         clock.Tick += async (_, _) =>
         {
             if (time.Elapsed.TotalSeconds >= Microphone.MaxSeconds) { await Finish(); return; }
             Status.Text = $"Идёт запись · {time.Elapsed:mm\\:ss}";
         };
-        Closed += (_, _) =>
-        {
-            closed = true;
-            lifetime.Cancel();
-            clock.Stop();
-            if (mic is { } recording) _ = Task.Run(recording.Dispose);
-            mic = null;
-        };
     }
 
     void ShowVault()
     {
-        VaultLabel.Text = vault.Length == 0 ? "Папка не выбрана" : vault;
-        VaultLabel.ToolTip = VaultLabel.Text;
-        Record.IsEnabled = vault.Length != 0;
+        VaultPath.Text = vault;
+        Record.IsEnabled = true;
     }
 
     void Busy(bool busy)
     {
-        Browse.IsEnabled = SpeechLanguage.IsEnabled = !busy;
-        Record.IsEnabled = !busy && vault.Length != 0;
+        VaultPath.IsEnabled = SpeechLanguage.IsEnabled = !busy;
+        Record.IsEnabled = !busy;
         Retry.IsEnabled = !busy;
     }
 
-    private async void BrowseClick(object sender, RoutedEventArgs e)
+    public void Dispose()
     {
-        var dialog = new Microsoft.Win32.OpenFolderDialog { Title = "Выберите папку хранилища Obsidian" };
-        if (Directory.Exists(vault)) dialog.InitialDirectory = vault;
-        if (dialog.ShowDialog(this) != true) return;
-        Busy(true);
-        try
-        {
-            await Task.Run(() => ObsidianNotes.SetVault(dialog.FolderName));
-            vault = dialog.FolderName;
-            ShowVault();
-        }
-        catch (Exception ex) { Status.Text = ex.Message; }
-        finally { Busy(false); }
+        if (closed) return;
+        closed = true;
+        lifetime.Cancel();
+        clock.Stop();
+        if (mic is { } recording) _ = Task.Run(recording.Dispose);
+        mic = null;
     }
 
     private async void RecordClick(object sender, RoutedEventArgs e)
@@ -77,7 +61,9 @@ public partial class VoiceNote : Window
         language = (string)((ComboBoxItem)SpeechLanguage.SelectedItem).Tag;
         try
         {
-            string target = vault;
+            string target = VaultPath.Text.Trim().Trim('"');
+            await Task.Run(() => ObsidianNotes.SetVault(target));
+            vault = target;
             Status.Text = "Проверка модели TinyASR…";
             models = await Task.Run(async () =>
             {
@@ -171,7 +157,14 @@ public partial class VoiceNote : Window
     private async void RetryClick(object sender, RoutedEventArgs e)
     {
         Busy(true);
-        try { await Save(); }
+        try
+        {
+            string target = VaultPath.Text.Trim().Trim('"');
+            await Task.Run(() => ObsidianNotes.SetVault(target));
+            vault = target;
+            await Save();
+        }
+        catch (Exception ex) { Status.Text = ex.Message; }
         finally { Busy(false); }
     }
 }

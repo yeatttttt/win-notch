@@ -1,18 +1,13 @@
-<Window x:Class="WinNotch.Voice.VoiceNote"
+<UserControl x:Class="WinNotch.Voice.VoiceNote"
  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
- Title="Голосовая заметка · WinNotch" Width="500" SizeToContent="Height"
- ThemeMode="Dark" Background="#202020" ResizeMode="NoResize" ShowInTaskbar="False" WindowStartupLocation="CenterScreen"
+ Background="#14161A" Foreground="White"
  FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="14">
- <StackPanel Margin="24">
-  <TextBlock Text="Голосовая заметка" FontSize="24" FontWeight="SemiBold"/>
+ <StackPanel Margin="8">
   <TextBlock Text="WinNotch создаст Markdown-заметку в Obsidian после остановки записи."
              TextWrapping="Wrap" Foreground="#C3C7D2" Margin="0,6,0,16"/>
   <TextBlock Text="Хранилище Obsidian" FontWeight="SemiBold"/>
-  <DockPanel Margin="0,4,0,12">
-   <Button x:Name="Browse" DockPanel.Dock="Right" Content="Выбрать папку…" Click="BrowseClick" Margin="8,0,0,0" IsEnabled="False"/>
-   <TextBlock x:Name="VaultLabel" Text="Папка не выбрана" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
-  </DockPanel>
+  <TextBox x:Name="VaultPath" Margin="0,4,0,12" ToolTip="Путь к папке хранилища Obsidian"/>
   <DockPanel Margin="0,0,0,12">
    <Button x:Name="Record" DockPanel.Dock="Right" Content="Начать запись" Click="RecordClick"
            IsEnabled="False" MinWidth="146" Margin="8,0,0,0"/>
@@ -24,9 +19,9 @@
   </DockPanel>
   <TextBlock x:Name="Status" TextWrapping="Wrap" Margin="0,0,0,10"
              Text="При первой записи загружается модель TinyASR (около 35 МБ)."/>
-  <TextBox x:Name="Result" Height="155" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True"
+  <TextBox x:Name="Result" Height="100" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True"
            VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Расшифровка"/>
   <Button x:Name="Retry" Content="Повторить сохранение" Click="RetryClick" Visibility="Collapsed"
           HorizontalAlignment="Left" Margin="0,10,0,0"/>
  </StackPanel>
-</Window>
+</UserControl>

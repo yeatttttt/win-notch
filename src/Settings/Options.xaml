@@ -1,12 +1,15 @@
-<Window x:Class="WinNotch.Settings.Options"
+<UserControl x:Class="WinNotch.Settings.Options"
  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
- Background="#202020" Title="Настройки WinNotch" Width="446" SizeToContent="Height" WindowStartupLocation="CenterScreen"
- ResizeMode="NoResize" ShowInTaskbar="False" ThemeMode="Dark" FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="14">
- <StackPanel Margin="26,20,26,22">
-  <TextBlock Text="WinNotch" FontSize="26" FontWeight="SemiBold" Margin="0,0,0,20"/>
+ Background="#14161A" Foreground="White" FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="14">
+ <StackPanel Margin="8,4,8,12">
+  <TextBlock Text="Стиль панели" FontWeight="SemiBold" Margin="0,0,0,8"/>
+  <ComboBox x:Name="StyleChoice" HorizontalAlignment="Stretch" Margin="0,0,0,15">
+   <ComboBoxItem Content="Dynamic Island"/>
+   <ComboBoxItem Content="Чёлка MacBook"/>
+  </ComboBox>
   <TextBlock Text="Экран для капсулы" FontWeight="SemiBold" Margin="0,0,0,8"/>
-  <ComboBox x:Name="Screens" HorizontalAlignment="Stretch" DisplayMemberPath="Label" SelectedValuePath="Id" Margin="0,0,0,15"/>
+  <ComboBox x:Name="Screens" IsEditable="True" HorizontalAlignment="Stretch" DisplayMemberPath="Label" SelectedValuePath="Id" Margin="0,0,0,15"/>
   <CheckBox x:Name="Fullscreen" Content="Скрывать в полноэкранных приложениях"/>
   <CheckBox x:Name="Hover" Content="Раскрывать капсулу при наведении"/>
   <CheckBox x:Name="Alerts" Content="Показывать громкость и смену аудиовыхода"/>
@@ -15,8 +18,8 @@
   <CheckBox x:Name="Startup" IsEnabled="False" Content="Запускать при входе в Windows"/>
   <TextBlock x:Name="Error" TextWrapping="Wrap" Foreground="#FFA59D"/>
   <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,20,0,0">
-   <Button Content="Отмена" Click="Cancel" IsCancel="True" MinWidth="100"/>
-   <Button Content="Сохранить" x:Name="Save" IsEnabled="False" Click="Apply" IsDefault="True" MinWidth="116" Margin="10,0,0,0"/>
+   <Button Content="Отмена" Click="Cancel" MinWidth="80"/>
+   <Button Content="Сохранить" x:Name="Save" IsEnabled="False" Click="Apply" MinWidth="100" Margin="10,0,0,0"/>
   </StackPanel>
  </StackPanel>
-</Window>
+</UserControl>

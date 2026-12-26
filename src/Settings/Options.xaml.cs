@@ -1,8 +1,11 @@
+using System.Linq;
+
 namespace WinNotch.Settings;
 
-public partial class Options : Window
+public partial class Options : System.Windows.Controls.UserControl
 {
     internal event Action<Preferences>? Saved;
+    internal event Action? Cancelled;
     record Monitor(string Id, string Label);
 
     internal Options(Preferences current)
@@ -19,6 +22,7 @@ public partial class Options : Window
             Screens.SelectedIndex = Screens.Items.Count-1;
         }
         Fullscreen.IsChecked = current.Fullscreen;
+        StyleChoice.SelectedIndex = current.Style == CapsuleStyle.Notch ? 1 : 0;
         Hover.IsChecked = current.HoverToOpen;
         Visualizer.IsChecked = current.Visualizer;
         Alerts.IsChecked = current.Alerts;
@@ -29,19 +33,23 @@ public partial class Options : Window
         };
     }
 
-    private void Cancel(object sender, RoutedEventArgs e) => Close();
+    private void Cancel(object sender, RoutedEventArgs e) => Cancelled?.Invoke();
 
     private async void Apply(object sender, RoutedEventArgs e)
     {
-        var next = new Preferences((string)Screens.SelectedValue, Fullscreen.IsChecked == true,
-            Visualizer.IsChecked == true, Alerts.IsChecked == true, Hover.IsChecked == true);
+        var screen = Screens.SelectedItem as Monitor ??
+            Screens.Items.Cast<Monitor>().FirstOrDefault(s => string.Equals(s.Id, Screens.Text.Trim(), StringComparison.OrdinalIgnoreCase)
+                || string.Equals(s.Label, Screens.Text.Trim(), StringComparison.OrdinalIgnoreCase));
+        if (screen == null) { Error.Text = "Выберите экран из списка или вставьте его идентификатор."; return; }
+        var next = new Preferences(screen.Id, Fullscreen.IsChecked == true,
+            Visualizer.IsChecked == true, Alerts.IsChecked == true, Hover.IsChecked == true,
+            StyleChoice.SelectedIndex == 1 ? CapsuleStyle.Notch : CapsuleStyle.Island);
         bool auto = Startup.IsChecked == true;
         Save.IsEnabled = false;
         try
         {
             await Task.Run(() => next.Save(auto));
             Saved?.Invoke(next);
-            Close();
         }
         catch (Exception ex) { Error.Text = ex.Message; Save.IsEnabled = true; }
     }
