@@ -1,4 +1,6 @@
 using System.Windows.Input;
+using System.Windows.Controls;
+using System.Linq;
 using System.Windows.Media.Animation;
 using System.Windows.Controls.Primitives;
 using WinNotch.Animation;
@@ -30,10 +32,20 @@ public partial class Capsule : Window
         }
     }
     Widgets.ToolsPanel? tools;
+    Grid? workspace;
+    ContentControl? workspaceContent;
+    Button? utilitiesTab, filesTab;
+    Widgets.FileShelf? shelf;
+    bool filesSelected, dragging, openedForDrop;
+    readonly DispatcherTimer dragLeave = new() { Interval = TimeSpan.FromMilliseconds(140) };
+    internal bool PlayerVisible => !PageOpen && !dragging && (!compactMode || compactTab == CompactTab.Player);
+    internal bool FilesSelected => filesSelected;
+    internal Widgets.ToolsPanel Tools => tools!;
+    internal Widgets.FileShelf Shelf => shelf!;
     bool LiveVisible => tools?.Active == true && !toast.IsEnabled;
     internal bool PageOpen => Page.Visibility == Visibility.Visible;
     internal bool HoverToOpen { get; set; }
-    internal bool ShowingTools { get; private set; }
+    internal bool ShowingTools => PageOpen;
     internal event Action? SettingsRequested;
     internal bool Playing { get; set; }
     internal bool SystemNotice => toast.IsEnabled && MiniIcon.Text != "\uE8D6";
@@ -42,21 +54,42 @@ public partial class Capsule : Window
     internal event Action? ModeChanged;
     internal Widgets.Player Player { get; } = new();
 
-    public Capsule()
+    readonly string? shelfStorage;
+
+    public Capsule() : this(null) { }
+
+    internal Capsule(string? shelfStorage)
     {
+        this.shelfStorage = shelfStorage;
+        agenda = new(shelfStorage == null ? null : System.IO.Path.Combine(shelfStorage, "calendar.json"));
         InitializeComponent();
-        outside = new(this, p => Body.Clip.FillContains(p));
+        Ui.Apply(Resources, false);
+        GameHost.Content = gameStrip;
+        Body.RenderTransform = edgeShift;
+        outside = new(this, p => Body.Clip.FillContains(new Point(p.X, p.Y - edgeShift.Y)));
         outside.Outside += CloseFromOutside;
-        Player.Collapse += Toggle;
-        Player.Tools += () => SelectTools(true);
-        Panel.Children.Add(Player);
-        SourceInitialized += (_,_) => Host.Configure(this);
+        outside.GameDoubleClick += () => { if (gameActive && !sliding) GameDismissed?.Invoke(); };
+        AddHandler(ButtonBase.ClickEvent, new RoutedEventHandler(AnimateClick), true);
+        PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key != Key.Escape || !PageOpen || HasPopup(Page)) return;
+            e.Handled = true;
+            ClosePage();
+        };
+        QuickToggle.Click += (_,_) =>
+        {
+            if (Player.Toggle.IsEnabled) Player.Toggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        };
+        QuickToggle.MouseEnter += (_,_) => dwell.Stop();
+        QuickToggle.MouseLeave += (_,_) => { if (HoverToOpen && hovering && !Expanded) dwell.Start(); };
+        dragLeave.Tick += (_,_) => { dragLeave.Stop(); EndFileDrag(false); };
+        SourceInitialized += (_,_) => { Host.Configure(this); ConfigureClipboard(); SyncInput(); };
         toast.Tick += (_,_) => { toast.Stop(); UpdateShape(); };
         dwell.Tick += (_,_) =>
         {
             dwell.Stop();
-            if (!HoverToOpen || !hovering || Expanded) return;
-            if (LiveVisible) SelectTools(true);
+            if (gameActive || sliding || !HoverToOpen || !hovering || Expanded || QuickToggle.IsMouseOver) return;
+            EnsureWorkspace();
             preview = Expanded = true;
             UpdateShape();
         };
@@ -67,20 +100,24 @@ public partial class Capsule : Window
         };
         IsVisibleChanged += (_,_) =>
         {
-            if (IsVisible) { if (Expanded && !preview) outside.Start(); UpdateShape(); return; }
+            if (IsVisible) { SyncInput(); UpdateShape(); return; }
+            dragLeave.Stop();
+            EndFileDrag(false);
             dwell.Stop();
             leave.Stop();
             toast.Stop();
             hovering = false;
             outside.Stop();
             if (preview) preview = Expanded = false;
+            gameStrip.Run(0);
             EndFrames();
         };
-        Closed += (_,_) => { outside.Dispose(); (PageScroll.Content as IDisposable)?.Dispose(); tools?.Dispose(); };
+        Closed += (_,_) => { StopFeeds(); dragLeave.Stop(); gameStrip.Dispose(); devices?.Dispose(); inbox.Dispose(); outside.Dispose(); (PageScroll.Content as IDisposable)?.Dispose(); tools?.Dispose(); };
     }
 
     private void Enter(object sender, MouseEventArgs e)
     {
+        if (gameActive || sliding) return;
         hovering = true;
         leave.Stop();
         if (HoverToOpen && !Expanded) dwell.Start();
@@ -97,10 +134,15 @@ public partial class Capsule : Window
 
     private void Pressed(object sender, MouseButtonEventArgs e)
     {
-        if (PageOpen) return;
+        if (gameActive || sliding || PageOpen || dragging) return;
         for (var node = e.OriginalSource as DependencyObject; node != null && node != Body; node = VisualTreeHelper.GetParent(node))
-            if (node is ButtonBase or RangeBase) return;
-        if (!Expanded && LiveVisible) SelectTools(true);
+            if (node is ButtonBase or RangeBase or ListBoxItem or TextBox or ScrollBar) return;
+        if (!Expanded && Live.IsMouseOver)
+        {
+            Toggle();
+            ShowWorkspaceTab(false);
+            return;
+        }
         if (preview) { preview = false; leave.Stop(); outside.Start(); }
         else Toggle();
     }
@@ -113,23 +155,24 @@ public partial class Capsule : Window
         leave.Stop();
         preview = false;
         Expanded = !Expanded;
-        if (Expanded && IsVisible) outside.Start();
-        else outside.Stop();
+        if (Expanded) EnsureWorkspace();
+        SyncInput();
         UpdateShape();
     }
 
     internal void OpenPage(string title, FrameworkElement content)
     {
+        if (gameActive || sliding) return;
         if (PageOpen) ClosePage();
         if (!Expanded) Toggle();
         preview = false;
         leave.Stop();
         outside.Start();
-        ShowingTools = true;
 #pragma warning disable WPF0001
         if (ThemeMode != ThemeMode.Dark) ThemeMode = ThemeMode.Dark;
 #pragma warning restore WPF0001
         PageTitle.Text = title;
+        PageScroll.VerticalScrollBarVisibility = content is Options ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto;
         PageScroll.Content = content;
         PageScroll.ScrollToTop();
         Transition(Page, 28);
@@ -163,12 +206,24 @@ public partial class Capsule : Window
         PageScroll.Content = null;
         Page.Visibility = Visibility.Collapsed;
         Panel.Visibility = Visibility.Visible;
+        Transition(workspace!, -18);
         Host.Input(this, false);
-        SelectTools(true);
-        Transition(tools!, -28);
+        UpdateShape();
     }
 
-    static void Transition(FrameworkElement view, double offset)
+    static void AnimateClick(object sender, RoutedEventArgs e)
+    {
+        if (!SystemParameters.ClientAreaAnimation || e.OriginalSource is not Button { IsVisible: true } button) return;
+        var scale = new ScaleTransform();
+        button.RenderTransformOrigin = new Point(.5, .5);
+        button.RenderTransform = scale;
+        var pulse = new DoubleAnimation(.91, 1, TimeSpan.FromMilliseconds(190))
+            { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }, FillBehavior = FillBehavior.Stop };
+        scale.BeginAnimation(ScaleTransform.ScaleXProperty, pulse);
+        scale.BeginAnimation(ScaleTransform.ScaleYProperty, pulse);
+    }
+
+    internal static void Transition(FrameworkElement view, double offset)
     {
         if (!SystemParameters.ClientAreaAnimation) return;
         var slide = new TranslateTransform();
@@ -191,7 +246,7 @@ public partial class Capsule : Window
 
     internal void CloseFromOutside()
     {
-        if (Expanded && !preview && !HasPopup(Page)) Toggle();
+        if (Expanded && !dragging && !preview && !HasPopup(Page)) Toggle();
     }
 
     static bool HasPopup(DependencyObject root)
@@ -202,30 +257,155 @@ public partial class Capsule : Window
         return false;
     }
 
-    internal void SelectTools(bool active)
+    internal void EnsureWorkspace()
     {
-        if (PageOpen) ClosePage();
-        if (active && tools == null)
+        if (workspace != null) return;
+        if (tools == null)
         {
             tools = new();
             tools.CountdownChanged += Countdown;
-            tools.Media += () => SelectTools(false);
             tools.Settings += () => SettingsRequested?.Invoke();
             tools.Snipping += Toggle;
             tools.Opened += OpenPage;
             tools.Picked += value => Notify(value, "\uE790");
-            tools.Finished += () => Notify("Таймер завершён", "\uE823");
-            Panel.Children.Add(tools);
+            tools.Finished += () => Notify(Ui.Pick("Таймер завершён", "Timer finished"), "\uE823", true);
         }
-        if (Expanded && ShowingTools != active) Transition(active ? tools! : Player, active ? 28 : -28);
-        ShowingTools = active;
-        if (tools != null) tools.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
-        Player.Visibility = active ? Visibility.Collapsed : Visibility.Visible;
+        tools.DevicesButton.Visibility = compactMode && VisibleTab(CompactTab.Devices) ? Visibility.Collapsed : Visibility.Visible;
+        tools.DisplayButton.Visibility = compactMode && VisibleTab(CompactTab.Brightness) ? Visibility.Collapsed : Visibility.Visible;
+        calendar ??= new Widgets.MonthWidget();
+
+#pragma warning disable WPF0001
+        ThemeMode = ThemeMode.Dark;
+#pragma warning restore WPF0001
+        workspace = new Grid { Width = 914, Height = 264, HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Top, Margin = new(0,17,0,0) };
+        if (compactMode) { BuildCompact(); return; }
+        workspace.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(212) });
+        workspace.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(350) });
+        workspace.ColumnDefinitions.Add(new ColumnDefinition());
+
+        Card(0, calendar);
+        playerHost = new Viewbox { Child = Player, Width = 350, StretchDirection = StretchDirection.DownOnly };
+        Card(1, playerHost);
+
+        var work = new DockPanel();
+        var tabs = new StackPanel { Orientation = Orientation.Horizontal, Margin = new(14,0,0,6) };
+        DockPanel.SetDock(tabs, Dock.Top);
+        utilitiesTab = Tab(Ui.Pick("Утилиты", "Tools"), false);
+        filesTab = Tab(Ui.Pick("Файлы", "Files"), true);
+        tabs.Children.Add(Shortcut(Ui.Pick("Микшер", "Mixer"), Ui.Pick("Микшер", "Mixer"), () => OpenPage(Ui.Pick("Микшер", "Mixer"), new Widgets.SoundAndDisplay { Height = 245 })));
+        tabs.Children.Add(Shortcut(Ui.Pick("События", "Alerts"), Ui.Pick("События", "Alerts"), () => OpenPage(Ui.Pick("События", "Alerts"), new Widgets.InboxPage(inbox))));
+        work.Children.Add(tabs);
+        workspaceContent = new ContentControl { HorizontalContentAlignment = HorizontalAlignment.Stretch };
+        work.Children.Add(workspaceContent);
+        Card(2, work);
+        Panel.Children.Add(workspace);
+        ShowWorkspaceTab(filesSelected);
+
+        Button Shortcut(string caption, string label, Action action)
+        {
+            var button = new Button { Content = caption,
+                Background = Brushes.Transparent, BorderThickness = new(0), Padding = new(8,7,8,7),
+                ToolTip = label, Margin = new(3,0,0,0), Focusable = false };
+            System.Windows.Automation.AutomationProperties.SetName(button, label);
+            button.Click += (_,_) => action();
+            return button;
+        }
+
+        Button Tab(string label, bool files)
+        {
+            var tab = new Button { Content = label, Padding = new(9,6,9,6), Margin = new(0,0,5,0), Focusable = false, Style = (Style)FindResource("Action") };
+            tab.Click += (_,_) => ShowWorkspaceTab(files);
+            tabs.Children.Add(tab);
+            return tab;
+        }
+
+        void Card(int column, FrameworkElement content)
+        {
+            var card = new Border { Child = content, BorderBrush = Widgets.Oled.BrushFrom("#252528"),
+                BorderThickness = new Thickness(column == 0 ? 0 : 1,0,0,0), Margin = new(0,8,0,8) };
+            Grid.SetColumn(card, column);
+            workspace.Children.Add(card);
+        }
+    }
+
+    internal void ShowWorkspaceTab(bool files)
+    {
+        EnsureWorkspace();
+        if (compactMode) { ShowCompactTab(files ? CompactTab.Files : CompactTab.Tools); return; }
+        bool changed = filesSelected != files;
+        filesSelected = files;
+        workspaceContent!.Content = files
+            ? shelf ??= new Widgets.FileShelf(shelfStorage)
+            : tools;
+        if (changed) Transition(workspaceContent, files ? 18 : -18);
+        var active = files ? filesTab! : utilitiesTab!;
+        var inactive = files ? utilitiesTab! : filesTab!;
+        inactive.Background = Brushes.Transparent;
+        inactive.Foreground = Brushes.Silver;
+        active.Background = Widgets.Oled.BrushFrom("#242427");
+        active.Foreground = Brushes.White;
+    }
+
+    void DragFiles(object sender, DragEventArgs e)
+    {
+        if (gameActive || sliding || !e.Data.GetDataPresent(DataFormats.FileDrop)) return;
+        dragLeave.Stop();
+        ShowDropTarget();
+        e.Effects = (e.AllowedEffects & DragDropEffects.Copy) != 0 ? DragDropEffects.Copy : DragDropEffects.None;
+        e.Handled = true;
+    }
+
+    internal void ShowDropTarget()
+    {
+        if (dragging) return;
+        openedForDrop = !Expanded;
+        dragging = true;
+        dwell.Stop();
+        leave.Stop();
+        toast.Stop();
+        Expanded = true;
+        DropZone.Visibility = Visibility.Visible;
+        Page.Opacity = 0;
         UpdateShape();
     }
 
-    internal void Notify(string caption, string icon)
+    void DragFilesLeave(object sender, DragEventArgs e)
     {
+        if (dragging) dragLeave.Start();
+    }
+
+    async void DropFiles(object sender, DragEventArgs e)
+    {
+        if (!dragging || e.Data.GetData(DataFormats.FileDrop) is not string[] paths) return;
+        var effect = (e.AllowedEffects & DragDropEffects.Copy) != 0 ? DragDropEffects.Copy : DragDropEffects.None;
+        e.Effects = effect;
+        e.Handled = true;
+        EndFileDrag(effect == DragDropEffects.Copy);
+        if (effect == DragDropEffects.Copy) await shelf!.SaveFiles(paths);
+    }
+
+    internal void EndFileDrag(bool accepted)
+    {
+        if (!dragging) return;
+        dragLeave.Stop();
+        dragging = false;
+        DropZone.Visibility = Visibility.Collapsed;
+        Page.Opacity = 1;
+        if (accepted)
+        {
+            if (PageOpen) ClosePage();
+            preview = false;
+            outside.Start();
+            ShowWorkspaceTab(true);
+        }
+        else if (openedForDrop || preview && !hovering) { preview = false; Expanded = false; }
+        UpdateShape();
+    }
+
+    internal void Notify(string caption, string icon, bool inInbox = false)
+    {
+        if (inInbox) inbox.Add(caption);
         if (Expanded || !IsVisible) return;
         toast.Stop();
         Caption.Text = caption;
@@ -237,21 +417,43 @@ public partial class Capsule : Window
 
     internal void UpdateShape()
     {
-        bool details = Playing || toast.IsEnabled;
-        bool live = LiveVisible;
+        UpdateGame();
+        bool game = GameHost.Visibility == Visibility.Visible;
+        bool details = !game && (Playing || toast.IsEnabled);
+        bool control = !Expanded && !game && Playing && !toast.IsEnabled && Player.Toggle.IsEnabled;
+        QuickToggle.Visibility = control ? Visibility.Visible : Visibility.Collapsed;
+        MiniMeter.Margin = new(0,0,control ? 36 : 4,0);
+        Caption.Margin = new(38,0,control ? 66 : 36,0);
+        QuickToggle.Content = Player.Toggle.Content;
+        QuickToggle.ToolTip = Player.Toggle.ToolTip;
+        bool live = !game && LiveVisible;
         Live.Visibility = live ? Visibility.Visible : Visibility.Collapsed;
         Live.Margin = new(live && details ? 222 : 0, style == CapsuleStyle.Notch ? 6 : 14, 0, 0);
         Mini.Margin = new(0, style == CapsuleStyle.Notch ? 6 : 14, live ? 114 : 0, 0);
         Mini.Width = live ? 200 : 228;
+        bool bar = readings != null && !game;
+        double extraPower = readings?.PairVisible == true ? 66 : 0;
+        double center = (details ? 228 : 0) + (live ? 100 : 0);
+        if (readings != null)
+        {
+            readings.Visibility = game || Expanded ? Visibility.Collapsed : Visibility.Visible;
+            readings.Width = center + 292 + extraPower;
+            readings.Margin = new(0,style == CapsuleStyle.Notch ? 6 : 14,0,0);
+            Mini.Width = 228;
+            Mini.Margin = new(0,readings.Margin.Top,(live ? 176 : 76) + extraPower,0);
+            Live.Margin = new(details ? 152 : 0,readings.Margin.Top,(details ? 0 : 76) + extraPower,0);
+        }
         var extra = hovering && !Expanded;
-        width.Target = Expanded ? 392 : (toast.IsEnabled ? 268 : live ? (details ? 352 : 144) : details ? 246 : style == CapsuleStyle.Notch ? 190 : 104) + (extra ? 12 : 0);
-        height.Target = Expanded ? (ShowingTools ? 334 : 218) : (toast.IsEnabled ? 48 : live || details ? 42 : 30) + (extra ? 4 : 0);
+        DropZone.Width = compactMode ? 450 : 910;
+        width.Target = Expanded ? (dragging ? (compactMode ? 478 : 942) : PageOpen ? 460 : compactMode ? CompactWidth : 942) : game ? gameStrip.StripWidth + 22 : bar ? center + 322 + extraPower : (toast.IsEnabled ? 268 : live ? (details ? 352 : 144) : details ? 246 : style == CapsuleStyle.Notch ? 190 : 104) + (extra ? 12 : 0);
+        height.Target = Expanded ? (PageOpen ? 342 : compactMode ? 332 : 298) : game ? 62 : (toast.IsEnabled ? 48 : bar || live || details ? 42 : 30) + (extra ? 4 : 0);
         if (style == CapsuleStyle.Notch && Expanded) height.Target += 8;
         Live.Opacity = Math.Max(0, 1 - reveal.Value * 3);
         if (details) Mini.Visibility = Visibility.Visible;
         radius.Target = style == CapsuleStyle.Notch ? 18 : Expanded ? 32 : height.Target / 2;
         reveal.Target = Expanded ? 1 : 0;
         compact.Target = details ? 1 : 0;
+        UpdateReveal();
         ModeChanged?.Invoke();
         if (animating || !IsVisible) return;
         if (width.Value == width.Target && height.Value == height.Target && reveal.Value == reveal.Target
@@ -269,12 +471,7 @@ public partial class Capsule : Window
                       reveal.Advance(dt) | compact.Advance(dt);
         DrawMask();
         ((TranslateTransform)Mini.RenderTransform).Y = (Math.Min(height.Value, 52) - 42) / 2;
-        var phase = reveal.Value;
-        Live.Opacity = Math.Max(0, 1 - phase * 3);
-        Mini.Opacity = Math.Clamp((compact.Value - .5) * 2, 0, 1) * Math.Max(0, 1 - phase * 3);
-        Panel.Opacity = Math.Clamp((phase - .45) / .55, 0, 1);
-        Panel.IsHitTestVisible = Expanded && phase > .72;
-        ((TranslateTransform)Panel.RenderTransform).Y = (phase - 1) * 16;
+        UpdateReveal();
         if (!moving)
         {
             if (compact.Target == 0) Mini.Visibility = Visibility.Collapsed;
@@ -282,9 +479,21 @@ public partial class Capsule : Window
         }
     }
 
+    void UpdateReveal()
+    {
+        var phase = reveal.Value;
+        Live.Opacity = Math.Max(0, 1 - phase * 3);
+        Mini.Opacity = Math.Clamp((compact.Value - .5) * 2, 0, 1) * Math.Max(0, 1 - phase * 3);
+        Panel.Visibility = PageOpen || !Expanded && phase <= .01 ? Visibility.Hidden : Visibility.Visible;
+        Panel.Opacity = dragging ? 0 : Math.Clamp((phase - .45) / .55, 0, 1);
+        DropZone.Opacity = Math.Clamp((phase - .25) / .75, 0, 1);
+        Panel.IsHitTestVisible = Expanded && !dragging && phase > .72;
+        ((TranslateTransform)Panel.RenderTransform).Y = (phase - 1) * 16;
+    }
+
     void DrawMask()
     {
-        double x = (422 - width.Value) / 2, w = width.Value, h = height.Value, r = radius.Value;
+        double x = (952 - width.Value) / 2, w = width.Value, h = height.Value, r = radius.Value;
         if (style == CapsuleStyle.Island)
         {
             Mask.Rect = new(x, 8, w, h);
