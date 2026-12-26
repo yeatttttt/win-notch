@@ -6,8 +6,13 @@ namespace WinNotch.Settings;
 
 internal enum CapsuleStyle { Island, Notch }
 
-internal sealed record Preferences(string Monitor = "", bool Fullscreen = true, bool Visualizer = true, bool Alerts = true,
-    bool HoverToOpen = true, CapsuleStyle Style = CapsuleStyle.Island)
+[Flags]
+internal enum GameMetrics { Cpu = 1, Gpu = 2, Ram = 4, Clock = 8, Battery = 16, All = Cpu | Gpu | Ram | Clock | Battery }
+
+internal sealed record Preferences(bool Fullscreen = true, bool Visualizer = true, bool Alerts = true,
+    bool HoverToOpen = true, CapsuleStyle Style = CapsuleStyle.Island, bool Compact = false, int Accent = 0,
+    bool GameOverlay = false, GameMetrics Metrics = GameMetrics.All, string Games = "", string GameShortcut = "Alt+=",
+    bool English = false, int Theme = 0, string City = "", int HiddenTabs = 0, bool AutoClipboard = true)
 {
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     static string FileName => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WinNotch", "settings.json");
@@ -20,7 +25,7 @@ internal sealed record Preferences(string Monitor = "", bool Fullscreen = true, 
             if (File.Exists(FileName)) return JsonSerializer.Deserialize<Preferences>(File.ReadAllText(FileName)) ?? new();
         }
         catch (Exception ex) { Trace.TraceWarning(ex.Message); }
-        return new();
+        return new(Compact: true);
     }
 
     internal static bool Startup()
@@ -29,14 +34,26 @@ internal sealed record Preferences(string Monitor = "", bool Fullscreen = true, 
         return string.Equals(key?.GetValue("WinNotch") as string, Launch, StringComparison.OrdinalIgnoreCase);
     }
 
+    static readonly object SaveLock = new();
+
     internal void Save(bool startup)
+    {
+        lock (SaveLock) SaveCore(startup);
+    }
+
+    internal void SaveOnly()
+    {
+        lock (SaveLock) SaveCore(null);
+    }
+
+    void SaveCore(bool? startup)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(FileName)!);
         File.WriteAllText(FileName + ".tmp", JsonSerializer.Serialize(this));
-        if (startup != Startup())
+        if (startup.HasValue && startup != Startup())
         {
             using var key = Registry.CurrentUser.CreateSubKey(RunKey);
-            if (startup) key.SetValue("WinNotch", Launch);
+            if (startup == true) key.SetValue("WinNotch", Launch);
             else key.DeleteValue("WinNotch", false);
         }
         File.Move(FileName + ".tmp", FileName, true);
