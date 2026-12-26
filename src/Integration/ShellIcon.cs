@@ -61,11 +61,11 @@ internal sealed class Tray : IDisposable
         if (menu == 0) return;
         try
         {
-            AppendMenuW(menu,0,1,Hidden ? "Показать капсулу" : "Скрыть капсулу");
-            AppendMenuW(menu,0,2,"Настройки…");
-            if (checkUpdates != null) AppendMenuW(menu,0,4,"Проверить обновления…");
+            AppendMenuW(menu,0,1,Hidden ? Ui.Pick("Показать капсулу", "Show WinNotch") : Ui.Pick("Скрыть капсулу", "Hide WinNotch"));
+            AppendMenuW(menu,0,2,Ui.Pick("Настройки…", "Settings…"));
+            if (checkUpdates != null) AppendMenuW(menu,0,4,Ui.Pick("Проверить обновления…", "Check for updates…"));
             AppendMenuW(menu,0x800,0,null);
-            AppendMenuW(menu,0,3,"Выход");
+            AppendMenuW(menu,0,3,Ui.Pick("Выход", "Quit"));
             GetCursorPos(out var p);
             SetForegroundWindow(source.Handle);
             int command = TrackPopupMenu(menu,0x102,p.X,p.Y,0,source.Handle,0);

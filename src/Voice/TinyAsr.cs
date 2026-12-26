@@ -48,11 +48,11 @@ internal static class TinyAsr
                 int read;
                 while ((read = await stream.ReadAsync(buffer, token)) > 0)
                 {
-                    if (output.Length + read > length) throw new InvalidDataException("Размер модели отличается от ожидаемого.");
+                    if (output.Length + read > length) throw new InvalidDataException(Ui.Pick("Размер модели отличается от ожидаемого.", "Unexpected model size."));
                     await output.WriteAsync(buffer.AsMemory(0, read), token);
                 }
             }
-            if (!await IsValid(temporary)) throw new InvalidDataException("Контрольная сумма модели TinyASR не совпала.");
+            if (!await IsValid(temporary)) throw new InvalidDataException(Ui.Pick("Контрольная сумма модели TinyASR не совпала.", "TinyASR model checksum mismatch."));
             File.Move(temporary, path, true);
             return path;
         }
@@ -95,7 +95,7 @@ internal static class TinyAsr
             RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
             StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8,
             ArgumentList = { models.Model, models.Vad, language }
-        }) ?? throw new IOException("Не удалось запустить TinyASR.");
+        }) ?? throw new IOException(Ui.Pick("Не удалось запустить TinyASR.", "Could not start TinyASR."));
         var text = process.StandardOutput.ReadToEndAsync(token);
         var errors = process.StandardError.ReadToEndAsync(token);
         try
@@ -119,7 +119,7 @@ internal static class TinyAsr
         }
 
         string error = await errors;
-        if (process.ExitCode != 0) throw new InvalidOperationException("Ошибка TinyASR. " + error.Trim());
+        if (process.ExitCode != 0) throw new InvalidOperationException(Ui.Pick("Ошибка TinyASR. ", "TinyASR error. ") + error.Trim());
         return (await text).Trim();
     }
 
@@ -127,7 +127,7 @@ internal static class TinyAsr
     {
         Directory.CreateDirectory(cache);
         using var resource = typeof(TinyAsr).Assembly.GetManifestResourceStream("WinNotch.Voice.Worker")
-            ?? throw new InvalidOperationException("В сборке отсутствует помощник TinyASR.");
+            ?? throw new InvalidOperationException(Ui.Pick("В сборке отсутствует помощник TinyASR.", "TinyASR helper missing from this build."));
         string fingerprint = Convert.ToHexString(await SHA256.HashDataAsync(resource, token));
         string path = Path.Combine(cache, $"tinyasr-{fingerprint}.exe");
         if (File.Exists(path))

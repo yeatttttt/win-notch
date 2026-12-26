@@ -5,22 +5,22 @@
  FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="14">
  <StackPanel Margin="6,0">
 
-  <TextBlock Text="Папка Obsidian   ·   Ctrl+V" FontWeight="SemiBold"/>
-  <TextBox x:Name="VaultPath" Margin="0,4,0,12" ToolTip="Путь к папке хранилища Obsidian"/>
+  <TextBlock Text="{DynamicResource Ui.Vault}" FontWeight="SemiBold"/>
+  <TextBox x:Name="VaultPath" Margin="0,4,0,12" ToolTip="{DynamicResource Ui.VaultPath}"/>
   <DockPanel Margin="0,0,0,12">
-   <Button x:Name="Record" DockPanel.Dock="Right" Content="Начать запись" Click="RecordClick"
+   <Button x:Name="Record" DockPanel.Dock="Right" Content="{DynamicResource Ui.Record}" Click="RecordClick"
            IsEnabled="False" MinWidth="146" Margin="8,0,0,0"/>
-   <ComboBox x:Name="SpeechLanguage" SelectedIndex="0" AutomationProperties.Name="Язык диктовки">
-    <ComboBoxItem Content="Русский" Tag="ru"/>
+   <ComboBox x:Name="SpeechLanguage" SelectedIndex="0" AutomationProperties.Name="{DynamicResource Ui.DictationLanguage}">
+    <ComboBoxItem Content="{DynamicResource Ui.Russian}" Tag="ru"/>
     <ComboBoxItem Content="English" Tag="en"/>
-    <ComboBoxItem Content="Українська" Tag="uk"/>
+    <ComboBoxItem Content="{DynamicResource Ui.Ukrainian}" Tag="uk"/>
    </ComboBox>
   </DockPanel>
   <TextBlock x:Name="Status" TextWrapping="Wrap" Margin="0,0,0,10"
-             Text="Первая запись загрузит TinyASR (35 МБ)."/>
+             Text="{DynamicResource Ui.DownloadHint}"/>
   <TextBox x:Name="Result" Height="70" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True"
-           VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Расшифровка"/>
-  <Button x:Name="Retry" Content="Повторить сохранение" Click="RetryClick" Visibility="Collapsed"
+           VerticalScrollBarVisibility="Auto" AutomationProperties.Name="{DynamicResource Ui.Transcript}"/>
+  <Button x:Name="Retry" Content="{DynamicResource Ui.RetrySave}" Click="RetryClick" Visibility="Collapsed"
           HorizontalAlignment="Left" Margin="0,10,0,0"/>
  </StackPanel>
 </UserControl>

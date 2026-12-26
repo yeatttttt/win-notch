@@ -25,7 +25,7 @@ public partial class VoiceNote : UserControl, IDisposable
         clock.Tick += async (_, _) =>
         {
             if (time.Elapsed.TotalSeconds >= Microphone.MaxSeconds) { await Finish(); return; }
-            Status.Text = $"Идёт запись · {time.Elapsed:mm\\:ss}";
+            Status.Text = Ui.Pick($"Идёт запись · {time.Elapsed:mm\\:ss}", $"Recording · {time.Elapsed:mm\\:ss}");
         };
     }
 
@@ -64,10 +64,10 @@ public partial class VoiceNote : UserControl, IDisposable
             string target = VaultPath.Text.Trim().Trim('"');
             await Task.Run(() => ObsidianNotes.SetVault(target));
             vault = target;
-            Status.Text = "Проверка модели TinyASR…";
+            Status.Text = Ui.Pick("Проверка модели TinyASR…", "Checking TinyASR model…");
             models = await Task.Run(async () =>
             {
-                if (!Directory.Exists(target)) throw new DirectoryNotFoundException("Папка хранилища недоступна.");
+                if (!Directory.Exists(target)) throw new DirectoryNotFoundException(Ui.Pick("Папка хранилища недоступна.", "Vault folder unavailable."));
                 using var limit = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
                 limit.CancelAfter(TimeSpan.FromMinutes(8));
                 return await TinyAsr.Prepare(limit.Token);
@@ -83,13 +83,13 @@ public partial class VoiceNote : UserControl, IDisposable
             mic = recording;
             time.Restart();
             clock.Start();
-            Record.Content = "Остановить и создать";
+            Record.Content = Ui.Pick("Остановить и создать", "Stop and save");
             Record.IsEnabled = true;
-            Status.Text = "Идёт запись · 00:00";
+            Status.Text = Ui.Pick("Идёт запись · 00:00", "Recording · 00:00");
             _ = Observe(recording);
         }
         catch (OperationCanceledException) when (closed) { }
-        catch (Exception ex) { Status.Text = "Не удалось начать запись. " + ex.Message; Busy(false); }
+        catch (Exception ex) { Status.Text = Ui.Pick("Не удалось начать запись. ", "Could not start recording. ") + ex.Message; Busy(false); }
     }
 
     async Task Observe(Microphone recording)
@@ -100,9 +100,9 @@ public partial class VoiceNote : UserControl, IDisposable
             if (mic != recording) return;
             mic = null;
             clock.Stop();
-            Record.Content = "Начать запись";
+            Record.Content = Ui.Pick("Начать запись", "Record");
             Busy(false);
-            Status.Text = "Запись прервалась. " + ex.Message;
+            Status.Text = Ui.Pick("Запись прервалась. ", "Recording interrupted. ") + ex.Message;
             await Task.Run(recording.Dispose);
             return;
         }
@@ -115,10 +115,10 @@ public partial class VoiceNote : UserControl, IDisposable
         mic = null;
         clock.Stop();
         Busy(true);
-        Record.Content = "Начать запись";
+        Record.Content = Ui.Pick("Начать запись", "Record");
         try
         {
-            Status.Text = "TinyASR распознаёт запись…";
+            Status.Text = Ui.Pick("TinyASR распознаёт запись…", "Transcribing with TinyASR…");
             var text = await Task.Run(async () =>
             {
                 byte[] audio;
@@ -130,11 +130,11 @@ public partial class VoiceNote : UserControl, IDisposable
             });
             if (closed) return;
             Result.Text = text;
-            if (text.Length == 0) { Status.Text = "Речь не распознана."; return; }
+            if (text.Length == 0) { Status.Text = Ui.Pick("Речь не распознана.", "No speech detected."); return; }
             await Save();
         }
         catch (OperationCanceledException) when (closed) { }
-        catch (Exception ex) { Status.Text = "Не удалось распознать запись. " + ex.Message; }
+        catch (Exception ex) { Status.Text = Ui.Pick("Не удалось распознать запись. ", "Transcription failed. ") + ex.Message; }
         finally { if (!closed) Busy(false); }
     }
 
@@ -144,12 +144,12 @@ public partial class VoiceNote : UserControl, IDisposable
         try
         {
             var path = await Task.Run(() => ObsidianNotes.Save(target, text));
-            Status.Text = "Сохранено в Obsidian. " + Path.GetFileName(path);
+            Status.Text = Ui.Pick("Сохранено в Obsidian. ", "Saved to Obsidian. ") + Path.GetFileName(path);
             Retry.Visibility = Visibility.Collapsed;
         }
         catch (Exception ex)
         {
-            Status.Text = "Расшифровка готова. Не удалось сохранить заметку. " + ex.Message;
+            Status.Text = Ui.Pick("Расшифровка готова. Не удалось сохранить заметку. ", "Transcribed, but could not save the note. ") + ex.Message;
             Retry.Visibility = Visibility.Visible;
         }
     }

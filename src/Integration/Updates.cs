@@ -49,13 +49,13 @@ internal sealed class Updates
             var update = await Task.Run(FindLatest);
             if (update == null || update <= Current)
             {
-                if (manual) Show($"Установлена актуальная версия WinNotch {Current.ToString(3)}.");
+                if (manual) Show(Ui.Pick($"Установлена актуальная версия WinNotch {Current.ToString(3)}.", $"WinNotch {Current.ToString(3)} is up to date."));
                 return;
             }
 
             if (!manual && update == offered) return;
-            if (MessageBox.Show($"Доступна версия {update.ToString(3)}. Скачать и установить её? WinNotch перезапустится после загрузки.",
-                "Обновление WinNotch", MessageBoxButton.YesNo, MessageBoxImage.Information) != MessageBoxResult.Yes)
+            if (MessageBox.Show(Ui.Pick($"Доступна версия {update.ToString(3)}. Скачать и установить её? WinNotch перезапустится после загрузки.", $"Download and install version {update.ToString(3)}? WinNotch will restart after the download."),
+                Ui.Pick("Обновление WinNotch", "WinNotch update"), MessageBoxButton.YesNo, MessageBoxImage.Information) != MessageBoxResult.Yes)
             {
                 offered = update;
                 return;
@@ -70,7 +70,7 @@ internal sealed class Updates
                 {
                     UseShellExecute = false,
                     ArgumentList = { "--apply-update", Environment.ProcessId.ToString(), target, update.ToString(3) }
-                }) ?? throw new IOException("Не удалось запустить обновление.");
+                }) ?? throw new IOException(Ui.Pick("Не удалось запустить обновление.", "Could not start the update."));
             }
             catch
             {
@@ -83,7 +83,7 @@ internal sealed class Updates
         {
             Trace.TraceWarning(ex.ToString());
             if (manual || installing)
-                Show("Не удалось обновить WinNotch. Проверьте подключение и повторите попытку через меню в трее.");
+                Show(Ui.Pick("Не удалось обновить WinNotch. Проверьте подключение и повторите попытку через меню в трее.", "Could not update WinNotch. Check your connection and try again from the tray menu."));
         }
         finally { busy = false; }
     }
@@ -129,7 +129,7 @@ internal sealed class Updates
             await Fetch(baseUrl + name, payload, MaxPayload, timeout.Token);
             using (var file = File.OpenRead(payload))
                 if (!SHA256.HashData(file).AsSpan().SequenceEqual(expected))
-                    throw new InvalidDataException("Контрольная сумма пакета не совпадает.");
+                    throw new InvalidDataException(Ui.Pick("Контрольная сумма пакета не совпадает.", "Package checksum mismatch."));
             File.Copy(target, Path.Combine(staging, Worker));
             return staging;
         }
@@ -143,21 +143,21 @@ internal sealed class Updates
     internal static byte[] ReadHash(string[] lines, string name)
     {
         var line = Array.Find(lines, s => s.Length == 66 + name.Length && s.EndsWith("  " + name, StringComparison.Ordinal));
-        return line == null ? throw new InvalidDataException("Контрольная сумма отсутствует.") : Convert.FromHexString(line[..64]);
+        return line == null ? throw new InvalidDataException(Ui.Pick("Контрольная сумма отсутствует.", "Missing checksum.")) : Convert.FromHexString(line[..64]);
     }
 
     static async Task Fetch(string url, string path, long limit, CancellationToken token)
     {
         using var response = await Client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, token);
         response.EnsureSuccessStatusCode();
-        if (response.Content.Headers.ContentLength > limit) throw new InvalidDataException("Пакет слишком большой.");
+        if (response.Content.Headers.ContentLength > limit) throw new InvalidDataException(Ui.Pick("Пакет слишком большой.", "The package is too large."));
         await using var input = await response.Content.ReadAsStreamAsync(token);
         await using var output = File.Create(path);
         var buffer = new byte[64 * 1024];
         int read;
         while ((read = await input.ReadAsync(buffer, token)) > 0)
         {
-            if (output.Length + read > limit) throw new InvalidDataException("Пакет слишком большой.");
+            if (output.Length + read > limit) throw new InvalidDataException(Ui.Pick("Пакет слишком большой.", "The package is too large."));
             await output.WriteAsync(buffer.AsMemory(0, read), token);
         }
     }
@@ -180,14 +180,14 @@ internal sealed class Updates
             try
             {
                 using var parent = Process.GetProcessById(parentId);
-                if (!parent.WaitForExit(60_000)) throw new IOException("WinNotch не завершился.");
+                if (!parent.WaitForExit(60_000)) throw new IOException(Ui.Pick("WinNotch не завершился.", "WinNotch did not exit."));
             }
             catch (ArgumentException) { } // The parent already exited.
 
             using var mutex = new Mutex(false, Program.InstanceName);
             try
             {
-                if (!mutex.WaitOne(TimeSpan.FromSeconds(15))) throw new IOException("WinNotch уже запущен.");
+                if (!mutex.WaitOne(TimeSpan.FromSeconds(15))) throw new IOException(Ui.Pick("WinNotch уже запущен.", "WinNotch is already running."));
             }
             catch (AbandonedMutexException) { }
 
@@ -200,7 +200,7 @@ internal sealed class Updates
                 var hash = ReadHash(File.ReadAllLines(Path.Combine(staging, "SHA256SUMS.txt")), name);
                 using (var file = File.OpenRead(payload))
                     if (!SHA256.HashData(file).AsSpan().SequenceEqual(hash))
-                        throw new InvalidDataException("Контрольная сумма пакета не совпадает.");
+                        throw new InvalidDataException(Ui.Pick("Контрольная сумма пакета не совпадает.", "Package checksum mismatch."));
 
                 if (installed)
                 {
@@ -211,14 +211,14 @@ internal sealed class Updates
                     {
                         UseShellExecute = false,
                         ArgumentList = { "/i", physicalPayload, "/qn", "/norestart", "/L*v", log }
-                    }) ?? throw new IOException("Установщик недоступен.");
+                    }) ?? throw new IOException(Ui.Pick("Установщик недоступен.", "Installer unavailable."));
                     msi.WaitForExit();
                     if (msi.ExitCode != 0 && msi.ExitCode != 3010)
-                        throw new IOException($"Windows Installer завершился с кодом {msi.ExitCode}. Журнал: {log}");
+                        throw new IOException(Ui.Pick($"Windows Installer завершился с кодом {msi.ExitCode}. Журнал: {log}", $"Windows Installer exited with code {msi.ExitCode}. Log: {log}"));
                     if (msi.ExitCode == 3010)
                     {
                         canRestart = false;
-                        Show("Чтобы завершить обновление WinNotch, перезагрузите Windows.");
+                        Show(Ui.Pick("Чтобы завершить обновление WinNotch, перезагрузите Windows.", "Restart Windows to finish updating WinNotch."));
                         return 0;
                     }
                     VerifyVersion(target, expected);
@@ -235,7 +235,7 @@ internal sealed class Updates
             try { File.AppendAllText(Path.Combine(Staging, "errors.log"), $"{DateTimeOffset.Now:O} {ex}{Environment.NewLine}"); }
             catch (IOException) { }
             catch (UnauthorizedAccessException) { }
-            Show($"Не удалось установить обновление. {ex.Message}");
+            Show(Ui.Pick($"Не удалось установить обновление. {ex.Message}", $"Update failed. {ex.Message}"));
             return 1;
         }
         finally
@@ -243,7 +243,7 @@ internal sealed class Updates
             if (canRestart && File.Exists(target))
             {
                 try { Process.Start(new ProcessStartInfo(target) { WorkingDirectory = Path.GetDirectoryName(target)! }); }
-                catch (Exception ex) { Show($"Запустите WinNotch вручную. {ex.Message}"); }
+                catch (Exception ex) { Show(Ui.Pick($"Запустите WinNotch вручную. {ex.Message}", $"Start WinNotch manually. {ex.Message}")); }
             }
         }
         return 0;
@@ -255,7 +255,7 @@ internal sealed class Updates
         var buffer = new StringBuilder(32768);
         uint length = GetFinalPathNameByHandleW(file.SafeFileHandle, buffer, (uint)buffer.Capacity, 0);
         if (length == 0 || length >= buffer.Capacity)
-            throw new IOException("Не удалось определить фактический путь к пакету MSI.");
+            throw new IOException(Ui.Pick("Не удалось определить фактический путь к пакету MSI.", "Could not resolve the MSI package path."));
         string physical = buffer.ToString();
         return physical.StartsWith(@"\\?\UNC\", StringComparison.OrdinalIgnoreCase) ? @"\\" + physical[8..]
             : physical.StartsWith(@"\\?\", StringComparison.Ordinal) ? physical[4..] : physical;
@@ -272,8 +272,8 @@ internal sealed class Updates
         try
         {
             using var archive = ZipFile.OpenRead(archivePath);
-            var exe = archive.GetEntry("WinNotch.exe") ?? throw new InvalidDataException("В архиве отсутствует WinNotch.exe.");
-            if (exe.Length is <= 0 or > MaxPayload) throw new InvalidDataException("Недопустимый размер файла обновления.");
+            var exe = archive.GetEntry("WinNotch.exe") ?? throw new InvalidDataException(Ui.Pick("В архиве отсутствует WinNotch.exe.", "WinNotch.exe is missing from the archive."));
+            if (exe.Length is <= 0 or > MaxPayload) throw new InvalidDataException(Ui.Pick("Недопустимый размер файла обновления.", "Invalid update file size."));
             exe.ExtractToFile(replacement);
             VerifyVersion(replacement, expected);
             File.Replace(replacement, target, null);
@@ -285,7 +285,7 @@ internal sealed class Updates
     {
         var info = FileVersionInfo.GetVersionInfo(path);
         if (new Version(info.FileMajorPart, info.FileMinorPart, info.FileBuildPart, info.FilePrivatePart) != expected)
-            throw new InvalidDataException($"Ожидалась версия {expected.ToString(3)}, на диске осталась {info.FileVersion}.");
+            throw new InvalidDataException(Ui.Pick($"Ожидалась версия {expected.ToString(3)}, на диске осталась {info.FileVersion}.", $"Expected version {expected.ToString(3)}, found {info.FileVersion}."));
     }
 
     static void CleanUp()

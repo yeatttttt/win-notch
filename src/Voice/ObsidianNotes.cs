@@ -14,7 +14,7 @@ internal static class ObsidianNotes
 
     internal static void SetVault(string folder)
     {
-        if (!Directory.Exists(folder)) throw new DirectoryNotFoundException("Папка хранилища недоступна.");
+        if (!Directory.Exists(folder)) throw new DirectoryNotFoundException(Ui.Pick("Папка хранилища недоступна.", "Vault folder unavailable."));
         Directory.CreateDirectory(DataFolder);
         File.WriteAllText(VaultSetting + ".tmp", Path.GetFullPath(folder));
         File.Move(VaultSetting + ".tmp", VaultSetting, true);
@@ -22,9 +22,9 @@ internal static class ObsidianNotes
 
     internal static string Save(string vault, string text)
     {
-        if (!Directory.Exists(vault)) throw new DirectoryNotFoundException("Папка хранилища недоступна.");
-        if (string.IsNullOrWhiteSpace(text)) throw new ArgumentException("Заметка пуста.", nameof(text));
-        var title = "Голосовая заметка " + DateTime.Now.ToString("yyyy-MM-dd HH-mm-ss", CultureInfo.InvariantCulture);
+        if (!Directory.Exists(vault)) throw new DirectoryNotFoundException(Ui.Pick("Папка хранилища недоступна.", "Vault folder unavailable."));
+        if (string.IsNullOrWhiteSpace(text)) throw new ArgumentException(Ui.Pick("Заметка пуста.", "The note is empty."), nameof(text));
+        var title = Ui.Pick("Голосовая заметка ", "Voice note ") + DateTime.Now.ToString("yyyy-MM-dd HH-mm-ss", CultureInfo.InvariantCulture);
         var id = Guid.NewGuid().ToString("N");
         var target = Path.Combine(vault, title + " " + id[..8] + ".md");
         var temporary = Path.Combine(vault, "." + id + ".tmp");
