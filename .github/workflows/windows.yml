@@ -88,6 +88,14 @@ jobs:
           **Windows 11 x64** · Отдельная установка .NET больше не нужна. В оба пакета встроены .NET 10 и WPF.
 
           EOF
+          if [ "$GITHUB_REF_NAME" = v0.1.7 ]; then
+            cat >> notes.md <<EOF
+          ### Новое в 0.1.7
+
+          * При обновлении WinNotch передаёт Windows Installer фактический путь к MSI с учётом перенаправления каталогов Windows.
+
+          EOF
+          fi
           if [ "$GITHUB_REF_NAME" = v0.1.6 ]; then
             cat >> notes.md <<EOF
           ### Новое в 0.1.6

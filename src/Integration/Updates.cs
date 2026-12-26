@@ -4,7 +4,9 @@ using System.IO.Compression;
 using System.Net.Http;
 using System.Net.Http.Json;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Threading;
 
@@ -202,14 +204,17 @@ internal sealed class Updates
 
                 if (installed)
                 {
+                    // Windows Installer runs outside this process's redirected filesystem.
+                    string physicalPayload = PhysicalPath(payload);
+                    string log = Path.Combine(Path.GetDirectoryName(physicalPayload)!, "install.log");
                     using var msi = Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "msiexec.exe"))
                     {
                         UseShellExecute = false,
-                        ArgumentList = { "/i", payload, "/passive", "/norestart", "/L*v", Path.Combine(Staging, "install.log") }
+                        ArgumentList = { "/i", physicalPayload, "/qn", "/norestart", "/L*v", log }
                     }) ?? throw new IOException("Установщик недоступен.");
                     msi.WaitForExit();
                     if (msi.ExitCode != 0 && msi.ExitCode != 3010)
-                        throw new IOException($"Windows Installer завершился с кодом {msi.ExitCode}.");
+                        throw new IOException($"Windows Installer завершился с кодом {msi.ExitCode}. Журнал: {log}");
                     if (msi.ExitCode == 3010)
                     {
                         canRestart = false;
@@ -243,6 +248,22 @@ internal sealed class Updates
         }
         return 0;
     }
+
+    static string PhysicalPath(string path)
+    {
+        using var file = File.OpenRead(path);
+        var buffer = new StringBuilder(32768);
+        uint length = GetFinalPathNameByHandleW(file.SafeFileHandle, buffer, (uint)buffer.Capacity, 0);
+        if (length == 0 || length >= buffer.Capacity)
+            throw new IOException("Не удалось определить фактический путь к пакету MSI.");
+        string physical = buffer.ToString();
+        return physical.StartsWith(@"\\?\UNC\", StringComparison.OrdinalIgnoreCase) ? @"\\" + physical[8..]
+            : physical.StartsWith(@"\\?\", StringComparison.Ordinal) ? physical[4..] : physical;
+    }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    static extern uint GetFinalPathNameByHandleW(Microsoft.Win32.SafeHandles.SafeFileHandle file,
+        StringBuilder path, uint capacity, uint flags);
 
     internal static void ReplacePortable(string archivePath, string target, Version expected)
     {
