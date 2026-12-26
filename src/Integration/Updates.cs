@@ -30,7 +30,7 @@ internal sealed class Updates
     {
         timer.Tick += async (_, _) =>
         {
-            timer.Interval = TimeSpan.FromHours(6);
+            timer.Interval = TimeSpan.FromMinutes(15);
             await Check(false);
         };
         timer.Start();
@@ -52,10 +52,12 @@ internal sealed class Updates
             }
 
             if (!manual && update == offered) return;
-            offered = update;
             if (MessageBox.Show($"Доступна версия {update.ToString(3)}. Скачать и установить её? WinNotch перезапустится после загрузки.",
                 "Обновление WinNotch", MessageBoxButton.YesNo, MessageBoxImage.Information) != MessageBoxResult.Yes)
+            {
+                offered = update;
                 return;
+            }
 
             installing = true;
             var target = Environment.ProcessPath!;
@@ -203,12 +205,18 @@ internal sealed class Updates
                     using var msi = Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "msiexec.exe"))
                     {
                         UseShellExecute = false,
-                        ArgumentList = { "/i", payload, "/passive", "/norestart" }
+                        ArgumentList = { "/i", payload, "/passive", "/norestart", "/L*v", Path.Combine(Staging, "install.log") }
                     }) ?? throw new IOException("Установщик недоступен.");
                     msi.WaitForExit();
                     if (msi.ExitCode != 0 && msi.ExitCode != 3010)
                         throw new IOException($"Windows Installer завершился с кодом {msi.ExitCode}.");
-                    if (msi.ExitCode == 3010) Show("Чтобы завершить обновление, перезагрузите Windows.");
+                    if (msi.ExitCode == 3010)
+                    {
+                        canRestart = false;
+                        Show("Чтобы завершить обновление WinNotch, перезагрузите Windows.");
+                        return 0;
+                    }
+                    VerifyVersion(target, expected);
                 }
                 else
                 {
@@ -219,6 +227,9 @@ internal sealed class Updates
         }
         catch (Exception ex)
         {
+            try { File.AppendAllText(Path.Combine(Staging, "errors.log"), $"{DateTimeOffset.Now:O} {ex}{Environment.NewLine}"); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
             Show($"Не удалось установить обновление. {ex.Message}");
             return 1;
         }
@@ -243,12 +254,17 @@ internal sealed class Updates
             var exe = archive.GetEntry("WinNotch.exe") ?? throw new InvalidDataException("В архиве отсутствует WinNotch.exe.");
             if (exe.Length is <= 0 or > MaxPayload) throw new InvalidDataException("Недопустимый размер файла обновления.");
             exe.ExtractToFile(replacement);
-            var info = FileVersionInfo.GetVersionInfo(replacement);
-            if (new Version(info.FileMajorPart, info.FileMinorPart, info.FileBuildPart, info.FilePrivatePart) != expected)
-                throw new InvalidDataException("Версия WinNotch.exe не совпадает с версией выпуска.");
+            VerifyVersion(replacement, expected);
             File.Replace(replacement, target, null);
         }
         finally { File.Delete(replacement); }
+    }
+
+    static void VerifyVersion(string path, Version expected)
+    {
+        var info = FileVersionInfo.GetVersionInfo(path);
+        if (new Version(info.FileMajorPart, info.FileMinorPart, info.FileBuildPart, info.FilePrivatePart) != expected)
+            throw new InvalidDataException($"Ожидалась версия {expected.ToString(3)}, на диске осталась {info.FileVersion}.");
     }
 
     static void CleanUp()
