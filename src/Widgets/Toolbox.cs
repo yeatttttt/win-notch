@@ -25,27 +25,19 @@ internal sealed class Toolbox : IDisposable
         var status = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new(0,8,0,0) };
         build(body, status);
         body.Children.Add(status);
-        body.PreviewKeyDown += (_, e) =>
+        body.PreviewKeyDown += async (_, e) =>
         {
             if (e.Key != Key.V || Keyboard.Modifiers != ModifierKeys.Control) return;
-            if (Clipboard.ContainsImage())
+            if (body.Tag is not Func<BitmapSource, Task> paste) return;
+            try
             {
-                if (title == "QR-код") { e.Handled = true; _ = DecodePaste(); }
-                else if (title == "Текст с изображения") { e.Handled = true; _ = OcrPaste(); }
+                if (!Clipboard.ContainsImage()) return;
+                e.Handled = true;
+                await paste(ReadImage());
             }
+            catch (Exception ex) { status.Text = ex.Message; }
         };
         Opened?.Invoke(title, body);
-
-        async Task DecodePaste()
-        {
-            try { if (body.Tag is Func<BitmapSource, Task> paste) await paste(ReadImage()); }
-            catch (Exception ex) { status.Text = ex.Message; }
-        }
-        async Task OcrPaste()
-        {
-            try { if (body.Tag is Func<BitmapSource, Task> paste) await paste(ReadImage()); }
-            catch (Exception ex) { status.Text = ex.Message; }
-        }
     }
 
     static void Button(Panel parent, string label, Action click, TextBlock status)
@@ -53,7 +45,7 @@ internal sealed class Toolbox : IDisposable
 
     static void AsyncButton(Panel parent, string label, Func<Task> click, TextBlock status)
     {
-        var button = new Button { Content = label, Margin = new(0,5,0,0), Padding = new(10,4,10,4) };
+        var button = new Button { Content = label, Margin = new(0,7,0,0), Padding = new(10,8,10,8) };
         button.Click += async (_, _) =>
         {
             button.IsEnabled = false;
@@ -74,7 +66,7 @@ internal sealed class Toolbox : IDisposable
 
     internal void ShowNotes() => Open("Заметка", (body, status) =>
     {
-        var editor = Editor(body, 200);
+        var editor = Editor(body, 176);
         editor.IsEnabled = false;
         editor.Loaded += async (_, _) =>
         {
@@ -82,6 +74,7 @@ internal sealed class Toolbox : IDisposable
             {
                 editor.Text = await Task.Run(() => File.Exists(Note) ? File.ReadAllText(Note) : "");
                 editor.IsEnabled = true;
+                if (editor.IsVisible && Window.GetWindow(editor)?.IsActive == true) editor.Focus();
             }
             catch (Exception ex) { status.Text = ex.Message; }
         };
@@ -103,7 +96,7 @@ internal sealed class Toolbox : IDisposable
     {
         body.Children.Add(new TextBlock { Text = "Перетащите файлы сюда и заберите их перетаскиванием обратно." ,
             TextWrapping = TextWrapping.Wrap, Margin = new(0,0,0,8) });
-        var list = new ListBox { Height = 195, AllowDrop = true, SelectionMode = SelectionMode.Extended };
+        var list = new ListBox { Height = 145, AllowDrop = true, SelectionMode = SelectionMode.Extended };
         body.Children.Add(list);
         void Refresh() => list.ItemsSource = files.ToArray();
         Refresh();
@@ -215,7 +208,7 @@ internal sealed class Toolbox : IDisposable
 
     internal void ShowQr() => Open("QR-код", (body, status) =>
     {
-        var editor = Editor(body, 80);
+        var editor = Editor(body, 54);
         body.Tag = (Func<BitmapSource, Task>)(async image =>
         {
             var decoded = await Task.Run(() => DecodeQr(image));
@@ -223,8 +216,9 @@ internal sealed class Toolbox : IDisposable
             editor.Text = decoded;
             status.Text = "QR-код прочитан";
         });
-        var preview = new Image { Width = 220, Height = 220, Visibility = Visibility.Collapsed, Margin = new(0,10,0,0) };
+        var preview = new Image { Width = 134, Height = 134, Visibility = Visibility.Collapsed, Margin = new(0,10,0,0) };
         body.Children.Add(preview);
+        editor.TextChanged += (_,_) => { preview.Source = null; preview.Visibility = Visibility.Collapsed; };
         Button(body, "Создать QR-код", () =>
         {
             preview.Source = EncodeQr(editor.Text);

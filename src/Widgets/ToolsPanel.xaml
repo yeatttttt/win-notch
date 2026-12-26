@@ -13,10 +13,14 @@
    <Setter Property="Template">
     <Setter.Value>
      <ControlTemplate TargetType="Button">
-      <Border Background="{TemplateBinding Background}" CornerRadius="9" Padding="{TemplateBinding Padding}">
-       <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+      <Border Background="{TemplateBinding Background}" CornerRadius="13" Padding="{TemplateBinding Padding}">
+       <StackPanel VerticalAlignment="Center">
+        <TextBlock Text="{TemplateBinding Tag}" FontFamily="Segoe Fluent Icons" FontSize="17" HorizontalAlignment="Center" Foreground="#BAA7FF" Margin="0,0,0,3" x:Name="Glyph"/>
+        <ContentPresenter HorizontalAlignment="Center"/>
+       </StackPanel>
       </Border>
       <ControlTemplate.Triggers>
+       <Trigger Property="Tag" Value="{x:Null}"><Setter TargetName="Glyph" Property="Visibility" Value="Collapsed"/></Trigger>
        <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="#343946"/></Trigger>
        <Trigger Property="IsPressed" Value="True"><Setter Property="Opacity" Value=".72"/></Trigger>
       </ControlTemplate.Triggers>
@@ -26,36 +30,40 @@
   </Style>
  </UserControl.Resources>
  <StackPanel Margin="16,12">
-  <DockPanel Margin="3,0,3,8">
+  <DockPanel Margin="3,0,3,4">
+   <Button DockPanel.Dock="Right" FontFamily="Segoe Fluent Icons" Content="&#xE713;" ToolTip="Настройки" Click="SettingsClick"/>
    <Button DockPanel.Dock="Right" Content="Плеер" Click="MediaClick"/>
    <TextBlock Text="Инструменты" FontWeight="SemiBold" FontSize="18" VerticalAlignment="Center"/>
   </DockPanel>
   <Border Background="#14161A" CornerRadius="13" Margin="3,0,3,7" Padding="9,5">
    <DockPanel>
-    <Button DockPanel.Dock="Right" Content="Сброс" Click="ResetClick"/>
+    <Button DockPanel.Dock="Right" x:Name="ResetButton" Content="Сброс" Click="ResetClick"/>
     <Button DockPanel.Dock="Right" x:Name="TimerButton" Content="Старт" Click="TimerClick"/>
-    <Button DockPanel.Dock="Right" Content="+" Click="MoreClick" ToolTip="Добавить минуту"/>
-    <Button DockPanel.Dock="Right" Content="−" Click="LessClick" ToolTip="Убавить минуту"/>
+    <Button DockPanel.Dock="Right" x:Name="More" Content="+" Click="MoreClick" ToolTip="Добавить минуту"/>
+    <Button DockPanel.Dock="Right" x:Name="Less" Content="−" Click="LessClick" ToolTip="Убавить минуту"/>
     <StackPanel VerticalAlignment="Center" Margin="4,0,0,0">
-     <TextBlock Text="Таймер" Foreground="#B1B6C2" FontSize="11"/>
-     <TextBlock x:Name="TimeLabel" Text="25:00" FontSize="19" Typography.NumeralAlignment="Tabular"/>
+     <TextBlock x:Name="TimerTitle" Text="Таймер" Foreground="#B1B6C2" FontSize="11"/>
+     <TextBlock x:Name="TimeLabel" Foreground="#FFAE42" Text="25:00" FontSize="19" Typography.NumeralAlignment="Tabular"/>
     </StackPanel>
    </DockPanel>
   </Border>
-  <UniformGrid Columns="3" Height="158">
-   <Button Content="Заметка" Click="NotesClick"/>
-   <Button Content="Полка файлов" Click="ShelfClick"/>
-   <Button Content="Ножницы" Click="SnipClick"/>
-   <Button Content="Текст с фото" Click="OcrClick"/>
-   <Button Content="Пипетка" Click="ColorClick"/>
-   <Button Content="QR-код" Click="QrClick"/>
-   <Button Content="Чистая ссылка" Click="LinkClick"/>
-   <Button Content="Диктовка" Click="VoiceClick" ToolTip="Записать голосовую заметку в Obsidian"/>
+  <UniformGrid Columns="3" Height="162">
+   <Button Tag="&#xE70F;" Content="Заметка" Click="NotesClick"/>
+   <Button Tag="&#xE8B7;" Content="Полка файлов" Click="ShelfClick"/>
+   <Button Tag="&#xE8C6;" Content="Ножницы" Click="SnipClick"/>
+   <Button Tag="&#xE8A5;" Content="Текст с фото" Click="OcrClick"/>
+   <Button Tag="&#xEF3C;" Content="Пипетка" Click="ColorClick"/>
+   <Button Tag="&#xED14;" Content="QR-код" Click="QrClick"/>
+   <Button Tag="&#xE71B;" Content="Чистая ссылка" Click="LinkClick"/>
+   <Button Tag="&#xE720;" Content="Диктовка" Click="VoiceClick" ToolTip="Записать голосовую заметку в Obsidian"/>
+   <Button Tag="&#xE83F;" Content="Заряд" Click="BatteryClick"/>
   </UniformGrid>
-  <DockPanel Margin="0,6,0,0">
-   <Button DockPanel.Dock="Right" Content="Настройки" Click="SettingsClick"/>
-   <TextBlock x:Name="Status" VerticalAlignment="Center" HorizontalAlignment="Center"
-              Foreground="#C3C9D8" TextTrimming="CharacterEllipsis" FontSize="11"/>
+  <DockPanel Margin="0,3,0,0">
+   <Button DockPanel.Dock="Left" Content="5 мин" Click="Preset"/>
+   <Button DockPanel.Dock="Left" Content="15 мин" Click="Preset"/>
+   <Button DockPanel.Dock="Left" Content="25 мин" Click="Preset"/>
+   <Button x:Name="SwitchMode" DockPanel.Dock="Right" Content="Секундомер" Click="SwitchClock"/>
+   <TextBlock x:Name="Status" TextTrimming="CharacterEllipsis"  VerticalAlignment="Center" HorizontalAlignment="Center" Foreground="#FFAE42"/>
   </DockPanel>
  </StackPanel>
 </UserControl>

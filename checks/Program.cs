@@ -69,6 +69,7 @@ class Checks
     [STAThread] static int Main(string[] args)
     {
         System.IO.Directory.CreateDirectory("artifacts");
+        if (args.Contains("--idle")) return Profile(new System.Windows.Application(), args);
         var s = new Spring(0) { Target = 1 };
         for (int i=0; i<10; i++) s.Advance(1.0/120);
         var at = s.Value;
@@ -130,6 +131,36 @@ class Checks
                 await Task.Delay(750);
                 Check(w.ShowingTools && Hit(0,291), "tools panel");
                 if (args.Contains("--view")) Snapshot(w,"artifacts/tools.png");
+                var tools = w.Panel.Children.OfType<WinNotch.Widgets.ToolsPanel>().Single();
+                void Click(System.Windows.Controls.Button b) => b.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                Click(tools.TimerButton);
+                w.Toggle();
+                await Task.Delay(1300);
+                Check(w.Live.IsVisible && w.LiveTime.Text == "24:59", "compact countdown");
+                if (args.Contains("--view")) Snapshot(w,"artifacts/countdown.png");
+                w.Toggle();
+                await Task.Delay(650);
+                Click(tools.TimerButton);
+                var paused = w.LiveTime.Text;
+                await Task.Delay(1100);
+                Check(!tools.Running && tools.Active && paused == w.LiveTime.Text, "pause retains remaining time");
+                Click(tools.TimerButton);
+                Check(tools.Running, "resume");
+                Click(tools.ResetButton);
+                Check(!tools.Active && !w.Live.IsVisible, "reset removes live activity");
+                Click(tools.SwitchMode);
+                Click(tools.TimerButton);
+                await Task.Delay(1300);
+                Check(tools.Running && w.LiveTime.Text == "00:01", "stopwatch");
+                Click(tools.ResetButton);
+                Click(tools.SwitchMode);
+                var battery = new WinNotch.Widgets.Batteries();
+                w.OpenPage("Заряд устройств", battery);
+                await Task.Delay(1200);
+                for (int attempt=0; attempt<40 && !battery.Ready; attempt++) await Task.Delay(250);
+                Check(w.PageOpen && battery.Ready, $"battery page, levels reported: {battery.Reported}");
+
+                w.ClosePage();
                 w.SelectTools(false);
                 await Task.Delay(750);
                 Check(!w.ShowingTools && !Hit(0,291), "return from tools");

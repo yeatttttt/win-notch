@@ -4,6 +4,22 @@
  Title="WinNotch" Width="422" Height="366" WindowStyle="None" ResizeMode="NoResize"
  ShowActivated="False" ShowInTaskbar="False" Topmost="True" AllowsTransparency="True" Background="Transparent"
  FontFamily="Segoe UI Variable Text, Segoe UI" Foreground="White">
+ <Window.Resources>
+  <Style TargetType="Button" x:Key="Action">
+   <Setter Property="Background" Value="#25262C"/><Setter Property="Foreground" Value="White"/>
+   <Setter Property="Padding" Value="10,7"/><Setter Property="Cursor" Value="Hand"/>
+   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
+    <Border CornerRadius="11" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
+     <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center"/>
+    </Border>
+    <ControlTemplate.Triggers>
+     <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="#454652"/></Trigger>
+     <Trigger Property="IsPressed" Value="True"><Setter Property="Opacity" Value=".65"/></Trigger>
+     <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".48"/></Trigger>
+    </ControlTemplate.Triggers>
+   </ControlTemplate></Setter.Value></Setter>
+  </Style>
+ </Window.Resources>
  <Canvas>
   <Grid x:Name="Body" Width="422" Height="366" Background="Black"
         MouseEnter="Enter" MouseLeave="Leave" MouseLeftButtonDown="Pressed">
@@ -19,17 +35,42 @@
     <TextBlock x:Name="Caption" Margin="38,0,36,0" TextTrimming="CharacterEllipsis" FontWeight="SemiBold" VerticalAlignment="Center" FontSize="13"/>
     <ContentControl x:Name="MiniMeter" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,4,0"/>
    </Grid>
+   <StackPanel x:Name="Live" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Top"
+       Margin="0,14,0,0" Height="30" Visibility="Collapsed" TextElement.Foreground="#FFAE42">
+    <Grid Width="24" Height="24">
+     <Ellipse Stroke="#573619" StrokeThickness="3"/>
+     <Ellipse x:Name="Ring" Stroke="#FFAE42" StrokeThickness="3" RenderTransformOrigin=".5,.5">
+      <Ellipse.RenderTransform><RotateTransform Angle="-90"/></Ellipse.RenderTransform>
+     </Ellipse>
+     <TextBlock x:Name="LiveIcon" FontFamily="Segoe Fluent Icons" FontSize="10" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+    </Grid>
+    <TextBlock x:Name="LiveTime" Margin="9,0,0,0" FontSize="17" VerticalAlignment="Center" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"/>
+   </StackPanel>
    <Grid x:Name="Panel" Opacity="0" IsHitTestVisible="False" VerticalAlignment="Top" Margin="0,8,0,0">
     <Grid.RenderTransform><TranslateTransform/></Grid.RenderTransform>
    </Grid>
    <Grid x:Name="Page" Width="392" Height="334" VerticalAlignment="Top" Margin="0,8,0,0"
-         Background="#14161A" Visibility="Collapsed">
-    <Grid.RowDefinitions><RowDefinition Height="42"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-    <DockPanel Margin="10,4">
-     <Button Content="←" Width="34" Click="PageBack" DockPanel.Dock="Left" Focusable="False"/>
+         Background="Black" Visibility="Collapsed">
+    <Grid.Resources>
+     <Style TargetType="Button" BasedOn="{StaticResource Action}"/>
+     <Style TargetType="TextBox">
+      <Setter Property="Background" Value="#1B1C21"/><Setter Property="Foreground" Value="White"/>
+      <Setter Property="FontSize" Value="14"/><Setter Property="Padding" Value="10,7"/>
+      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="TextBox">
+       <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="12" Padding="{TemplateBinding Padding}">
+        <ScrollViewer x:Name="PART_ContentHost"/>
+       </Border>
+       <ControlTemplate.Triggers><Trigger Property="IsKeyboardFocused" Value="True"><Setter Property="BorderBrush" Value="#9984FA"/></Trigger></ControlTemplate.Triggers>
+      </ControlTemplate></Setter.Value></Setter>
+      <Setter Property="BorderBrush" Value="#32333A"/>
+     </Style>
+    </Grid.Resources>
+    <Grid.RowDefinitions><RowDefinition Height="54"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+    <DockPanel Margin="20,10,20,6">
+     <Button Content="&#xE72B;" FontFamily="Segoe Fluent Icons" ToolTip="Назад" Width="36" Click="PageBack" DockPanel.Dock="Left" Focusable="False"/>
      <TextBlock x:Name="PageTitle" FontSize="17" FontWeight="SemiBold" Margin="10,0" VerticalAlignment="Center"/>
     </DockPanel>
-    <ScrollViewer Grid.Row="1" x:Name="PageScroll" VerticalScrollBarVisibility="Auto" Margin="10,0,10,10"/>
+    <ScrollViewer Grid.Row="1" x:Name="PageScroll" VerticalScrollBarVisibility="Auto" Margin="14,0,14,17"/>
    </Grid>
   </Grid>
  </Canvas>

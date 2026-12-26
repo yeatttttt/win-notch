@@ -1,4 +1,5 @@
 using System.Windows.Input;
+using System.Windows.Media.Animation;
 using System.Windows.Controls.Primitives;
 using WinNotch.Animation;
 using WinNotch.Windowing;
@@ -29,6 +30,7 @@ public partial class Capsule : Window
         }
     }
     Widgets.ToolsPanel? tools;
+    bool LiveVisible => tools?.Active == true && !toast.IsEnabled;
     internal bool PageOpen => Page.Visibility == Visibility.Visible;
     internal bool HoverToOpen { get; set; }
     internal bool ShowingTools { get; private set; }
@@ -54,6 +56,7 @@ public partial class Capsule : Window
         {
             dwell.Stop();
             if (!HoverToOpen || !hovering || Expanded) return;
+            if (LiveVisible) SelectTools(true);
             preview = Expanded = true;
             UpdateShape();
         };
@@ -73,7 +76,7 @@ public partial class Capsule : Window
             if (preview) preview = Expanded = false;
             EndFrames();
         };
-        Closed += (_,_) => { outside.Dispose(); tools?.Dispose(); };
+        Closed += (_,_) => { outside.Dispose(); (PageScroll.Content as IDisposable)?.Dispose(); tools?.Dispose(); };
     }
 
     private void Enter(object sender, MouseEventArgs e)
@@ -97,6 +100,7 @@ public partial class Capsule : Window
         if (PageOpen) return;
         for (var node = e.OriginalSource as DependencyObject; node != null && node != Body; node = VisualTreeHelper.GetParent(node))
             if (node is ButtonBase or RangeBase) return;
+        if (!Expanded && LiveVisible) SelectTools(true);
         if (preview) { preview = false; leave.Stop(); outside.Start(); }
         else Toggle();
     }
@@ -122,15 +126,21 @@ public partial class Capsule : Window
         leave.Stop();
         outside.Start();
         ShowingTools = true;
+#pragma warning disable WPF0001
+        if (ThemeMode != ThemeMode.Dark) ThemeMode = ThemeMode.Dark;
+#pragma warning restore WPF0001
         PageTitle.Text = title;
         PageScroll.Content = content;
+        PageScroll.ScrollToTop();
+        Transition(Page, 28);
         Page.Visibility = Visibility.Visible;
         Panel.Visibility = Visibility.Hidden;
         Host.Input(this, true);
         UpdateShape();
         Dispatcher.BeginInvoke(() =>
         {
-            var editor = FindEditor(content);
+            if (PageScroll.Content != content) return;
+            var editor = content is Options ? null : FindEditor(content);
             if (editor != null) editor.Focus();
             else { content.Focusable = true; content.Focus(); }
         }, DispatcherPriority.Input);
@@ -155,11 +165,41 @@ public partial class Capsule : Window
         Panel.Visibility = Visibility.Visible;
         Host.Input(this, false);
         SelectTools(true);
+        Transition(tools!, -28);
+    }
+
+    static void Transition(FrameworkElement view, double offset)
+    {
+        if (!SystemParameters.ClientAreaAnimation) return;
+        var slide = new TranslateTransform();
+        view.RenderTransform = slide;
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        slide.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(offset, 0, TimeSpan.FromMilliseconds(245))
+            { EasingFunction = ease, FillBehavior = FillBehavior.Stop });
+        view.BeginAnimation(OpacityProperty, new DoubleAnimation(.12, 1, TimeSpan.FromMilliseconds(185))
+            { EasingFunction = ease, FillBehavior = FillBehavior.Stop });
+    }
+
+    void Countdown()
+    {
+        var t = tools!;
+        LiveTime.Text = t.TimeLabel.Text;
+        LiveIcon.Text = t.Running ? "\uE916" : "\uE769";
+        Ring.StrokeDashArray = new DoubleCollection { Math.PI * 7 * t.Fraction, 24 };
+        if (LiveVisible != (Live.Visibility == Visibility.Visible)) UpdateShape();
     }
 
     internal void CloseFromOutside()
     {
-        if (Expanded && !preview) Toggle();
+        if (Expanded && !preview && !HasPopup(Page)) Toggle();
+    }
+
+    static bool HasPopup(DependencyObject root)
+    {
+        if (root is System.Windows.Controls.ComboBox { IsDropDownOpen: true }) return true;
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+            if (HasPopup(VisualTreeHelper.GetChild(root, i))) return true;
+        return false;
     }
 
     internal void SelectTools(bool active)
@@ -168,6 +208,7 @@ public partial class Capsule : Window
         if (active && tools == null)
         {
             tools = new();
+            tools.CountdownChanged += Countdown;
             tools.Media += () => SelectTools(false);
             tools.Settings += () => SettingsRequested?.Invoke();
             tools.Snipping += Toggle;
@@ -176,6 +217,7 @@ public partial class Capsule : Window
             tools.Finished += () => Notify("Таймер завершён", "\uE823");
             Panel.Children.Add(tools);
         }
+        if (Expanded && ShowingTools != active) Transition(active ? tools! : Player, active ? 28 : -28);
         ShowingTools = active;
         if (tools != null) tools.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
         Player.Visibility = active ? Visibility.Collapsed : Visibility.Visible;
@@ -196,9 +238,16 @@ public partial class Capsule : Window
     internal void UpdateShape()
     {
         bool details = Playing || toast.IsEnabled;
+        bool live = LiveVisible;
+        Live.Visibility = live ? Visibility.Visible : Visibility.Collapsed;
+        Live.Margin = new(live && details ? 222 : 0, style == CapsuleStyle.Notch ? 6 : 14, 0, 0);
+        Mini.Margin = new(0, style == CapsuleStyle.Notch ? 6 : 14, live ? 114 : 0, 0);
+        Mini.Width = live ? 200 : 228;
         var extra = hovering && !Expanded;
-        width.Target = Expanded ? 392 : (toast.IsEnabled ? 268 : details ? 246 : style == CapsuleStyle.Notch ? 190 : 104) + (extra ? 12 : 0);
-        height.Target = Expanded ? (ShowingTools ? 334 : 218) : (toast.IsEnabled ? 48 : details ? 42 : 30) + (extra ? 4 : 0);
+        width.Target = Expanded ? 392 : (toast.IsEnabled ? 268 : live ? (details ? 352 : 144) : details ? 246 : style == CapsuleStyle.Notch ? 190 : 104) + (extra ? 12 : 0);
+        height.Target = Expanded ? (ShowingTools ? 334 : 218) : (toast.IsEnabled ? 48 : live || details ? 42 : 30) + (extra ? 4 : 0);
+        if (style == CapsuleStyle.Notch && Expanded) height.Target += 8;
+        Live.Opacity = Math.Max(0, 1 - reveal.Value * 3);
         if (details) Mini.Visibility = Visibility.Visible;
         radius.Target = style == CapsuleStyle.Notch ? 18 : Expanded ? 32 : height.Target / 2;
         reveal.Target = Expanded ? 1 : 0;
@@ -221,6 +270,7 @@ public partial class Capsule : Window
         DrawMask();
         ((TranslateTransform)Mini.RenderTransform).Y = (Math.Min(height.Value, 52) - 42) / 2;
         var phase = reveal.Value;
+        Live.Opacity = Math.Max(0, 1 - phase * 3);
         Mini.Opacity = Math.Clamp((compact.Value - .5) * 2, 0, 1) * Math.Max(0, 1 - phase * 3);
         Panel.Opacity = Math.Clamp((phase - .45) / .55, 0, 1);
         Panel.IsHitTestVisible = Expanded && phase > .72;
