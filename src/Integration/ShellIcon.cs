@@ -10,13 +10,15 @@ internal sealed class Tray : IDisposable
     readonly uint recreated = RegisterWindowMessageW("TaskbarCreated");
     readonly HwndSource source;
     readonly Action settings, apply;
+    readonly Func<Task>? checkUpdates;
     IconData data;
     internal bool Hidden { get; private set; }
 
-    internal Tray(Action settings, Action apply)
+    internal Tray(Action settings, Action apply, Func<Task>? checkUpdates)
     {
         this.settings = settings;
         this.apply = apply;
+        this.checkUpdates = checkUpdates;
         source = new HwndSource(new HwndSourceParameters("WinNotch.Tray")
         {
             Width = 0, Height = 0, WindowStyle = unchecked((int)0x80000000), ExtendedWindowStyle = 0x80
@@ -61,6 +63,7 @@ internal sealed class Tray : IDisposable
         {
             AppendMenuW(menu,0,1,Hidden ? "Показать капсулу" : "Скрыть капсулу");
             AppendMenuW(menu,0,2,"Настройки…");
+            if (checkUpdates != null) AppendMenuW(menu,0,4,"Проверить обновления…");
             AppendMenuW(menu,0x800,0,null);
             AppendMenuW(menu,0,3,"Выход");
             GetCursorPos(out var p);
@@ -72,6 +75,7 @@ internal sealed class Tray : IDisposable
                 case 1: Toggle(); break;
                 case 2: settings(); break;
                 case 3: Application.Current.Shutdown(); break;
+                case 4: _ = checkUpdates?.Invoke(); break;
             }
         }
         finally { DestroyMenu(menu); }

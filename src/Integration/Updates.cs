@@ -1,0 +1,271 @@
+using Microsoft.Win32;
+using System.IO;
+using System.IO.Compression;
+using System.Net.Http;
+using System.Net.Http.Json;
+using System.Reflection;
+using System.Security.Cryptography;
+using System.Text.Json;
+using System.Threading;
+
+namespace WinNotch.Integration;
+
+internal sealed class Updates
+{
+    const string Releases = "https://github.com/yeatttttt/win-notch/releases/download/";
+    const string Api = "https://api.github.com/repos/yeatttttt/win-notch/releases/latest";
+    const string Worker = "WinNotch.Update.exe";
+    const string Installer = "WinNotch-x64.msi";
+    const string Archive = "WinNotch-x64.zip";
+    const long MaxPayload = 300_000_000;
+    static readonly Version Current = typeof(Updates).Assembly.GetName().Version!;
+    static readonly HttpClient Client = new() { Timeout = TimeSpan.FromSeconds(30) };
+    static string Staging => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WinNotch", "Updates");
+
+    readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromSeconds(45) };
+    bool busy;
+    Version? offered;
+
+    internal Updates()
+    {
+        timer.Tick += async (_, _) =>
+        {
+            timer.Interval = TimeSpan.FromHours(6);
+            await Check(false);
+        };
+        timer.Start();
+        _ = Task.Run(CleanUp);
+    }
+
+    internal async Task Check(bool manual)
+    {
+        if (busy) return;
+        busy = true;
+        bool installing = false;
+        try
+        {
+            var update = await Task.Run(FindLatest);
+            if (update == null || update <= Current)
+            {
+                if (manual) Show($"Установлена актуальная версия WinNotch {Current.ToString(3)}.");
+                return;
+            }
+
+            if (!manual && update == offered) return;
+            offered = update;
+            if (MessageBox.Show($"Доступна версия {update.ToString(3)}. Скачать и установить её? WinNotch перезапустится после загрузки.",
+                "Обновление WinNotch", MessageBoxButton.YesNo, MessageBoxImage.Information) != MessageBoxResult.Yes)
+                return;
+
+            installing = true;
+            var target = Environment.ProcessPath!;
+            var staging = await Task.Run(() => Download(update, target));
+            try
+            {
+                using var process = Process.Start(new ProcessStartInfo(Path.Combine(staging, Worker))
+                {
+                    UseShellExecute = false,
+                    ArgumentList = { "--apply-update", Environment.ProcessId.ToString(), target, update.ToString(3) }
+                }) ?? throw new IOException("Не удалось запустить обновление.");
+            }
+            catch
+            {
+                Directory.Delete(staging, true);
+                throw;
+            }
+            Application.Current.Shutdown();
+        }
+        catch (Exception ex)
+        {
+            Trace.TraceWarning(ex.ToString());
+            if (manual || installing)
+                Show("Не удалось обновить WinNotch. Проверьте подключение и повторите попытку через меню в трее.");
+        }
+        finally { busy = false; }
+    }
+
+    internal static Version? ParseTag(string? tag)
+    {
+        if (tag == null || !tag.StartsWith('v') || !Version.TryParse(tag[1..], out var version) ||
+            version.Build < 0 || version.Revision >= 0 || tag != "v" + version.ToString(3))
+            return null;
+        return new Version(version.Major, version.Minor, version.Build, 0);
+    }
+
+    static async Task<Version?> FindLatest()
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, Api);
+        request.Headers.UserAgent.ParseAdd($"WinNotch/{Current.ToString(3)}");
+        using var response = await Client.SendAsync(request);
+        response.EnsureSuccessStatusCode();
+        var release = await response.Content.ReadFromJsonAsync<JsonElement>();
+        return release.GetProperty("draft").GetBoolean() || release.GetProperty("prerelease").GetBoolean()
+            ? null : ParseTag(release.GetProperty("tag_name").GetString());
+    }
+
+    static bool IsInstalled(string target)
+    {
+        using var key = Registry.CurrentUser.OpenSubKey(@"Software\WinNotch");
+        return key?.GetValue("InstallDir") is string folder &&
+            string.Equals(Path.GetFullPath(target), Path.GetFullPath(Path.Combine(folder, "WinNotch.exe")), StringComparison.OrdinalIgnoreCase);
+    }
+
+    static async Task<string> Download(Version version, string target)
+    {
+        var staging = Directory.CreateDirectory(Path.Combine(Staging, Guid.NewGuid().ToString("N"))).FullName;
+        try
+        {
+            var baseUrl = Releases + "v" + version.ToString(3) + "/";
+            var name = IsInstalled(target) ? Installer : Archive;
+            using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(10));
+            var checksums = Path.Combine(staging, "SHA256SUMS.txt");
+            await Fetch(baseUrl + "SHA256SUMS.txt", checksums, 4096, timeout.Token);
+            var expected = ReadHash(File.ReadAllLines(checksums), name);
+            var payload = Path.Combine(staging, name);
+            await Fetch(baseUrl + name, payload, MaxPayload, timeout.Token);
+            using (var file = File.OpenRead(payload))
+                if (!SHA256.HashData(file).AsSpan().SequenceEqual(expected))
+                    throw new InvalidDataException("Контрольная сумма пакета не совпадает.");
+            File.Copy(target, Path.Combine(staging, Worker));
+            return staging;
+        }
+        catch
+        {
+            Directory.Delete(staging, true);
+            throw;
+        }
+    }
+
+    internal static byte[] ReadHash(string[] lines, string name)
+    {
+        var line = Array.Find(lines, s => s.Length == 66 + name.Length && s.EndsWith("  " + name, StringComparison.Ordinal));
+        return line == null ? throw new InvalidDataException("Контрольная сумма отсутствует.") : Convert.FromHexString(line[..64]);
+    }
+
+    static async Task Fetch(string url, string path, long limit, CancellationToken token)
+    {
+        using var response = await Client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, token);
+        response.EnsureSuccessStatusCode();
+        if (response.Content.Headers.ContentLength > limit) throw new InvalidDataException("Пакет слишком большой.");
+        await using var input = await response.Content.ReadAsStreamAsync(token);
+        await using var output = File.Create(path);
+        var buffer = new byte[64 * 1024];
+        int read;
+        while ((read = await input.ReadAsync(buffer, token)) > 0)
+        {
+            if (output.Length + read > limit) throw new InvalidDataException("Пакет слишком большой.");
+            await output.WriteAsync(buffer.AsMemory(0, read), token);
+        }
+    }
+
+    internal static int Apply(string[] args)
+    {
+        if (args.Length != 4 || !int.TryParse(args[1], out var parentId) ||
+            ParseTag("v" + args[3]) is not { } expected || expected <= Current ||
+            !string.Equals(Path.GetFileName(Environment.ProcessPath), Worker, StringComparison.OrdinalIgnoreCase))
+            return 1;
+
+        var target = Path.GetFullPath(args[2]);
+        var staging = AppContext.BaseDirectory;
+        if (!string.Equals(Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(staging)), Staging, StringComparison.OrdinalIgnoreCase))
+            return 1;
+
+        bool canRestart = false;
+        try
+        {
+            try
+            {
+                using var parent = Process.GetProcessById(parentId);
+                if (!parent.WaitForExit(60_000)) throw new IOException("WinNotch не завершился.");
+            }
+            catch (ArgumentException) { } // The parent already exited.
+
+            using var mutex = new Mutex(false, Program.InstanceName);
+            try
+            {
+                if (!mutex.WaitOne(TimeSpan.FromSeconds(15))) throw new IOException("WinNotch уже запущен.");
+            }
+            catch (AbandonedMutexException) { }
+
+            try
+            {
+                canRestart = true;
+                var installed = IsInstalled(target);
+                var name = installed ? Installer : Archive;
+                var payload = Path.Combine(staging, name);
+                var hash = ReadHash(File.ReadAllLines(Path.Combine(staging, "SHA256SUMS.txt")), name);
+                using (var file = File.OpenRead(payload))
+                    if (!SHA256.HashData(file).AsSpan().SequenceEqual(hash))
+                        throw new InvalidDataException("Контрольная сумма пакета не совпадает.");
+
+                if (installed)
+                {
+                    using var msi = Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "msiexec.exe"))
+                    {
+                        UseShellExecute = false,
+                        ArgumentList = { "/i", payload, "/passive", "/norestart" }
+                    }) ?? throw new IOException("Установщик недоступен.");
+                    msi.WaitForExit();
+                    if (msi.ExitCode != 0 && msi.ExitCode != 3010)
+                        throw new IOException($"Windows Installer завершился с кодом {msi.ExitCode}.");
+                    if (msi.ExitCode == 3010) Show("Чтобы завершить обновление, перезагрузите Windows.");
+                }
+                else
+                {
+                    ReplacePortable(payload, target, expected);
+                }
+            }
+            finally { mutex.ReleaseMutex(); }
+        }
+        catch (Exception ex)
+        {
+            Show($"Не удалось установить обновление. {ex.Message}");
+            return 1;
+        }
+        finally
+        {
+            if (canRestart && File.Exists(target))
+            {
+                try { Process.Start(new ProcessStartInfo(target) { WorkingDirectory = Path.GetDirectoryName(target)! }); }
+                catch (Exception ex) { Show($"Запустите WinNotch вручную. {ex.Message}"); }
+            }
+        }
+        return 0;
+    }
+
+    internal static void ReplacePortable(string archivePath, string target, Version expected)
+    {
+        var folder = Path.GetDirectoryName(target)!;
+        var replacement = Path.Combine(folder, $".WinNotch-{Guid.NewGuid():N}.exe");
+        try
+        {
+            using var archive = ZipFile.OpenRead(archivePath);
+            var exe = archive.GetEntry("WinNotch.exe") ?? throw new InvalidDataException("В архиве отсутствует WinNotch.exe.");
+            if (exe.Length is <= 0 or > MaxPayload) throw new InvalidDataException("Недопустимый размер файла обновления.");
+            exe.ExtractToFile(replacement);
+            var info = FileVersionInfo.GetVersionInfo(replacement);
+            if (new Version(info.FileMajorPart, info.FileMinorPart, info.FileBuildPart, info.FilePrivatePart) != expected)
+                throw new InvalidDataException("Версия WinNotch.exe не совпадает с версией выпуска.");
+            File.Replace(replacement, target, null);
+        }
+        finally { File.Delete(replacement); }
+    }
+
+    static void CleanUp()
+    {
+        if (!Directory.Exists(Staging)) return;
+        foreach (var dir in Directory.EnumerateDirectories(Staging))
+        {
+            if (!Guid.TryParseExact(Path.GetFileName(dir), "N", out _)) continue;
+            try
+            {
+                if (DateTime.UtcNow - Directory.GetLastWriteTimeUtc(dir) > TimeSpan.FromDays(1))
+                    Directory.Delete(dir, true);
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+    }
+
+    static void Show(string text) => MessageBox.Show(text, "WinNotch", MessageBoxButton.OK, MessageBoxImage.Information);
+}

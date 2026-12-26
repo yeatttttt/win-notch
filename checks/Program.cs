@@ -85,6 +85,7 @@ class Checks
         Check(bands[3] > bands[0] && bands[3] > .5f, "frequency response");
         for (int i=0; i<4800; i++) spectrum.Feed(0,bands);
         Check(bands.Max() < .0001f, "silence");
+        UpdateCheck.Run();
         if (args.Contains("--headless")) return 0;
         var app = new System.Windows.Application();
         if (args.Contains("--core")) return Profile(app, args);

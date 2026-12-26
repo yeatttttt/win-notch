@@ -40,11 +40,11 @@ internal sealed class Core : IDisposable
         Update();
     }
 
-    internal void Start(Preferences initial)
+    internal void Start(Preferences initial, Func<Task>? checkUpdates = null)
     {
         preferences = initial;
         desktop = new(window);
-        tray = new(Settings, Apply);
+        tray = new(Settings, Apply, checkUpdates);
         desktop.Resumed += () => { connected = false; audio.Start(); media.Start(); };
         window.Player.Settings += Settings;
         window.Player.Bind(media);

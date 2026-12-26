@@ -2,13 +2,21 @@ namespace WinNotch;
 
 internal static class Program
 {
-    [STAThread] static void Main()
+    internal const string InstanceName = @"Local\WinNotch.Desktop";
+
+    [STAThread] static int Main(string[] args)
     {
-        using var instance = new System.Threading.Mutex(true, @"Local\WinNotch.Desktop", out var first);
-        if (!first) return;
+        if (args.Length != 0 && args[0] == "--apply-update") return Integration.Updates.Apply(args);
+        using var instance = new System.Threading.Mutex(true, InstanceName, out var first);
+        if (!first) return 0;
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         using var core = new Core();
-        app.Startup += async (_,_) => core.Start(await Task.Run(Settings.Preferences.Load));
-        app.Run();
+        app.Startup += async (_,_) =>
+        {
+            var preferences = await Task.Run(Settings.Preferences.Load);
+            var updates = new Integration.Updates();
+            core.Start(preferences, () => updates.Check(true));
+        };
+        return app.Run();
     }
 }
