@@ -1,0 +1,67 @@
+name: Windows
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build, test and verify both packages
+        shell: pwsh
+        run: |
+          $options = @{}
+          if ($env:GITHUB_REF_TYPE -eq 'tag') { $options.ReleaseTag = $env:GITHUB_REF_NAME }
+          ./build.ps1 -Headless -Package @options
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: WinNotch-x64
+          retention-days: 7
+          if-no-files-found: error
+          path: |
+            artifacts/WinNotch-x64.msi
+            artifacts/WinNotch-x64.zip
+            artifacts/SHA256SUMS.txt
+
+  release:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: WinNotch-x64
+      - name: Verify checksums and publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum --check SHA256SUMS.txt
+          cat > notes.md <<'EOF'
+          **Windows 11 x64** · Требуется [.NET Desktop Runtime 10 x64](https://dotnet.microsoft.com/download/dotnet/10.0).
+
+          * **WinNotch-x64.msi** — установщик для текущего пользователя. Запустите WinNotch через «Пуск».
+          * **WinNotch-x64.zip** — распакуйте в отдельную папку и запустите WinNotch.exe.
+          * **SHA256SUMS.txt** — контрольные суммы обоих файлов.
+
+          Цифровой подписи нет. Во время полноэкранных приложений капсула скрывается. Открыть настройки можно через значок в трее.
+          EOF
+          gh release create "$GITHUB_REF_NAME" WinNotch-x64.msi WinNotch-x64.zip SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --title "WinNotch $GITHUB_REF_NAME" --notes-file notes.md

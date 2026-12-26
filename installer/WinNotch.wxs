@@ -1,0 +1,32 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="WinNotch" Version="$(var.AppVersion)" Manufacturer="WinNotch" Scope="perUser"
+           UpgradeCode="EAB48F63-4D30-4580-AD74-4BB8344E6F2C" InstallerVersion="500">
+    <MajorUpgrade DowngradeErrorMessage="A newer version of WinNotch is already installed." />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high"/>
+    <Icon Id="AppIcon" SourceFile="src\WinNotch.ico"/>
+    <Property Id="ARPPRODUCTICON" Value="AppIcon"/>
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="Programs" Name="Programs">
+        <Directory Id="INSTALLFOLDER" Name="WinNotch"/>
+      </Directory>
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder"/>
+    <Feature Id="Application" Title="WinNotch">
+      <Component Directory="INSTALLFOLDER" Id="WinNotchApp" Guid="0C1ABDD7-0C06-4D88-93AE-749271628B50">
+        <RegistryValue Root="HKCU" Key="Software\WinNotch" Name="InstallDir" Value="[INSTALLFOLDER]" Type="string" KeyPath="yes"/>
+        <File Source="artifacts\WinNotch\WinNotch.exe" Id="Launcher">
+          <Shortcut Id="Start" Name="WinNotch" Directory="ProgramMenuFolder" WorkingDirectory="INSTALLFOLDER" Icon="AppIcon"/>
+        </File>
+        <File Source="artifacts\WinNotch\WinNotch.dll"/>
+        <File Source="artifacts\WinNotch\WinNotch.deps.json"/>
+        <File Source="artifacts\WinNotch\WinNotch.runtimeconfig.json"/>
+        <File Source="artifacts\WinNotch\Microsoft.Windows.SDK.NET.dll"/>
+        <File Source="artifacts\WinNotch\WinRT.Runtime.dll"/>
+        <File Source="artifacts\WinNotch\NAudio.Wasapi.dll"/>
+        <File Source="artifacts\WinNotch\NAudio.Core.dll"/>
+        <File Source="artifacts\WinNotch\NOTICE.txt"/>
+        <RemoveFolder Id="RemovePrograms" Directory="Programs" On="uninstall"/>
+      </Component>
+    </Feature>
+  </Package>
+</Wix>

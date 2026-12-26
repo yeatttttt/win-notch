@@ -1,0 +1,149 @@
+using WinNotch;
+using WinNotch.Animation;
+using WinNotch.Windowing;
+using System.Windows.Interop;
+
+class Checks
+{
+    static void Check(bool success, string name)
+    {
+        if (!success) throw new Exception(name);
+        Console.WriteLine("OK " + name);
+    }
+
+    static void Snapshot(System.Windows.FrameworkElement view, string path)
+    {
+        var bitmap = new System.Windows.Media.Imaging.RenderTargetBitmap((int)Math.Ceiling(view.ActualWidth*2),
+            (int)Math.Ceiling(view.ActualHeight*2),192,192,System.Windows.Media.PixelFormats.Pbgra32);
+        bitmap.Render(view);
+        var encoder = new System.Windows.Media.Imaging.PngBitmapEncoder();
+        encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bitmap));
+        using var output = System.IO.File.Create(path);
+        encoder.Save(output);
+    }
+
+    static int Profile(System.Windows.Application app, string[] args)
+    {
+        app.ShutdownMode = System.Windows.ShutdownMode.OnExplicitShutdown;
+        using var core = new Core();
+        app.Startup += async (_,_) =>
+        {
+            try
+            {
+                core.Start(new(Fullscreen: false));
+                await Task.Delay(2500);
+                Check(core.Icon.Registered(), "tray icon");
+                var w = core.Window;
+                Check(w.IsVisible, "core visible");
+                Check(w.Player.Volume.IsEnabled, "volume enabled");
+                Console.WriteLine($"Playing {w.Playing}, render tier {System.Windows.Media.RenderCapability.Tier >> 16}");
+                if (args.Contains("--profile"))
+                {
+                    using var process = System.Diagnostics.Process.GetCurrentProcess();
+                    var start = process.TotalProcessorTime;
+                    var watch = System.Diagnostics.Stopwatch.StartNew();
+                    for(int i=0;i<5;i++)
+                    {
+                        await Task.Delay(3000);
+                        process.Refresh();
+                        Console.WriteLine($"{watch.Elapsed.TotalSeconds:F2}s WS {process.WorkingSet64/1048576.0:F2} MiB Private {process.PrivateMemorySize64/1048576.0:F2} MiB CPU {(process.TotalProcessorTime-start).TotalMilliseconds:F2} ms handles {process.HandleCount}");
+                    }
+                }
+                core.Icon.Toggle();
+                Check(!w.IsVisible, "tray hide");
+                core.Icon.Toggle();
+                Check(w.IsVisible, "tray show");
+                w.Toggle();
+                await Task.Delay(650);
+                Check(w.Expanded && w.Panel.Opacity == 1, "core toggle");
+                if(args.Contains("--view")) Snapshot(w,"artifacts/core.png");
+                app.Shutdown(0);
+            }
+            catch(Exception e) { Console.Error.WriteLine(e); app.Shutdown(1); }
+        };
+        return app.Run();
+    }
+
+    [STAThread] static int Main(string[] args)
+    {
+        System.IO.Directory.CreateDirectory("artifacts");
+        var s = new Spring(0) { Target = 1 };
+        for (int i=0; i<10; i++) s.Advance(1.0/120);
+        var at = s.Value;
+        s.Target = 0;
+        s.Advance(.00001);
+        Check(at > 0 && at < 1 && s.Value > at && s.Value-at < .001, "continuous reversal");
+        Check(!s.Advance(1) && s.Value == 0, "settles");
+        var spring60 = new Spring(0) { Target = 1 };
+        var spring144 = new Spring(0) { Target = 1 };
+        for(int i=0;i<5;i++) spring60.Advance(1.0/60);
+        for(int i=0;i<12;i++) spring144.Advance(1.0/144);
+        Check(Math.Abs(spring60.Value - spring144.Value) < 1e-10,"spring 60/144 Hz equivalence");
+        var spectrum = new WinNotch.Audio.Spectrum(48000);
+        float[] bands = new float[5];
+        for (int i=0; i<4800; i++) spectrum.Feed((float)Math.Sin(i*2*Math.PI*3200/48000)*.3f,bands);
+        Check(bands[3] > bands[0] && bands[3] > .5f, "frequency response");
+        for (int i=0; i<4800; i++) spectrum.Feed(0,bands);
+        Check(bands.Max() < .0001f, "silence");
+        if (args.Contains("--headless")) return 0;
+        var app = new System.Windows.Application();
+        if (args.Contains("--core")) return Profile(app, args);
+        var focus = Host.GetForegroundWindow();
+        var w = new Capsule();
+        w.ContentRendered += async (_,_) =>
+        {
+            try
+            {
+                await Task.Delay(350);
+                var h = new WindowInteropHelper(w).Handle;
+                var b = Screen.PrimaryScreen!.Bounds;
+                bool Hit(int x,int y) => Host.WindowFromPoint(new(b.Left+b.Width/2+x,b.Top+y)) == h;
+                Check(Hit(0,22) && !Hit(145,22), "alpha hit test");
+                Check(Host.GetForegroundWindow() == focus, "no activation");
+                var clock = System.Diagnostics.Stopwatch.StartNew();
+                w.Toggle();
+                w.UpdateLayout();
+                Console.WriteLine($"First toggle + layout {clock.Elapsed.TotalMilliseconds:F1} ms");
+                await Task.Delay(45);
+                for (int i=0;i<6;i++) { w.Toggle(); await Task.Delay(45); }
+                await Task.Delay(700);
+                Check(w.Expanded && Hit(95,150) && w.Panel.Opacity==1, "expanded");
+                if (args.Contains("--view")) Snapshot(w,"artifacts/panel.png");
+                w.Toggle();
+                await Task.Delay(700);
+                Check(!Hit(95,150) && !w.Expanded && w.Panel.Opacity==0, "collapsed");
+                w.Notify("Проверка длинного имени устройства воспроизведения", "\uE767");
+                await Task.Delay(820);
+                Check(w.SystemNotice && w.Mini.Opacity == 1 && w.Mask.Rect.Width >= 268, "transient");
+                await Task.Delay(2100);
+                Check(!w.SystemNotice && w.Mini.Opacity == 0 && w.Mask.Rect.Width <= 116, "transient return");
+                var desk = new WinNotch.Windowing.Desktop(w);
+                desk.Apply("",false,true);
+                Check(!w.IsVisible, "hide");
+                desk.Apply("disconnected",false,false);
+                Check(w.IsVisible, "fallback display");
+                desk.Dispose();
+                if (args.Contains("--view"))
+                {
+                    var opts = new WinNotch.Settings.Options(new());
+                    opts.Show();
+                    await Task.Delay(500);
+                    Snapshot(opts,"artifacts/settings.png");
+                    opts.Close();
+                }
+                if (args.Contains("--media"))
+                {
+                    await MediaCheck.Run();
+                    if (args.Contains("--repeat"))
+                    {
+                        await Task.Delay(750);
+                        await MediaCheck.Run();
+                    }
+                }
+                app.Shutdown(0);
+            }
+            catch(Exception e) { Console.Error.WriteLine(e); app.Shutdown(1); }
+        };
+        return app.Run(w);
+    }
+}

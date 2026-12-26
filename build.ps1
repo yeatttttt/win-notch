@@ -1,0 +1,67 @@
+[CmdletBinding()]
+param([switch]$SkipChecks, [switch]$Integration, [switch]$Package, [switch]$Headless, [string]$ReleaseTag)
+$ErrorActionPreference = 'Stop'
+Push-Location $PSScriptRoot
+try {
+    if (Test-Path '.tools/dotnet/dotnet.exe') {
+        $env:DOTNET_ROOT = Join-Path $PWD '.tools/dotnet'
+        $env:PATH = "$env:DOTNET_ROOT;$env:PATH"
+        $env:DOTNET_CLI_HOME = Join-Path $PWD '.tools'
+        $env:NUGET_PACKAGES = Join-Path $PWD '.tools/packages'
+    }
+    function Invoke-BuildStep {
+        param([string]$Tool, [string[]]$Arguments)
+        & $Tool @Arguments
+        if ($LASTEXITCODE -ne 0) { throw "$Tool failed ($LASTEXITCODE)" }
+    }
+    New-Item -ItemType Directory -Force artifacts | Out-Null
+    $version = ([xml](Get-Content -Raw src/WinNotch.csproj)).Project.PropertyGroup.Version
+    if ($version -notmatch '^\d+\.\d+\.\d+$' -or ($ReleaseTag -and $ReleaseTag -cne "v$version")) {
+        throw "Expected tag v$version for this project, got $ReleaseTag"
+    }
+    $config = @('-c','Release','-r','win-x64')
+    Invoke-BuildStep dotnet (@('build','checks') + $config)
+    if (!$SkipChecks) {
+        $checks = '.\checks\bin\Release\net10.0-windows10.0.22621.0\win-x64\Checks.exe'
+        if ($Headless) {
+            Invoke-BuildStep $checks @('--headless')
+        } elseif ($Integration) {
+            Invoke-BuildStep $checks @('--media','--view')
+            Invoke-BuildStep $checks @('--core','--view')
+        } else {
+            Invoke-BuildStep $checks @()
+        }
+    }
+    Invoke-BuildStep dotnet (@('publish','src') + $config + @('--no-self-contained','-o','artifacts/WinNotch'))
+    if ($Package) {
+        $wix = '.\.tools\wix\wix.exe'
+        if (!(Test-Path $wix)) {
+            Invoke-BuildStep dotnet @('tool','install','wix','--version','4.0.6','--tool-path','.tools/wix')
+        }
+        Invoke-BuildStep $wix @('build','installer/WinNotch.wxs','-arch','x64','-d',"AppVersion=$version",'-o','artifacts/WinNotch-x64.msi')
+        $out = 'artifacts/WinNotch'
+        $files = Get-ChildItem $out -File | Where-Object Extension -In '.dll','.json','.exe','.txt'
+        Compress-Archive -LiteralPath $files.FullName -DestinationPath artifacts/WinNotch-x64.zip -Force
+        $extract = "artifacts/verify-$([Guid]::NewGuid().ToString('N'))"
+        Invoke-BuildStep $wix @('msi','decompile','artifacts/WinNotch-x64.msi','-x',$extract,'-o',"$extract/package.wxs")
+        $hashes = (Get-ChildItem -File -Recurse $extract | Get-FileHash).Hash
+        $zip = [IO.Compression.ZipFile]::OpenRead("$PWD/artifacts/WinNotch-x64.zip")
+        try {
+            if ($zip.Entries.Count -ne $files.Count) { throw 'Unexpected ZIP file count' }
+            foreach ($file in $files) {
+                $expected = (Get-FileHash $file.FullName).Hash
+                if ($expected -notin $hashes) { throw "MSI payload mismatch $file" }
+                $stream = $zip.GetEntry($file.Name).Open()
+                try {
+                    if ((Get-FileHash -InputStream $stream).Hash -ne $expected) { throw "ZIP payload mismatch $file" }
+                } finally { $stream.Dispose() }
+            }
+        } finally { $zip.Dispose() }
+        "Verified $($files.Count) files in MSI and ZIP"
+        Get-FileHash artifacts/WinNotch-x64.msi,artifacts/WinNotch-x64.zip |
+            ForEach-Object { "$($_.Hash.ToLowerInvariant())  $(Split-Path $_.Path -Leaf)" } |
+            Set-Content artifacts/SHA256SUMS.txt -Encoding ascii
+    }
+} finally {
+    Pop-Location
+}
