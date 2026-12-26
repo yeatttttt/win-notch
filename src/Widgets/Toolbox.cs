@@ -15,9 +15,8 @@ namespace WinNotch.Widgets;
 
 internal sealed class Toolbox : IDisposable
 {
-    readonly List<string> files = [];
     internal event Action<string, FrameworkElement>? Opened;
-    static string Note => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WinNotch", "note.txt");
+    internal static string Note => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WinNotch", "note.txt");
 
     void Open(string title, Action<StackPanel, TextBlock> build)
     {
@@ -43,17 +42,18 @@ internal sealed class Toolbox : IDisposable
     static void Button(Panel parent, string label, Action click, TextBlock status)
         => AsyncButton(parent, label, () => { click(); return Task.CompletedTask; }, status);
 
-    static void AsyncButton(Panel parent, string label, Func<Task> click, TextBlock status)
+    static Button AsyncButton(Panel parent, string label, Func<Task> click, TextBlock status)
     {
         var button = new Button { Content = label, Margin = new(0,7,0,0), Padding = new(10,8,10,8) };
         button.Click += async (_, _) =>
         {
             button.IsEnabled = false;
             try { await click(); }
-            catch (Exception ex) { status.Text = $"Не удалось выполнить действие. {ex.Message}"; }
+            catch (Exception ex) { status.Text = Ui.Pick($"Не удалось выполнить действие. {ex.Message}", $"Action failed. {ex.Message}"); }
             finally { button.IsEnabled = true; }
         };
         parent.Children.Add(button);
+        return button;
     }
 
     static TextBox Editor(Panel body, double height, bool readOnly = false)
@@ -64,7 +64,7 @@ internal sealed class Toolbox : IDisposable
         return editor;
     }
 
-    internal void ShowNotes() => Open("Заметка", (body, status) =>
+    internal void ShowNotes() => Open(Ui.Pick("Заметка", "Note"), (body, status) =>
     {
         var editor = Editor(body, 176);
         editor.IsEnabled = false;
@@ -78,7 +78,7 @@ internal sealed class Toolbox : IDisposable
             }
             catch (Exception ex) { status.Text = ex.Message; }
         };
-        AsyncButton(body, "Сохранить заметку", async () =>
+        var save = AsyncButton(body, Ui.Pick("Сохранить заметку", "Save note") + "   ·   Ctrl+S", async () =>
         {
             if (!editor.IsEnabled) return;
             var text = editor.Text;
@@ -88,48 +88,14 @@ internal sealed class Toolbox : IDisposable
                 File.WriteAllText(Note + ".tmp", text);
                 File.Move(Note + ".tmp", Note, true);
             });
-            status.Text = "Заметка сохранена";
+            status.Text = Ui.Pick("Заметка сохранена", "Note saved");
         }, status);
-    });
-
-    internal void ShowShelf() => Open("Полка файлов", (body, status) =>
-    {
-        body.Children.Add(new TextBlock { Text = "Перетащите файлы сюда и заберите их перетаскиванием обратно." ,
-            TextWrapping = TextWrapping.Wrap, Margin = new(0,0,0,8) });
-        var list = new ListBox { Height = 145, AllowDrop = true, SelectionMode = SelectionMode.Extended };
-        body.Children.Add(list);
-        void Refresh() => list.ItemsSource = files.ToArray();
-        Refresh();
-        list.DragOver += (_, e) =>
+        editor.PreviewKeyDown += (_, e) =>
         {
-            e.Effects = e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Link : DragDropEffects.None;
+            if (e.Key != Key.S || Keyboard.Modifiers != ModifierKeys.Control) return;
             e.Handled = true;
+            if (save.IsEnabled && !e.IsRepeat) save.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
         };
-        list.Drop += (_, e) =>
-        {
-            if (e.Data.GetData(DataFormats.FileDrop) is string[] paths)
-                foreach (var path in paths)
-                    if (files.Count < 50 && !files.Contains(path, StringComparer.OrdinalIgnoreCase)) files.Add(path);
-            Refresh();
-            e.Handled = true;
-        };
-        Point start = default;
-        list.PreviewMouseLeftButtonDown += (_, e) => start = e.GetPosition(list);
-        list.PreviewMouseMove += (_, e) =>
-        {
-            if (e.LeftButton != MouseButtonState.Pressed || list.SelectedItems.Count == 0) return;
-            Vector offset = e.GetPosition(list) - start;
-            if (Math.Abs(offset.X) < SystemParameters.MinimumHorizontalDragDistance &&
-                Math.Abs(offset.Y) < SystemParameters.MinimumVerticalDragDistance) return;
-            string[] paths = list.SelectedItems.Cast<string>().Where(path => File.Exists(path) || Directory.Exists(path)).ToArray();
-            if (paths.Length != 0)
-                DragDrop.DoDragDrop(list, new DataObject(DataFormats.FileDrop, paths), DragDropEffects.Copy);
-        };
-        Button(body, "Убрать выбранное с полки", () =>
-        {
-            foreach (var path in list.SelectedItems.Cast<string>().ToArray()) files.Remove(path);
-            Refresh();
-        }, status);
     });
 
     static readonly HashSet<string> Tracking = new(StringComparer.OrdinalIgnoreCase)
@@ -139,7 +105,7 @@ internal sealed class Toolbox : IDisposable
     {
         text = text.Trim();
         if (!Uri.TryCreate(text, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https"))
-            throw new FormatException("Введите ссылку HTTP или HTTPS.");
+            throw new FormatException(Ui.Pick("Введите ссылку HTTP или HTTPS.", "Enter an HTTP or HTTPS link."));
         int fragment = text.IndexOf('#');
         int end = fragment < 0 ? text.Length : fragment;
         int query = text.IndexOf('?');
@@ -153,24 +119,29 @@ internal sealed class Toolbox : IDisposable
         return text[..query] + (result.Length > 0 ? "?" + result : "") + text[end..];
     }
 
-    internal void ShowLink() => Open("Чистая ссылка", (body, status) =>
+    internal void ShowLink() => Open(Ui.Pick("Ссылка", "Clean link"), (body, status) =>
     {
         var editor = Editor(body, 90);
-        Button(body, "Вставить из буфера", () => editor.Text = Clipboard.GetText(), status);
-        Button(body, "Очистить и скопировать", () =>
+        var clean = AsyncButton(body, "", () =>
         {
-            editor.Text = CleanLink(editor.Text);
+            editor.Text = CleanLink(string.IsNullOrWhiteSpace(editor.Text) ? Clipboard.GetText() : editor.Text);
             Clipboard.SetText(editor.Text);
-            status.Text = "Ссылка скопирована";
+            status.Text = Ui.Pick("Ссылка скопирована", "Link copied");
+            return Task.CompletedTask;
         }, status);
+        void Label() => clean.Content = string.IsNullOrWhiteSpace(editor.Text)
+            ? Ui.Pick("Очистить ссылку в буфере обмена", "Clean link on clipboard")
+            : Ui.Pick("Очистить и скопировать", "Clean and copy");
+        editor.TextChanged += (_,_) => { Label(); status.Text = ""; };
+        Label();
     });
 
     static BitmapSource ReadImage()
     {
         var image = Clipboard.GetImage() ?? throw new InvalidOperationException(
-            "Скопируйте изображение или сделайте снимок фрагмента через «Ножницы».");
+            Ui.Pick("Скопируйте изображение или сделайте снимок фрагмента через «Ножницы».", "Copy an image or capture a screenshot first."));
         if ((long)image.PixelWidth * image.PixelHeight > 24000000)
-            throw new InvalidOperationException("Изображение слишком большое.");
+            throw new InvalidOperationException(Ui.Pick("Изображение слишком большое.", "Image too large."));
         var pixels = new FormatConvertedBitmap(image, PixelFormats.Bgra32, null, 0);
         pixels.Freeze();
         return pixels;
@@ -179,7 +150,7 @@ internal sealed class Toolbox : IDisposable
     internal static BitmapSource EncodeQr(string value)
     {
         if (string.IsNullOrWhiteSpace(value) || value.Length > 1000)
-            throw new FormatException("Введите от 1 до 1000 символов.");
+            throw new FormatException(Ui.Pick("Введите от 1 до 1000 символов.", "Enter 1 to 1,000 characters."));
         var writer = new BarcodeWriterPixelData
         {
             Format = BarcodeFormat.QR_CODE,
@@ -206,54 +177,54 @@ internal sealed class Toolbox : IDisposable
             image.PixelHeight, RGBLuminanceSource.BitmapFormat.BGRA32))?.Text;
     }
 
-    internal void ShowQr() => Open("QR-код", (body, status) =>
+    internal void ShowQr() => Open(Ui.Pick("QR-код", "QR code"), (body, status) =>
     {
         var editor = Editor(body, 54);
         body.Tag = (Func<BitmapSource, Task>)(async image =>
         {
             var decoded = await Task.Run(() => DecodeQr(image));
-            if (decoded == null) { status.Text = "QR-код не найден."; return; }
+            if (decoded == null) { status.Text = Ui.Pick("QR-код не найден.", "No QR code found."); return; }
             editor.Text = decoded;
-            status.Text = "QR-код прочитан";
+            status.Text = Ui.Pick("QR-код прочитан", "QR code scanned");
         });
         var preview = new Image { Width = 134, Height = 134, Visibility = Visibility.Collapsed, Margin = new(0,10,0,0) };
         body.Children.Add(preview);
         editor.TextChanged += (_,_) => { preview.Source = null; preview.Visibility = Visibility.Collapsed; };
-        Button(body, "Создать QR-код", () =>
+        AsyncButton(body, Ui.Pick("Создать QR-код и скопировать", "Create and copy QR code"), async () =>
         {
-            preview.Source = EncodeQr(editor.Text);
+            var text = editor.Text;
+            var image = await Task.Run(() => EncodeQr(text));
+            if (!editor.IsVisible || text != editor.Text) return;
+            preview.Source = image;
             preview.Visibility = Visibility.Visible;
-            status.Text = "";
+            Clipboard.SetImage(image);
+            status.Text = Ui.Pick("QR-код скопирован", "QR code copied");
         }, status);
-        Button(body, "Скопировать изображение QR", () =>
-        {
-            if (preview.Source is BitmapSource image) Clipboard.SetImage(image);
-        }, status);
-        AsyncButton(body, "Прочитать QR из буфера", async () =>
+        AsyncButton(body, Ui.Pick("Прочитать QR из буфера", "Scan clipboard"), async () =>
         {
             var image = ReadImage();
             var decoded = await Task.Run(() => DecodeQr(image));
-            if (decoded == null) { status.Text = "QR-код не найден."; return; }
+            if (decoded == null) { status.Text = Ui.Pick("QR-код не найден.", "No QR code found."); return; }
             editor.Text = decoded;
-            status.Text = "QR-код прочитан";
+            status.Text = Ui.Pick("QR-код прочитан", "QR code scanned");
         }, status);
     });
 
-    internal void ShowImageTool() => Open("Текст с изображения", (body, status) =>
+    internal void ShowImageTool() => Open(Ui.Pick("Текст с изображения", "Image to text"), (body, status) =>
     {
         var result = Editor(body, 100);
         body.Tag = (Func<BitmapSource, Task>)(async image =>
         {
             result.Text = await Task.Run(() => Recognize(image));
-            status.Text = result.Text.Length == 0 ? "Текст не найден." : "Распознавание завершено";
+            status.Text = result.Text.Length == 0 ? Ui.Pick("Текст не найден.", "No text found.") : Ui.Pick("Распознавание завершено", "Text recognized");
         });
-        AsyncButton(body, "Распознать изображение из буфера", async () =>
+        AsyncButton(body, Ui.Pick("Распознать изображение из буфера", "Read clipboard image"), async () =>
         {
             var image = ReadImage();
             result.Text = await Task.Run(() => Recognize(image));
-            status.Text = result.Text.Length == 0 ? "Текст не найден." : "Распознавание завершено";
+            status.Text = result.Text.Length == 0 ? Ui.Pick("Текст не найден.", "No text found.") : Ui.Pick("Распознавание завершено", "Text recognized");
         }, status);
-        Button(body, "Скопировать результат", () =>
+        Button(body, Ui.Pick("Скопировать результат", "Copy text"), () =>
         {
             if (result.Text.Length > 0) Clipboard.SetText(result.Text);
         }, status);
@@ -262,7 +233,7 @@ internal sealed class Toolbox : IDisposable
     internal static async Task<string> Recognize(BitmapSource source)
     {
         var engine = OcrEngine.TryCreateFromUserProfileLanguages() ??
-            throw new InvalidOperationException("Установите компонент OCR для языка Windows.");
+            throw new InvalidOperationException(Ui.Pick("Установите компонент OCR для языка Windows.", "Install OCR support for your Windows language."));
         double scale = Math.Min(1, (double)OcrEngine.MaxImageDimension / Math.Max(source.PixelWidth, source.PixelHeight));
         BitmapSource image = scale < 1 ? new TransformedBitmap(source, new ScaleTransform(scale, scale)) : source;
         var pixels = new byte[image.PixelWidth * image.PixelHeight * 4];

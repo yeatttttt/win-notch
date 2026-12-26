@@ -18,7 +18,7 @@ public partial class Player
         progress.Tick += (_,_) => ShowTime();
         Drag(Seek, v => Elapsed.Text = Format(v * track.Length),
             async v => await media.Send(Command.Seek, track.SessionId, v), b => scrubbing = b);
-        media.CommandFailed += () => SourceName.Text = "Плеер отклонил команду";
+        media.CommandFailed += () => SourceName.Text = Ui.Pick("Плеер отклонил команду", "Player rejected the command");
     }
 
     // Own the full rail so dragging can start at any point, without keyboard focus.
@@ -48,19 +48,28 @@ public partial class Player
         };
     }
 
+    internal void RefreshLanguage()
+    {
+        Display(track);
+    }
+
     internal void Display(Track value)
     {
         if (track.SessionId != value.SessionId && Seek.IsMouseCaptured) Seek.ReleaseMouseCapture();
+        bool changed = track.SessionId != value.SessionId || track.Title != value.Title;
         track = value;
-        Title.Text = value.Title.Length > 0 ? value.Title : value.SessionId == 0 ? "Нет воспроизведения" : "Без названия";
-        Artist.Text = value.SessionId == 0 ? "Откройте плеер или браузер" : value.Artist;
-        SourceName.Text = value.Source.Length > 0 ? value.Source : "WinNotch";
+        if (changed && IsVisible) Capsule.Transition(NowPlaying, 16);
+        Title.Text = value.Title.Length > 0 ? value.Title : value.SessionId == 0 ? Ui.Pick("Нет воспроизведения", "Nothing playing") : Ui.Pick("Без названия", "Untitled");
+        Artist.Text = value.SessionId == 0 ? Ui.Pick("Включите музыку или видео", "Play music or a video") : value.Artist;
+        SourceName.Text = value.Source;
+        SourceName.Visibility = value.SessionId == 0 ? Visibility.Collapsed : Visibility.Visible;
+        Record.Visibility = value.Art == null ? Visibility.Visible : Visibility.Collapsed;
         Cover.ImageSource = value.Art;
         Previous.IsEnabled = value.Previous;
         Next.IsEnabled = value.Next;
         Toggle.IsEnabled = value.Toggle;
         Toggle.Content = value.Playing ? "\uE769" : "\uE768";
-        Toggle.ToolTip = value.Playing ? "Пауза" : "Воспроизвести";
+        Toggle.ToolTip = value.Playing ? Ui.Pick("Пауза", "Pause") : Ui.Pick("Воспроизвести", "Play");
         Seek.IsEnabled = value.Seek;
         Duration.Text = value.Length > 0 ? Format(value.Length) : "–:––";
         ShowTime();

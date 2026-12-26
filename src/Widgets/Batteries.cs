@@ -13,7 +13,7 @@ internal sealed class Batteries : StackPanel, IDisposable
 {
     readonly DispatcherTimer refresh = new() { Interval = TimeSpan.FromMinutes(2) };
     readonly StackPanel cards = new();
-    readonly Button reload = new() { Content = "Обновить", Margin = new(0,6,0,0) };
+    readonly Button reload = new() { Content = Ui.Pick("Обновить", "Refresh"), Margin = new(0,6,0,0) };
     bool closed, busy;
     internal bool Ready => !busy && cards.Children.Count > 0;
     internal int Reported { get; private set; }
@@ -21,6 +21,8 @@ internal sealed class Batteries : StackPanel, IDisposable
     internal Batteries()
     {
         Margin = new(6);
+        Children.Add(new TextBlock { Text = Ui.Pick("Заряд устройств", "Device batteries"), FontSize = 21,
+            FontWeight = FontWeights.SemiBold, Margin = new(0,5,0,14) });
         Children.Add(cards);
         Children.Add(reload);
         reload.Click += async (_,_) => await Read();
@@ -38,42 +40,49 @@ internal sealed class Batteries : StackPanel, IDisposable
         if (busy || closed) return;
         busy = true;
         reload.IsEnabled = false;
-        reload.Content = "Обновление…";
+        reload.Content = Ui.Pick("Обновление…", "Refreshing…");
         try
         {
             var levels = await Task.Run(Collect);
             if (closed) return;
             cards.Children.Clear();
             if (levels.Count == 0)
-                cards.Children.Add(new TextBlock { Text = "Нет данных о заряде. Подключите Bluetooth-устройство, которое сообщает уровень заряда Windows.",
+                cards.Children.Add(new TextBlock { Text = Ui.Pick("Нет данных о заряде. Подключите Bluetooth-устройство, которое сообщает уровень заряда Windows.", "Connect a Bluetooth device that reports battery levels to Windows."),
                     TextWrapping = TextWrapping.Wrap, Margin = new(8,16,8,16) });
             Reported = 0;
             foreach (var (name, level) in levels.Values)
             {
                 if (level != null) Reported++;
                 var row = new DockPanel();
-                var value = new TextBlock { Text = level.HasValue ? $"{level}%" : "Нет данных",
+                var value = new TextBlock { Text = level.HasValue ? $"{level}%" : Ui.Pick("Нет данных", "Unknown"),
                     Foreground = level switch { null => Brushes.Silver, <= 20 => Brushes.Orange, _ => Brushes.MediumSpringGreen },
-                    FontWeight = FontWeights.SemiBold };
+                    FontSize = 17, FontWeight = FontWeights.SemiBold };
                 DockPanel.SetDock(value, Dock.Right);
                 row.Children.Add(value);
-                row.Children.Add(new TextBlock { Text = name, ToolTip = name, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new(0,0,10,0) });
+                row.Children.Add(new TextBlock { Text = name, FontSize = 15, ToolTip = name, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new(0,0,10,0) });
                 var body = new StackPanel();
                 body.Children.Add(row);
-                if (level.HasValue) body.Children.Add(new ProgressBar { Height = 5, Value = level.Value, Foreground = value.Foreground, Margin = new(0,8,0,0) });
+                if (level.HasValue)
+                {
+                    var rail = new Border { Height = 6, Background = Oled.BrushFrom("#33333B"), CornerRadius = new(3), Margin = new(0,12,0,0) };
+                    var charge = new Border { Background = value.Foreground, CornerRadius = new(3), HorizontalAlignment = HorizontalAlignment.Left };
+                    rail.SizeChanged += (_,_) => charge.Width = rail.ActualWidth * level.Value / 100;
+                    rail.Child = charge;
+                    body.Children.Add(rail);
+                }
                 cards.Children.Add(new Border { Background = new SolidColorBrush(Color.FromRgb(28,29,34)), Padding = new(14,11,14,11),
                     Margin = new(0,0,0,6), CornerRadius = new(13), Child = body });
             }
         }
-        catch (Exception ex) { Trace.TraceWarning(ex.Message); cards.Children.Clear(); cards.Children.Add(new TextBlock { Text = "Не удалось получить данные Windows" }); }
-        finally { busy = false; reload.IsEnabled = true; reload.Content = "Обновить"; }
+        catch (Exception ex) { Trace.TraceWarning(ex.Message); cards.Children.Clear(); cards.Children.Add(new TextBlock { Text = Ui.Pick("Не удалось получить данные Windows", "Could not read Windows data") }); }
+        finally { busy = false; reload.IsEnabled = true; reload.Content = Ui.Pick("Обновить", "Refresh"); }
     }
 
-    static async Task<Dictionary<string,(string Name, int? Level)>> Collect()
+    internal static async Task<Dictionary<string,(string Name, int? Level)>> Collect()
     {
         var result = new Dictionary<string,(string, int?)>();
         if (GetSystemPowerStatus(out var power) && power.Percent <= 100 && (power.Flags & 128) == 0)
-            result["pc"] = (power.Ac == 1 ? "Компьютер · от сети" : "Компьютер", power.Percent);
+            result["pc"] = (power.Ac == 1 ? Ui.Pick("Компьютер · от сети", "PC · plugged in") : Ui.Pick("Компьютер", "PC"), power.Percent);
         foreach (bool le in new[] { false, true })
         {
             try
@@ -100,6 +109,7 @@ internal sealed class Batteries : StackPanel, IDisposable
             }
             catch (Exception ex) { Trace.TraceWarning(ex.Message); }
         }
+        await Integration.RadioBattery.Collect(result);
         return result;
     }
 

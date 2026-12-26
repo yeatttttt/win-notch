@@ -1,0 +1,129 @@
+using System.Collections.Generic;
+using System.Linq;
+using System.Windows.Controls;
+using WinNotch.Integration;
+using WinNotch.Audio;
+
+namespace WinNotch.Widgets;
+
+public partial class Home : UserControl
+{
+    readonly LiveData data;
+    readonly ToolsPanel tools;
+    readonly Player player;
+    readonly Gauge quota = new(23, "#BC9AFF", true);
+    IReadOnlyList<MonitorBrightness.Entry> monitors = [];
+    bool reading, writing, adjusting;
+
+    internal Home(LiveData source, ToolsPanel tools, Player player, Action<Capsule.CompactTab> go, Action settings, Action<float> volume)
+    {
+        InitializeComponent();
+        data = source;
+        this.tools = tools;
+        this.player = player;
+        Ring.Content = quota;
+        Settings.Click += (_,_) => settings();
+        Quota.Click += (_,_) => go(Capsule.CompactTab.Codex);
+        Timer.Click += (_,_) => go(Capsule.CompactTab.Tools);
+        Forecast.Click += (_,_) => go(Capsule.CompactTab.Weather);
+        Album.Click += (_,_) => go(Capsule.CompactTab.Player);
+        Apps.ToolTip = Capsule.TabName(Capsule.CompactTab.Mixer);
+        Displays.ToolTip = Capsule.TabName(Capsule.CompactTab.Brightness);
+        Apps.Click += (_,_) => go(Capsule.CompactTab.Mixer);
+        Mixer.Click += (_,_) => go(Capsule.CompactTab.Mixer);
+        Displays.Click += (_,_) => go(Capsule.CompactTab.Brightness);
+        Light.Click += (_,_) => go(Capsule.CompactTab.Brightness);
+        Prev.Click += (_,_) => Click(player.Previous);
+        Play.Click += (_,_) => Click(player.Toggle);
+        Next.Click += (_,_) => Click(player.Next);
+        Player.Drag(Volume, v => VolumeLabel.Text = $"{v:P0}", v => volume((float)v), held => adjusting = held);
+        Player.Drag(Brightness, v => LightLabel.Text = $"{v:P0}", WriteLight, _ => {});
+        IsVisibleChanged += (_,_) =>
+        {
+            data.Changed -= Render;
+            tools.CountdownChanged -= Render;
+            if (!IsVisible) return;
+            data.Changed += Render;
+            tools.CountdownChanged += Render;
+            Render();
+            _ = ReadLight();
+        };
+    }
+
+    static void Click(Button button)
+    {
+        if (button.IsEnabled) button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+    }
+
+    internal void UpdateVolume(VolumeState state)
+    {
+        Volume.IsEnabled = state.Available;
+        if (adjusting) return;
+        Volume.Value = state.Level;
+        VolumeLabel.Text = state.Available ? $"{state.Level:P0}" : "—";
+        Mixer.Content = state.Muted ? "\uE74F" : "\uE767";
+    }
+
+    internal void Render()
+    {
+        Date.Text = DateTime.Now.ToString(Ui.Pick("HH:mm   ·   d MMMM, dddd", "HH:mm   ·   dddd, MMMM d"),
+            System.Globalization.CultureInfo.GetCultureInfo(Ui.English ? "en-US" : "ru-RU"));
+        var entry = data.Limits.FirstOrDefault();
+        Remaining.Text = entry == null ? "—" : $"{entry.Remaining}%";
+        quota.Set(entry?.Remaining);
+        Quota.ToolTip = data.QuotaHint;
+        Time.Text = tools.TimeLabel.Text;
+        TimerLabel.Text = string.IsNullOrEmpty(tools.TimerTitle.Text) ? Ui.Pick("Таймер", "Timer") : tools.TimerTitle.Text;
+        if (tools.Active && !tools.Running) TimerLabel.Text = Ui.Pick("Пауза", "Paused");
+        City.Text = data.Weather?.Place ?? (data.City.Length == 0 ? Ui.Pick("Город", "City") : data.City);
+        Temperature.Text = data.Weather is { } w ? $"{WeatherPage.Icon(w.Code)}  {w.Temperature:0}°" : data.City.Length == 0 ? "+" : "—";
+        Art.ImageSource = player.Cover.ImageSource;
+        Track.Text = string.IsNullOrEmpty(player.Title.Text) ? Ui.Pick("Нет воспроизведения", "Nothing playing") : player.Title.Text;
+        Artist.Text = !player.Toggle.IsEnabled && string.IsNullOrEmpty(player.Artist.Text) ? Ui.Pick("Включите музыку или видео", "Play music or a video") : player.Artist.Text;
+        Play.Content = player.Toggle.Content;
+        Play.ToolTip = player.Toggle.ToolTip;
+        Play.IsEnabled = player.Toggle.IsEnabled;
+        Next.IsEnabled = player.Next.IsEnabled;
+        Prev.IsEnabled = player.Previous.IsEnabled;
+    }
+
+    async Task ReadLight()
+    {
+        if (reading || writing) return;
+        reading = true;
+        Brightness.IsEnabled = false;
+        try
+        {
+            monitors = (await Task.Run(MonitorBrightness.Read)).Where(m => m.Apply != null).ToArray();
+            if (monitors.Count == 0) { LightLabel.Text = "—"; return; }
+            Brightness.Value = monitors.Average(m => m.Level) / 100;
+            LightLabel.Text = $"{Brightness.Value:P0}";
+            Brightness.IsEnabled = true;
+        }
+        catch { LightLabel.Text = "—"; }
+        finally { reading = false; }
+    }
+
+    async void WriteLight(double level)
+    {
+        if (writing || reading || monitors.Count == 0) return;
+        writing = true;
+        Brightness.IsEnabled = false;
+        try
+        {
+            int value = (int)Math.Round(level * 100);
+            bool success = await Task.Run(() =>
+            {
+                bool ok = true;
+                foreach (var monitor in monitors)
+                {
+                    try { ok &= monitor.Apply!(value); }
+                    catch { ok = false; }
+                }
+                return ok;
+            });
+            LightLabel.Text = success ? $"{value}%" : "—";
+        }
+        finally { writing = false; Brightness.IsEnabled = true; }
+    }
+}

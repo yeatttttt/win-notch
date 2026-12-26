@@ -5,7 +5,7 @@ namespace WinNotch.Widgets;
 public partial class ToolsPanel : System.Windows.Controls.UserControl, IDisposable
 {
     readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromSeconds(1) };
-    readonly Toolbox toolbox = new();
+    internal Toolbox Toolbox { get; } = new();
     readonly Windowing.ColorPicker picker = new();
     TimeSpan duration = TimeSpan.FromMinutes(25), remaining = TimeSpan.FromMinutes(25);
     long deadline;
@@ -16,7 +16,6 @@ public partial class ToolsPanel : System.Windows.Controls.UserControl, IDisposab
     {
         if (Active) return;
         countingUp = !countingUp;
-        SwitchMode.Content = countingUp ? "Таймер" : "Секундомер";
         More.Visibility = Less.Visibility = countingUp ? Visibility.Collapsed : Visibility.Visible;
         ResetClick(sender, e);
     }
@@ -25,31 +24,33 @@ public partial class ToolsPanel : System.Windows.Controls.UserControl, IDisposab
     internal double Fraction => countingUp ? stopwatch.Elapsed.TotalSeconds % 60 / 60 : Math.Clamp(remaining.TotalSeconds / duration.TotalSeconds, 0, 1);
     internal bool Running => timer.IsEnabled;
 
-    void BatteryClick(object sender, RoutedEventArgs e) => Opened?.Invoke("Заряд устройств", new Batteries());
+    void BrightnessClick(object sender, RoutedEventArgs e) => Opened?.Invoke(Ui.Pick("Яркость мониторов", "Display brightness"), new BrightnessPanel());
+
+    void BatteryClick(object sender, RoutedEventArgs e) => Opened?.Invoke(Ui.Pick("Заряд устройств", "Batteries"), new Batteries());
 
     void Preset(object sender, RoutedEventArgs e)
     {
         if (Active) return;
         if (countingUp) SwitchClock(sender, e);
-        var label = (string)((System.Windows.Controls.Button)sender).Content;
-        remaining = duration = TimeSpan.FromMinutes(int.Parse(label.Split(' ')[0]));
+        var button = (System.Windows.Controls.Button)sender;
+        remaining = duration = TimeSpan.FromMinutes(int.Parse((string)button.CommandParameter));
         TimerClick(sender, e);
     }
-    internal event Action? Media, Settings, Finished;
+    internal event Action? Settings, Finished;
     internal event Action<string, FrameworkElement>? Opened;
     internal event Action<string>? Picked;
 
     public ToolsPanel()
     {
         InitializeComponent();
-        toolbox.Opened += (title, content) => Opened?.Invoke(title, content);
+        Toolbox.Opened += (title, content) => Opened?.Invoke(title, content);
         picker.Picked += value =>
         {
             try { System.Windows.Clipboard.SetText(value); }
             catch (Exception ex) { Trace.TraceWarning(ex.Message); }
             Picked?.Invoke(value);
         };
-        picker.Cancelled += () => Picked?.Invoke("Пипетка отменена");
+        picker.Cancelled += () => Picked?.Invoke(Ui.Pick("Пипетка отменена", "Color picker cancelled"));
         timer.Tick += (_, _) =>
         {
             if (countingUp) { RefreshTimer(); return; }
@@ -59,7 +60,7 @@ public partial class ToolsPanel : System.Windows.Controls.UserControl, IDisposab
                 Active = false;
                 remaining = TimeSpan.Zero;
                 timer.Stop();
-                Status.Text = "Время вышло";
+                Status.Text = "";
                 System.Media.SystemSounds.Asterisk.Play();
                 Finished?.Invoke();
             }
@@ -67,13 +68,25 @@ public partial class ToolsPanel : System.Windows.Controls.UserControl, IDisposab
         };
     }
 
+    internal void RefreshLanguage()
+    {
+        Status.Text = "";
+        RefreshTimer();
+    }
+
     void RefreshTimer()
     {
+        SwitchMode.Content = countingUp ? Ui.Pick("Таймер", "Timer") : Ui.Pick("Секундомер", "Stopwatch");
+        Presets.Visibility = Active ? Visibility.Collapsed : Visibility.Visible;
         SwitchMode.Visibility = Active ? Visibility.Collapsed : Visibility.Visible;
         int seconds = countingUp ? (int)stopwatch.Elapsed.TotalSeconds : (int)Math.Ceiling(remaining.TotalSeconds);
         TimeLabel.Text = $"{seconds / 60:00}:{seconds % 60:00}";
-        TimerButton.Content = Running ? "Пауза" : Active ? "Далее" : "Старт";
-        TimerTitle.Text = countingUp ? "Секундомер" : Running ? "До " + DateTime.Now.Add(remaining).ToString("HH:mm") : Active ? "Пауза" : "Таймер";
+        TimerButton.Content = Running ? Ui.Pick("Пауза", "Pause") : Active ? Ui.Pick("Продолжить", "Resume") : Ui.Pick("Старт", "Start");
+        TimerTitle.Text = countingUp ? Ui.Pick("Секундомер", "Stopwatch")
+            : Running ? Ui.Pick("До ", "Until ") + DateTime.Now.Add(remaining).ToString("HH:mm")
+            : Active ? Ui.Pick("Пауза", "Pause")
+            : remaining == TimeSpan.Zero ? Ui.Pick("Время вышло", "Time’s up")
+            : Ui.Pick("Таймер", "Timer");
         if (Running) timer.Interval = TimeSpan.FromMilliseconds(countingUp ? 1000 - stopwatch.ElapsedMilliseconds % 1000 : Math.Clamp(remaining.TotalMilliseconds - (seconds-1)*1000, 16, 1000));
         CountdownChanged?.Invoke();
     }
@@ -90,7 +103,6 @@ public partial class ToolsPanel : System.Windows.Controls.UserControl, IDisposab
     }
 
     void SetDeadline() => deadline = Stopwatch.GetTimestamp() + (long)(remaining.TotalSeconds * Stopwatch.Frequency);
-    void MediaClick(object sender, RoutedEventArgs e) => Media?.Invoke();
     void SettingsClick(object sender, RoutedEventArgs e) => Settings?.Invoke();
     void MoreClick(object sender, RoutedEventArgs e) => Adjust(1);
     void LessClick(object sender, RoutedEventArgs e) => Adjust(-1);
@@ -143,28 +155,27 @@ public partial class ToolsPanel : System.Windows.Controls.UserControl, IDisposab
     {
         Snipping?.Invoke();
         await Task.Delay(350);
-        await Launch("ms-screenclip:", "Ножницы недоступны");
+        await Launch("ms-screenclip:", Ui.Pick("Ножницы недоступны", "Snipping Tool unavailable"));
     }
-    void NotesClick(object sender, RoutedEventArgs e) => toolbox.ShowNotes();
-    void ShelfClick(object sender, RoutedEventArgs e) => toolbox.ShowShelf();
-    void LinkClick(object sender, RoutedEventArgs e) => toolbox.ShowLink();
-    void QrClick(object sender, RoutedEventArgs e) => toolbox.ShowQr();
-    void OcrClick(object sender, RoutedEventArgs e) => toolbox.ShowImageTool();
+    void NotesClick(object sender, RoutedEventArgs e) => Toolbox.ShowNotes();
+    void LinkClick(object sender, RoutedEventArgs e) => Toolbox.ShowLink();
+    void QrClick(object sender, RoutedEventArgs e) => Toolbox.ShowQr();
+    void OcrClick(object sender, RoutedEventArgs e) => Toolbox.ShowImageTool();
     void ColorClick(object sender, RoutedEventArgs e)
     {
         Snipping?.Invoke();
-        Picked?.Invoke(picker.Start() ? "Пипетка · щёлкните по цвету, Esc — отмена" : "Пипетка недоступна");
+        Picked?.Invoke(picker.Start() ? Ui.Pick("Пипетка · щёлкните по цвету, Esc — отмена", "Click a color · Esc to cancel") : Ui.Pick("Пипетка недоступна", "Color picker unavailable"));
     }
     void VoiceClick(object sender, RoutedEventArgs e)
     {
-        Opened?.Invoke("Диктовка", new Voice.VoiceNote());
+        Opened?.Invoke(Ui.Pick("Диктовка", "Dictate"), new Voice.VoiceNote());
     }
 
     public void Dispose()
     {
         timer.Stop();
         picker.Dispose();
-        toolbox.Dispose();
+        Toolbox.Dispose();
     }
 
 }
