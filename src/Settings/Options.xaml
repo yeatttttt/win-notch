@@ -8,6 +8,7 @@
   <TextBlock Text="Экран для капсулы" FontWeight="SemiBold" Margin="0,0,0,8"/>
   <ComboBox x:Name="Screens" HorizontalAlignment="Stretch" DisplayMemberPath="Label" SelectedValuePath="Id" Margin="0,0,0,15"/>
   <CheckBox x:Name="Fullscreen" Content="Скрывать в полноэкранных приложениях"/>
+  <CheckBox x:Name="Hover" Content="Раскрывать капсулу при наведении"/>
   <CheckBox x:Name="Alerts" Content="Показывать громкость и смену аудиовыхода"/>
   <CheckBox x:Name="Visualizer" Content="Визуализатор звука"/>
   <TextBlock Text="Анализирует общий звук устройства вывода во время воспроизведения. Записи не сохраняются." TextWrapping="Wrap" FontSize="12" Opacity=".7" Margin="30,0,0,10"/>

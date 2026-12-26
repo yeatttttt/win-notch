@@ -4,7 +4,8 @@ using System.Text.Json;
 
 namespace WinNotch.Settings;
 
-internal sealed record Preferences(string Monitor = "", bool Fullscreen = true, bool Visualizer = true, bool Alerts = true)
+internal sealed record Preferences(string Monitor = "", bool Fullscreen = true, bool Visualizer = true, bool Alerts = true,
+    bool HoverToOpen = true)
 {
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     static string FileName => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WinNotch", "settings.json");

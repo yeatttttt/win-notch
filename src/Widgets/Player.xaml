@@ -100,7 +100,11 @@
     <TextBlock x:Name="Artist" FontSize="13" Foreground="#B4B4BC" Text="Откройте плеер или браузер"/>
     <TextBlock x:Name="SourceName" Margin="0,2,0,0" FontSize="11" Foreground="#96969F" Text="WinNotch"/>
    </StackPanel>
-   <Button Grid.Column="2" Content="&#xE70D;" ToolTip="Свернуть" Click="CollapseClick" VerticalAlignment="Top"/>
+   <StackPanel Grid.Column="2" VerticalAlignment="Top">
+    <Button Content="&#xE70D;" ToolTip="Свернуть" Click="CollapseClick" Height="29"/>
+    <Button Content="&#xE80A;" ToolTip="Инструменты" AutomationProperties.Name="Инструменты"
+            Click="ToolsClick" Height="29"/>
+   </StackPanel>
   </Grid>
   <Slider Grid.Row="1" x:Name="Seek" ToolTip="Перемотка" IsEnabled="False"/>
   <Grid Grid.Row="2" Margin="0,-7,0,0" TextElement.FontSize="11" TextElement.Foreground="#A5A5AD" Typography.NumeralAlignment="Tabular">

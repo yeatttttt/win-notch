@@ -86,6 +86,14 @@ class Checks
         for (int i=0; i<4800; i++) spectrum.Feed(0,bands);
         Check(bands.Max() < .0001f, "silence");
         UpdateCheck.Run();
+        Check(WinNotch.Widgets.Toolbox.CleanLink("https://example.com/p?keep=a%2Bb&utm_source=x&fbclid=z#part")
+            == "https://example.com/p?keep=a%2Bb#part", "link cleanup preserves query and fragment");
+        const string qrText = "WinNotch · Тест QR";
+        Check(WinNotch.Widgets.Toolbox.DecodeQr(WinNotch.Widgets.Toolbox.EncodeQr(qrText)) == qrText,
+            "QR code round trip");
+        VoiceCheck.TestNotes();
+        if (args.Contains("--voice")) return VoiceCheck.Transcribe().GetAwaiter().GetResult();
+        if (args.Contains("--mic")) return VoiceCheck.Capture().GetAwaiter().GetResult();
         if (args.Contains("--headless")) return 0;
         var app = new System.Windows.Application();
         if (args.Contains("--core")) return Profile(app, args);
@@ -110,9 +118,26 @@ class Checks
                 await Task.Delay(700);
                 Check(w.Expanded && Hit(95,150) && w.Panel.Opacity==1, "expanded");
                 if (args.Contains("--view")) Snapshot(w,"artifacts/panel.png");
+                w.SelectTools(true);
+                await Task.Delay(750);
+                Check(w.ShowingTools && Hit(0,291), "tools panel");
+                if (args.Contains("--view")) Snapshot(w,"artifacts/tools.png");
+                w.SelectTools(false);
+                await Task.Delay(750);
+                Check(!w.ShowingTools && !Hit(0,291), "return from tools");
                 w.Toggle();
                 await Task.Delay(700);
                 Check(!Hit(95,150) && !w.Expanded && w.Panel.Opacity==0, "collapsed");
+                w.HoverToOpen = true;
+                w.Body.RaiseEvent(new System.Windows.Input.MouseEventArgs(System.Windows.Input.Mouse.PrimaryDevice, 0)
+                    { RoutedEvent = System.Windows.Input.Mouse.MouseEnterEvent });
+                await Task.Delay(350);
+                Check(w.Expanded, "hover preview opens");
+                w.Body.RaiseEvent(new System.Windows.Input.MouseEventArgs(System.Windows.Input.Mouse.PrimaryDevice, 0)
+                    { RoutedEvent = System.Windows.Input.Mouse.MouseLeaveEvent });
+                await Task.Delay(850);
+                Check(!w.Expanded, "hover preview closes");
+                w.HoverToOpen = false;
                 w.Notify("Проверка длинного имени устройства воспроизведения", "\uE767");
                 await Task.Delay(820);
                 Check(w.SystemNotice && w.Mini.Opacity == 1 && w.Mask.Rect.Width >= 268, "transient");
@@ -141,10 +166,32 @@ class Checks
                         await MediaCheck.Run();
                     }
                 }
+                if (args.Contains("--ocr")) await CheckOcr();
                 app.Shutdown(0);
             }
             catch(Exception e) { Console.Error.WriteLine(e); app.Shutdown(1); }
         };
         return app.Run(w);
+    }
+
+    static async Task CheckOcr()
+    {
+        var image = new System.Windows.Media.Imaging.RenderTargetBitmap(700, 110, 96, 96,
+            System.Windows.Media.PixelFormats.Pbgra32);
+        var visual = new System.Windows.Media.DrawingVisual();
+        using (var dc = visual.RenderOpen())
+        {
+            dc.DrawRectangle(System.Windows.Media.Brushes.White, null, new System.Windows.Rect(0, 0, 700, 110));
+            dc.DrawText(new System.Windows.Media.FormattedText("WinNotch 2026",
+                System.Globalization.CultureInfo.InvariantCulture, System.Windows.FlowDirection.LeftToRight,
+                new System.Windows.Media.Typeface("Segoe UI"), 48, System.Windows.Media.Brushes.Black, 1),
+                new System.Windows.Point(25, 16));
+        }
+        image.Render(visual);
+        var pixels = new System.Windows.Media.Imaging.FormatConvertedBitmap(image,
+            System.Windows.Media.PixelFormats.Bgra32, null, 0);
+        pixels.Freeze();
+        var result = await Task.Run(() => WinNotch.Widgets.Toolbox.Recognize(pixels));
+        Check(result.Contains("2026", StringComparison.Ordinal), $"OCR output {result}");
     }
 }

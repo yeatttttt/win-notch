@@ -6,13 +6,29 @@
     <Nullable>enable</Nullable>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>WinNotch.ico</ApplicationIcon>
-    <Version>0.1.2</Version>
+    <Version>0.1.3</Version>
     <PlatformTarget>x64</PlatformTarget>
   </PropertyGroup>
   <ItemGroup>
     <None Update="NOTICE.txt" CopyToOutputDirectory="PreserveNewest" ExcludeFromSingleFile="true"/>
+    <None Update="ZXING-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" ExcludeFromSingleFile="true"/>
     <PackageReference Include="NAudio.Wasapi" Version="2.3.0" />
+    <PackageReference Include="ZXing.Net" Version="0.16.11" />
+    <None Include="../voice-worker/LICENSE" Link="TINYASR-LICENSE.txt" CopyToOutputDirectory="PreserveNewest"
+          ExcludeFromSingleFile="true" />
   </ItemGroup>
+  <PropertyGroup>
+    <VoiceWorkerTarget Condition="'$(VoiceWorkerTarget)' == ''">x86_64-pc-windows-msvc</VoiceWorkerTarget>
+    <VoiceWorkerDir>$(MSBuildProjectDirectory)/../voice-worker</VoiceWorkerDir>
+    <VoiceWorkerOutput>$(VoiceWorkerDir)/target/$(VoiceWorkerTarget)/release/winnotch-voice.exe</VoiceWorkerOutput>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="$(VoiceWorkerOutput)" LogicalName="WinNotch.Voice.Worker" />
+  </ItemGroup>
+  <Target Name="BuildVoiceWorker" BeforeTargets="PrepareForBuild" Condition="'$(DesignTimeBuild)' != 'true'">
+    <Exec WorkingDirectory="$(VoiceWorkerDir)" Command="cargo build --locked --release --target $(VoiceWorkerTarget) --target-dir target"
+          EnvironmentVariables="GIT_LFS_SKIP_SMUDGE=1;CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS=-C target-feature=+crt-static" />
+  </Target>
   <Target Name="CopyRuntimeNotices" AfterTargets="Publish" Condition="'$(SelfContained)' == 'true'">
     <ItemGroup>
       <CorePack Include="@(ResolvedRuntimePack)" Condition="'%(ResolvedRuntimePack.FrameworkName)' == 'Microsoft.NETCore.App'" />

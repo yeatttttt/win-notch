@@ -10,7 +10,14 @@ public partial class Capsule : Window
     readonly Spring width = new(104), height = new(30), radius = new(15), reveal = new(0), compact = new(0);
     readonly Stopwatch time = new();
     readonly DispatcherTimer toast = new() { Interval = TimeSpan.FromSeconds(2) };
+    readonly DispatcherTimer dwell = new() { Interval = TimeSpan.FromMilliseconds(240) };
+    readonly DispatcherTimer leave = new() { Interval = TimeSpan.FromMilliseconds(250) };
     bool hovering, animating;
+    bool preview;
+    Widgets.ToolsPanel? tools;
+    internal bool HoverToOpen { get; set; }
+    internal bool ShowingTools { get; private set; }
+    internal event Action? SettingsRequested;
     internal bool Playing { get; set; }
     internal bool SystemNotice => toast.IsEnabled && MiniIcon.Text != "\uE8D6";
     internal bool Expanded { get; private set; }
@@ -21,26 +28,83 @@ public partial class Capsule : Window
     {
         InitializeComponent();
         Player.Collapse += Toggle;
+        Player.Tools += () => SelectTools(true);
         Panel.Children.Add(Player);
         SourceInitialized += (_,_) => Host.Configure(this);
         toast.Tick += (_,_) => { toast.Stop(); UpdateShape(); };
-        IsVisibleChanged += (_,_) => { if (!IsVisible) { toast.Stop(); hovering = false; EndFrames(); } else UpdateShape(); };
+        dwell.Tick += (_,_) =>
+        {
+            dwell.Stop();
+            if (!HoverToOpen || !hovering || Expanded) return;
+            preview = Expanded = true;
+            UpdateShape();
+        };
+        leave.Tick += (_,_) =>
+        {
+            leave.Stop();
+            if (!hovering && preview) Toggle();
+        };
+        IsVisibleChanged += (_,_) =>
+        {
+            if (IsVisible) { UpdateShape(); return; }
+            dwell.Stop();
+            leave.Stop();
+            toast.Stop();
+            hovering = false;
+            if (preview) preview = Expanded = false;
+            EndFrames();
+        };
+        Closed += (_,_) => tools?.Dispose();
     }
 
-    private void Enter(object sender, MouseEventArgs e) { hovering = true; UpdateShape(); }
-    private void Leave(object sender, MouseEventArgs e) { hovering = false; UpdateShape(); }
+    private void Enter(object sender, MouseEventArgs e)
+    {
+        hovering = true;
+        leave.Stop();
+        if (HoverToOpen && !Expanded) dwell.Start();
+        UpdateShape();
+    }
+
+    private void Leave(object sender, MouseEventArgs e)
+    {
+        hovering = false;
+        dwell.Stop();
+        if (preview) leave.Start();
+        UpdateShape();
+    }
 
     private void Pressed(object sender, MouseButtonEventArgs e)
     {
         for (var node = e.OriginalSource as DependencyObject; node != null && node != Body; node = VisualTreeHelper.GetParent(node))
             if (node is ButtonBase or RangeBase) return;
-        Toggle();
+        if (preview) { preview = false; leave.Stop(); }
+        else Toggle();
     }
 
     internal void Toggle()
     {
         toast.Stop();
+        dwell.Stop();
+        leave.Stop();
+        preview = false;
         Expanded = !Expanded;
+        UpdateShape();
+    }
+
+    internal void SelectTools(bool active)
+    {
+        if (active && tools == null)
+        {
+            tools = new();
+            tools.Media += () => SelectTools(false);
+            tools.Settings += () => SettingsRequested?.Invoke();
+            tools.Snipping += Toggle;
+            tools.Finished += () => Notify("Таймер завершён", "\uE823");
+            Panel.Children.Add(tools);
+        }
+        ShowingTools = active;
+        if (tools != null) tools.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
+        Player.Visibility = active ? Visibility.Collapsed : Visibility.Visible;
         UpdateShape();
     }
 
@@ -60,7 +124,7 @@ public partial class Capsule : Window
         bool details = Playing || toast.IsEnabled;
         var extra = hovering && !Expanded;
         width.Target = Expanded ? 392 : (toast.IsEnabled ? 268 : details ? 246 : 104) + (extra ? 12 : 0);
-        height.Target = Expanded ? 218 : (toast.IsEnabled ? 48 : details ? 42 : 30) + (extra ? 4 : 0);
+        height.Target = Expanded ? (ShowingTools ? 334 : 218) : (toast.IsEnabled ? 48 : details ? 42 : 30) + (extra ? 4 : 0);
         if (details) Mini.Visibility = Visibility.Visible;
         radius.Target = Expanded ? 32 : height.Target / 2;
         reveal.Target = Expanded ? 1 : 0;

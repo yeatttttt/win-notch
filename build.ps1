@@ -15,7 +15,7 @@ try {
         if ($LASTEXITCODE -ne 0) { throw "$Tool failed ($LASTEXITCODE)" }
     }
     New-Item -ItemType Directory -Force artifacts | Out-Null
-    $version = ([xml](Get-Content -Raw src/WinNotch.csproj)).Project.PropertyGroup.Version
+    $version = ([xml](Get-Content -Raw src/WinNotch.csproj)).SelectSingleNode('/Project/PropertyGroup/Version').InnerText
     if ($version -notmatch '^\d+\.\d+\.\d+$' -or ($ReleaseTag -and $ReleaseTag -cne "v$version")) {
         throw "Expected tag v$version for this project, got $ReleaseTag"
     }
@@ -36,7 +36,7 @@ try {
     Invoke-BuildStep dotnet (@('publish','src') + $config + @(
         '--self-contained','true','-p:PublishSingleFile=true','-p:IncludeNativeLibrariesForSelfExtract=true',
         '-p:DebugType=None','-o',$out))
-    $files = Get-Item "$out/WinNotch.exe","$out/NOTICE.txt","$out/DOTNET-LICENSE.txt","$out/DOTNET-NOTICES.txt"
+    $files = Get-Item "$out/WinNotch.exe","$out/NOTICE.txt","$out/DOTNET-LICENSE.txt","$out/DOTNET-NOTICES.txt","$out/ZXING-LICENSE.txt","$out/TINYASR-LICENSE.txt"
     if ($Package) {
         $wix = '.\.tools\wix\wix.exe'
         if (!(Test-Path $wix)) {

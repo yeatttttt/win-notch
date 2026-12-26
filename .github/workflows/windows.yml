@@ -22,15 +22,40 @@ jobs:
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: '10.0.x'
+      - name: Select Rust for Windows x64
+        shell: pwsh
+        run: |
+          rustup toolchain install stable-x86_64-pc-windows-msvc --profile minimal
+          if ($LASTEXITCODE -ne 0) { throw 'Rust toolchain installation failed' }
+          "RUSTUP_TOOLCHAIN=stable-x86_64-pc-windows-msvc" >> $env:GITHUB_ENV
+          "CARGO_NET_GIT_FETCH_WITH_CLI=true" >> $env:GITHUB_ENV
+          "GIT_LFS_SKIP_SMUDGE=1" >> $env:GITHUB_ENV
       - name: Build, test and verify both packages
         shell: pwsh
         run: |
-          foreach ($image in 'compact', 'expanded', 'options') {
+          foreach ($image in 'compact', 'expanded', 'options', 'tools') {
             if (!(Test-Path "docs/screenshots/$image.png" -PathType Leaf)) { throw "Missing screenshot $image" }
           }
           $options = @{}
           if ($env:GITHUB_REF_TYPE -eq 'tag') { $options.ReleaseTag = $env:GITHUB_REF_NAME }
           ./build.ps1 -Headless -Package @options
+      - name: Package the TinyASR helper source
+        shell: pwsh
+        run: |
+          $metadata = cargo metadata --format-version 1 --offline --locked --manifest-path voice-worker/Cargo.toml
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot locate the pinned TinyASR source' }
+          $upstream = ($metadata | ConvertFrom-Json).packages | Where-Object name -eq 'tinyasr'
+          $source = 'artifacts/voice-source'
+          New-Item -ItemType Directory -Force "$source/winnotch-voice","$source/tinyasr" | Out-Null
+          foreach ($name in 'Cargo.toml','Cargo.lock','LICENSE','README.md','src') {
+            Copy-Item -LiteralPath "voice-worker/$name" -Destination "$source/winnotch-voice" -Recurse
+          }
+          foreach ($name in 'Cargo.toml','LICENSE','README.md','src','include') {
+            Copy-Item -LiteralPath (Join-Path (Split-Path $upstream.manifest_path) $name) -Destination "$source/tinyasr" -Recurse
+          }
+          Compress-Archive -Path "$source/*" -DestinationPath artifacts/WinNotch-Voice-Source.zip
+          "$((Get-FileHash artifacts/WinNotch-Voice-Source.zip).Hash.ToLowerInvariant())  WinNotch-Voice-Source.zip" |
+            Add-Content artifacts/SHA256SUMS.txt -Encoding ascii
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: WinNotch-x64
@@ -39,6 +64,7 @@ jobs:
           path: |
             artifacts/WinNotch-x64.msi
             artifacts/WinNotch-x64.zip
+            artifacts/WinNotch-Voice-Source.zip
             artifacts/SHA256SUMS.txt
 
   release:
@@ -61,13 +87,27 @@ jobs:
           cat > notes.md <<EOF
           **Windows 11 x64** · Отдельная установка .NET больше не нужна. В оба пакета встроены .NET 10 и WPF.
 
+          EOF
+          if [ "$GITHUB_REF_NAME" = v0.1.3 ]; then
+            cat >> notes.md <<EOF
+          ### Новое в 0.1.3
+
+          * **Инструменты капсулы** — таймер, режим «Кофе», заметка, история буфера обмена, полка файлов, «Ножницы», OCR, пипетка, QR-коды, очистка ссылок и «Связь с телефоном». Раскрытие при наведении можно отключить в настройках.
+          * **Диктовка в Obsidian** — выберите vault и язык, запишите голосовую заметку и остановите запись. TinyASR преобразует речь в текст локально, WinNotch сохранит отдельный Markdown-файл в выбранной папке. Русский, английский и украинский доступны после первой загрузки модели размером около 35 МБ.
+
+          <img src="$images/tools.png" width="422" alt="Панель инструментов WinNotch">
+
+          EOF
+          fi
+          cat >> notes.md <<EOF
           **Автообновление через GitHub Releases.** WinNotch сам проверяет наличие стабильных версий. После подтверждения скачивает и устанавливает обновление и перезапускается. Проверку можно запустить вручную через меню в трее.
 
           Перед обновлением закройте WinNotch через меню значка в трее.
 
           * **WinNotch-x64.msi** — установщик для текущего пользователя. Запустите WinNotch через «Пуск».
           * **WinNotch-x64.zip** — распакуйте в отдельную папку и запустите WinNotch.exe.
-          * **SHA256SUMS.txt** — контрольные суммы обоих файлов.
+          * **WinNotch-Voice-Source.zip** — исходники помощника для диктовки и TinyASR.
+          * **SHA256SUMS.txt** — контрольные суммы файлов.
 
           Цифровой подписи нет. Во время полноэкранных приложений капсула скрывается. Открыть настройки можно через значок в трее.
 
@@ -86,5 +126,5 @@ jobs:
 
           Снимки сделаны в Windows 11 с тестовой медиасессией.
           EOF
-          gh release create "$GITHUB_REF_NAME" WinNotch-x64.msi WinNotch-x64.zip SHA256SUMS.txt \
-            --repo "$GITHUB_REPOSITORY" --verify-tag --title "WinNotch $GITHUB_REF_NAME" --notes-file notes.md
+          gh release create "$GITHUB_REF_NAME" WinNotch-x64.msi WinNotch-x64.zip WinNotch-Voice-Source.zip SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --latest --title "WinNotch $GITHUB_REF_NAME" --notes-file notes.md

@@ -36,6 +36,7 @@ internal sealed class Core : IDisposable
 
     void Apply()
     {
+        window.HoverToOpen = preferences.HoverToOpen;
         desktop.Apply(preferences.Monitor, preferences.Fullscreen, tray.Hidden);
         Update();
     }
@@ -47,6 +48,7 @@ internal sealed class Core : IDisposable
         tray = new(Settings, Apply, checkUpdates);
         desktop.Resumed += () => { connected = false; audio.Start(); media.Start(); };
         window.Player.Settings += Settings;
+        window.SettingsRequested += Settings;
         window.Player.Bind(media);
         window.Player.BindAudio(audio);
         window.Player.Meter.Content = full = new Meter(audio);
@@ -82,11 +84,11 @@ internal sealed class Core : IDisposable
     void Update()
     {
         bool enabled = preferences.Visualizer && window.IsVisible && track.Playing &&
-            (!window.SystemNotice);
+            !window.SystemNotice && !(window.Expanded && window.ShowingTools);
         if (enabled != listening) audio.Listen(listening = enabled);
         mini.Run(enabled && !window.Expanded);
         full.Run(enabled && window.Expanded);
-        window.Player.RunProgress(window.Expanded && window.IsVisible);
+        window.Player.RunProgress(window.Expanded && !window.ShowingTools && window.IsVisible);
         if (!window.SystemNotice)
         {
             window.MiniIcon.Text = "\uE8D6";

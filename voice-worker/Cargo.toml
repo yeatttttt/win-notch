@@ -1,0 +1,11 @@
+[package]
+name = "winnotch-voice"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+
+[dependencies]
+tinyasr = { git = "https://github.com/dkaraush/tinyasr.git", rev = "39021c5372df3d311c9968583c60331e03ab097b" }
+
+[profile.release]
+lto = "thin"

@@ -20,6 +20,8 @@
         <File Source="artifacts\WinNotch\DOTNET-LICENSE.txt"/>
         <File Source="artifacts\WinNotch\DOTNET-NOTICES.txt"/>
         <File Source="artifacts\WinNotch\NOTICE.txt"/>
+        <File Source="artifacts\WinNotch\ZXING-LICENSE.txt"/>
+        <File Source="artifacts\WinNotch\TINYASR-LICENSE.txt"/>
         <RemoveFolder Id="RemovePrograms" Directory="Programs" On="uninstall"/>
       </Component>
     </Feature>

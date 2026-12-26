@@ -5,6 +5,16 @@ copyright (c) Microsoft Corporation. All rights reserved.
 https://github.com/naudio/NAudio
 https://github.com/microsoft/CsWinRT
 
+QR code tools use ZXing.Net, Apache License 2.0. See ZXING-LICENSE.txt.
+https://github.com/micjahn/ZXing.Net
+
+The separate WinNotch voice worker uses TinyASR under GPL-3.0-or-later.
+The GPL text is included in TINYASR-LICENSE.txt.
+Corresponding source archive: https://github.com/yeatttttt/win-notch/releases/
+Worker source and build instructions: https://github.com/yeatttttt/win-notch/tree/main/voice-worker
+TinyASR source: https://github.com/dkaraush/tinyasr/tree/39021c5372df3d311c9968583c60331e03ab097b
+Model weights are downloaded on demand from https://huggingface.co/TelegramMessenger/TinyASR
+
 MIT License
 
 Permission is hereby granted, free of charge, to any person obtaining a copy

@@ -19,6 +19,7 @@ public partial class Options : Window
             Screens.SelectedIndex = Screens.Items.Count-1;
         }
         Fullscreen.IsChecked = current.Fullscreen;
+        Hover.IsChecked = current.HoverToOpen;
         Visualizer.IsChecked = current.Visualizer;
         Alerts.IsChecked = current.Alerts;
         Loaded += async (_,_) =>
@@ -33,7 +34,7 @@ public partial class Options : Window
     private async void Apply(object sender, RoutedEventArgs e)
     {
         var next = new Preferences((string)Screens.SelectedValue, Fullscreen.IsChecked == true,
-            Visualizer.IsChecked == true, Alerts.IsChecked == true);
+            Visualizer.IsChecked == true, Alerts.IsChecked == true, Hover.IsChecked == true);
         bool auto = Startup.IsChecked == true;
         Save.IsEnabled = false;
         try
