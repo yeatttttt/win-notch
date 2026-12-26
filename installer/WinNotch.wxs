@@ -17,13 +17,8 @@
         <File Source="artifacts\WinNotch\WinNotch.exe" Id="Launcher">
           <Shortcut Id="Start" Name="WinNotch" Directory="ProgramMenuFolder" WorkingDirectory="INSTALLFOLDER" Icon="AppIcon"/>
         </File>
-        <File Source="artifacts\WinNotch\WinNotch.dll"/>
-        <File Source="artifacts\WinNotch\WinNotch.deps.json"/>
-        <File Source="artifacts\WinNotch\WinNotch.runtimeconfig.json"/>
-        <File Source="artifacts\WinNotch\Microsoft.Windows.SDK.NET.dll"/>
-        <File Source="artifacts\WinNotch\WinRT.Runtime.dll"/>
-        <File Source="artifacts\WinNotch\NAudio.Wasapi.dll"/>
-        <File Source="artifacts\WinNotch\NAudio.Core.dll"/>
+        <File Source="artifacts\WinNotch\DOTNET-LICENSE.txt"/>
+        <File Source="artifacts\WinNotch\DOTNET-NOTICES.txt"/>
         <File Source="artifacts\WinNotch\NOTICE.txt"/>
         <RemoveFolder Id="RemovePrograms" Directory="Programs" On="uninstall"/>
       </Component>

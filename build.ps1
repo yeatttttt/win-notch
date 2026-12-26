@@ -32,15 +32,17 @@ try {
             Invoke-BuildStep $checks @()
         }
     }
-    Invoke-BuildStep dotnet (@('publish','src') + $config + @('--no-self-contained','-o','artifacts/WinNotch'))
+    $out = 'artifacts/WinNotch'
+    Invoke-BuildStep dotnet (@('publish','src') + $config + @(
+        '--self-contained','true','-p:PublishSingleFile=true','-p:IncludeNativeLibrariesForSelfExtract=true',
+        '-p:DebugType=None','-o',$out))
+    $files = Get-Item "$out/WinNotch.exe","$out/NOTICE.txt","$out/DOTNET-LICENSE.txt","$out/DOTNET-NOTICES.txt"
     if ($Package) {
         $wix = '.\.tools\wix\wix.exe'
         if (!(Test-Path $wix)) {
             Invoke-BuildStep dotnet @('tool','install','wix','--version','4.0.6','--tool-path','.tools/wix')
         }
         Invoke-BuildStep $wix @('build','installer/WinNotch.wxs','-arch','x64','-d',"AppVersion=$version",'-o','artifacts/WinNotch-x64.msi')
-        $out = 'artifacts/WinNotch'
-        $files = Get-ChildItem $out -File | Where-Object Extension -In '.dll','.json','.exe','.txt'
         Compress-Archive -LiteralPath $files.FullName -DestinationPath artifacts/WinNotch-x64.zip -Force
         $extract = "artifacts/verify-$([Guid]::NewGuid().ToString('N'))"
         Invoke-BuildStep $wix @('msi','decompile','artifacts/WinNotch-x64.msi','-x',$extract,'-o',"$extract/package.wxs")

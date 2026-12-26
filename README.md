@@ -5,11 +5,31 @@
 
 **[Скачать установщик MSI](https://github.com/yeatttttt/win-notch/releases/latest/download/WinNotch-x64.msi)** · **[Скачать ZIP](https://github.com/yeatttttt/win-notch/releases/latest/download/WinNotch-x64.zip)** · [Последний релиз](https://github.com/yeatttttt/win-notch/releases/latest) · [SHA-256](https://github.com/yeatttttt/win-notch/releases/latest/download/SHA256SUMS.txt)
 
+**Windows 11 x64.** Начиная с версии 0.1.1 для запуска достаточно WinNotch.exe. В MSI и ZIP уже включены .NET 10 и WPF.
+
+<table>
+  <tr>
+    <th>Капсула и плеер</th>
+    <th>Настройки</th>
+  </tr>
+  <tr>
+    <td align="center" width="54%">
+      <img src="docs/screenshots/compact.png" width="422" alt="Компактная капсула с обложкой и названием трека"><br>
+      <img src="docs/screenshots/expanded.png" width="422" alt="Раскрытый плеер с перемоткой, кнопками воспроизведения и громкостью">
+    </td>
+    <td align="center"><img src="docs/screenshots/options.png" width="345" alt="Выбор экрана, автоскрытие, визуализатор и автозапуск"></td>
+  </tr>
+</table>
+
+Снимки сделаны в Windows 11 с тестовой медиасессией.
+
 ## Запуск
-Нужны Windows 11 x64 (целевая версия SDK 22621) и [Microsoft .NET Desktop Runtime 10 x64](https://dotnet.microsoft.com/download/dotnet/10.0). Установщик и ZIP используют системный runtime. Проверить наличие можно командой `dotnet --list-runtimes`. Ищите Microsoft.WindowsDesktop.App 10.x.
+При обновлении сначала закройте WinNotch через меню значка в трее.
 
 * Для установки текущему пользователю откройте `WinNotch-x64.msi`, затем запустите WinNotch из меню «Пуск». Каталог установки — `%LOCALAPPDATA%\Programs\WinNotch`. Цифровой подписи нет.
-* Для запуска без установки распакуйте целиком `WinNotch-x64.zip` в отдельную папку и откройте `WinNotch.exe`. Оставьте библиотеки рядом с EXE.
+* Для запуска без установки распакуйте `WinNotch-x64.zip` в отдельную папку и откройте `WinNotch.exe`.
+
+При первом запуске каждой версии .NET распаковывает нативные библиотеки в пользовательскую временную папку. Для обновления встроенной среды выполнения устанавливайте новые версии WinNotch.
 
 При первом запуске ищите чёрную капсулу вверху основного экрана и значок с четырьмя полосками в трее. Полноэкранное приложение по умолчанию скрывает капсулу. Настройки остаются доступны через трей. Одновременно работает один экземпляр.
 
@@ -52,4 +72,4 @@ $checks = '.\checks\bin\Release\net10.0-windows10.0.22621.0\win-x64\Checks.exe'
 
 [GitHub Actions](.github/workflows/windows.yml) на Windows собирает проект при push в main, при pull request в main и по тегам v*. Проверки без рабочего стола охватывают пружины и обработку звука. Каждый пакет сверяется с опубликованными файлами. Локальный эквивалент — `./build.ps1 -Headless -Package`. Проверки окна, трея и живой медиасессии запускаются локально с `-Integration`.
 
-Для нового выпуска измените `Version` в [WinNotch.csproj](src/WinNotch.csproj), отправьте изменения в main и дождитесь успешной проверки. На проверенном коммите создайте тег с префиксом v, например `git tag v0.1.1`, затем выполните `git push origin v0.1.1`. Версия MSI берётся из проекта. Если тег не совпадает с версией проекта, публикация прерывается. После проверки GitHub Actions создаёт релиз с MSI, ZIP и SHA256SUMS.txt. Постоянные ссылки в начале README ведут на последний стабильный релиз.
+Для нового выпуска измените `Version` в [WinNotch.csproj](src/WinNotch.csproj), отправьте изменения в main и дождитесь успешной проверки. На проверенном коммите создайте тег с префиксом v, например `git tag v0.1.2`, затем выполните `git push origin v0.1.2`. Версия MSI берётся из проекта. Если тег не совпадает с версией проекта, публикация прерывается. После проверки GitHub Actions создаёт релиз с MSI, ZIP и SHA256SUMS.txt. Постоянные ссылки в начале README ведут на последний стабильный релиз.

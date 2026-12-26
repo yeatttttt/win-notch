@@ -25,6 +25,9 @@ jobs:
       - name: Build, test and verify both packages
         shell: pwsh
         run: |
+          foreach ($image in 'compact', 'expanded', 'options') {
+            if (!(Test-Path "docs/screenshots/$image.png" -PathType Leaf)) { throw "Missing screenshot $image" }
+          }
           $options = @{}
           if ($env:GITHUB_REF_TYPE -eq 'tag') { $options.ReleaseTag = $env:GITHUB_REF_NAME }
           ./build.ps1 -Headless -Package @options
@@ -54,14 +57,32 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           sha256sum --check SHA256SUMS.txt
-          cat > notes.md <<'EOF'
-          **Windows 11 x64** · Требуется [.NET Desktop Runtime 10 x64](https://dotnet.microsoft.com/download/dotnet/10.0).
+          images="https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/docs/screenshots"
+          cat > notes.md <<EOF
+          **Windows 11 x64** · Отдельная установка .NET больше не нужна. В оба пакета встроены .NET 10 и WPF.
+
+          Перед обновлением закройте WinNotch через меню значка в трее.
 
           * **WinNotch-x64.msi** — установщик для текущего пользователя. Запустите WinNotch через «Пуск».
           * **WinNotch-x64.zip** — распакуйте в отдельную папку и запустите WinNotch.exe.
           * **SHA256SUMS.txt** — контрольные суммы обоих файлов.
 
           Цифровой подписи нет. Во время полноэкранных приложений капсула скрывается. Открыть настройки можно через значок в трее.
+
+          ### Интерфейс
+
+          <table>
+            <tr><th>Капсула и плеер</th><th>Настройки</th></tr>
+            <tr>
+              <td align="center" width="54%">
+                <img src="$images/compact.png" width="422" alt="Компактная капсула"><br>
+                <img src="$images/expanded.png" width="422" alt="Раскрытый плеер">
+              </td>
+              <td align="center"><img src="$images/options.png" width="345" alt="Настройки WinNotch"></td>
+            </tr>
+          </table>
+
+          Снимки сделаны в Windows 11 с тестовой медиасессией.
           EOF
           gh release create "$GITHUB_REF_NAME" WinNotch-x64.msi WinNotch-x64.zip SHA256SUMS.txt \
             --repo "$GITHUB_REPOSITORY" --verify-tag --title "WinNotch $GITHUB_REF_NAME" --notes-file notes.md
