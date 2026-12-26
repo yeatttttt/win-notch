@@ -1,7 +1,10 @@
 using Microsoft.Win32;
 using System.Runtime.InteropServices;
 using System.Text;
-using System.Windows.Interop;
+using System.IO;
+using System.Linq;
+using System.Collections.Generic;
+
 
 namespace WinNotch.Windowing;
 
@@ -11,13 +14,26 @@ internal sealed class Desktop : IDisposable
     readonly WinEvent callback;
     readonly nint foregroundHook, boundsHook;
     readonly DispatcherTimer debounce = new() { Interval = TimeSpan.FromMilliseconds(95) };
+    static readonly HashSet<string> VideoHosts = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "chrome", "msedge", "firefox", "brave", "opera", "vivaldi", "vlc", "mpv", "mpc-hc64", "PotPlayerMini64", "Video.UI"
+    };
+    readonly GameShortcut shortcut = new();
+    ShortcutKeys gameKeys;
     string monitor = "";
-    bool autoHide, hidden, disposed;
+    bool autoHide, hidden, disposed, gameOverlay;
+    HashSet<string> gameNames = new(StringComparer.OrdinalIgnoreCase);
+    nint previousForeground;
+    bool namedGame, videoHost, gameDismissed, shortcutSet, fullscreenSuppressed;
+    nint gameWindow;
+    internal bool GameActive => gameWindow != 0;
     internal event Action? Resumed;
 
     internal Desktop(Capsule window)
     {
         this.window = window;
+        shortcut.Pressed += ToggleGame;
+        window.GameDismissed += DismissGame;
         callback = OnEvent;
         foregroundHook = Hook(3); // EVENT_SYSTEM_FOREGROUND
         boundsHook = Hook(0x800B); // EVENT_OBJECT_LOCATIONCHANGE
@@ -35,23 +51,90 @@ internal sealed class Desktop : IDisposable
         Refresh();
     }
 
+    internal void ConfigureGame(bool enabled, string games, string binding = "Alt+=")
+    {
+        gameOverlay = enabled;
+        gameNames = new(games.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+            .Select(Path.GetFileNameWithoutExtension).OfType<string>(), StringComparer.OrdinalIgnoreCase);
+        previousForeground = 0;
+        namedGame = false;
+        videoHost = false;
+        ShortcutKeys.TryParse(binding, out gameKeys);
+        shortcutSet = false;
+    }
+
+    bool IsGame(nint foreground, bool fullscreen)
+    {
+        if (!gameOverlay || foreground == 0) return false;
+        if (foreground != previousForeground)
+        {
+            previousForeground = foreground;
+            namedGame = videoHost = false;
+            try
+            {
+                GetWindowThreadProcessId(foreground, out uint pid);
+                using var process = Process.GetProcessById((int)pid);
+                string name = process.ProcessName;
+                namedGame = gameNames.Contains(name);
+                videoHost = VideoHosts.Contains(name);
+            }
+            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception) { }
+        }
+        return namedGame || (!videoHost && fullscreen && SHQueryUserNotificationState(out int state) == 0 && state == 3);
+    }
+
     void Refresh()
     {
         if (disposed) return;
         var displays = Display.All();
         var screen = displays.Find(s => s.DeviceName == monitor) ?? displays.Find(s => s.Primary);
-        if (screen == null || hidden || (autoHide && CoversScreen(Host.GetForegroundWindow(), screen)))
+        nint foreground = Host.GetForegroundWindow();
+        bool fullscreen = screen != null && (autoHide || gameOverlay) && CoversScreen(foreground, screen);
+        bool game = !hidden && IsGame(foreground, fullscreen);
+        nint nextGame = game ? foreground : 0;
+        if (nextGame != gameWindow)
         {
-            window.Hide();
+            gameWindow = nextGame;
+            gameDismissed = false;
+            shortcutSet = false;
+        }
+        if (!shortcutSet)
+        {
+            if (!shortcut.Set(game ? gameKeys : default))
+                window.Inbox.Add(Ui.Pick("Горячая клавиша игры занята. Измените сочетание в настройках WinNotch.", "Shortcut in use. Choose another in WinNotch settings."));
+            shortcutSet = true;
+        }
+
+        window.SetGameActive(game);
+        if (screen == null || hidden)
+        {
+            window.SetDesktopVisibility(false, false);
             return;
         }
-        if (!window.IsVisible) window.Show();
-        Host.Place(window, screen);
+
+        bool show = game ? !gameDismissed : !(autoHide && fullscreen);
+        window.SetDesktopVisibility(show, game || fullscreen || fullscreenSuppressed || window.Sliding);
+        fullscreenSuppressed = !game && !show;
+        if (window.IsVisible) Host.Place(window, screen);
+    }
+
+    void ToggleGame()
+    {
+        if (gameWindow == 0 || Host.GetForegroundWindow() != gameWindow) return;
+        gameDismissed = !gameDismissed;
+        Refresh();
+    }
+
+    void DismissGame()
+    {
+        if (gameWindow == 0 || gameDismissed || Host.GetForegroundWindow() != gameWindow) return;
+        gameDismissed = true;
+        Refresh();
     }
 
     void OnEvent(nint hook, uint type, nint hwnd, int obj, int child, uint thread, uint ms)
     {
-        if (disposed || hidden || !autoHide || (type != 3 && (obj != 0 || child != 0 || hwnd != Host.GetForegroundWindow()))) return;
+        if (disposed || hidden || (!autoHide && !gameOverlay) || (type != 3 && (obj != 0 || child != 0 || hwnd != Host.GetForegroundWindow()))) return;
         debounce.Start();
     }
 
@@ -84,6 +167,9 @@ internal sealed class Desktop : IDisposable
     public void Dispose()
     {
         disposed = true;
+        shortcut.Pressed -= ToggleGame;
+        window.GameDismissed -= DismissGame;
+        shortcut.Dispose();
         debounce.Stop();
         window.DpiChanged -= Dpi;
         SystemEvents.DisplaySettingsChanged -= ScreensChanged;
@@ -97,6 +183,8 @@ internal sealed class Desktop : IDisposable
     [StructLayout(LayoutKind.Sequential)] struct Bounds { public int left,top,right,bottom; }
     [DllImport("user32.dll")] static extern nint SetWinEventHook(uint min,uint max,nint module,WinEvent callback,uint pid,uint tid,uint flags);
     [DllImport("user32.dll")] static extern bool UnhookWinEvent(nint h);
+    [DllImport("shell32.dll")] static extern int SHQueryUserNotificationState(out int state);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(nint window, out uint process);
     [DllImport("user32.dll")] static extern bool IsIconic(nint h);
     [DllImport("user32.dll")] static extern bool IsZoomed(nint h);
     [DllImport("user32.dll")] static extern int GetWindowLongW(nint h, int index);

@@ -22,6 +22,16 @@ internal static class Host
         if (enabled) SetForegroundWindow(h);
     }
 
+    internal static void PassMouseThrough(Window window, bool enabled)
+    {
+        var h = new WindowInteropHelper(window).Handle;
+        if (h == 0) return;
+        const int exStyle = -20, transparent = 0x20, noActivate = 0x08000000;
+        int flags = GetWindowLongW(h, exStyle);
+        int next = enabled ? flags | transparent | noActivate : flags & ~transparent;
+        if (next != flags) SetWindowLongW(h, exStyle, next);
+    }
+
     public static void Configure(Window window)
     {
         var h = new WindowInteropHelper(window).Handle;

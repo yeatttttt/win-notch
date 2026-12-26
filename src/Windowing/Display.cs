@@ -19,6 +19,37 @@ internal sealed record Display(string DeviceName, Rectangle Bounds, bool Primary
         return result;
     }
 
+    internal static List<(nint Handle, string Name)> Handles()
+    {
+        List<(nint, string)> result = [];
+        EnumDisplayMonitors(0,0,(handle,_,_,_) =>
+        {
+            var info = new Info { size = Marshal.SizeOf<Info>() };
+            if (GetMonitorInfoW(handle, ref info)) result.Add((handle, info.name));
+            return true;
+        },0);
+        return result;
+    }
+
+    internal static string? MonitorInterface(string display)
+    {
+        var device = new DisplayDevice { Size = Marshal.SizeOf<DisplayDevice>() };
+        return EnumDisplayDevicesW(display, 0, ref device, 1) ? device.Id : null;
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    struct DisplayDevice
+    {
+        public int Size;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string Name;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string Description;
+        public uint Flags;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string Id;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string Key;
+    }
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    static extern bool EnumDisplayDevicesW(string name, uint index, ref DisplayDevice device, uint flags);
+
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     struct Info
     {
