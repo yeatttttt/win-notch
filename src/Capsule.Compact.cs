@@ -30,6 +30,8 @@ public partial class Capsule
     };
 
     internal static bool Optional(CompactTab tab) => tab is not (CompactTab.Home or CompactTab.Player or CompactTab.Tools or CompactTab.Files);
+    readonly List<string> clipGroups = [];
+    internal void LoadClipGroups(string[] names) => clipGroups.AddRange(names);
     readonly List<ClipBoardPage.Snippet> clips = [];
     readonly Agenda agenda;
     int hiddenTabs;
@@ -99,6 +101,7 @@ public partial class Capsule
                 devices = null;
                 devicesView = null;
             }
+            if (inlineTool) ClosePage();
             if (workspace != null)
             {
                 if (playerHost != null) playerHost.Child = null;
@@ -170,7 +173,7 @@ public partial class Capsule
             var button = new Button { Content = content, Height = rowHeight, Focusable = false, BorderThickness = new(0),
                 Padding = new(0), Visibility = VisibleTab(tab) ? Visibility.Visible : Visibility.Collapsed };
             System.Windows.Automation.AutomationProperties.SetName(button, TabName(tab));
-            button.Click += (_,_) => ShowCompactTab(tab);
+            button.Click += (_,_) => { ShowCompactTab(tab); if (tab == CompactTab.Files) shelf?.Activate(); };
             compactButtons[index] = button;
             navigation.Children.Add(button);
         }
@@ -194,6 +197,7 @@ public partial class Capsule
     internal void ShowCompactTab(CompactTab tab, bool animate = true)
     {
         if (!compactMode || !VisibleTab(tab)) return;
+        if (inlineTool) ClosePage();
         EnsureWorkspace();
         if (tab == compactTab && compactContent!.Child != null) return;
         if (playerHost != null) playerHost.Child = null;
@@ -224,7 +228,7 @@ public partial class Capsule
             CompactTab.Calendar => new AgendaPage(agenda, OpenPage, ClosePage) { VerticalAlignment = VerticalAlignment.Center, Height = 248 },
             CompactTab.System => new PerformancePage(),
             CompactTab.Codex => usage ??= new UsagePage(data),
-            CompactTab.Clipboard => new ClipBoardPage(clips, captureText),
+            CompactTab.Clipboard => new ClipBoardPage(clips, captureText, clipGroups),
             CompactTab.Devices => devicesView ??= Oled.Scroll(devices = new Batteries()),
             CompactTab.Weather => weather ??= new WeatherPage(data, EditCity),
             CompactTab.Tools => tools,

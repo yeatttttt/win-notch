@@ -1,6 +1,21 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
  <SolidColorBrush x:Key="Accent" Color="#AD7BFF"/>
+ <Style TargetType="TextBox">
+  <Setter Property="Background" Value="#1B1C23"/><Setter Property="Foreground" Value="White"/>
+  <Setter Property="CaretBrush" Value="White"/><Setter Property="FontSize" Value="13"/>
+  <Setter Property="Padding" Value="9,4"/><Setter Property="BorderThickness" Value="0"/>
+  <Setter Property="VerticalContentAlignment" Value="Center"/>
+  <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="TextBox">
+   <Border Background="{TemplateBinding Background}" CornerRadius="8">
+    <ScrollViewer x:Name="PART_ContentHost" VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
+   </Border>
+  </ControlTemplate></Setter.Value></Setter>
+  <Style.Triggers>
+   <Trigger Property="AcceptsReturn" Value="False"><Setter Property="Height" Value="29"/></Trigger>
+   <Trigger Property="AcceptsReturn" Value="True"><Setter Property="VerticalContentAlignment" Value="Stretch"/></Trigger>
+  </Style.Triggers>
+ </Style>
  <Style TargetType="Button">
   <Setter Property="Background" Value="#101017"/><Setter Property="Foreground" Value="#F7F7FB"/>
   <Setter Property="BorderThickness" Value="1"/><Setter Property="Padding" Value="10,6"/><Setter Property="Cursor" Value="Hand"/>
@@ -81,7 +96,43 @@
    </Grid>
   </ControlTemplate></Setter.Value></Setter>
  </Style>
- <ItemsPanelTemplate x:Key="FileGrid"><WrapPanel Orientation="Horizontal"/></ItemsPanelTemplate>
+ <Style x:Key="DeviceTypeChoice" TargetType="ComboBoxItem">
+  <Setter Property="Foreground" Value="White"/>
+  <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ComboBoxItem">
+   <Border x:Name="Choice" Background="Transparent" Padding="8,5" CornerRadius="6"><ContentPresenter/></Border>
+   <ControlTemplate.Triggers>
+    <Trigger Property="IsSelected" Value="True"><Setter TargetName="Choice" Property="Background" Value="#594174"/></Trigger>
+    <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="Choice" Property="Background" Value="#454153"/></Trigger>
+   </ControlTemplate.Triggers>
+  </ControlTemplate></Setter.Value></Setter>
+ </Style>
+ <ControlTemplate x:Key="DeviceTypeEditor" TargetType="ComboBox">
+  <Grid>
+   <ToggleButton Focusable="False" ClickMode="Press" IsChecked="{Binding IsDropDownOpen, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}">
+    <ToggleButton.Template>
+     <ControlTemplate TargetType="ToggleButton">
+      <Border x:Name="Edit" CornerRadius="7" Background="Transparent">
+       <TextBlock FontFamily="Segoe Fluent Icons" FontSize="11" Foreground="#DDDBE5" HorizontalAlignment="Center" VerticalAlignment="Center" Text="&#xE70F;"/>
+      </Border>
+      <ControlTemplate.Triggers>
+       <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Edit" Property="Background" Value="#393647"/></Trigger>
+       <Trigger Property="IsChecked" Value="True"><Setter TargetName="Edit" Property="Background" Value="#584177"/></Trigger>
+      </ControlTemplate.Triggers>
+     </ControlTemplate>
+    </ToggleButton.Template>
+   </ToggleButton>
+   <Popup x:Name="PART_Popup" IsOpen="{TemplateBinding IsDropDownOpen}" Placement="Bottom" AllowsTransparency="True" Focusable="False">
+    <Border Width="132" Background="#202028" BorderBrush="#41414E" BorderThickness="1" CornerRadius="10" Padding="4">
+     <ScrollViewer MaxHeight="224" VerticalScrollBarVisibility="Auto">
+      <ItemsPresenter/>
+     </ScrollViewer>
+    </Border>
+   </Popup>
+  </Grid>
+ </ControlTemplate>
+ <ItemsPanelTemplate x:Key="FileGrid">
+  <WrapPanel Orientation="Horizontal"/>
+ </ItemsPanelTemplate>
  <DataTemplate x:Key="FileTile">
   <StackPanel Width="78" ToolTip="{Binding Name}">
    <Grid Width="54" Height="56">
@@ -103,7 +154,7 @@
     <Border x:Name="Row" Background="Transparent" Padding="{TemplateBinding Padding}" BorderThickness="1" CornerRadius="8"><ContentPresenter/></Border>
     <ControlTemplate.Triggers>
      <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Row" Property="Background" Value="#14141C"/></Trigger>
-     <Trigger Property="IsSelected" Value="True"><Setter TargetName="Row" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
+     <Trigger Property="IsSelected" Value="True"><Setter TargetName="Row" Property="Background" Value="#393049"/><Setter TargetName="Row" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
     </ControlTemplate.Triggers>
    </ControlTemplate></Setter.Value></Setter>
   </Style></Setter.Value></Setter>

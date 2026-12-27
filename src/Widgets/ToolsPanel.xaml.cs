@@ -6,7 +6,7 @@ public partial class ToolsPanel : System.Windows.Controls.UserControl, IDisposab
 {
     readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromSeconds(1) };
     internal Toolbox Toolbox { get; } = new();
-    readonly Windowing.ColorPicker picker = new();
+
     TimeSpan duration = TimeSpan.FromMinutes(25), remaining = TimeSpan.FromMinutes(25);
     long deadline;
     readonly Stopwatch stopwatch = new();
@@ -44,13 +44,6 @@ public partial class ToolsPanel : System.Windows.Controls.UserControl, IDisposab
     {
         InitializeComponent();
         Toolbox.Opened += (title, content) => Opened?.Invoke(title, content);
-        picker.Picked += value =>
-        {
-            try { System.Windows.Clipboard.SetText(value); }
-            catch (Exception ex) { Trace.TraceWarning(ex.Message); }
-            Picked?.Invoke(value);
-        };
-        picker.Cancelled += () => Picked?.Invoke(Ui.Pick("Пипетка отменена", "Color picker cancelled"));
         timer.Tick += (_, _) =>
         {
             if (countingUp) { RefreshTimer(); return; }
@@ -163,8 +156,9 @@ public partial class ToolsPanel : System.Windows.Controls.UserControl, IDisposab
     void OcrClick(object sender, RoutedEventArgs e) => Toolbox.ShowImageTool();
     void ColorClick(object sender, RoutedEventArgs e)
     {
-        Snipping?.Invoke();
-        Picked?.Invoke(picker.Start() ? Ui.Pick("Пипетка · щёлкните по цвету, Esc — отмена", "Click a color · Esc to cancel") : Ui.Pick("Пипетка недоступна", "Color picker unavailable"));
+        var view = new PickerPreview();
+        view.Finished += value => Picked?.Invoke(value);
+        Opened?.Invoke(Ui.Pick("Пипетка","Color picker"), view);
     }
     void VoiceClick(object sender, RoutedEventArgs e)
     {
@@ -174,7 +168,7 @@ public partial class ToolsPanel : System.Windows.Controls.UserControl, IDisposab
     public void Dispose()
     {
         timer.Stop();
-        picker.Dispose();
+
         Toolbox.Dispose();
     }
 

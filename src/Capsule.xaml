@@ -30,16 +30,16 @@
    <Grid.Clip><RectangleGeometry x:Name="Mask" Rect="424,8,104,30" RadiusX="15" RadiusY="15"/></Grid.Clip>
    <Grid x:Name="Mini" Width="228" Height="30" VerticalAlignment="Top" Margin="0,14,0,0" Visibility="Collapsed" Opacity="0">
     <Grid.RenderTransform><TranslateTransform/></Grid.RenderTransform>
-    <Border Width="28" Height="28" Background="#222227" CornerRadius="9" HorizontalAlignment="Left">
-     <Grid>
-      <TextBlock x:Name="MiniIcon" Text="&#xE8D6;" FontFamily="Segoe Fluent Icons" VerticalAlignment="Center" HorizontalAlignment="Center"/>
-      <Border CornerRadius="9"><Border.Background><ImageBrush x:Name="MiniCover" Stretch="UniformToFill"/></Border.Background></Border>
-     </Grid>
-    </Border>
-    <Button x:Name="QuickToggle" Style="{StaticResource Action}" Width="28" Height="28" HorizontalAlignment="Right"
-            Background="#222227" FontFamily="Segoe Fluent Icons" FontSize="13" Padding="0" Focusable="False" Visibility="Collapsed"/>
-    <TextBlock x:Name="Caption" Margin="38,0,36,0" TextTrimming="CharacterEllipsis" FontWeight="SemiBold" VerticalAlignment="Center" FontSize="13"/>
-    <ContentControl x:Name="MiniMeter" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,4,0"/>
+    <DockPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+     <Border x:Name="MiniArt" Width="22" Height="22" Background="#222227" CornerRadius="7" Margin="0,0,8,0">
+      <Grid>
+       <TextBlock x:Name="MiniIcon" Text="&#xE8D6;" FontFamily="Segoe Fluent Icons" FontSize="12" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+       <Border CornerRadius="7"><Border.Background><ImageBrush x:Name="MiniCover" Stretch="UniformToFill"/></Border.Background></Border>
+      </Grid>
+     </Border>
+     <ContentControl x:Name="MiniMeter" DockPanel.Dock="Right" VerticalAlignment="Center"/>
+     <TextBlock x:Name="Caption" TextTrimming="CharacterEllipsis" FontWeight="SemiBold" VerticalAlignment="Center" FontSize="12"/>
+    </DockPanel>
    </Grid>
    <StackPanel x:Name="Live" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Top"
        Margin="0,14,0,0" Height="30" Visibility="Collapsed" TextElement.Foreground="#FFAE42">
@@ -70,17 +70,7 @@
          Background="Black" Visibility="Collapsed">
     <Grid.Resources>
      <Style TargetType="Button" BasedOn="{StaticResource Action}"/>
-     <Style TargetType="TextBox">
-      <Setter Property="Background" Value="#1B1C21"/><Setter Property="Foreground" Value="White"/>
-      <Setter Property="FontSize" Value="14"/><Setter Property="Padding" Value="10,7"/>
-      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="TextBox">
-       <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="12" Padding="{TemplateBinding Padding}">
-        <ScrollViewer x:Name="PART_ContentHost"/>
-       </Border>
-       <ControlTemplate.Triggers><Trigger Property="IsKeyboardFocused" Value="True"><Setter Property="BorderBrush" Value="#9984FA"/></Trigger></ControlTemplate.Triggers>
-      </ControlTemplate></Setter.Value></Setter>
-      <Setter Property="BorderBrush" Value="#32333A"/>
-     </Style>
+
     </Grid.Resources>
     <Grid.RowDefinitions><RowDefinition Height="54"/><RowDefinition Height="*"/></Grid.RowDefinitions>
     <DockPanel Margin="20,10,20,6">

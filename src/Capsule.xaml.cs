@@ -99,23 +99,17 @@ public partial class Capsule : Window
         {
             if (e.Key != Key.Escape || !PageOpen || HasPopup(Page)) return;
             e.Handled = true;
-            ClosePage();
-        };
-        QuickToggle.Click += (_,_) =>
-        {
-            if (Player.Toggle.IsEnabled) Player.Toggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            BackTool();
         };
         RecordingStop.Click += (_,_) => { if (recording) RecordRequested?.Invoke(); };
         RecordingStop.MouseEnter += (_,_) => dwell.Stop();
-        QuickToggle.MouseEnter += (_,_) => dwell.Stop();
-        QuickToggle.MouseLeave += (_,_) => { if (HoverToOpen && hovering && !Expanded) dwell.Start(); };
         dragLeave.Tick += (_,_) => { dragLeave.Stop(); EndFileDrag(false); };
         SourceInitialized += (_,_) => { Host.Configure(this); ConfigureClipboard(); SyncInput(); };
         toast.Tick += (_,_) => { toast.Stop(); UpdateShape(); };
         dwell.Tick += (_,_) =>
         {
             dwell.Stop();
-            if (DockAnimating || dockStart != null || gameActive || sliding || !HoverToOpen || !hovering || Expanded || QuickToggle.IsMouseOver || RecordingStop.IsMouseOver || HoverAfterDrop()) return;
+            if (DockAnimating || dockStart != null || gameActive || sliding || !HoverToOpen || !hovering || Expanded || RecordingStop.IsMouseOver || HoverAfterDrop()) return;
             if (!IsVisible || PresentationSource.FromVisual(Body) == null) return;
             previewOrigin = Rect.Empty;
             if (Side)
@@ -152,7 +146,7 @@ public partial class Capsule : Window
             StopDockMotion();
             EndFrames();
         };
-        Closed += (_,_) => { StopDockMotion(); EndFrames(); StopFeeds(); dragLeave.Stop(); gameStrip.Dispose(); devices?.Dispose(); inbox.Dispose(); outside.Dispose(); (PageScroll.Content as IDisposable)?.Dispose(); tools?.Dispose(); };
+        Closed += (_,_) => { EndDock(); StopDockMotion(); EndFrames(); StopFeeds(); dragLeave.Stop(); gameStrip.Dispose(); devices?.Dispose(); inbox.Dispose(); outside.Dispose(); (PageScroll.Content as IDisposable)?.Dispose(); tools?.Dispose(); };
     }
 
     private void Enter(object sender, MouseEventArgs e)
@@ -205,7 +199,12 @@ public partial class Capsule : Window
         UpdateShape();
     }
 
-    internal void OpenPage(string title, FrameworkElement content)
+    bool inlineTool, closingTool;
+    Point toolOrigin;
+    internal void OpenPage(string title, FrameworkElement content) => OpenContent(title, content, false);
+    internal void OpenTool(string title, FrameworkElement content) => OpenContent(title, content, true);
+
+    void OpenContent(string title, FrameworkElement content, bool utility)
     {
         if (gameActive || sliding) return;
         if (PageOpen) ClosePage();
@@ -216,13 +215,31 @@ public partial class Capsule : Window
 #pragma warning disable WPF0001
         if (ThemeMode != ThemeMode.Dark) ThemeMode = ThemeMode.Dark;
 #pragma warning restore WPF0001
+        inlineTool = utility && compactMode && compactTab == CompactTab.Tools && compactContent != null;
+        if (inlineTool)
+        {
+            var host = compactContent!;
+            var p = Mouse.GetPosition(host);
+            if (host.ActualWidth <= 0 || !host.IsMouseOver) p = new(host.ActualWidth / 2,host.ActualHeight / 2);
+            toolOrigin = new(Math.Clamp(p.X / Math.Max(1,host.ActualWidth), .12,.88), Math.Clamp(p.Y / Math.Max(1,host.ActualHeight), .12,.88));
+            Body.Children.Remove(Page);
+            Page.Margin = new(0);
+            Page.Width = double.NaN;
+            Page.Height = 300;
+            Page.HorizontalAlignment = HorizontalAlignment.Stretch;
+            host.Child = null;
+            var layer = new Grid { ClipToBounds = true };
+            layer.Children.Add(tools!);
+            layer.Children.Add(Page);
+            host.Child = layer;
+        }
         PageTitle.Text = title;
         PageScroll.VerticalScrollBarVisibility = content is Options ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto;
         PageScroll.Content = content;
         PageScroll.ScrollToTop();
-        Transition(Page, 28);
+        if (inlineTool) ZoomTool(false); else Transition(Page, 28);
         Page.Visibility = Visibility.Visible;
-        Panel.Visibility = Visibility.Hidden;
+        Panel.Visibility = inlineTool ? Visibility.Visible : Visibility.Hidden;
         Host.Input(this, true);
         UpdateShape();
         Dispatcher.BeginInvoke(() =>
@@ -242,16 +259,53 @@ public partial class Capsule : Window
         return null;
     }
 
-    void PageBack(object sender, RoutedEventArgs e) => ClosePage();
+    void PageBack(object sender, RoutedEventArgs e) => BackTool();
+    void BackTool()
+    {
+        if (inlineTool && SystemParameters.ClientAreaAnimation) { if (!closingTool) ZoomTool(true); }
+        else ClosePage();
+    }
+
+    void ZoomTool(bool reverse)
+    {
+        closingTool = reverse;
+        Page.RenderTransformOrigin = toolOrigin;
+        var scale = new ScaleTransform();
+        Page.RenderTransform = scale;
+        if (!SystemParameters.ClientAreaAnimation) return;
+        var duration = TimeSpan.FromMilliseconds(reverse ? 165 : 225);
+        DoubleAnimation Zoom(double min) => new(reverse ? 1 : min, reverse ? min : 1, duration)
+            { EasingFunction = new CubicEase { EasingMode = reverse ? EasingMode.EaseIn : EasingMode.EaseOut } };
+        var x = Zoom(.21);
+        if (reverse) x.Completed += (_,_) => { if (Page.RenderTransform == scale) ClosePage(); };
+        scale.BeginAnimation(ScaleTransform.ScaleXProperty, x);
+        scale.BeginAnimation(ScaleTransform.ScaleYProperty, Zoom(.18));
+        Page.BeginAnimation(OpacityProperty, Zoom(.06));
+    }
 
     internal void ClosePage()
     {
         if (!PageOpen) return;
         if (PageScroll.Content is IDisposable disposable) disposable.Dispose();
         PageScroll.Content = null;
+        bool inline = inlineTool;
+        if (inline)
+        {
+            inlineTool = closingTool = false;
+            ((Grid)Page.Parent).Children.Clear();
+            compactContent!.Child = tools;
+            Page.Width = 408;
+            Page.Height = 324;
+            Page.Margin = new(0,8,0,0);
+            Page.HorizontalAlignment = HorizontalAlignment.Center;
+            Page.RenderTransformOrigin = new(0,0);
+            Page.RenderTransform = Transform.Identity;
+            Page.BeginAnimation(OpacityProperty,null);
+            Body.Children.Add(Page);
+        }
         Page.Visibility = Visibility.Collapsed;
         Panel.Visibility = Visibility.Visible;
-        Transition(workspace!, -18);
+        if (!inline) Transition(workspace!, -18);
         Host.Input(this, false);
         UpdateShape();
     }
@@ -286,11 +340,18 @@ public partial class Capsule : Window
         LiveTime.Text = t.TimeLabel.Text;
         LiveIcon.Text = t.Running ? "\uE916" : "\uE769";
         Ring.StrokeDashArray = new DoubleCollection { Math.PI * 7 * t.Fraction, 24 };
-        if (LiveVisible != (Live.Visibility == Visibility.Visible)) UpdateShape();
+        if (Side && readings != null)
+        {
+            double previous = readings.SideLength;
+            readings.ArrangeColumn(Playing, LiveVisible, LiveTime.Text, MiniCover);
+            if (previous != readings.SideLength) UpdateShape();
+        }
+        else if (LiveVisible != (Live.Visibility == Visibility.Visible)) UpdateShape();
     }
 
     internal void CloseFromOutside()
     {
+        if (PageScroll.Content is Widgets.ImageReader or Widgets.PickerPreview || HasPopup(Panel) || shelf?.DialogOpen == true) return;
         if (Expanded && dockStart == null && !dragging && !preview && !HasPopup(Page)) Toggle();
     }
 
@@ -312,7 +373,7 @@ public partial class Capsule : Window
             tools.Settings += () => SettingsRequested?.Invoke();
             tools.Snipping += Toggle;
             tools.ScreenRecord.Click += (_,_) => RecordRequested?.Invoke();
-            tools.Opened += OpenPage;
+            tools.Opened += OpenTool;
             tools.Picked += value => Notify(value, "\uE790");
             tools.Finished += () => Notify(Ui.Pick("Таймер завершён", "Timer finished"), "\uE823", true);
         }
@@ -361,7 +422,7 @@ public partial class Capsule : Window
         Button Tab(string label, bool files)
         {
             var tab = new Button { Content = label, Padding = new(9,6,9,6), Margin = new(0,0,5,0), Focusable = false, Style = (Style)FindResource("Action") };
-            tab.Click += (_,_) => ShowWorkspaceTab(files);
+            tab.Click += (_,_) => { ShowWorkspaceTab(files); if (files) shelf?.Activate(); };
             tabs.Children.Add(tab);
             return tab;
         }
@@ -395,6 +456,7 @@ public partial class Capsule : Window
 
     void DragFiles(object sender, DragEventArgs e)
     {
+        if (PageScroll.Content is Widgets.ImageReader || shelf?.Exporting == true) return;
         if (gameActive || sliding || !e.Data.GetDataPresent(DataFormats.FileDrop)) return;
         dragLeave.Stop();
         ShowDropTarget();
@@ -465,14 +527,9 @@ public partial class Capsule : Window
     {
         UpdateGame();
         bool game = GameHost.Visibility == Visibility.Visible;
-        bool details = !game && (StripPlayer && Playing || toast.IsEnabled);
-        bool control = !Expanded && !game && StripPlayer && Playing && !toast.IsEnabled && Player.Toggle.IsEnabled;
-        QuickToggle.Visibility = control ? Visibility.Visible : Visibility.Collapsed;
-        MiniMeter.Margin = new(0,0,control ? 36 : 4,0);
-        Caption.Margin = new(38,0,control ? 66 : 36,0);
-        QuickToggle.Content = Player.Toggle.Content;
-        QuickToggle.ToolTip = Player.Toggle.ToolTip;
-        bool live = !game && LiveVisible;
+        bool column = Side && readings != null && !game;
+        bool details = !column && !game && (StripPlayer && Playing || toast.IsEnabled);
+        bool live = !column && !game && LiveVisible;
         Live.Visibility = live ? Visibility.Visible : Visibility.Collapsed;
         Live.Margin = new(live && details ? 222 : 0, style == CapsuleStyle.Notch ? 6 : 14, 0, 0);
         Mini.Margin = new(0, style == CapsuleStyle.Notch ? 6 : 14, live ? 114 : 0, 0);
@@ -483,24 +540,29 @@ public partial class Capsule : Window
         if (readings != null)
         {
             readings.Visibility = game || Expanded ? Visibility.Collapsed : Visibility.Visible;
-            double top = notch ? 1 : (style == CapsuleStyle.Notch ? 6 : 14) - (Side ? 2 : 0);
+            double top = notch ? (toast.IsEnabled ? 9 : 1) : (style == CapsuleStyle.Notch ? 6 : 14) - (Side ? 2 : 0);
             double leading = readings.LeadingWidth;
             double trailing = readings.TrailingWidth;
-            double playerWidth = details ? 228 : 0;
+            Mini.Width = toast.IsEnabled ? 228 : 180;
+            double playerWidth = details ? Mini.Width : 0;
             double timerWidth = live ? 104 : 0;
             double before = leading > 0 && (details || live || trailing > 0) ? leading + 12 : leading;
             double after = trailing > 0 && (details || live) ? trailing + 12 : trailing;
             readings.Width = before + playerWidth + timerWidth + after;
             readings.Margin = new(0, top, 0, 0);
-            Mini.Width = 228;
             Mini.Margin = new(before, top, after + timerWidth, 0);
             Live.Margin = new(before + playerWidth, top, after, 0);
+            if (column)
+            {
+                readings.ArrangeColumn(Playing, LiveVisible, LiveTime.Text, MiniCover);
+                readings.Width = readings.SideLength;
+            }
             stripWidth = Math.Max(72, readings.Width + 30);
         }
         var extra = hovering && !Expanded;
         DropZone.Width = compactMode ? 450 : 910;
-        width.Target = Expanded ? (dragging ? (compactMode ? 478 : 942) : PageOpen ? 460 : compactMode ? CompactWidth : 942) : game ? gameStrip.StripWidth + 22 : bar ? stripWidth : (toast.IsEnabled ? 268 : live ? (details ? 352 : 144) : details ? 246 : style == CapsuleStyle.Notch ? 190 : 104) + (extra ? 12 : 0);
-        height.Target = Expanded ? (PageOpen ? 342 : compactMode ? 332 : 298) : game ? 62 : (toast.IsEnabled ? 48 : bar || live || details ? 42 : 30) + (extra ? 4 : 0);
+        width.Target = Expanded ? (dragging ? (compactMode ? 478 : 942) : PageOpen && !inlineTool ? 460 : compactMode ? CompactWidth : 942) : game ? gameStrip.StripWidth + 22 : bar ? stripWidth : (toast.IsEnabled ? 268 : live ? (details ? 352 : 144) : details ? 246 : style == CapsuleStyle.Notch ? 190 : 104) + (extra ? 12 : 0);
+        height.Target = Expanded ? (PageOpen && !inlineTool ? 342 : compactMode ? 332 : 298) : game ? 62 : (toast.IsEnabled ? 48 : bar || live || details ? 42 : 30) + (extra ? 4 : 0);
         if (bar && Side && !Expanded) height.Target = extra ? 40 : 38;
         if (style == CapsuleStyle.Notch && Expanded) height.Target += 8;
         if (notch)
@@ -548,7 +610,7 @@ public partial class Capsule : Window
         if (!Morphing) DrawMask();
         if (DockAnimating) moving |= AdvanceDockMotion();
         AlignDock();
-        double restingHeight = style == CapsuleStyle.Notch ? 32 : Side && readings != null ? 38 : 42;
+        double restingHeight = style == CapsuleStyle.Notch ? (toast.IsEnabled ? 48 : 32) : Side && readings != null ? 38 : 42;
         ((TranslateTransform)Mini.RenderTransform).Y = (Math.Min(height.Value, restingHeight + 10) - restingHeight) / 2;
         UpdateReveal();
         if (!moving)
@@ -563,7 +625,7 @@ public partial class Capsule : Window
         var phase = reveal.Value;
         Live.Opacity = stripOpacity * Math.Max(0, 1 - phase * 3);
         Mini.Opacity = stripOpacity * Math.Clamp((compact.Value - .5) * 2, 0, 1) * Math.Max(0, 1 - phase * 3);
-        Panel.Visibility = PageOpen || !Expanded && phase <= .01 ? Visibility.Hidden : Visibility.Visible;
+        Panel.Visibility = PageOpen && !inlineTool || !Expanded && phase <= .01 ? Visibility.Hidden : Visibility.Visible;
         Panel.Opacity = dragging || Side && !Expanded ? 0 : Math.Clamp((phase - .45) / .55, 0, 1);
         DropZone.Opacity = Math.Clamp((phase - .25) / .75, 0, 1);
         Panel.IsHitTestVisible = Expanded && !dragging && phase > .72;

@@ -20,6 +20,33 @@ public partial class Capsule
     }
     readonly Animation.ThrowVelocity throwVelocity = new();
     Point dragAnchor;
+    Point? lastPointer;
+    bool trackingPointer;
+    System.Windows.Interop.HwndSource? dragSource;
+    readonly Stopwatch pointerTime = new();
+    int lastMove;
+    // WPF can coalesce mouse moves at the compositor cadence. During capture
+    // also sample native WM_MOUSEMOVE, without moving twice for the same pixel.
+    nint NativeMove(nint handle, int message, nint w, nint l, ref bool handled)
+    {
+        if (message == 0x0200 && (w & 1) != 0 && pointerTime.ElapsedMilliseconds - lastMove >= 2)
+            TrackPointer();
+        return 0;
+    }
+    void TrackPointer()
+    {
+        if (!trackingPointer || dockStart == null || !Body.IsMouseCaptured) return;
+        var point = Host.CursorPosition();
+        if (point == lastPointer) return;
+        lastMove = (int)pointerTime.ElapsedMilliseconds;
+        throwVelocity.Add(point,lastMove);
+        PreviewDock(point);
+    }
+    void FollowFrame(object? sender, EventArgs args)
+    {
+        if (dockStart == null || !Body.IsMouseCaptured || Mouse.LeftButton != MouseButtonState.Pressed) return;
+        TrackPointer();
+    }
     bool gripPressed, timerPressed;
     CompactTab? pressedTab;
     int CounterAngle => Position.Edge switch { DockEdge.Left => 90, DockEdge.Right => -90, _ => 0 };
@@ -45,7 +72,6 @@ public partial class Capsule
         if (changed)
         {
             readings?.Orient(Morphing ? (int)-initialAngle : CounterAngle);
-            QuickToggle.LayoutTransform = iconRotation;
             MiniIcon.RenderTransformOrigin = new(.5, .5);
             MiniIcon.RenderTransform = iconRotation;
             MiniCover.RelativeTransform = artRotation;
@@ -79,7 +105,7 @@ public partial class Capsule
 
     void LayoutDock()
     {
-        bool show = Expanded && !PageOpen && !dragging;
+        bool show = Expanded && (!PageOpen || inlineTool) && !dragging;
         DockBar.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
         if (show)
         {
@@ -124,7 +150,16 @@ public partial class Capsule
     void BeginDock(MouseButtonEventArgs e)
     {
         if (!BeginDock(PointToScreen(e.GetPosition(this)))) return;
-        throwVelocity.Start(dockStart!.Value, e.Timestamp);
+        pointerTime.Restart();
+        lastMove = 0;
+        throwVelocity.Start(dockStart!.Value,0);
+        if (!Position.Locked)
+        {
+            trackingPointer = true;
+            dragSource = PresentationSource.FromVisual(this) as System.Windows.Interop.HwndSource;
+            dragSource?.AddHook(NativeMove);
+            CompositionTarget.Rendering += FollowFrame;
+        }
         e.Handled = true;
         if (Expanded) return;
         for (var item = e.OriginalSource as DependencyObject; item != null && item != Body; item = VisualTreeHelper.GetParent(item))
@@ -155,9 +190,7 @@ public partial class Capsule
         if (dropPoint != null && !HoverAfterDrop() && hovering && !Expanded && HoverToOpen)
             dwell.Start();
         if (dockStart == null || Position.Locked || e.LeftButton != MouseButtonState.Pressed) return;
-        var cursor = PointToScreen(e.GetPosition(this));
-        throwVelocity.Add(cursor, e.Timestamp);
-        PreviewDock(cursor);
+        if (!trackingPointer) PreviewDock(Host.CursorPosition());
     }
 
     internal void PreviewDock(Point cursor)
@@ -172,14 +205,16 @@ public partial class Capsule
             dwell.Stop();
             Body.Cursor = Cursors.SizeAll;
         }
+        if (lastPointer == cursor) return;
+        lastPointer = cursor;
         Host.FollowPointer(this, cursor, dragAnchor);
     }
 
     void DockRelease(object sender, MouseButtonEventArgs e)
     {
         if (dockStart == null) return;
-        var cursor = PointToScreen(e.GetPosition(this));
-        FinishDock(cursor, throwVelocity.Release(cursor, e.Timestamp));
+        var cursor = Host.CursorPosition();
+        FinishDock(cursor, throwVelocity.Release(cursor, (int)pointerTime.ElapsedMilliseconds));
         e.Handled = true;
     }
 
@@ -235,6 +270,12 @@ public partial class Capsule
 
     void EndDock()
     {
+        if (trackingPointer) CompositionTarget.Rendering -= FollowFrame;
+        trackingPointer = false;
+        pointerTime.Reset();
+        if (dragSource is { IsDisposed: false }) dragSource.RemoveHook(NativeMove);
+        dragSource = null;
+        lastPointer = null;
         dockStart = null;
         DockDragging = false;
         Body.ClearValue(CursorProperty);

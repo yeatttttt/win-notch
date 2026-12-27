@@ -54,6 +54,12 @@ internal static class Host
 
     [DllImport("user32.dll")] static extern bool GetCursorPos(out System.Drawing.Point cursor);
 
+    internal static Point CursorPosition()
+    {
+        GetCursorPos(out var pixel);
+        return new(pixel.X, pixel.Y);
+    }
+
     internal static bool PointerInside(Rect area) =>
         GetCursorPos(out var pixel) && area.Contains(pixel.X, pixel.Y);
 

@@ -64,7 +64,7 @@ internal sealed partial class Core : IDisposable
         window.Player.BindAudio(audio);
         window.Player.Meter.Content = full = new Meter(audio);
         window.MouseRightButtonUp += (_,_) => Settings();
-        window.MiniMeter.Content = mini = new Meter(audio);
+        window.MiniMeter.Content = mini = new Meter(audio) { Margin = new(8,0,0,0) };
         audio.Changed += state =>
         {
             window.Player.ShowVolume(state);
@@ -81,6 +81,7 @@ internal sealed partial class Core : IDisposable
         media.Changed += OnTrack;
         Apply();
         window.StartFeeds();
+        _ = MonitorBrightness.Get();
         media.Start();
         window.Dispatcher.BeginInvoke(() =>
         {
