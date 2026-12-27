@@ -3,24 +3,30 @@
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
  Background="Transparent" Foreground="White"
  FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="14">
- <StackPanel Margin="6,0">
-
-  <TextBlock Text="{DynamicResource Ui.Vault}" FontWeight="SemiBold"/>
-  <TextBox x:Name="VaultPath" Margin="0,4,0,12" ToolTip="{DynamicResource Ui.VaultPath}"/>
-  <DockPanel Margin="0,0,0,12">
-   <Button x:Name="Record" DockPanel.Dock="Right" Content="{DynamicResource Ui.Record}" Click="RecordClick"
-           IsEnabled="False" MinWidth="146" Margin="8,0,0,0"/>
-   <ComboBox x:Name="SpeechLanguage" SelectedIndex="0" AutomationProperties.Name="{DynamicResource Ui.DictationLanguage}">
-    <ComboBoxItem Content="{DynamicResource Ui.Russian}" Tag="ru"/>
-    <ComboBoxItem Content="English" Tag="en"/>
-    <ComboBoxItem Content="{DynamicResource Ui.Ukrainian}" Tag="uk"/>
-   </ComboBox>
+ <StackPanel Margin="4,0">
+  <DockPanel Margin="0,0,0,7">
+   <Button x:Name="Record" DockPanel.Dock="Right" FontFamily="Segoe Fluent Icons" FontSize="18" Width="38" Height="36"
+           Content="&#xE720;" ToolTip="{DynamicResource Ui.Record}" Click="RecordClick" IsEnabled="False"/>
+   <StackPanel VerticalAlignment="Center" Margin="0,0,8,0">
+    <TextBlock x:Name="Mode" FontWeight="SemiBold"/>
+    <TextBlock x:Name="Status" TextWrapping="Wrap" FontSize="12" Foreground="#C3C2CD" Text="{DynamicResource Ui.DownloadHint}"/>
+   </StackPanel>
   </DockPanel>
-  <TextBlock x:Name="Status" TextWrapping="Wrap" Margin="0,0,0,10"
-             Text="{DynamicResource Ui.DownloadHint}"/>
-  <TextBox x:Name="Result" Height="70" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True"
-           VerticalScrollBarVisibility="Auto" AutomationProperties.Name="{DynamicResource Ui.Transcript}"/>
-  <Button x:Name="Retry" Content="{DynamicResource Ui.RetrySave}" Click="RetryClick" Visibility="Collapsed"
-          HorizontalAlignment="Left" Margin="0,10,0,0"/>
+  <Grid Height="116">
+   <Border x:Name="Glow" CornerRadius="12" Opacity="0">
+    <Border.Background>
+     <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+      <GradientStop Color="#44D9FF" Offset="0"/>
+      <GradientStop x:Name="Tone" Color="#AD7BFF" Offset=".45"/>
+      <GradientStop Color="#FF59BF" Offset="1"/>
+     </LinearGradientBrush>
+    </Border.Background>
+   </Border>
+   <TextBox x:Name="Result" Margin="3" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True" VerticalScrollBarVisibility="Auto"
+            AutomationProperties.Name="{DynamicResource Ui.Transcript}"/>
+  </Grid>
+  <TextBlock x:Name="VaultCaption" FontSize="12" Foreground="#B6B6C5" Margin="0,7,0,3"/>
+  <TextBox x:Name="VaultPath" ToolTip="{DynamicResource Ui.VaultPath}"/>
+  <Button x:Name="Retry" Content="{DynamicResource Ui.RetrySave}" Click="RetryClick" Visibility="Collapsed" HorizontalAlignment="Left" Margin="0,5,0,0"/>
  </StackPanel>
 </UserControl>

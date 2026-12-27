@@ -24,6 +24,9 @@ internal static class TinyAsr
         return (model, vad);
     }
 
+    internal static Task<string> PrepareLanguage(CancellationToken token, string? cache = null) =>
+        EnsureModel(cache ?? Cache, "tinylid.bin.gz", 3877996, "40237963d6012b31ac8a62a3efe887f0a1a1a07ed6dd99bf0b3e48b739029876", token);
+
     static async Task<string> EnsureModel(string cache, string name, int length, string digest, CancellationToken token)
     {
         string path = Path.Combine(cache, name);
@@ -60,7 +63,7 @@ internal static class TinyAsr
     }
 
     internal static async Task<string> Transcribe(byte[] pcm, (string Model, string Vad) models, string language,
-        CancellationToken token, string? cache = null)
+        CancellationToken token, string? cache = null, Microphone? capture = null, IProgress<string>? preview = null)
     {
         var staging = Directory.CreateTempSubdirectory("WinNotch-voice-");
         try
@@ -68,12 +71,18 @@ internal static class TinyAsr
             string model = Path.Combine(staging.FullName, "asr.tzf"), vad = Path.Combine(staging.FullName, "vad.onnx");
             await Unpack(models.Model, model, token);
             await Unpack(models.Vad, vad, token);
-            return await RunWorker(pcm, (model, vad), language, cache ?? Cache, token);
+            if (language == "auto")
+            {
+                language = Path.Combine(staging.FullName,"lid.bin");
+                await Unpack(await PrepareLanguage(token,cache),language,token);
+            }
+            return await RunWorker(pcm, (model, vad), language, cache ?? Cache, token, capture, preview);
         }
         finally
         {
             File.Delete(Path.Combine(staging.FullName, "asr.tzf"));
             File.Delete(Path.Combine(staging.FullName, "vad.onnx"));
+            File.Delete(Path.Combine(staging.FullName, "lid.bin"));
             staging.Delete();
         }
     }
@@ -86,7 +95,7 @@ internal static class TinyAsr
     }
 
     static async Task<string> RunWorker(byte[] pcm, (string Model, string Vad) models, string language,
-        string cache, CancellationToken token)
+        string cache, CancellationToken token, Microphone? capture, IProgress<string>? preview)
     {
         string worker = await Worker(cache, token);
         using var process = Process.Start(new ProcessStartInfo(worker)
@@ -96,12 +105,23 @@ internal static class TinyAsr
             StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8,
             ArgumentList = { models.Model, models.Vad, language }
         }) ?? throw new IOException(Ui.Pick("Не удалось запустить TinyASR.", "Could not start TinyASR."));
-        var text = process.StandardOutput.ReadToEndAsync(token);
+        async Task<string> ReadLines()
+        {
+            string last = "";
+            while (await process.StandardOutput.ReadLineAsync(token) is { } line)
+            {
+                last = line;
+                preview?.Report(line);
+            }
+            return last;
+        }
+        var text = ReadLines();
         var errors = process.StandardError.ReadToEndAsync(token);
         try
         {
             // Write directly to avoid adding the encoding preamble of a text writer.
-            await process.StandardInput.BaseStream.WriteAsync(pcm, token);
+            if (capture != null) await capture.StreamTo(process.StandardInput.BaseStream,token);
+            else await process.StandardInput.BaseStream.WriteAsync(pcm, token);
             process.StandardInput.BaseStream.Close();
             await process.WaitForExitAsync(token);
         }

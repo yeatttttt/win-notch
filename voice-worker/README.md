@@ -1,6 +1,6 @@
 # WinNotch voice worker
 
-Отдельный процесс распознавания речи для Windows x64. Получает через stdin моно PCM16LE с частотой 16 кГц, выдаёт текст в UTF-8 через stdout. Аргументы принимают пути к распакованным моделям ASR и VAD и код языка `ru`, `en` или `uk`.
+Отдельный процесс распознавания речи для Windows x64. Получает через stdin моно PCM16LE с частотой 16 кГц, выдаёт текст в UTF-8 через stdout. Аргументы принимают пути к распакованным моделям ASR и VAD и путь к модели TinyLID либо код языка `ru`, `en` или `uk`. TinyLID выбирает один из трёх языков по началу речи. Каждая строка stdout заменяет весь предварительный текст, последняя содержит результат после завершения потока.
 
 Для сборки нужны Rust stable и MSVC Build Tools для Windows x64. Из корня WinNotch можно запустить `cargo build --manifest-path voice-worker/Cargo.toml --release --locked --target x86_64-pc-windows-msvc`. Сборка WinNotch выполняет эту операцию и встраивает помощник в приложение. Для сборки с уже настроенным MinGW можно задать MSBuild-свойство `VoiceWorkerTarget=x86_64-pc-windows-gnu`.
 

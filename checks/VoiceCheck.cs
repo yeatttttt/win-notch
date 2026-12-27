@@ -32,7 +32,10 @@ internal static class VoiceCheck
         await input.CopyToAsync(samples, limit.Token);
         string cache = Path.GetFullPath("artifacts/voice-test-cache");
         var models = await TinyAsr.Prepare(limit.Token, cache);
-        string transcript = await TinyAsr.Transcribe(samples.ToArray(), models, "en", limit.Token, cache);
+        var updates = new Preview();
+        string transcript = await TinyAsr.Transcribe(samples.ToArray(), models, "auto", limit.Token, cache, preview:updates);
+        if (updates.Count < 2) throw new Exception("No interim transcript");
+        Console.WriteLine($"OK automatic language, {updates.Count} transcript updates");
         if (!transcript.Contains("note", StringComparison.OrdinalIgnoreCase) ||
             !transcript.Contains("tomorrow", StringComparison.OrdinalIgnoreCase))
             throw new Exception("Unexpected transcription: " + transcript);
@@ -43,6 +46,11 @@ internal static class VoiceCheck
         return 0;
     }
 
+    sealed class Preview : IProgress<string>
+    {
+        internal int Count;
+        public void Report(string text) { if (text.Length != 0) Count++; }
+    }
     internal static async Task<int> Capture()
     {
         using var recording = new Microphone();

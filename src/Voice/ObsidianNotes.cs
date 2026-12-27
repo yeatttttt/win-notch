@@ -14,6 +14,11 @@ internal static class ObsidianNotes
 
     internal static void SetVault(string folder)
     {
+        if (folder.Length == 0)
+        {
+            if (File.Exists(VaultSetting)) File.Delete(VaultSetting);
+            return;
+        }
         if (!Directory.Exists(folder)) throw new DirectoryNotFoundException(Ui.Pick("Папка хранилища недоступна.", "Vault folder unavailable."));
         Directory.CreateDirectory(DataFolder);
         File.WriteAllText(VaultSetting + ".tmp", Path.GetFullPath(folder));
