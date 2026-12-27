@@ -29,25 +29,55 @@ internal static class CodexLimits
         return rows.ToArray();
     }
 
-    // Only the installed CLI handles sign-in. Never read credentials, session logs or conversations.
-    internal static async Task<Window[]> Read(CancellationToken token)
+    internal static Window? DisplayWindow(Window[] limits)
     {
-        string? executable = null;
-        foreach (var directory in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';'))
+        var primary = Array.Find(limits, w => w.Minutes == 300) ?? limits.FirstOrDefault();
+        Window? blocking = null;
+        foreach (var window in limits)
+            if (window.Remaining == 0 && (blocking?.Reset == null || window.Reset > blocking.Reset))
+                blocking = window;
+        return blocking ?? primary;
+    }
+
+    internal static string Countdown(DateTimeOffset? reset, DateTimeOffset now)
+    {
+        if (reset is not { } end || end <= now) return "";
+        var left = TimeSpan.FromMinutes(Math.Ceiling((end - now).TotalMinutes));
+        if (left.Days > 0) return $"{left.Days}{Ui.Pick("д", "d")} {left.Hours}{Ui.Pick("ч", "h")}";
+        if (left.Hours > 0) return $"{left.Hours}{Ui.Pick("ч", "h")} {left.Minutes:00}{Ui.Pick("м", "m")}";
+        return $"{left.Minutes}{Ui.Pick(" мин", " min")}";
+    }
+
+    internal static string? FindExecutable()
+    {
+        var bin = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OpenAI", "Codex", "bin");
+        var local = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "bin");
+        var folders = (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';').Append(local).Append(bin);
+        foreach (var directory in folders)
         {
             var folder = directory.Trim('"');
             if (!Path.IsPathFullyQualified(folder)) continue;
             var path = Path.Combine(folder, "codex.exe");
-            if (File.Exists(path)) { executable = path; break; }
+            if (File.Exists(path)) return path;
+            // npm places a .cmd shim on PATH. Use the actual x64 binary without running a shell.
+            if (!File.Exists(Path.Combine(folder, "codex.cmd"))) continue;
+            var package = Path.Combine(folder, "node_modules", "@openai", "codex");
+            var native = Path.Combine("vendor", "x86_64-pc-windows-msvc", "codex", "codex.exe");
+            foreach (var root in new[] { package, Path.Combine(package, "node_modules", "@openai", "codex-win32-x64") })
+            {
+                var binary = Path.Combine(root, native);
+                if (File.Exists(binary)) return binary;
+            }
         }
-        if (executable == null)
-        {
-            var bin = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OpenAI", "Codex", "bin");
-            if (Directory.Exists(bin))
-                executable = Directory.EnumerateDirectories(bin).Select(folder => Path.Combine(folder, "codex.exe"))
-                    .Where(File.Exists).OrderByDescending(File.GetLastWriteTimeUtc).FirstOrDefault();
-        }
-        if (executable == null) throw new FileNotFoundException();
+        if (!Directory.Exists(bin)) return null;
+        return Directory.EnumerateDirectories(bin).Select(folder => Path.Combine(folder, "codex.exe"))
+            .Where(File.Exists).OrderByDescending(File.GetLastWriteTimeUtc).FirstOrDefault();
+    }
+
+    // Only the installed CLI handles sign-in. Never read credentials, session logs or conversations.
+    internal static async Task<Window[]> Read(CancellationToken token, string? executable = null)
+    {
+        executable ??= FindExecutable() ?? throw new FileNotFoundException();
         using var process = new Process { StartInfo = new(executable, "app-server --listen stdio://")
         {
             UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardInput = true,

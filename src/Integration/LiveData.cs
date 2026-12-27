@@ -12,10 +12,13 @@ internal sealed class LiveData : IDisposable
     long nextLimits, nextWeather, nextCharge, nextSample;
     bool checking, forecasting, sampling, collecting, disposed;
     public CodexLimits.Window[] Limits { get; private set; } = [];
+    internal bool? CodexInstalled { get; private set; }
+    internal CodexLimits.Window? DisplayLimit => CodexLimits.DisplayWindow(Limits);
+    internal event Action? CodexInstallationChanged;
     public DateTime? Updated { get; private set; }
     internal string QuotaHint => Limits.Length == 0 ? Ui.Pick("Лимиты Codex недоступны", "Codex limits unavailable")
         : "Codex · " + string.Join(" / ", Array.ConvertAll(Limits, w => $"{w.Remaining}%")) + Ui.Pick(" осталось", " left") +
-          (Limits[0].Reset is { } reset ? Ui.Pick(" · сброс ", " · resets ") + reset.ToString("dd.MM HH:mm") : "");
+          (DisplayLimit?.Reset is { } reset ? Ui.Pick(" · сброс ", " · resets ") + reset.ToString("dd.MM HH:mm") : "");
     public bool LimitsFailed { get; private set; }
     public Forecast? Weather { get; private set; }
     public string City { get; private set; } = "";
@@ -58,6 +61,19 @@ internal sealed class LiveData : IDisposable
         Changed?.Invoke();
     }
 
+    internal void SetCodexInstalled(bool installed)
+    {
+        if (CodexInstalled == installed) return;
+        CodexInstalled = installed;
+        if (!installed)
+        {
+            Limits = [];
+            Updated = null;
+            LimitsFailed = false;
+        }
+        CodexInstallationChanged?.Invoke();
+    }
+
     async Task FetchLimits()
     {
         checking = true;
@@ -65,14 +81,32 @@ internal sealed class LiveData : IDisposable
         token.CancelAfter(TimeSpan.FromSeconds(15));
         try
         {
-            Limits = await Task.Run(() => CodexLimits.Read(token.Token));
+            var executable = await Task.Run(CodexLimits.FindExecutable);
+            if (disposed) return;
+            SetCodexInstalled(executable != null);
+            if (executable == null)
+            {
+                nextLimits = Environment.TickCount64 + 60000;
+                return;
+            }
+            Limits = await Task.Run(() => CodexLimits.Read(token.Token, executable));
             Updated = DateTime.Now;
             LimitsFailed = Limits.Length == 0;
         }
-        catch { LimitsFailed = true; Limits = []; }
+        catch { LimitsFailed = true; }
         finally { checking = false; }
-        nextLimits = Environment.TickCount64 + (LimitsFailed ? 60000 : 300000);
-        if (!disposed) LimitsChanged?.Invoke();
+        long delay = LimitsFailed ? 60000 : 300000;
+        if (DisplayLimit?.Reset is { } reset)
+        {
+            double ms = (reset - DateTimeOffset.Now).TotalMilliseconds;
+            delay = ms > 0 ? Math.Min(delay, (long)ms + 1000) : 60000;
+        }
+        nextLimits = Environment.TickCount64 + delay;
+        if (!disposed)
+        {
+            LimitsChanged?.Invoke();
+            Changed?.Invoke();
+        }
     }
 
     async Task FetchWeather()

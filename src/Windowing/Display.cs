@@ -6,6 +6,8 @@ namespace WinNotch.Windowing;
 
 internal sealed record Display(string DeviceName, Rectangle Bounds, bool Primary)
 {
+    internal Rectangle WorkArea { get; init; } = Bounds;
+
     internal static List<Display> All()
     {
         List<Display> result = [];
@@ -13,7 +15,8 @@ internal sealed record Display(string DeviceName, Rectangle Bounds, bool Primary
         {
             var info = new Info { size = Marshal.SizeOf<Info>() };
             if (GetMonitorInfoW(h, ref info))
-                result.Add(new(info.name, Rectangle.FromLTRB(info.left, info.top, info.right, info.bottom), (info.flags & 1) != 0));
+                result.Add(new(info.name, Rectangle.FromLTRB(info.left, info.top, info.right, info.bottom), (info.flags & 1) != 0)
+                { WorkArea = Rectangle.FromLTRB(info.workLeft, info.workTop, info.workRight, info.workBottom) });
             return true;
         },0);
         return result;

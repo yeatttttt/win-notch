@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Windows.Interop;
+using WinNotch.Settings;
 
 namespace WinNotch.Windowing;
 
@@ -34,17 +35,42 @@ internal static class Host
 
     public static void Configure(Window window)
     {
+        // Keep the small layered WPF window independent of a saturated game GPU.
+        if (PresentationSource.FromVisual(window) is HwndSource source)
+            source.CompositionTarget.RenderMode = RenderMode.SoftwareOnly;
         var h = new WindowInteropHelper(window).Handle;
         const int exStyle = -20, toolWindow = 0x80, noActivate = 0x08000000;
         SetWindowLongW(h, exStyle, GetWindowLongW(h, exStyle) | toolWindow | noActivate);
         if (Display.All().Find(s => s.Primary) is { } primary) Place(window, primary);
     }
 
-    public static void Place(Window window, Display screen)
+    internal static void FollowPointer(Window window, Point cursor, Point anchor)
     {
-        var b = screen.Bounds;
-        int width = (int)Math.Round(window.Width * VisualTreeHelper.GetDpi(window).DpiScaleX);
-        SetWindowPos(new WindowInteropHelper(window).Handle, -1,
-            b.Left + (b.Width - width) / 2, b.Top, 0, 0, 0x11); // NOSIZE | NOACTIVATE
+        var dpi = VisualTreeHelper.GetDpi(window);
+        int x = (int)Math.Round(cursor.X - anchor.X * dpi.DpiScaleX);
+        int y = (int)Math.Round(cursor.Y - anchor.Y * dpi.DpiScaleY);
+        SetWindowPos(new WindowInteropHelper(window).Handle, 0, x, y, 0, 0, 0x15);
+    }
+
+    [DllImport("user32.dll")] static extern bool GetCursorPos(out System.Drawing.Point cursor);
+
+    internal static bool PointerInside(Rect area) =>
+        GetCursorPos(out var pixel) && area.Contains(pixel.X, pixel.Y);
+
+    public static void Place(Window window, Display screen, DockEdge edge = DockEdge.Top)
+    {
+        var origin = DockOrigin(window, screen, edge);
+        SetWindowPos(new WindowInteropHelper(window).Handle, -1, (int)origin.X, (int)origin.Y, 0, 0, 0x11);
+    }
+
+    internal static Point DockOrigin(Window window, Display screen, DockEdge edge)
+    {
+        var b = screen.WorkArea;
+        var dpi = VisualTreeHelper.GetDpi(window);
+        int width = (int)Math.Round(window.Width * dpi.DpiScaleX);
+        int height = (int)Math.Round(window.Height * dpi.DpiScaleY);
+        int x = edge == DockEdge.Left ? b.Left : edge == DockEdge.Right ? b.Right - width : b.Left + (b.Width - width) / 2;
+        int y = edge == DockEdge.Top ? b.Top : edge == DockEdge.Bottom ? b.Bottom - height : b.Top + (b.Height - height) / 2;
+        return new Point(x, y);
     }
 }

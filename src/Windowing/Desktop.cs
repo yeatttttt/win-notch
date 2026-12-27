@@ -24,7 +24,8 @@ internal sealed class Desktop : IDisposable
     bool autoHide, hidden, disposed, gameOverlay;
     HashSet<string> gameNames = new(StringComparer.OrdinalIgnoreCase);
     nint previousForeground;
-    bool namedGame, videoHost, gameDismissed, shortcutSet, fullscreenSuppressed;
+    bool detectedGame, videoHost, gameDismissed, shortcutSet, fullscreenSuppressed;
+    uint previousPid;
     nint gameWindow;
     internal bool GameActive => gameWindow != 0;
     internal event Action? Resumed;
@@ -57,35 +58,65 @@ internal sealed class Desktop : IDisposable
         gameNames = new(games.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
             .Select(Path.GetFileNameWithoutExtension).OfType<string>(), StringComparer.OrdinalIgnoreCase);
         previousForeground = 0;
-        namedGame = false;
+        detectedGame = false;
         videoHost = false;
         ShortcutKeys.TryParse(binding, out gameKeys);
         shortcutSet = false;
     }
 
+    internal static bool LooksLikeGame(string path, string windowClass)
+    {
+        string name = Path.GetFileNameWithoutExtension(path);
+        if (VideoHosts.Contains(name) || name.StartsWith("UnrealEditor", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("Unity", StringComparison.OrdinalIgnoreCase)
+            || name.Contains("launcher", StringComparison.OrdinalIgnoreCase)
+            || name.Contains("crashreport", StringComparison.OrdinalIgnoreCase)
+            || name.EndsWith("server", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("steamwebhelper", StringComparison.OrdinalIgnoreCase)) return false;
+
+        if (path.Contains(@"\steamapps\common\wallpaper_engine\", StringComparison.OrdinalIgnoreCase)
+            || path.Contains(@"\steamapps\common\SteamVR\", StringComparison.OrdinalIgnoreCase)) return false;
+        if (windowClass is "UnityWndClass" or "UnrealWindow" or "Valve001" or "Godot_Engine") return true;
+        if (windowClass.StartsWith("Chrome_WidgetWin", StringComparison.Ordinal) || windowClass == "#32770") return false;
+        bool In(string folder) => path.Contains(folder, StringComparison.OrdinalIgnoreCase);
+        return In(@"\steamapps\common\") || In(@"\GOG Games\") || In(@"\XboxGames\")
+            || In(@"\Epic Games\") && !In(@"\Engine\") && !In(@"\UE_")
+            || name.EndsWith("-Win64-Shipping", StringComparison.OrdinalIgnoreCase);
+    }
+
+    internal static string ImagePath(uint pid)
+    {
+        const uint queryLimitedInformation = 0x1000;
+        using var handle = OpenProcess(queryLimitedInformation, false, pid);
+        if (handle.IsInvalid) return "";
+        var buffer = new StringBuilder(1024);
+        int size = buffer.Capacity;
+        return QueryFullProcessImageNameW(handle, 0, buffer, ref size) ? buffer.ToString() : "";
+    }
+
     bool IsGame(nint foreground, bool fullscreen)
     {
         if (!gameOverlay || foreground == 0) return false;
-        if (foreground != previousForeground)
+        GetWindowThreadProcessId(foreground, out uint pid);
+        if (foreground != previousForeground || pid != previousPid)
         {
             previousForeground = foreground;
-            namedGame = videoHost = false;
-            try
-            {
-                GetWindowThreadProcessId(foreground, out uint pid);
-                using var process = Process.GetProcessById((int)pid);
-                string name = process.ProcessName;
-                namedGame = gameNames.Contains(name);
-                videoHost = VideoHosts.Contains(name);
-            }
-            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception) { }
+            previousPid = pid;
+            var buffer = new StringBuilder(128);
+            GetClassNameW(foreground, buffer, buffer.Capacity);
+            string className = buffer.ToString();
+            var path = ImagePath(pid);
+            var name = Path.GetFileNameWithoutExtension(path);
+            videoHost = VideoHosts.Contains(name) || className.StartsWith("Chrome_WidgetWin", StringComparison.Ordinal);
+            detectedGame = gameNames.Contains(name) || LooksLikeGame(path, className);
         }
-        return namedGame || (!videoHost && fullscreen && SHQueryUserNotificationState(out int state) == 0 && state == 3);
+        const int runningD3DFullScreen = 3;
+        return detectedGame || (!videoHost && fullscreen && SHQueryUserNotificationState(out int state) == 0 && state == runningD3DFullScreen);
     }
 
     void Refresh()
     {
-        if (disposed) return;
+        if (disposed || window.DockDragging) return;
         var displays = Display.All();
         var screen = displays.Find(s => s.DeviceName == monitor) ?? displays.Find(s => s.Primary);
         nint foreground = Host.GetForegroundWindow();
@@ -115,7 +146,7 @@ internal sealed class Desktop : IDisposable
         bool show = game ? !gameDismissed : !(autoHide && fullscreen);
         window.SetDesktopVisibility(show, game || fullscreen || fullscreenSuppressed || window.Sliding);
         fullscreenSuppressed = !game && !show;
-        if (window.IsVisible) Host.Place(window, screen);
+        if (window.IsVisible) window.PlaceDock(screen);
     }
 
     void ToggleGame()
@@ -183,6 +214,10 @@ internal sealed class Desktop : IDisposable
     [StructLayout(LayoutKind.Sequential)] struct Bounds { public int left,top,right,bottom; }
     [DllImport("user32.dll")] static extern nint SetWinEventHook(uint min,uint max,nint module,WinEvent callback,uint pid,uint tid,uint flags);
     [DllImport("user32.dll")] static extern bool UnhookWinEvent(nint h);
+    [DllImport("kernel32.dll")]
+    static extern Microsoft.Win32.SafeHandles.SafeProcessHandle OpenProcess(uint access, bool inherit, uint id);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    static extern bool QueryFullProcessImageNameW(Microsoft.Win32.SafeHandles.SafeProcessHandle process, uint flags, StringBuilder path, ref int length);
     [DllImport("shell32.dll")] static extern int SHQueryUserNotificationState(out int state);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(nint window, out uint process);
     [DllImport("user32.dll")] static extern bool IsIconic(nint h);
