@@ -26,7 +26,7 @@
  <Canvas>
   <Grid x:Name="Body" Width="952" Height="376" Background="Black"
         AllowDrop="True" PreviewDragEnter="DragFiles" PreviewDragOver="DragFiles" DragLeave="DragFilesLeave" PreviewDrop="DropFiles"
-        MouseEnter="Enter" MouseLeave="Leave" MouseLeftButtonDown="Pressed">
+        MouseEnter="Enter" MouseLeave="Leave" MouseLeftButtonDown="Pressed" MouseMove="DockMove" MouseLeftButtonUp="DockRelease" LostMouseCapture="DockLost">
    <Grid.Clip><RectangleGeometry x:Name="Mask" Rect="424,8,104,30" RadiusX="15" RadiusY="15"/></Grid.Clip>
    <Grid x:Name="Mini" Width="228" Height="30" VerticalAlignment="Top" Margin="0,14,0,0" Visibility="Collapsed" Opacity="0">
     <Grid.RenderTransform><TranslateTransform/></Grid.RenderTransform>
@@ -89,6 +89,17 @@
     </DockPanel>
     <ScrollViewer Grid.Row="1" x:Name="PageScroll" Style="{StaticResource OledScroll}" VerticalScrollBarVisibility="Auto" Margin="14,0,14,17"/>
    </Grid>
+   <Button x:Name="RecordingStop" Visibility="Collapsed" HorizontalAlignment="Left" VerticalAlignment="Top"
+           Style="{StaticResource Action}" Cursor="Hand" Focusable="False" Padding="0" Width="26" Height="26"
+           Background="#59202C" AutomationProperties.Name="{DynamicResource Ui.StopRecording}">
+    <Border Background="#FF6379" Width="10" Height="10" CornerRadius="2"/>
+   </Button>
+   <StackPanel x:Name="DockBar" Orientation="Horizontal" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Top" Height="26">
+    <Border x:Name="Grip" Width="84" Background="Transparent" Cursor="SizeAll">
+     <Border Width="62" Height="4" Background="#74747F" CornerRadius="2" VerticalAlignment="Center"/>
+    </Border>
+    <Button x:Name="DockLock" FontFamily="Segoe Fluent Icons" FontSize="13" Style="{StaticResource Action}" Padding="0" Width="28" Height="24" Focusable="False" Click="ToggleLock"/>
+   </StackPanel>
   </Grid>
  </Canvas>
 </Window>

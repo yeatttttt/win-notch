@@ -10,14 +10,46 @@ public partial class Options : System.Windows.Controls.UserControl
     internal event Action? Cancelled;
 
     static readonly string[] EnglishColors = ["Purple", "Lime", "Blue", "Green", "Pink", "White"];
-    readonly string city;
+    readonly string city, legacyGames;
+    internal StripWidgets SelectedStrip
+    {
+        get
+        {
+            StripWidgets selected = StripWidgets.None;
+            foreach (CheckBox option in StripChoices.Children)
+                if (option.IsChecked == true) selected |= (StripWidgets)option.Tag;
+            return selected;
+        }
+    }
+    readonly DockPosition? position;
     int accent, theme;
 
-    internal Options(Preferences current)
+    async void OpenCodex(object sender, RoutedEventArgs args)
+    {
+        try
+        {
+            await Task.Run(() => Process.Start(new ProcessStartInfo("https://developers.openai.com/codex/cli/")
+                { UseShellExecute = true })?.Dispose());
+        }
+        catch (Exception ex) { Error.Text = ex.Message; }
+    }
+
+    internal void ShowCodexOptions(bool? installed)
+    {
+        CodexInstall.Visibility = installed == false ? Visibility.Visible : Visibility.Collapsed;
+        var state = installed == true ? Visibility.Visible : Visibility.Collapsed;
+        foreach (CheckBox item in StripChoices.Children)
+            if ((StripWidgets)item.Tag == StripWidgets.Codex) item.Visibility = state;
+        foreach (CheckBox item in TabChoices.Children)
+            if ((int)item.Tag == (1 << (int)Capsule.CompactTab.Codex)) item.Visibility = state;
+    }
+
+    internal Options(Preferences current, Integration.LiveData? feeds = null)
     {
         InitializeComponent();
         Locale.SelectedIndex = current.English ? 1 : 0;
         city = current.City;
+        position = current.Position;
         AutoClipboard.Content = Ui.Pick("Запоминать скопированный текст до выхода", "Keep copied text until exit");
         AutoClipboard.IsChecked = current.AutoClipboard;
         ThemeTitle.Text = Ui.Pick("Тема панели", "Panel theme");
@@ -34,7 +66,34 @@ public partial class Options : System.Windows.Controls.UserControl
         Notch.IsChecked = current.Style == CapsuleStyle.Notch;
         Compact.IsChecked = current.Compact;
         GameOverlay.IsChecked = current.GameOverlay;
-        Games.Text = current.Games;
+        legacyGames = current.Games;
+        RecordingTitle.Text = Ui.Pick("Запись экрана · 60 к/с", "Screen recording · 60 FPS");
+        RecordSystem.Content = Ui.Pick("Системный звук", "System audio");
+        RecordMic.Content = Ui.Pick("Микрофон", "Microphone");
+        RecordSystem.IsChecked = current.RecordSystem;
+        RecordMic.IsChecked = current.RecordMic;
+        StripTitle.Text = Ui.Pick("Свёрнутая капсула", "Collapsed capsule");
+        void AddWidget(StripWidgets flag, string label) =>
+            StripChoices.Children.Add(new CheckBox { Content = label, Tag = flag, Width = 164, IsChecked = current.Strip.HasFlag(flag) });
+        AddWidget(StripWidgets.Player, Ui.Pick("Плеер", "Player"));
+        AddWidget(StripWidgets.Codex, "Codex");
+        AddWidget(StripWidgets.Timer, Ui.Pick("Таймер", "Timer"));
+        AddWidget(StripWidgets.Clock, Ui.Pick("Часы", "Clock"));
+        AddWidget(StripWidgets.Devices, Ui.Pick("Заряд устройств", "Device batteries"));
+        AddWidget(StripWidgets.Weather, Ui.Pick("Погода", "Weather"));
+        AddWidget(StripWidgets.Cpu, "CPU");
+        AddWidget(StripWidgets.Gpu, "GPU");
+        AddWidget(StripWidgets.Ram, "RAM");
+        MissingCodex.Text = Ui.Pick("Codex не найден", "Codex not found");
+        DownloadCodex.Content = Ui.Pick("Скачать Codex ↗", "Get Codex ↗");
+        DownloadCodex.ToolTip = Ui.Pick("Открыть инструкции OpenAI по установке Codex CLI", "Open OpenAI’s Codex CLI installation guide");
+        if (feeds != null)
+        {
+            void Refresh() => ShowCodexOptions(feeds.CodexInstalled);
+            Refresh();
+            Loaded += (_,_) => { feeds.CodexInstallationChanged += Refresh; Refresh(); };
+            Unloaded += (_,_) => feeds.CodexInstallationChanged -= Refresh;
+        }
         Shortcut.Text = current.GameShortcut;
         Cpu.IsChecked = current.Metrics.HasFlag(GameMetrics.Cpu);
         Gpu.IsChecked = current.Metrics.HasFlag(GameMetrics.Gpu);
@@ -113,7 +172,7 @@ public partial class Options : System.Windows.Controls.UserControl
         var next = new Preferences(Fullscreen.IsChecked == true,
             Visualizer.IsChecked == true, Alerts.IsChecked == true, Hover.IsChecked == true,
             Notch.IsChecked == true ? CapsuleStyle.Notch : CapsuleStyle.Island, Compact.IsChecked == true, accent,
-            GameOverlay.IsChecked == true, metrics, Games.Text.Trim(), shortcut, Locale.SelectedIndex == 1, theme, city, hidden, AutoClipboard.IsChecked == true);
+            GameOverlay.IsChecked == true, metrics, legacyGames, shortcut, Locale.SelectedIndex == 1, theme, city, hidden, AutoClipboard.IsChecked == true, position, SelectedStrip, RecordSystem.IsChecked == true, RecordMic.IsChecked == true);
         bool auto = Startup.IsChecked == true;
         Save.IsEnabled = false;
         try

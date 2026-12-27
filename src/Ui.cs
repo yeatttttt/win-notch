@@ -13,11 +13,9 @@ internal static class Ui
         resources["Ui.AttachToEdge"] = Pick("Капсула вплотную к краю экрана", "Attach to the screen edge");
         resources["Ui.AccentColor"] = Pick("Акцент", "Accent color");
         resources["Ui.GameOverlay"] = Pick("Игровой виджет", "Game overlay");
-        resources["Ui.ShowInGames"] = Pick("Показывать в играх", "Show in games");
+        resources["Ui.ShowInGames"] = Pick("Автоматически показывать в играх", "Show automatically in games");
         resources["Ui.CpuClock"] = Pick("Частота CPU", "CPU clock");
         resources["Ui.WirelessBattery"] = Pick("Заряд беспроводных устройств", "Wireless battery levels");
-        resources["Ui.GameNames"] = Pick("Игры по имени EXE, через запятую", "Game executable names, separated by commas");
-        resources["Ui.Games"] = Pick("Список игр", "Games");
         resources["Ui.ToggleInGames"] = Pick("Показать или скрыть остров в игре", "Toggle WinNotch in games");
         resources["Ui.GameShortcut"] = Pick("Горячая клавиша в игре", "Game shortcut");
         resources["Ui.ShortcutHint"] = Pick("Например Alt+= или Ctrl+Shift+F10. Пустое поле отключает комбинацию.", "Try Alt+= or Ctrl+Shift+F10. Leave blank to disable.");
@@ -31,6 +29,9 @@ internal static class Ui
         resources["Ui.Save"] = Pick("Сохранить", "Save");
         resources["Ui.Vault"] = Pick("Папка Obsidian   ·   Ctrl+V", "Obsidian vault   ·   Ctrl+V");
         resources["Ui.VaultPath"] = Pick("Путь к папке хранилища Obsidian", "Obsidian vault path");
+        resources["Ui.StopRecording"] = Pick("Остановить запись", "Stop recording");
+        resources["Ui.VideoCapture"] = Pick("Запись", "Record");
+        resources["Ui.CaptureHint"] = Pick("Запись экрана или окна · MP4 · 60 к/с", "Record a screen or window · MP4 · 60 FPS");
         resources["Ui.Record"] = Pick("Начать запись", "Record");
         resources["Ui.DictationLanguage"] = Pick("Язык диктовки", "Dictation language");
         resources["Ui.Russian"] = Pick("Русский", "Russian");

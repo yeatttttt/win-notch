@@ -68,7 +68,8 @@ public partial class Home : UserControl
     {
         Date.Text = DateTime.Now.ToString(Ui.Pick("HH:mm   ·   d MMMM, dddd", "HH:mm   ·   dddd, MMMM d"),
             System.Globalization.CultureInfo.GetCultureInfo(Ui.English ? "en-US" : "ru-RU"));
-        var entry = data.Limits.FirstOrDefault();
+        Quota.Visibility = data.CodexInstalled == true ? Visibility.Visible : Visibility.Collapsed;
+        var entry = data.DisplayLimit;
         Remaining.Text = entry == null ? "—" : $"{entry.Remaining}%";
         quota.Set(entry?.Remaining);
         Quota.ToolTip = data.QuotaHint;

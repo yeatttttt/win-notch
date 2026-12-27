@@ -43,6 +43,7 @@
    </DockPanel>
   </Border>
   <DockPanel Margin="0,0,0,7">
+   <Button x:Name="DevicesButton" DockPanel.Dock="Right" FontFamily="Segoe Fluent Icons" Content="&#xE83F;" ToolTip="{DynamicResource Ui.Battery}" Click="BatteryClick"/>
    <Button x:Name="DisplayButton" DockPanel.Dock="Right" FontFamily="Segoe Fluent Icons" Content="&#xE706;" ToolTip="{DynamicResource Ui.Brightness}" Click="BrightnessClick"/>
    <Button DockPanel.Dock="Right" FontFamily="Segoe Fluent Icons" Content="&#xE713;" ToolTip="{DynamicResource Ui.Settings}" Click="SettingsClick"/>
    <StackPanel x:Name="Presets" Orientation="Horizontal" DockPanel.Dock="Left">
@@ -57,12 +58,13 @@
   <UniformGrid Columns="4" Height="112">
    <Button Tag="&#xE70F;" Content="{DynamicResource Ui.Note}" Click="NotesClick"/>
    <Button Tag="&#xE8C6;" Content="{DynamicResource Ui.Screenshot}" Click="SnipClick"/>
+   <Button x:Name="ScreenRecord" Tag="&#xE714;" Content="{DynamicResource Ui.VideoCapture}" ToolTip="{DynamicResource Ui.CaptureHint}"/>
    <Button Tag="&#xE8A5;" Content="{DynamicResource Ui.ReadText}" Click="OcrClick"/>
    <Button Tag="&#xEF3C;" Content="{DynamicResource Ui.PickColor}" Click="ColorClick"/>
    <Button Tag="&#xED14;" Content="{DynamicResource Ui.QrCode}" Click="QrClick"/>
    <Button Tag="&#xE71B;" Content="{DynamicResource Ui.CleanLink}" Click="LinkClick"/>
    <Button Tag="&#xE720;" Content="{DynamicResource Ui.Dictate}" Click="VoiceClick" ToolTip="{DynamicResource Ui.VoiceHint}"/>
-   <Button x:Name="DevicesButton" Tag="&#xE83F;" Content="{DynamicResource Ui.Battery}" Click="BatteryClick"/>
+
   </UniformGrid>
 
  </StackPanel>

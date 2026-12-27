@@ -8,6 +8,8 @@ namespace WinNotch;
 public partial class Capsule
 {
     readonly LiveData data = new();
+    internal LiveData Feeds => data;
+    Settings.StripWidgets AvailableStrip => data.CodexInstalled == true ? strip : strip & ~Settings.StripWidgets.Codex;
     ClipListener? clipboard;
     Home? home;
     Readings? readings;
@@ -25,15 +27,13 @@ public partial class Capsule
 
     internal void StartFeeds()
     {
-        readings = new Readings(data, tab =>
-        {
-            if (Expanded || sliding || gameActive) return;
-            Toggle();
-            if (compactMode) Navigate(tab);
-        }) { Height = 30, VerticalAlignment = VerticalAlignment.Top };
+        readings = new Readings(data) { Height = 30, VerticalAlignment = VerticalAlignment.Top };
+        readings.Configure(AvailableStrip);
+        data.CodexInstallationChanged += RefreshCodex;
+        readings.Orient(CounterAngle);
         readings.WidthChanged += UpdateShape;
         Body.Children.Insert(0, readings);
-        data.NeedMetrics = () => !Expanded && !gameActive && !sliding;
+        data.NeedMetrics = () => (strip & Settings.StripWidgets.Performance) != 0 && !Expanded && !gameActive && !sliding;
         IsVisibleChanged += FeedVisibilityChanged;
         data.SetActive(IsVisible);
         ConfigureClipboard();
@@ -41,6 +41,26 @@ public partial class Capsule
     }
 
     void FeedVisibilityChanged(object sender, DependencyPropertyChangedEventArgs args) => data.SetActive(IsVisible);
+
+    void RefreshCodex()
+    {
+        readings?.Configure(AvailableStrip);
+        if (compactMode && compactContent != null)
+        {
+            if (!VisibleTab(compactTab)) ShowCompactTab(CompactTab.Home, false);
+            var tabs = Enum.GetValues<CompactTab>();
+            rowHeight = Math.Min(38, workspace!.Height / Array.FindAll(tabs, VisibleTab).Length);
+            foreach (var tab in tabs)
+            {
+                var button = compactButtons[(int)tab];
+                button.Visibility = VisibleTab(tab) ? Visibility.Visible : Visibility.Collapsed;
+                button.Height = rowHeight;
+            }
+            indicator!.BeginAnimation(TranslateTransform.YProperty, null);
+            indicator.Y = MarkerPosition(compactTab);
+        }
+        UpdateShape();
+    }
 
     bool captureText;
     void ConfigureClipboard()
@@ -59,6 +79,7 @@ public partial class Capsule
     internal void StopFeeds()
     {
         IsVisibleChanged -= FeedVisibilityChanged;
+        data.CodexInstallationChanged -= RefreshCodex;
         clipboard?.Dispose();
         clipboard = null;
         if (readings != null) readings.WidthChanged -= UpdateShape;
@@ -74,6 +95,7 @@ public partial class Capsule
 
     void Navigate(CompactTab tab)
     {
+        if (tab == CompactTab.Codex && data.CodexInstalled != true) return;
         if (tab == CompactTab.Weather && data.City.Length == 0)
         {
             if (VisibleTab(tab)) ShowCompactTab(tab);

@@ -28,6 +28,8 @@ internal sealed class Updates
     bool busy;
     Version? offered;
 
+    internal Func<Task>? BeforeShutdown { get; init; }
+
     internal Updates()
     {
         timer.Tick += async (_, _) =>
@@ -77,6 +79,7 @@ internal sealed class Updates
                 Directory.Delete(staging, true);
                 throw;
             }
+            if (BeforeShutdown != null) await BeforeShutdown();
             Application.Current.Shutdown();
         }
         catch (Exception ex)

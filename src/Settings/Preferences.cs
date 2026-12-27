@@ -4,15 +4,27 @@ using System.Text.Json;
 
 namespace WinNotch.Settings;
 
+internal enum DockEdge { Top, Right, Bottom, Left }
+internal sealed record DockPosition(string Monitor = "", DockEdge Edge = DockEdge.Top, bool Locked = false);
+
 internal enum CapsuleStyle { Island, Notch }
 
 [Flags]
 internal enum GameMetrics { Cpu = 1, Gpu = 2, Ram = 4, Clock = 8, Battery = 16, All = Cpu | Gpu | Ram | Clock | Battery }
 
+[Flags]
+internal enum StripWidgets
+{
+    None = 0, Codex = 1, Cpu = 2, Gpu = 4, Ram = 8, Player = 16, Timer = 32, Devices = 64, Weather = 128, Clock = 256,
+    Performance = Cpu | Gpu | Ram,
+    All = Codex | Performance | Player | Timer | Devices | Weather | Clock
+}
+
 internal sealed record Preferences(bool Fullscreen = true, bool Visualizer = true, bool Alerts = true,
     bool HoverToOpen = true, CapsuleStyle Style = CapsuleStyle.Island, bool Compact = false, int Accent = 0,
     bool GameOverlay = false, GameMetrics Metrics = GameMetrics.All, string Games = "", string GameShortcut = "Alt+=",
-    bool English = false, int Theme = 0, string City = "", int HiddenTabs = 0, bool AutoClipboard = true)
+    bool English = false, int Theme = 0, string City = "", int HiddenTabs = 0, bool AutoClipboard = true, DockPosition? Position = null,
+    StripWidgets Strip = StripWidgets.All, bool RecordSystem = true, bool RecordMic = false)
 {
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     static string FileName => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WinNotch", "settings.json");
@@ -39,6 +51,11 @@ internal sealed record Preferences(bool Fullscreen = true, bool Visualizer = tru
     internal void Save(bool startup)
     {
         lock (SaveLock) SaveCore(startup);
+    }
+
+    internal static void SavePosition(DockPosition position)
+    {
+        lock (SaveLock) (Load() with { Position = position }).SaveCore(null);
     }
 
     internal void SaveOnly()

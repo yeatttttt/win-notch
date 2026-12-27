@@ -7,7 +7,7 @@ using WinNotch.Widgets;
 
 namespace WinNotch;
 
-internal sealed class Core : IDisposable
+internal sealed partial class Core : IDisposable
 {
     readonly Capsule window = new();
     readonly MediaService media = new(Dispatcher.CurrentDispatcher);
@@ -26,7 +26,7 @@ internal sealed class Core : IDisposable
         if (desktop.GameActive) return;
         if (tray.Hidden) tray.Toggle();
         window.SetDesktopVisibility(true, false);
-        var options = new Options(preferences);
+        var options = new Options(preferences, window.Feeds);
         options.Cancelled += window.ClosePage;
         options.Saved += value => { preferences = value; Apply(); window.ClosePage(); };
         window.OpenPage(Ui.Pick("Настройки", "Settings"), options);
@@ -38,7 +38,8 @@ internal sealed class Core : IDisposable
         window.HoverToOpen = preferences.HoverToOpen;
         window.CapsuleMode = preferences.Style;
         desktop.ConfigureGame(preferences.GameOverlay && preferences.Metrics != 0, preferences.Games, preferences.GameShortcut);
-        desktop.Apply("", preferences.Fullscreen, tray.Hidden);
+        window.SetDock(preferences.Position ?? new());
+        desktop.Apply(window.Position.Monitor, preferences.Fullscreen, tray.Hidden);
         Update();
     }
 
@@ -46,9 +47,12 @@ internal sealed class Core : IDisposable
     {
         preferences = initial;
         desktop = new(window);
-        tray = new(Settings, Apply, checkUpdates);
+        tray = new(Settings, Apply, checkUpdates, ToggleRecording, StopRecordingAsync);
+        window.RecordRequested += ToggleRecording;
+        recordHotkey.Pressed += StopRecording;
         desktop.Resumed += () => { connected = false; audio.Start(); media.Start(); };
         window.SetMaster += level => audio.SetLevel(level);
+        window.DockChanged += OnDockChanged;
         window.CitySelected += async city =>
         {
             var next = preferences with { City = city };
@@ -91,14 +95,29 @@ internal sealed class Core : IDisposable
         track = value;
         window.Playing = value.Playing || value.SessionId != 0 && value.Toggle;
         window.Player.Display(value);
-        if (changed && !window.Expanded && window.IsVisible) window.Notify(value.Title, "\uE8D6");
+        if (changed && window.StripPlayer && !window.Expanded && window.IsVisible) window.Notify(value.Title, "\uE8D6");
         else window.UpdateShape();
+    }
+
+    Task dockWrite = Task.CompletedTask;
+    void OnDockChanged(DockPosition position)
+    {
+        preferences = preferences with { Position = position };
+        desktop.Apply(position.Monitor, preferences.Fullscreen, tray.Hidden);
+        dockWrite = SavePosition(dockWrite, position);
+    }
+
+    async Task SavePosition(Task previous, DockPosition position)
+    {
+        await previous;
+        try { await Task.Run(() => Preferences.SavePosition(position)); }
+        catch (Exception ex) { Trace.TraceWarning(ex.Message); }
     }
 
     void Update()
     {
         bool enabled = preferences.Visualizer && window.IsVisible && track.Playing &&
-            !window.SystemNotice && !window.GameVisible && (!window.Expanded || window.PlayerVisible);
+            !window.SystemNotice && !window.GameVisible && (window.Expanded ? window.PlayerVisible : window.StripPlayer);
         if (enabled != listening) audio.Listen(listening = enabled);
         mini.Run(enabled && !window.Expanded);
         full.Run(enabled && window.Expanded);
@@ -113,6 +132,11 @@ internal sealed class Core : IDisposable
 
     public void Dispose()
     {
+        window.RecordRequested -= ToggleRecording;
+        recordHotkey.Pressed -= StopRecording;
+        recordHotkey.Dispose();
+        recorder?.Stop();
+        window.DockChanged -= OnDockChanged;
         window.StopFeeds();
         tray.Dispose();
         desktop.Dispose();

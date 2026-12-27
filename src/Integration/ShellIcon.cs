@@ -11,11 +11,16 @@ internal sealed class Tray : IDisposable
     readonly HwndSource source;
     readonly Action settings, apply;
     readonly Func<Task>? checkUpdates;
+    readonly Action record;
+    readonly Func<Task> stopRecording;
+    internal bool Recording { get; set; }
     IconData data;
     internal bool Hidden { get; private set; }
 
-    internal Tray(Action settings, Action apply, Func<Task>? checkUpdates)
+    internal Tray(Action settings, Action apply, Func<Task>? checkUpdates, Action record, Func<Task> stopRecording)
     {
+        this.record = record;
+        this.stopRecording = stopRecording;
         this.settings = settings;
         this.apply = apply;
         this.checkUpdates = checkUpdates;
@@ -63,6 +68,8 @@ internal sealed class Tray : IDisposable
         {
             AppendMenuW(menu,0,1,Hidden ? Ui.Pick("Показать капсулу", "Show WinNotch") : Ui.Pick("Скрыть капсулу", "Hide WinNotch"));
             AppendMenuW(menu,0,2,Ui.Pick("Настройки…", "Settings…"));
+            AppendMenuW(menu,0,5,Recording ? Ui.Pick("Остановить запись", "Stop recording") : Ui.Pick("Запись экрана…", "Record screen…"));
+            AppendMenuW(menu,0,6,Ui.Pick("Открыть папку записей", "Open recordings folder"));
             if (checkUpdates != null) AppendMenuW(menu,0,4,Ui.Pick("Проверить обновления…", "Check for updates…"));
             AppendMenuW(menu,0x800,0,null);
             AppendMenuW(menu,0,3,Ui.Pick("Выход", "Quit"));
@@ -74,11 +81,19 @@ internal sealed class Tray : IDisposable
             {
                 case 1: Toggle(); break;
                 case 2: settings(); break;
-                case 3: Application.Current.Shutdown(); break;
+                case 3: _ = Quit(); break;
+                case 5: source.Dispatcher.BeginInvoke(record); break;
+                case 6: _ = Core.OpenRecordings(); break;
                 case 4: _ = checkUpdates?.Invoke(); break;
             }
         }
         finally { DestroyMenu(menu); }
+    }
+
+    async Task Quit()
+    {
+        await stopRecording();
+        Application.Current.Shutdown();
     }
 
     public void Dispose()

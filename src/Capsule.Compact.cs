@@ -51,6 +51,8 @@ public partial class Capsule
     CompactTab compactTab = CompactTab.Home;
     bool compactMode, gameActive;
     GameMetrics gameMetrics;
+    StripWidgets strip = StripWidgets.All;
+    internal bool StripPlayer => strip.HasFlag(StripWidgets.Player);
 
     internal NotificationInbox Inbox => inbox;
     internal FrameworkElement? CurrentWidget => compactContent?.Child as FrameworkElement;
@@ -62,6 +64,9 @@ public partial class Capsule
     internal void Configure(Preferences preferences)
     {
         Oled.Apply(Resources, preferences.Accent);
+        strip = preferences.Strip & StripWidgets.All;
+        readings?.Configure(AvailableStrip);
+        if (!StripPlayer && !SystemNotice) toast.Stop();
         gameMetrics = preferences.Metrics & GameMetrics.All;
         surface = preferences.Theme switch
         {
@@ -180,7 +185,11 @@ public partial class Capsule
     }
 
     static int Order(CompactTab tab) => tab == CompactTab.Home ? -1 : (int)tab;
-    bool VisibleTab(CompactTab tab) => !Optional(tab) || (hiddenTabs & (1 << (int)tab)) == 0;
+    bool VisibleTab(CompactTab tab) => (tab != CompactTab.Codex || data.CodexInstalled == true)
+        && (!Optional(tab) || (hiddenTabs & (1 << (int)tab)) == 0);
+
+    double MarkerPosition(CompactTab tab) =>
+        (Enum.GetValues<CompactTab>().Count(t => VisibleTab(t) && Order(t) < Order(tab)) + .5) * rowHeight - 7.5;
 
     internal void ShowCompactTab(CompactTab tab, bool animate = true)
     {
@@ -203,7 +212,7 @@ public partial class Capsule
         compactButtons[(int)tab].Background = Oled.BrushFrom("#27FFFFFF");
         double from = indicator!.Y;
         indicator.BeginAnimation(TranslateTransform.YProperty, null);
-        indicator.Y = (Enum.GetValues<CompactTab>().Count(t => VisibleTab(t) && Order(t) < Order(tab)) + .5) * rowHeight - 7.5;
+        indicator.Y = MarkerPosition(tab);
         if (animate && SystemParameters.ClientAreaAnimation)
             indicator.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(from, indicator.Y, TimeSpan.FromMilliseconds(240))
                 { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }, FillBehavior = FillBehavior.Stop });
