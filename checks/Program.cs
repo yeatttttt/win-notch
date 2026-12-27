@@ -194,6 +194,15 @@ class Checks
         }
         if (args.Contains("--voice")) return VoiceCheck.Transcribe().GetAwaiter().GetResult();
         if (args.Contains("--mic")) return VoiceCheck.Capture().GetAwaiter().GetResult();
+        if (args.Contains("--pet-assets"))
+        {
+            var pet = Task.Run(() => WinNotch.Integration.CodexPetAssets.Open("bsod")).GetAwaiter().GetResult();
+            Check(pet is { Frames.Length:6, Wave.Length:4, Jump.Length:5 }, "installed BSOD idle, wave and jump");
+            var library = new WinNotch.Integration.PetLibrary();
+            library.Load().GetAwaiter().GetResult();
+            Check(library.Current.Name == "BSOD" && library.Current.Frames.Length == 6,"selected BSOD loaded without fallback");
+            return 0;
+        }
         if (args.Contains("--headless")) return 0;
         var app = new System.Windows.Application();
         if (args.Contains("--recording") || args.Contains("--ocr-only"))
@@ -260,9 +269,9 @@ class Checks
                         Check(w.Feeds.CodexInstalled == true && w.Feeds.DisplayLimit?.Reset > DateTimeOffset.Now, "installed Codex reports a future reset");
                         await Task.Delay(1800);
                         var bar = w.Body.Children.OfType<WinNotch.Widgets.Readings>().Single();
-                        Check(bar.LeadingWidth > 75 && !w.Expanded && w.Mask.Rect.Width >= bar.LeadingWidth + 29, "collapsed countdown fits");
+                        Check(bar.LeadingWidth > 47 && !w.Expanded && w.Mask.Rect.Width >= bar.LeadingWidth + 29, "collapsed countdown fits");
                         bar.Orient(90);
-                        Check(bar.LeadingWidth is > 50 and < 75, "vertical countdown fits");
+                        Check(bar.LeadingWidth == 80, "vertical countdown fits");
                         bar.Orient(0);
                         w.EnsureWorkspace();
                         w.ShowCompactTab(Capsule.CompactTab.Codex, false);
@@ -275,7 +284,7 @@ class Checks
                             options.SelectedStrip == StripWidgets.Codex, "offer install without losing widget preference");
                         w.Feeds.SetCodexInstalled(true);
                         w.ShowCompactTab(Capsule.CompactTab.Codex, false);
-                        Check(w.SelectedTab == Capsule.CompactTab.Codex && bar.LeadingWidth == 29, "installed but no limits keeps Codex visible");
+                        Check(w.SelectedTab == Capsule.CompactTab.Codex && bar.LeadingWidth == 47, "installed but no limits keeps Codex visible");
                     }
                     finally { w.StopFeeds(); }
                     app.Shutdown(0);

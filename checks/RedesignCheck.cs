@@ -43,6 +43,39 @@ internal static class RedesignCheck
         finally { temp.Delete(true); }
     }
 
+    static async Task PetFiles(string directory)
+    {
+        var folder = Directory.CreateDirectory(Path.Combine(directory,"pets","test")).FullName;
+        var settings = Path.Combine(directory,"selection.txt");
+        var manifest = Path.Combine(folder,"pet.json");
+        var source = new WinNotch.Integration.PetLibrary(Path.GetDirectoryName(folder),settings);
+        File.WriteAllText(manifest,"{}");
+        await source.Load();
+        Check(source.Current.Name == "Pixel","malformed pet falls back");
+        const int width = 1536, height = 3536;
+        var data = new byte[width*height*4];
+        for (int i = 0; i < 4; i++) data[i*192*4+3] = 255;
+        var png = new PngBitmapEncoder();
+        png.Frames.Add(BitmapFrame.Create(BitmapSource.Create(width,height,96,96,PixelFormats.Bgra32,null,data,width*4)));
+        using (var file = File.Create(Path.Combine(folder,"sheet.png"))) png.Save(file);
+        File.WriteAllText(manifest, """{"displayName":"Test","spritesheetPath":"sheet.png"}""");
+        await source.Load(true);
+        Check(source.Current.Name == "Test" && source.Current.Frames.Length == 4 &&
+            source.Current.Frames.All(frame => frame.IsFrozen),"local idle frames");
+        var restored = new WinNotch.Integration.PetLibrary(Path.GetDirectoryName(folder),settings);
+        await restored.Load();
+        Check(restored.Current.Name == "Test","saved pet selection");
+        await restored.Load(true);
+        Check(restored.Current.Name == "Pixel","switch to built-in pet");
+        var config = Path.Combine(directory,"config.toml");
+        File.WriteAllText(config,"[desktop]\nselected-avatar-id = \"custom:test\"");
+        await restored.Load(checkOnly:true);
+        Check(restored.Current.Name == "Test","follow local avatar change");
+        File.WriteAllText(config,"[desktop]\nselected-avatar-id = \"bsod\"");
+        await restored.Load(checkOnly:true);
+        Check(restored.Current.Name == "Blue · WinNotch","built-in avatar fallback");
+    }
+
     static void Shot(Capsule window,string name)
     {
         var area = window.Body.TransformToAncestor(window).TransformBounds(window.Body.Clip.Bounds);
@@ -59,6 +92,7 @@ internal static class RedesignCheck
     static void Click(Button b) => b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
     internal static async Task Run(Capsule w,string directory)
     {
+        await PetFiles(Directory.CreateDirectory(Path.Combine(directory,"test-pets")).FullName);
         var screen = WinNotch.Windowing.Display.All().Last();
         w.HoverToOpen = false;
         var prefs = new Preferences(Compact:true,AutoClipboard:false);
@@ -71,6 +105,19 @@ internal static class RedesignCheck
         Check(w.Body.Clip.Bounds.Width < 450 && w.Body.Clip.Bounds.Height <= 40,"side strip");
         w.SetDock(new(screen.DeviceName));
         w.PlaceDock(screen);
+        await Task.Delay(800);
+        w.Configure(prefs with { Style = CapsuleStyle.Notch, Strip = StripWidgets.Codex | StripWidgets.Devices | StripWidgets.Weather | StripWidgets.Clock });
+        await Task.Delay(900);
+        Shot(w,"pet-strip");
+        var bar = w.Body.Children.OfType<Readings>().Single();
+        var left = (StackPanel)bar.Children[0];
+        var right = (StackPanel)bar.Children[1];
+        if (w.Feeds.DisplayLimit != null)
+        {
+            var gap = right.TranslatePoint(new Point(),bar).X - left.TranslatePoint(new Point(left.ActualWidth,0),bar).X;
+            Check(Math.Abs(gap-12) <= 1,"strip groups separated by 12 DIP");
+        }
+        w.Configure(prefs);
         await Task.Delay(800);
         foreach (var target in WinNotch.Windowing.Display.All())
         {
@@ -105,6 +152,36 @@ internal static class RedesignCheck
         await Task.Delay(850);
         var home = (Home)w.CurrentWidget!;
         Shot(w,"home");
+        if (w.Feeds.CodexInstalled == true)
+        {
+            Click(home.Quota);
+            await Task.Delay(550);
+            Check(home.Quota.Content is PetView { IsVisible:true },"flip to pet");
+            Shot(w,"pet-home");
+            Click(home.Quota);
+            await Task.Delay(550);
+            Check(home.Quota.Content == home.LimitFace,"flip back to limits");
+            w.ShowCompactTab(Capsule.CompactTab.Codex);
+            await Task.Delay(450);
+            var page = (UsagePage)w.CurrentWidget!;
+            void CaptureLimits(string name)
+            {
+                // Only example values appear in the published screenshots.
+                var at = new DateTime(2026,12,27,14,30,0);
+                page.RenderLimits([new(82,300,at.AddHours(3)),new(54,10080,at.AddDays(4))],at,false);
+                w.UpdateLayout();
+                Shot(w,name);
+            }
+            CaptureLimits("pet-page");
+            if (w.Feeds.Pets.Current.Jump is { Length: > 0 })
+            {
+                Click(page.Children.OfType<Button>().Single());
+                await Task.Delay(360);
+                CaptureLimits("pet-jump");
+            }
+            w.ShowCompactTab(Capsule.CompactTab.Home);
+            await Task.Delay(450);
+        }
         Click(home.Apps);
         await Task.Delay(500);
         Check(home.Inline.Child is SoundAndDisplay && w.SelectedTab == Capsule.CompactTab.Home,"inline mixer");
