@@ -33,7 +33,7 @@ jobs:
       - name: Build, test and verify both packages
         shell: pwsh
         run: |
-          foreach ($image in 'home', 'recording', 'sources', 'clean-link', 'ocr', 'file-tiles', 'sidebar-tools') {
+          foreach ($image in 'pet-page', 'pet-home', 'pet-jump', 'home', 'recording', 'sources', 'clean-link', 'ocr', 'file-tiles', 'sidebar-tools') {
             if (!(Test-Path "docs/screenshots/$image.png" -PathType Leaf)) { throw "Missing screenshot $image" }
           }
           $options = @{}
@@ -88,6 +88,21 @@ jobs:
           **Windows 11 x64** · Отдельная установка .NET больше не нужна. В оба пакета встроены .NET 10 и WPF.
 
           EOF
+          if [ "$GITHUB_REF_NAME" = v0.5.0 ]; then
+            cat >> notes.md <<EOF
+          ### Питомец Codex в WinNotch 0.5.0
+
+          * В свёрнутой капсуле выбранный питомец сидит рядом с кольцом квоты. Таймер занимает ровно столько места, сколько нужно тексту.
+          * Нажмите карточку Codex на главной, чтобы перевернуть её. Нажмите ещё раз, чтобы вернуться к лимитам.
+          * Вкладка Codex показывает остаток квоты и время сброса для каждого периода. Питомец приветствует вас при открытии и прыгает по нажатию.
+
+          Графика загружается из локальной установки Codex или из папки пользовательских питомцев. Если кадры недоступны, WinNotch показывает резервного персонажа. При отключённых анимациях Windows питомец остаётся неподвижным.
+
+          <img src="$images/pet-page.png" width="650" alt="Питомец и тестовые значения лимитов">
+          <img src="$images/pet-home.png" width="650" alt="Питомец на обороте карточки Codex">
+
+          EOF
+          fi
           if [ "$GITHUB_REF_NAME" = v0.4.0 ]; then
             cat >> notes.md <<EOF
           ### Новое в 0.4.0
@@ -201,7 +216,7 @@ jobs:
           <img src="$images/forecast.png" width="720" alt="Прогноз погоды в теме Океан">
 
           EOF
-          elif [ "$GITHUB_REF_NAME" != v0.3.0 ] && [ "$GITHUB_REF_NAME" != v0.4.0 ]; then
+          elif [ "$GITHUB_REF_NAME" != v0.5.0 ] && [ "$GITHUB_REF_NAME" != v0.3.0 ] && [ "$GITHUB_REF_NAME" != v0.4.0 ]; then
             cat >> notes.md <<EOF
           ### Интерфейс
 
