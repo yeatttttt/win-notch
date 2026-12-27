@@ -12,6 +12,37 @@ internal sealed class FileShelf : DockPanel
     readonly ListBox list = new() { SelectionMode = SelectionMode.Extended };
     readonly TextBlock message = new() { TextWrapping = TextWrapping.Wrap, Foreground = Brushes.Silver, Margin = new(0,0,0,8) };
     bool busy;
+    internal bool DialogOpen { get; private set; }
+    internal bool Exporting { get; private set; }
+    string[] Selection() => list.SelectedItems.Cast<Tile>().Select(t => t.FullName).ToArray();
+
+    async Task DeleteSelection()
+    {
+        if (busy) return;
+        var paths = Selection();
+        if (paths.Length == 0) return;
+        busy = DialogOpen = true;
+        try
+        {
+            if (MessageBox.Show(Window.GetWindow(this), Ui.Pick($"Удалить с полки копии ({paths.Length})? Исходные файлы останутся на месте.",
+                $"Delete {paths.Length} shelf copies? The original files will remain."), "WinNotch", MessageBoxButton.YesNo,
+                MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+            await Task.Run(() => RemoveCopies(directory, paths));
+            await Refresh();
+        }
+        catch (Exception ex) { await Refresh(); message.Text = ex.Message; }
+        finally { busy = DialogOpen = false; }
+    }
+
+    internal static void RemoveCopies(string directory, IEnumerable<string> paths)
+    {
+        foreach (var path in paths)
+        {
+            if (!string.Equals(Path.GetDirectoryName(Path.GetFullPath(path)), Path.GetFullPath(directory), StringComparison.OrdinalIgnoreCase))
+                throw new IOException("Outside shelf");
+            File.Delete(path);
+        }
+    }
 
     internal FileShelf(string? storage = null)
     {
@@ -23,19 +54,225 @@ internal sealed class FileShelf : DockPanel
         list.SetResourceReference(ItemsControl.ItemsPanelProperty, "FileGrid");
         ScrollViewer.SetHorizontalScrollBarVisibility(list, ScrollBarVisibility.Disabled);
         ScrollViewer.SetVerticalScrollBarVisibility(list, ScrollBarVisibility.Auto);
-        Children.Add(list);
-        Loaded += async (_,_) => await Refresh();
-        Point start = default;
-        list.PreviewMouseLeftButtonDown += (_, e) => start = e.GetPosition(list);
-        list.PreviewMouseMove += (_, e) =>
+        var bar = new DockPanel { Margin = new(0,0,0,7), LastChildFill = false };
+        SetDock(bar, Dock.Top);
+        Children.Add(bar);
+        var all = new Button { Content = Ui.Pick("Выбрать все","Select all") };
+        var delete = new Button { Content = "\uE74D", FontFamily = new("Segoe Fluent Icons"), ToolTip = Ui.Pick("Удалить с полки","Remove from shelf"), IsEnabled = false };
+        bar.Children.Add(all);
+        SetDock(delete,Dock.Right);
+        bar.Children.Add(delete);
+        var count = Oled.Text("",12);
+        count.VerticalAlignment = VerticalAlignment.Center;
+        count.Margin = new(12,0,0,0);
+        bar.Children.Add(count);
+        all.Click += (_,_) => { Activate(); list.SelectAll(); };
+        delete.Click += async (_,_) => await DeleteSelection();
+        list.SelectionChanged += (_,_) =>
         {
-            if (e.LeftButton != MouseButtonState.Pressed || list.SelectedItems.Count == 0) return;
-            Vector offset = e.GetPosition(list) - start;
-            if (Math.Abs(offset.X) < SystemParameters.MinimumHorizontalDragDistance &&
-                Math.Abs(offset.Y) < SystemParameters.MinimumVerticalDragDistance) return;
-            var paths = list.SelectedItems.Cast<Tile>().Select(file => file.FullName).ToArray();
-            DragDrop.DoDragDrop(list, new DataObject(DataFormats.FileDrop, paths), DragDropEffects.Copy);
+            int n = list.SelectedItems.Count;
+            delete.IsEnabled = n > 0;
+            count.Text = n == 0 ? "" : Ui.Pick($"Выбрано {n} из {list.Items.Count}", $"Selected {n} of {list.Items.Count}");
         };
+        var surface = new Grid { ClipToBounds = true };
+        surface.Children.Add(list);
+        surface.Children.Add(box);
+        Children.Add(surface);
+        list.Padding = new(5);
+        ScrollViewer.SetCanContentScroll(list,false);
+        list.PreviewKeyDown += async (_,e) =>
+        {
+            if (e.Key == Key.A && Keyboard.Modifiers == ModifierKeys.Control)
+            {
+                e.Handled = true;
+                list.SelectAll();
+            }
+            else if (e.Key == Key.Delete && !e.IsRepeat && Keyboard.Modifiers == ModifierKeys.None)
+            {
+                e.Handled = true;
+                await DeleteSelection();
+            }
+        };
+        list.PreviewMouseLeftButtonDown += Press;
+        list.PreviewMouseMove += Move;
+        list.PreviewMouseLeftButtonUp += Release;
+        list.LostMouseCapture += (_,_) => { if (!list.IsMouseCaptured) ResetGesture(); };
+        scrollTimer.Tick += (_,_) => UpdateBox(Mouse.GetPosition(list));
+        IsVisibleChanged += (_,_) =>
+        {
+            if (IsVisible) return;
+            ResetGesture();
+            if (owner is { IsVisible:true, PageOpen:false }) Windowing.Host.Input(owner,false);
+            owner = null;
+        };
+        Loaded += async (_,_) =>
+        {
+            if (list.ReadLocalValue(ItemsControl.ItemContainerStyleProperty) == DependencyProperty.UnsetValue)
+            {
+                var style = new Style(typeof(ListBoxItem), list.ItemContainerStyle);
+                style.Setters.Add(new Setter(MarginProperty,new Thickness(3)));
+                style.Setters.Add(new Setter(Control.PaddingProperty,new Thickness(7,4,7,4)));
+                list.ItemContainerStyle = style;
+            }
+            anchor = -1;
+            await Refresh();
+        };
+    }
+
+    readonly Border box = new() { Background = Oled.BrushFrom("#404E9BFF"), BorderBrush = Oled.BrushFrom("#91BFFF"),
+        BorderThickness = new(1), CornerRadius = new(3), IsHitTestVisible = false, Visibility = Visibility.Collapsed,
+        HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
+    readonly DispatcherTimer scrollTimer = new() { Interval = TimeSpan.FromMilliseconds(30) };
+    readonly HashSet<Tile> initial = [];
+    ScrollViewer? scroll;
+    Capsule? owner;
+    Point start;
+    double initialOffset;
+    int anchor = -1;
+    Tile? pressed;
+    bool marquee, singleOnRelease;
+
+    internal void Activate()
+    {
+        if (Window.GetWindow(this) is not Capsule w) return;
+        owner = w;
+        if (!w.IsActive) Windowing.Host.Input(w,true);
+        list.Focus();
+    }
+
+    static T? Ancestor<T>(DependencyObject? node) where T : DependencyObject
+    {
+        while (node != null && node is not T) node = VisualTreeHelper.GetParent(node);
+        return node as T;
+    }
+
+    void Press(object sender, MouseButtonEventArgs e)
+    {
+        if (busy || e.OriginalSource is not DependencyObject source ||
+            Ancestor<System.Windows.Controls.Primitives.ScrollBar>(source) != null) return;
+        e.Handled = true;
+        Activate();
+        start = e.GetPosition(list);
+        scroll = Ancestor<ScrollViewer>(source) ?? FindScroll(list);
+        initialOffset = scroll?.VerticalOffset ?? 0;
+        var item = ItemsControl.ContainerFromElement(list,source) as ListBoxItem;
+        BeginSelection(item?.Content as Tile,Keyboard.Modifiers);
+        if (!list.CaptureMouse()) ResetGesture();
+    }
+
+    static ScrollViewer? FindScroll(DependencyObject node)
+    {
+        if (node is ScrollViewer viewer) return viewer;
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(node); i++)
+            if (FindScroll(VisualTreeHelper.GetChild(node,i)) is { } result) return result;
+        return null;
+    }
+
+    internal void BeginSelection(Tile? tile, ModifierKeys keys)
+    {
+        pressed = tile;
+        bool ctrl = keys.HasFlag(ModifierKeys.Control);
+        bool shift = keys.HasFlag(ModifierKeys.Shift);
+        marquee = tile == null;
+        singleOnRelease = false;
+        initial.Clear();
+        if (marquee)
+        {
+            if (ctrl || shift) initial.UnionWith(list.SelectedItems.Cast<Tile>());
+            else list.UnselectAll();
+            return;
+        }
+        int index = list.Items.IndexOf(tile);
+        if (shift && anchor >= 0 && anchor < list.Items.Count)
+        {
+            if (!ctrl) list.UnselectAll();
+            for (int i = Math.Min(index,anchor); i <= Math.Max(index,anchor); i++)
+                if (!list.SelectedItems.Contains(list.Items[i])) list.SelectedItems.Add(list.Items[i]);
+            return;
+        }
+        anchor = index;
+        if (ctrl)
+        {
+            if (list.SelectedItems.Contains(tile)) { list.SelectedItems.Remove(tile); pressed = null; }
+            else list.SelectedItems.Add(tile);
+        }
+        else if (list.SelectedItems.Contains(tile)) singleOnRelease = true;
+        else { list.UnselectAll(); list.SelectedItems.Add(tile); }
+    }
+
+    void Move(object sender, MouseEventArgs e)
+    {
+        if (!list.IsMouseCaptured || e.LeftButton != MouseButtonState.Pressed) return;
+        e.Handled = true;
+        var current = e.GetPosition(list);
+        if (marquee) { UpdateBox(current); return; }
+        if (pressed == null || busy || list.SelectedItems.Count == 0) return;
+        var delta = current - start;
+        if (Math.Abs(delta.X) < SystemParameters.MinimumHorizontalDragDistance &&
+            Math.Abs(delta.Y) < SystemParameters.MinimumVerticalDragDistance) return;
+        var data = DragData();
+        ResetGesture();
+        Exporting = true;
+        try { DragDrop.DoDragDrop(list,data,DragDropEffects.Copy); }
+        finally { Exporting = false; }
+    }
+
+    internal DataObject DragData() => new(DataFormats.FileDrop,Selection());
+
+    void UpdateBox(Point current)
+    {
+        if (!marquee || !list.IsMouseCaptured) { scrollTimer.Stop(); return; }
+        var offset = scroll?.VerticalOffset ?? 0;
+        var area = new Rect(new Point(start.X,start.Y + initialOffset - offset), current);
+        var visible = Rect.Intersect(area,new Rect(list.RenderSize));
+        if (!visible.IsEmpty)
+        {
+            box.Margin = new(visible.Left,visible.Top,0,0);
+            box.Width = visible.Width; box.Height = visible.Height;
+            box.Visibility = Visibility.Visible;
+        }
+        SelectArea(area);
+        double speed = current.Y < 12 ? -12 : current.Y > list.ActualHeight - 12 ? 12 : 0;
+        if (scroll != null && speed != 0 && Math.Clamp(offset+speed,0,scroll.ScrollableHeight) != offset)
+        {
+            scroll.ScrollToVerticalOffset(offset+speed);
+            scrollTimer.Start();
+        }
+        else scrollTimer.Stop();
+    }
+
+    internal void SelectArea(Rect area)
+    {
+        for (int i = 0; i < list.Items.Count; i++)
+        {
+            if (list.ItemContainerGenerator.ContainerFromIndex(i) is not ListBoxItem row || row.Content is not Tile tile) continue;
+            var bounds = new Rect(row.TranslatePoint(new Point(),list),row.RenderSize);
+            bool inside = bounds.IntersectsWith(area);
+            row.IsSelected = initial.Contains(tile) || inside;
+            if (inside) anchor = i;
+        }
+    }
+
+    void Release(object sender, MouseButtonEventArgs e)
+    {
+        if (!list.IsMouseCaptured) return;
+        e.Handled = true;
+        if (singleOnRelease && pressed != null)
+        {
+            list.UnselectAll();
+            list.SelectedItems.Add(pressed);
+        }
+        ResetGesture();
+    }
+
+    void ResetGesture()
+    {
+        scrollTimer.Stop();
+        marquee = singleOnRelease = false;
+        box.Visibility = Visibility.Collapsed;
+        pressed = null;
+        initial.Clear();
+        if (list.IsMouseCaptured) list.ReleaseMouseCapture();
     }
 
     internal sealed record Tile(string FullName, string Name, string Glyph, string Color, string Kind)
@@ -70,9 +307,10 @@ internal sealed class FileShelf : DockPanel
                 Directory.Exists(directory)
                     ? new DirectoryInfo(directory).GetFiles().OrderByDescending(file => file.LastWriteTimeUtc).Select(Tile.From).ToArray()
                     : []);
+            anchor = -1;
             list.ItemsSource = entries;
-            message.Text = entries.Length == 0 ? Ui.Pick("Полка пуста. Перетащите файл на остров.", "Drop files on WinNotch to keep a copy here.") :
-                Ui.Pick($"Файлов: {entries.Length} · Перетащите файл отсюда, чтобы забрать копию.", $"Files: {entries.Length} · Drag a file out to copy it.");
+            message.Text = entries.Length == 0 ? Ui.Pick("Полка пуста. Перетащите файлы на капсулу.", "Drop files on WinNotch to keep a copy here.") :
+                Ui.Pick($"Файлов: {entries.Length} · Выделите рамкой или Ctrl+A и перетащите.", $"Files: {entries.Length} · Drag to select or use Ctrl+A, then drag out.");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

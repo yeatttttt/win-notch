@@ -1,15 +1,17 @@
 using System.Runtime.InteropServices;
 using System.Windows.Interop;
+using WinNotch.Widgets;
+using Snippet = WinNotch.Widgets.ClipBoardPage.Snippet;
 
 namespace WinNotch.Integration;
 
 internal sealed class ClipListener : IDisposable
 {
     readonly HwndSource source;
-    readonly Action<string> add;
+    readonly Action<Snippet> add;
     int version;
     bool disposed;
-    internal ClipListener(Window window, Action<string> add)
+    internal ClipListener(Window window, Action<Snippet> add)
     {
         this.add = add;
         source = (HwndSource)PresentationSource.FromVisual(window)!;
@@ -29,43 +31,61 @@ internal sealed class ClipListener : IDisposable
         if (disposed || request != version) return;
         try
         {
-            var text = await Task.Run(Read);
-            if (!disposed && request == version && !string.IsNullOrWhiteSpace(text)) add(text);
+            var text = await ClipBoardPage.OnSta(Read);
+            if (!disposed && request == version && text != null) add(text);
         }
         catch (Exception ex) { Trace.TraceWarning(ex.GetType().Name); }
     }
 
-    static string? Read()
+    internal static Snippet? Read()
     {
-        if (!IsClipboardFormatAvailable(13) || !OpenClipboard(0)) return null;
+        uint version = GetClipboardSequenceNumber();
+        if (!OpenClipboard(0)) return null;
+        bool image = false;
+        string? value = null;
+        try { value = ReadAllowed(out image); }
+        finally { CloseClipboard(); }
+        if (version != GetClipboardSequenceNumber()) return null;
+        if (!image) return string.IsNullOrWhiteSpace(value) ? null : new(value,0,false);
+        var bitmap = Toolbox.ReadImage();
+        if (version != GetClipboardSequenceNumber()) return null;
+        return ClipBoardPage.FromImage(bitmap);
+    }
+
+    [DllImport("user32.dll")] static extern uint GetClipboardSequenceNumber();
+    static string? ReadAllowed(out bool image)
+    {
+        image = false;
+        if (IsClipboardFormatAvailable(RegisterClipboardFormatW("ExcludeClipboardContentFromMonitorProcessing")) ||
+            IsClipboardFormatAvailable(RegisterClipboardFormatW("Clipboard Viewer Ignore"))) return null;
+        uint history = RegisterClipboardFormatW("CanIncludeInClipboardHistory");
+        if (IsClipboardFormatAvailable(history))
+        {
+            var policy = GetClipboardData(history);
+            if (GlobalSize(policy) < 4) return null;
+            var pointer = GlobalLock(policy);
+            if (pointer == 0) return null;
+            try { if (Marshal.ReadInt32(pointer) != 1) return null; }
+            finally { GlobalUnlock(policy); }
+        }
+        if (IsClipboardFormatAvailable(RegisterClipboardFormatW("PNG")) || IsClipboardFormatAvailable(8) || IsClipboardFormatAvailable(17) || IsClipboardFormatAvailable(2))
+        {
+            image = true;
+            return null;
+        }
+        if (!IsClipboardFormatAvailable(13)) return null;
+        var data = GetClipboardData(13);
+        var bytes = GlobalSize(data);
+        if (bytes is < 2 or > 65536) return null;
+        var p = GlobalLock(data);
+        if (p == 0) return null;
         try
         {
-            if (IsClipboardFormatAvailable(RegisterClipboardFormatW("ExcludeClipboardContentFromMonitorProcessing")) ||
-                IsClipboardFormatAvailable(RegisterClipboardFormatW("Clipboard Viewer Ignore"))) return null;
-            uint history = RegisterClipboardFormatW("CanIncludeInClipboardHistory");
-            if (IsClipboardFormatAvailable(history))
-            {
-                var policy = GetClipboardData(history);
-                if (GlobalSize(policy) < 4) return null;
-                var pointer = GlobalLock(policy);
-                if (pointer == 0) return null;
-                try { if (Marshal.ReadInt32(pointer) != 1) return null; }
-                finally { GlobalUnlock(policy); }
-            }
-            var data = GetClipboardData(13);
-            var bytes = GlobalSize(data);
-            if (bytes is < 2 or > 65536) return null;
-            var p = GlobalLock(data);
-            if (p == 0) return null;
-            try
-            {
-                var text = Marshal.PtrToStringUni(p, (int)bytes / 2);
-                int end = text.IndexOf('\0');
-                return end >= 0 ? text[..end] : text;
-            }
-            finally { GlobalUnlock(data); }
+            var text = Marshal.PtrToStringUni(p, (int)bytes / 2);
+            int end = text.IndexOf('\0');
+            return end >= 0 ? text[..end] : text;
         }
-        finally { CloseClipboard(); }
+        finally { GlobalUnlock(data); }
     }
 
     public void Dispose()
