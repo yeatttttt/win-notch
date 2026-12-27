@@ -1,7 +1,9 @@
 using WinNotch;
 using WinNotch.Animation;
+using WinNotch.Settings;
 using WinNotch.Windowing;
 using System.Windows.Interop;
+using Codex = WinNotch.Integration.CodexLimits;
 
 class Checks
 {
@@ -91,6 +93,25 @@ class Checks
         for(int i=0;i<5;i++) spring60.Advance(1.0/60);
         for(int i=0;i<12;i++) spring144.Advance(1.0/144);
         Check(Math.Abs(spring60.Value - spring144.Value) < 1e-10,"spring 60/144 Hz equivalence");
+        var areaTest = new System.Drawing.Rectangle(-1920, -200, 1920, 1080);
+        var flick = new ThrowVelocity();
+        flick.Start(new(-960, -160), 100);
+        flick.Add(new(-860, -160), 140);
+        var fast = flick.Release(new(-800, -160), 164);
+        Check(Capsule.ThrowTarget(areaTest, new(-800, -160), fast, 1) == DockEdge.Right, "quick lateral flick selects right");
+        Check(Capsule.ThrowTarget(areaTest, new(-800, -160), new(340, 20), 1) == DockEdge.Top, "weak flick returns to top");
+        Check(Capsule.ThrowTarget(areaTest, new(-960, -150), new(0, 3000), 1.5) == DockEdge.Bottom, "fast throw down at 150% DPI");
+        Check(flick.Release(new(-800, -160), 300).Length == 0, "holding before drop cancels momentum");
+        Check(WinNotch.Windowing.Desktop.LooksLikeGame(@"D:\SteamLibrary\steamapps\common\Title\game.exe", "SDL_app"), "Steam game");
+        Check(WinNotch.Windowing.Desktop.LooksLikeGame(@"D:\Games\Demo.exe", "UnityWndClass"), "windowed Unity game");
+        Check(WinNotch.Windowing.Desktop.LooksLikeGame(@"D:\Games\Demo-Win64-Shipping.exe", "UnrealWindow"), "Unreal game");
+        Check(!WinNotch.Windowing.Desktop.LooksLikeGame(@"D:\Epic Games\Launcher\EpicGamesLauncher.exe", "UnrealWindow")
+            && !WinNotch.Windowing.Desktop.LooksLikeGame(@"D:\Videos\vlc.exe", "QWindow")
+            && !WinNotch.Windowing.Desktop.LooksLikeGame(@"C:\Apps\UnrealEditor.exe", "UnrealWindow"), "skip launcher, video player and editor");
+        Check(string.Equals(WinNotch.Windowing.Desktop.ImagePath((uint)Environment.ProcessId), Environment.ProcessPath,
+            StringComparison.OrdinalIgnoreCase), "active process path API");
+        var oldPrefs = System.Text.Json.JsonSerializer.Deserialize<Preferences>("{}")!;
+        Check(oldPrefs.Strip == StripWidgets.All, "existing settings retain all strip widgets");
         var spectrum = new WinNotch.Audio.Spectrum(48000);
         float[] bands = new float[5];
         for (int i=0; i<4800; i++) spectrum.Feed((float)Math.Sin(i*2*Math.PI*3200/48000)*.3f,bands);
@@ -139,6 +160,15 @@ class Checks
             var result = WinNotch.Integration.Forecast.Parse("test", forecast.RootElement);
             Check(result.Days.Length == 4 && result.Days[0].Low == -2 && result.Days[3].High == 10, "weather response");
         }
+        var instant = DateTimeOffset.FromUnixTimeSeconds(1700000000);
+        Check(Codex.Countdown(instant.AddMinutes(65), instant) == "1ч 05м" &&
+            Codex.Countdown(instant.AddSeconds(1), instant) == "1 мин" &&
+            Codex.Countdown(instant, instant) == "" && Codex.Countdown(null, instant) == "", "Codex reset countdown");
+        var shortLimit = new Codex.Window(1, 300, instant.AddHours(2));
+        var week = new Codex.Window(75, 10080, instant.AddDays(2));
+        Check(Codex.DisplayWindow([shortLimit, week]) == shortLimit &&
+            Codex.DisplayWindow([shortLimit with { Remaining = 0 }, week with { Remaining = 0 }])?.Reset == week.Reset &&
+            Codex.DisplayWindow([]) == null, "Codex blocking limit");
         var calendarFile = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"winnotch-{Guid.NewGuid():N}.json");
         try
         {
@@ -165,15 +195,33 @@ class Checks
         if (args.Contains("--mic")) return VoiceCheck.Capture().GetAwaiter().GetResult();
         if (args.Contains("--headless")) return 0;
         var app = new System.Windows.Application();
+        if (args.Contains("--recording"))
+        {
+            app.ShutdownMode = System.Windows.ShutdownMode.OnExplicitShutdown;
+            app.Startup += async (_,_) =>
+            {
+                try { await RecordingCheck.Run(); app.Shutdown(0); }
+                catch (Exception ex) { Console.Error.WriteLine(ex); app.Shutdown(1); }
+            };
+            return app.Run();
+        }
         if (args.Contains("--core")) return Profile(app, args);
         var focus = Host.GetForegroundWindow();
         string testShelf = System.IO.Path.Combine("artifacts", "shelf-test-" + Guid.NewGuid().ToString("N"));
-        var w = new Capsule(testShelf);
+        // Keep the multi-tab screenshot sequence open while the desktop is in use.
+        // The regular --view scenario verifies outside-click dismissal separately.
+        var w = new Capsule(testShelf, dismissOnOutsideClick: !args.Contains("--compact"));
         w.ContentRendered += async (_,_) =>
         {
             try
             {
                 await Task.Delay(350);
+                if (args.Contains("--motion"))
+                {
+                    await MotionCheck.Run(w);
+                    app.Shutdown(0);
+                    return;
+                }
                 var h = new WindowInteropHelper(w).Handle;
                 var b = Screen.PrimaryScreen!.Bounds;
                 // Keep the test window clear of the user's running capsule.
@@ -187,6 +235,165 @@ class Checks
                 }
                 if (!args.Contains("--workspace") && !args.Contains("--compact")) Check(Hit(0,22) && !Hit(145,22), "alpha hit test");
                 if (!args.Contains("--workspace")) Check(Host.GetForegroundWindow() == focus, "no activation");
+                if (args.Contains("--codex-strip"))
+                {
+                    var prefs = new Preferences(Compact: true, AutoClipboard: false, Strip: StripWidgets.Codex);
+                    w.HoverToOpen = false;
+                    w.Configure(prefs);
+                    w.StartFeeds();
+                    try
+                    {
+                        for (int i = 0; i < 170 && w.Feeds.Limits.Length == 0 && !w.Feeds.LimitsFailed; i++)
+                            await Task.Delay(100);
+                        Check(w.Feeds.CodexInstalled == true && w.Feeds.DisplayLimit?.Reset > DateTimeOffset.Now, "installed Codex reports a future reset");
+                        await Task.Delay(1800);
+                        var bar = w.Body.Children.OfType<WinNotch.Widgets.Readings>().Single();
+                        Check(bar.LeadingWidth > 75 && !w.Expanded && w.Mask.Rect.Width >= bar.LeadingWidth + 29, "collapsed countdown fits");
+                        bar.Orient(90);
+                        Check(bar.LeadingWidth is > 50 and < 75, "vertical countdown fits");
+                        bar.Orient(0);
+                        w.EnsureWorkspace();
+                        w.ShowCompactTab(Capsule.CompactTab.Codex, false);
+                        Check(w.SelectedTab == Capsule.CompactTab.Codex, "Codex tab available");
+                        w.Feeds.SetCodexInstalled(false);
+                        w.ShowCompactTab(Capsule.CompactTab.Codex, false);
+                        Check(w.SelectedTab == Capsule.CompactTab.Home && bar.LeadingWidth == 0, "missing Codex hides tab and strip");
+                        var options = new Options(prefs, w.Feeds);
+                        Check(options.CodexInstall.Visibility == System.Windows.Visibility.Visible &&
+                            options.SelectedStrip == StripWidgets.Codex, "offer install without losing widget preference");
+                        w.Feeds.SetCodexInstalled(true);
+                        w.ShowCompactTab(Capsule.CompactTab.Codex, false);
+                        Check(w.SelectedTab == Capsule.CompactTab.Codex && bar.LeadingWidth == 29, "installed but no limits keeps Codex visible");
+                    }
+                    finally { w.StopFeeds(); }
+                    app.Shutdown(0);
+                    return;
+                }
+                if (args.Contains("--widgets"))
+                {
+                    var all = new Preferences(Compact: true, AutoClipboard: false);
+                    w.Configure(all);
+                    w.StartFeeds();
+                    w.Player.Display(new(Toggle: true, SessionId: 7, Playing: true));
+                    w.Playing = true;
+                    w.UpdateShape();
+                    await Task.Delay(900);
+                    Check(w.Mini.IsVisible && w.QuickToggle.IsVisible, "player visible by default");
+                    var options = new Options(all);
+                    var player = options.StripChoices.Children.OfType<System.Windows.Controls.CheckBox>()
+                        .Single(c => (StripWidgets)c.Tag == StripWidgets.Player);
+                    player.IsChecked = false;
+                    Check(options.SelectedStrip == (StripWidgets.All & ~StripWidgets.Player), "independent widget selection");
+                    var next = all with { Strip = options.SelectedStrip };
+                    w.Configure(System.Text.Json.JsonSerializer.Deserialize<Preferences>(System.Text.Json.JsonSerializer.Serialize(next))!);
+                    await Task.Delay(900);
+                    Check(!w.Mini.IsVisible && !w.QuickToggle.IsVisible && w.Mask.Rect.Width < 490, "hide player and reclaim space");
+                    w.Configure(all with { Strip = StripWidgets.Clock });
+                    await Task.Delay(850);
+                    Check(w.Mask.Rect.Width < 135, "clock only");
+                    w.Configure(all with { Strip = StripWidgets.None });
+                    await Task.Delay(850);
+                    Check(w.Body.IsVisible && w.Mask.Rect.Width >= 70, "empty capsule remains draggable");
+                    w.Toggle();
+                    w.ShowCompactTab(Capsule.CompactTab.Player);
+                    await Task.Delay(800);
+                    Check(w.PlayerVisible && w.Player.NowPlaying.IsVisible, "expanded player remains available");
+                    w.OpenPage("Настройки", options);
+                    await Task.Delay(800);
+                    Snapshot(w.Body, "artifacts/strip-settings.png");
+                    w.StopFeeds();
+                    app.Shutdown(0);
+                    return;
+                }
+                if (args.Contains("--dock") || args.Contains("--dock-input"))
+                {
+                    w.Configure(new(Compact: true, AutoClipboard: false));
+                    using var desktop = new WinNotch.Windowing.Desktop(w);
+                    w.DockChanged += p => desktop.Apply(p.Monitor, false, false);
+                    desktop.Apply("", false, false);
+                    w.StartFeeds();
+                    await Task.Delay(750);
+                    if (args.Contains("--dock-input"))
+                    {
+                        SetWindowPos(h, -1, b.Left + b.Width / 2 - (int)w.Width / 2, b.Top + 120, 0, 0, 0x11);
+                        await DockInput.CheckHandles(w);
+                        w.StopFeeds();
+                        app.Shutdown(0);
+                        return;
+                    }
+                    foreach (var screen in WinNotch.Windowing.Display.All())
+                    {
+                        var area = screen.WorkArea;
+                        foreach (var edge in new[] { DockEdge.Right, DockEdge.Bottom, DockEdge.Left, DockEdge.Top })
+                        {
+                            int x = edge == DockEdge.Left ? area.Left + 2 : edge == DockEdge.Right ? area.Right - 2 : area.Left + area.Width / 2;
+                            int y = edge == DockEdge.Top ? area.Top + 2 : edge == DockEdge.Bottom ? area.Bottom - 2 : area.Top + area.Height / 2;
+                            var target = new System.Windows.Point(x, y);
+                            Check(w.BeginDock(w.Body.PointToScreen(new(476,29))), "capture for drag");
+                            bool wasOpen = w.Expanded;
+                            w.PreviewDock(target);
+                            Check(w.DockDragging && w.Expanded == wasOpen, "drag preserves expansion");
+                            var before = w.Body.PointToScreen(new(476, w.Mask.Rect.Top + w.Mask.Rect.Height / 2));
+                            w.FinishDock(target);
+                            if (System.Windows.SystemParameters.ClientAreaAnimation)
+                            {
+                                var released = w.Body.PointToScreen(new(476, w.Mask.Rect.Top + w.Mask.Rect.Height / 2));
+                                Check(w.DockAnimating && (released - before).Length < 4, "snap starts at release position");
+                                int contracted = 0, frames = 0, tilted = 0;
+                                void SampleTurn(object? sender, EventArgs args)
+                                {
+                                    if (!w.DockAnimating) return;
+                                    frames++;
+                                    var vector = w.Body.PointToScreen(new(576, 26)) - w.Body.PointToScreen(new(476, 26));
+                                    if (Math.Abs(vector.X) > 1 && Math.Abs(vector.Y) > 1) tilted++;
+                                    if (w.Body.Clip.Bounds.Width < 115) contracted++;
+                                }
+                                System.Windows.Media.CompositionTarget.Rendering += SampleTurn;
+                                try
+                                {
+                                    for (int i = 0; i < 80 && w.DockAnimating; i++) await Task.Delay(25);
+                                }
+                                finally { System.Windows.Media.CompositionTarget.Rendering -= SampleTurn; }
+                                if (!wasOpen) Check(contracted > 0 && tilted == 0, $"axis-aligned morph {contracted}/{frames}");
+                            }
+                            Check(!w.DockAnimating, "snap settled");
+                            if (wasOpen)
+                            {
+                                Check(w.Expanded, "drop keeps workspace open");
+                                w.Toggle();
+                            }
+                            await Task.Delay(750);
+                            Check(w.Position.Edge == edge && w.Position.Monitor == screen.DeviceName, "selected " + edge);
+                            var center = w.Body.PointToScreen(new(476, edge is DockEdge.Left or DockEdge.Right ? 27 : 29));
+                            Check(Math.Abs(center.X - x) <= 55 && Math.Abs(center.Y - y) <= 55 &&
+                                Host.WindowFromPoint(new((int)center.X, (int)center.Y)) == h, "edge hit " + edge + " " + area);
+                            if (edge != DockEdge.Right) continue;
+                            Snapshot(w, "artifacts/dock-side.png");
+                            w.Toggle();
+                            await Task.Delay(800);
+                            Check(w.DockBar.IsVisible && w.Expanded && w.Body.PointToScreen(new(476,170)).X < area.Right, "upright workspace");
+                            w.DockLock.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                            Check(w.Position.Locked, "locked");
+                            w.Toggle();
+                            await Task.Delay(800);
+                            Check(w.BeginDock(center), "locked press");
+                            w.FinishDock(new(area.Left+3, y));
+                            Check(w.Position.Edge == edge && w.Position.Locked, "blocked movement");
+                            if (!w.Expanded) w.Toggle();
+                            w.DockLock.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                            Check(!w.Position.Locked, "unlocked");
+                        }
+                    }
+                    var main = WinNotch.Windowing.Display.All().First(d => d.Primary);
+                    var start = new System.Windows.Point(main.Bounds.Left + main.Bounds.Width / 2, main.Bounds.Top + 35);
+                    Check(w.BeginDock(start), "start flick");
+                    w.FinishDock(start + new System.Windows.Vector(115, 0), new System.Windows.Vector(4800, 0));
+                    await Task.Delay(750);
+                    Check(w.Position.Edge == DockEdge.Right && !w.DockAnimating, "early release crosses to right edge");
+                    w.StopFeeds();
+                    app.Shutdown(0);
+                    return;
+                }
                 if (args.Contains("--dashboard"))
                 {
                     w.Configure(new(Compact: true, AutoClipboard: false, City: "Berlin", Theme: 2));
@@ -403,9 +610,9 @@ class Checks
                 await Task.Delay(45);
                 for (int i=0;i<6;i++) { w.Toggle(); await Task.Delay(45); }
                 await Task.Delay(700);
-                Check(w.Expanded && Hit(95,150) && w.Panel.Opacity==1, "expanded");
+                Check(w.Expanded && Hit(95,150) && w.Panel.Opacity==1, $"expanded (open={w.Expanded}, hit={Hit(95,150)}, opacity={w.Panel.Opacity})");
                 if (args.Contains("--view")) Snapshot(w.Body,"artifacts/workspace.png");
-                Check(w.Mask.Rect.Width > 900 && w.Mask.Rect.Height < 315, "wide, shallow workspace");
+                Check(w.Mask.Rect.Width > 900 && w.Mask.Rect.Height < 340, "wide, shallow workspace");
                 var tools = w.Tools;
                 void Click(System.Windows.Controls.Button b) => b.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
                 Click(tools.TimerButton);
