@@ -30,17 +30,13 @@ internal sealed class Toolbox : IDisposable
             if (body.Tag is not Func<BitmapSource, Task> paste) return;
             try
             {
-                if (!Clipboard.ContainsImage()) return;
-                e.Handled = true;
-                await paste(ReadImage());
+                var image = await ClipBoardPage.OnSta(() => Clipboard.ContainsImage() || Clipboard.ContainsData("PNG") ? ReadImage() : null);
+                if (image != null && body.IsVisible) await paste(image);
             }
             catch (Exception ex) { status.Text = ex.Message; }
         };
         Opened?.Invoke(title, body);
     }
-
-    static void Button(Panel parent, string label, Action click, TextBlock status)
-        => AsyncButton(parent, label, () => { click(); return Task.CompletedTask; }, status);
 
     static Button AsyncButton(Panel parent, string label, Func<Task> click, TextBlock status)
     {
@@ -56,47 +52,7 @@ internal sealed class Toolbox : IDisposable
         return button;
     }
 
-    static TextBox Editor(Panel body, double height, bool readOnly = false)
-    {
-        var editor = new TextBox { Height = height, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto, IsReadOnly = readOnly, MaxLength = 100000 };
-        body.Children.Add(editor);
-        return editor;
-    }
-
-    internal void ShowNotes() => Open(Ui.Pick("Заметка", "Note"), (body, status) =>
-    {
-        var editor = Editor(body, 176);
-        editor.IsEnabled = false;
-        editor.Loaded += async (_, _) =>
-        {
-            try
-            {
-                editor.Text = await Task.Run(() => File.Exists(Note) ? File.ReadAllText(Note) : "");
-                editor.IsEnabled = true;
-                if (editor.IsVisible && Window.GetWindow(editor)?.IsActive == true) editor.Focus();
-            }
-            catch (Exception ex) { status.Text = ex.Message; }
-        };
-        var save = AsyncButton(body, Ui.Pick("Сохранить заметку", "Save note") + "   ·   Ctrl+S", async () =>
-        {
-            if (!editor.IsEnabled) return;
-            var text = editor.Text;
-            await Task.Run(() =>
-            {
-                Directory.CreateDirectory(Path.GetDirectoryName(Note)!);
-                File.WriteAllText(Note + ".tmp", text);
-                File.Move(Note + ".tmp", Note, true);
-            });
-            status.Text = Ui.Pick("Заметка сохранена", "Note saved");
-        }, status);
-        editor.PreviewKeyDown += (_, e) =>
-        {
-            if (e.Key != Key.S || Keyboard.Modifiers != ModifierKeys.Control) return;
-            e.Handled = true;
-            if (save.IsEnabled && !e.IsRepeat) save.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
-        };
-    });
+    internal void ShowNotes() => Opened?.Invoke(Ui.Pick("Заметки", "Notes"), new NoteBook());
 
     static readonly HashSet<string> Tracking = new(StringComparer.OrdinalIgnoreCase)
         { "fbclid", "gclid", "dclid", "msclkid", "igshid", "mc_cid", "mc_eid" };
@@ -119,26 +75,75 @@ internal sealed class Toolbox : IDisposable
         return text[..query] + (result.Length > 0 ? "?" + result : "") + text[end..];
     }
 
-    internal void ShowLink() => Open(Ui.Pick("Ссылка", "Clean link"), (body, status) =>
+    internal void ShowLink() => Open(Ui.Pick("Очистить ссылку от меток", "Remove tracking tags"), (body, status) =>
     {
-        var editor = Editor(body, 90);
-        var clean = AsyncButton(body, "", () =>
+        var hint = Oled.Text(Ui.Pick("Убирает рекламные метки utm_*, gclid и fbclid. Другие параметры и раздел страницы сохраняются.",
+            "Removes tracking tags such as utm_*, gclid and fbclid. Other parameters and the page fragment stay intact."), 12);
+        hint.Foreground = Brushes.Silver;
+        body.Children.Add(hint);
+        var line = new DockPanel { Margin = new(0,10,0,6) };
+        var paste = new Button { Content = Ui.Pick("Вставить","Paste"), Padding = new(9,3,9,3), Margin = new(6,0,0,0) };
+        DockPanel.SetDock(paste,Dock.Right);
+        line.Children.Add(paste);
+        var editor = new TextBox { MaxLength = 8192, ToolTip = Ui.Pick("Исходная ссылка","Original link") };
+        line.Children.Add(editor);
+        body.Children.Add(line);
+        var result = new TextBox { IsReadOnly = true, Foreground = Brushes.LightGreen, Visibility = Visibility.Collapsed };
+        body.Children.Add(result);
+        var copy = AsyncButton(body, Ui.Pick("Скопировать чистую ссылку","Copy clean link"), async () =>
         {
-            editor.Text = CleanLink(string.IsNullOrWhiteSpace(editor.Text) ? Clipboard.GetText() : editor.Text);
-            Clipboard.SetText(editor.Text);
-            status.Text = Ui.Pick("Ссылка скопирована", "Link copied");
-            return Task.CompletedTask;
+            var link = result.Text;
+            await ClipBoardPage.OnSta(() => { Clipboard.SetText(link); return true; });
+            status.Text = Ui.Pick("Чистая ссылка скопирована","Clean link copied");
         }, status);
-        void Label() => clean.Content = string.IsNullOrWhiteSpace(editor.Text)
-            ? Ui.Pick("Очистить ссылку в буфере обмена", "Clean link on clipboard")
-            : Ui.Pick("Очистить и скопировать", "Clean and copy");
-        editor.TextChanged += (_,_) => { Label(); status.Text = ""; };
-        Label();
+        void Preview()
+        {
+            result.Visibility = Visibility.Collapsed;
+            copy.IsEnabled = false;
+            result.Clear();
+            if (string.IsNullOrWhiteSpace(editor.Text))
+            {
+                status.Text = Ui.Pick("Вставьте ссылку, чтобы увидеть результат до копирования.","Paste a link to preview the result.");
+                return;
+            }
+            try
+            {
+                result.Text = CleanLink(editor.Text);
+                result.Visibility = Visibility.Visible;
+                bool changed = result.Text != editor.Text.Trim();
+                status.Text = changed ? Ui.Pick("Метки удалены. Ниже исходной ссылки показан результат.","Tracking tags removed. See the result below the original.")
+                    : Ui.Pick("Известных меток в ссылке нет.","No recognized tracking tags found.");
+                copy.IsEnabled = true;
+            }
+            catch (FormatException ex) { status.Text = ex.Message; }
+        }
+        editor.TextChanged += (_,_) => Preview();
+        paste.Click += async (_,_) =>
+        {
+            try { editor.Text = await ClipBoardPage.OnSta(Clipboard.GetText); }
+            catch { status.Text = Ui.Pick("Буфер недоступен","Clipboard unavailable"); }
+        };
+        Preview();
     });
 
-    static BitmapSource ReadImage()
+    internal static BitmapSource ReadImage()
     {
-        var image = Clipboard.GetImage() ?? throw new InvalidOperationException(
+        BitmapSource? image = null;
+        if (Clipboard.ContainsData("PNG") && Clipboard.GetData("PNG") is Stream png)
+        {
+            using (png)
+            {
+                if (png.CanSeek) png.Position = 0;
+                var frame = System.Windows.Media.Imaging.BitmapFrame.Create(png,BitmapCreateOptions.DelayCreation,BitmapCacheOption.None);
+                if ((long)frame.PixelWidth * frame.PixelHeight > 24000000) throw new InvalidDataException(Ui.Pick("Фото слишком большое","Image too large"));
+                var converted = new FormatConvertedBitmap(frame, PixelFormats.Bgra32, null, 0);
+                int stride = frame.PixelWidth * 4;
+                var bytes = new byte[stride * frame.PixelHeight];
+                converted.CopyPixels(bytes,stride,0);
+                image = BitmapSource.Create(frame.PixelWidth,frame.PixelHeight,96,96,PixelFormats.Bgra32,null,bytes,stride);
+            }
+        }
+        image ??= Clipboard.GetImage() ?? throw new InvalidOperationException(
             Ui.Pick("Скопируйте изображение или сделайте снимок фрагмента через «Ножницы».", "Copy an image or capture a screenshot first."));
         if ((long)image.PixelWidth * image.PixelHeight > 24000000)
             throw new InvalidOperationException(Ui.Pick("Изображение слишком большое.", "Image too large."));
@@ -179,7 +184,9 @@ internal sealed class Toolbox : IDisposable
 
     internal void ShowQr() => Open(Ui.Pick("QR-код", "QR code"), (body, status) =>
     {
-        var editor = Editor(body, 54);
+        body.Children.Add(Oled.Text(Ui.Pick("Ссылка для QR-кода","Link for QR code")));
+        var editor = new TextBox { MaxLength = 1000, Margin = new(0,5,0,0), ToolTip = "https://…" };
+        body.Children.Add(editor);
         body.Tag = (Func<BitmapSource, Task>)(async image =>
         {
             var decoded = await Task.Run(() => DecodeQr(image));
@@ -197,38 +204,12 @@ internal sealed class Toolbox : IDisposable
             if (!editor.IsVisible || text != editor.Text) return;
             preview.Source = image;
             preview.Visibility = Visibility.Visible;
-            Clipboard.SetImage(image);
+            await ClipBoardPage.OnSta(() => { Clipboard.SetImage(image); return true; });
             status.Text = Ui.Pick("QR-код скопирован", "QR code copied");
-        }, status);
-        AsyncButton(body, Ui.Pick("Прочитать QR из буфера", "Scan clipboard"), async () =>
-        {
-            var image = ReadImage();
-            var decoded = await Task.Run(() => DecodeQr(image));
-            if (decoded == null) { status.Text = Ui.Pick("QR-код не найден.", "No QR code found."); return; }
-            editor.Text = decoded;
-            status.Text = Ui.Pick("QR-код прочитан", "QR code scanned");
         }, status);
     });
 
-    internal void ShowImageTool() => Open(Ui.Pick("Текст с изображения", "Image to text"), (body, status) =>
-    {
-        var result = Editor(body, 100);
-        body.Tag = (Func<BitmapSource, Task>)(async image =>
-        {
-            result.Text = await Task.Run(() => Recognize(image));
-            status.Text = result.Text.Length == 0 ? Ui.Pick("Текст не найден.", "No text found.") : Ui.Pick("Распознавание завершено", "Text recognized");
-        });
-        AsyncButton(body, Ui.Pick("Распознать изображение из буфера", "Read clipboard image"), async () =>
-        {
-            var image = ReadImage();
-            result.Text = await Task.Run(() => Recognize(image));
-            status.Text = result.Text.Length == 0 ? Ui.Pick("Текст не найден.", "No text found.") : Ui.Pick("Распознавание завершено", "Text recognized");
-        }, status);
-        Button(body, Ui.Pick("Скопировать результат", "Copy text"), () =>
-        {
-            if (result.Text.Length > 0) Clipboard.SetText(result.Text);
-        }, status);
-    });
+    internal void ShowImageTool() => Opened?.Invoke(Ui.Pick("Текст с фото","Image to text"), new ImageReader());
 
     internal static async Task<string> Recognize(BitmapSource source)
     {

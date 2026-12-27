@@ -31,12 +31,12 @@ internal static class Ui
         resources["Ui.VaultPath"] = Pick("Путь к папке хранилища Obsidian", "Obsidian vault path");
         resources["Ui.StopRecording"] = Pick("Остановить запись", "Stop recording");
         resources["Ui.VideoCapture"] = Pick("Запись", "Record");
-        resources["Ui.CaptureHint"] = Pick("Запись экрана или окна · MP4 · 60 к/с", "Record a screen or window · MP4 · 60 FPS");
+        resources["Ui.CaptureHint"] = Pick("Запись экрана или окна · MP4", "Record a screen or window · MP4");
         resources["Ui.Record"] = Pick("Начать запись", "Record");
         resources["Ui.DictationLanguage"] = Pick("Язык диктовки", "Dictation language");
         resources["Ui.Russian"] = Pick("Русский", "Russian");
         resources["Ui.Ukrainian"] = Pick("Українська", "Ukrainian");
-        resources["Ui.DownloadHint"] = Pick("Первая запись загрузит TinyASR (35 МБ).", "First recording downloads TinyASR (35 MB).");
+        resources["Ui.DownloadHint"] = Pick("Первая запись загрузит TinyASR (39 МБ).", "First recording downloads TinyASR (39 MB).");
         resources["Ui.Transcript"] = Pick("Расшифровка", "Transcript");
         resources["Ui.RetrySave"] = Pick("Повторить сохранение", "Retry save");
         resources["Ui.NothingPlaying"] = Pick("Нет воспроизведения", "Nothing playing");
@@ -50,8 +50,8 @@ internal static class Ui
         resources["Ui.NextTrack"] = Pick("Следующий трек", "Next track");
         resources["Ui.Mute"] = Pick("Выключить или включить звук", "Mute or unmute");
         resources["Ui.SystemVolume"] = Pick("Системная громкость", "System volume");
-        resources["Ui.Note"] = Pick("Заметка", "Note");
-        resources["Ui.CleanLink"] = Pick("Ссылка", "Clean link");
+        resources["Ui.Note"] = Pick("Заметки", "Notes");
+        resources["Ui.CleanLink"] = Pick("Без меток", "Clean link");
         resources["Ui.QrCode"] = Pick("QR-код", "QR code");
         resources["Ui.Reset"] = Pick("Сброс", "Reset");
         resources["Ui.Start"] = Pick("Старт", "Start");
@@ -62,7 +62,7 @@ internal static class Ui
         resources["Ui.ReadText"] = Pick("Текст с фото", "Read text");
         resources["Ui.PickColor"] = Pick("Пипетка", "Pick color");
         resources["Ui.Dictate"] = Pick("Диктовка", "Dictate");
-        resources["Ui.VoiceHint"] = Pick("Записать голосовую заметку в Obsidian", "Record a voice note in Obsidian");
+        resources["Ui.VoiceHint"] = Pick("Распознать речь и при желании сохранить в Obsidian", "Transcribe speech and optionally save to Obsidian");
         resources["Ui.Battery"] = Pick("Заряд", "Battery");
         resources["Ui.5min"] = Pick("5 мин", "5 min");
         resources["Ui.15min"] = Pick("15 мин", "15 min");
