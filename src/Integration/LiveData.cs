@@ -9,9 +9,10 @@ internal sealed class LiveData : IDisposable
     readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromSeconds(1) };
     readonly CancellationTokenSource lifetime = new();
     readonly PerformanceSample metrics = new();
-    long nextLimits, nextWeather, nextCharge, nextSample;
+    long nextPet, nextLimits, nextWeather, nextCharge, nextSample;
     bool checking, forecasting, sampling, collecting, disposed;
     public CodexLimits.Window[] Limits { get; private set; } = [];
+    internal PetLibrary Pets { get; } = new();
     internal bool? CodexInstalled { get; private set; }
     internal CodexLimits.Window? DisplayLimit => CodexLimits.DisplayWindow(Limits);
     internal event Action? CodexInstallationChanged;
@@ -54,6 +55,11 @@ internal sealed class LiveData : IDisposable
     void Tick(object? sender, EventArgs args)
     {
         long now = Environment.TickCount64;
+        if (CodexInstalled == true && now >= nextPet)
+        {
+            nextPet = now + 30000;
+            _ = Pets.Load(checkOnly:true);
+        }
         if (!checking && now >= nextLimits) _ = FetchLimits();
         if (!forecasting && City.Length > 0 && now >= nextWeather) _ = FetchWeather();
         if (!collecting && now >= nextCharge) _ = FetchCharge();
@@ -65,6 +71,7 @@ internal sealed class LiveData : IDisposable
     {
         if (CodexInstalled == installed) return;
         CodexInstalled = installed;
+        if (installed) _ = Pets.Load();
         if (!installed)
         {
             Limits = [];
