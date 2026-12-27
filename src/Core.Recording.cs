@@ -1,5 +1,4 @@
 using System.IO;
-using System.Windows.Interop;
 using Windows.Graphics.Capture;
 using WinNotch.Integration;
 using WinNotch.Windowing;
@@ -40,24 +39,33 @@ internal sealed partial class Core
     {
         quitting = true;
         StopRecording();
-        return recordingTask;
+        return Task.WhenAll(recordingTask, Widgets.NoteBook.Flush(window.PageScroll.Content as FrameworkElement));
     }
 
-    async void ToggleRecording()
+    void ToggleRecording()
     {
         if (picking || quitting) return;
         if (recorder != null) { StopRecording(); return; }
+        if (tray.Hidden) tray.Toggle();
+        window.SetDesktopVisibility(true, false);
+        window.EnsureWorkspace();
+        var setup = new Widgets.RecordingSetup(preferences);
+        setup.Start += ChooseSource;
+        window.OpenTool(Ui.Pick("Запись экрана", "Screen recording"),setup);
+    }
+
+    void ChooseSource(GraphicsCaptureItem target, bool system, bool microphone, int height, int fps, int mbps)
+    {
+        if (picking || quitting || recorder != null) return;
         picking = true;
         try
         {
-            if (!GraphicsCaptureSession.IsSupported()) throw new NotSupportedException();
             if (window.Expanded) window.Toggle();
-            var picker = new GraphicsCapturePicker();
-            WinRT.Interop.InitializeWithWindow.Initialize(picker, new WindowInteropHelper(window).EnsureHandle());
-            var target = await picker.PickSingleItemAsync();
-            if (target == null || quitting) return;
             window.EnsureWorkspace();
-            recorder = new ScreenRecorder(preferences.RecordSystem, preferences.RecordMic);
+            var next = preferences with { RecordSystem = system, RecordMic = microphone, VideoHeight = height, VideoFps = fps, VideoMbps = mbps };
+            preferences = next;
+            _ = Task.Run(() => { try { next.SaveOnly(); } catch (Exception ex) { Trace.TraceWarning(ex.Message); } });
+            recorder = new ScreenRecorder(system, microphone, height: height, fps: fps, mbps: mbps);
             recordingTask = Record(target, recorder);
         }
         catch (OperationCanceledException) { }

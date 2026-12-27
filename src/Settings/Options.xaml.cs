@@ -22,6 +22,7 @@ public partial class Options : System.Windows.Controls.UserControl
         }
     }
     readonly DockPosition? position;
+    readonly Preferences previous;
     int accent, theme;
 
     async void OpenCodex(object sender, RoutedEventArgs args)
@@ -47,10 +48,11 @@ public partial class Options : System.Windows.Controls.UserControl
     internal Options(Preferences current, Integration.LiveData? feeds = null)
     {
         InitializeComponent();
+        previous = current;
         Locale.SelectedIndex = current.English ? 1 : 0;
         city = current.City;
         position = current.Position;
-        AutoClipboard.Content = Ui.Pick("Запоминать скопированный текст до выхода", "Keep copied text until exit");
+        AutoClipboard.Content = Ui.Pick("Хранить текст и картинки буфера до выхода", "Keep copied text and images until exit");
         AutoClipboard.IsChecked = current.AutoClipboard;
         ThemeTitle.Text = Ui.Pick("Тема панели", "Panel theme");
         ChooseTheme(current.Theme);
@@ -67,11 +69,6 @@ public partial class Options : System.Windows.Controls.UserControl
         Compact.IsChecked = current.Compact;
         GameOverlay.IsChecked = current.GameOverlay;
         legacyGames = current.Games;
-        RecordingTitle.Text = Ui.Pick("Запись экрана · 60 к/с", "Screen recording · 60 FPS");
-        RecordSystem.Content = Ui.Pick("Системный звук", "System audio");
-        RecordMic.Content = Ui.Pick("Микрофон", "Microphone");
-        RecordSystem.IsChecked = current.RecordSystem;
-        RecordMic.IsChecked = current.RecordMic;
         StripTitle.Text = Ui.Pick("Свёрнутая капсула", "Collapsed capsule");
         void AddWidget(StripWidgets flag, string label) =>
             StripChoices.Children.Add(new CheckBox { Content = label, Tag = flag, Width = 164, IsChecked = current.Strip.HasFlag(flag) });
@@ -172,7 +169,7 @@ public partial class Options : System.Windows.Controls.UserControl
         var next = new Preferences(Fullscreen.IsChecked == true,
             Visualizer.IsChecked == true, Alerts.IsChecked == true, Hover.IsChecked == true,
             Notch.IsChecked == true ? CapsuleStyle.Notch : CapsuleStyle.Island, Compact.IsChecked == true, accent,
-            GameOverlay.IsChecked == true, metrics, legacyGames, shortcut, Locale.SelectedIndex == 1, theme, city, hidden, AutoClipboard.IsChecked == true, position, SelectedStrip, RecordSystem.IsChecked == true, RecordMic.IsChecked == true);
+            GameOverlay.IsChecked == true, metrics, legacyGames, shortcut, Locale.SelectedIndex == 1, theme, city, hidden, AutoClipboard.IsChecked == true, position, SelectedStrip, previous.RecordSystem, previous.RecordMic, previous.VideoHeight, previous.VideoFps, previous.VideoMbps);
         bool auto = Startup.IsChecked == true;
         Save.IsEnabled = false;
         try

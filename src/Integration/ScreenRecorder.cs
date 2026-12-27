@@ -14,11 +14,12 @@ namespace WinNotch.Integration;
 
 // Runs on a worker. Frames stay on the GPU and are returned to the capture pool
 // only after Media Foundation has finished reading the sample.
-internal sealed class ScreenRecorder(bool system = false, bool microphone = false, RecordingAudio? testAudio = null)
+internal sealed class ScreenRecorder(bool system = false, bool microphone = false, RecordingAudio? testAudio = null,
+    int height = 1080, int fps = 60, int mbps = 14)
 {
     readonly Channel<Direct3D11CaptureFrame> frames = Channel.CreateBounded<Direct3D11CaptureFrame>(
         new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.DropOldest }, frame => frame.Dispose());
-    static readonly TimeSpan Interval = TimeSpan.FromSeconds(1d / 60);
+    readonly TimeSpan Interval = TimeSpan.FromSeconds(1d / fps);
     TimeSpan? first;
     TimeSpan next;
     readonly RecordingAudio? audio = testAudio ?? (system || microphone ? new() : null);
@@ -58,7 +59,7 @@ internal sealed class ScreenRecorder(bool system = false, bool microphone = fals
             DirectXPixelFormat.B8G8R8A8UIntNormalized, 6, size);
         using var session = pool.CreateCaptureSession(item);
         var raw = VideoEncodingProperties.CreateUncompressed(MediaEncodingSubtypes.Bgra8, (uint)size.Width, (uint)size.Height);
-        raw.FrameRate.Numerator = 60;
+        raw.FrameRate.Numerator = (uint)fps;
         raw.FrameRate.Denominator = 1;
         var source = new MediaStreamSource(new VideoStreamDescriptor(raw)) { BufferTime = TimeSpan.Zero };
         var profile = MediaEncodingProfile.CreateMp4(VideoEncodingQuality.HD1080p);
@@ -68,12 +69,12 @@ internal sealed class ScreenRecorder(bool system = false, bool microphone = fals
             source.AddStreamDescriptor(new AudioStreamDescriptor(AudioEncodingProperties.CreatePcm(RecordingAudio.Rate, 2, 16)));
             profile.Audio = AudioEncodingProperties.CreateAac(RecordingAudio.Rate, 2, 192000);
         }
-        double scale = Math.Min(1, Math.Min(1920d / size.Width, 1080d / size.Height));
+        double scale = Math.Min(1, Math.Min(height * 16d / 9 / size.Width, (double)height / size.Height));
         profile.Video.Width = (uint)Math.Max(2, (int)(size.Width * scale) & ~1);
         profile.Video.Height = (uint)Math.Max(2, (int)(size.Height * scale) & ~1);
-        profile.Video.FrameRate.Numerator = 60;
+        profile.Video.FrameRate.Numerator = (uint)fps;
         profile.Video.FrameRate.Denominator = 1;
-        profile.Video.Bitrate = 14_000_000;
+        profile.Video.Bitrate = checked((uint)mbps * 1_000_000);
         var encoder = new MediaTranscoder { HardwareAccelerationEnabled = true };
 
         void Closed(GraphicsCaptureItem sender, object args) => Stop();

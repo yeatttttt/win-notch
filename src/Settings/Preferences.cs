@@ -24,7 +24,8 @@ internal sealed record Preferences(bool Fullscreen = true, bool Visualizer = tru
     bool HoverToOpen = true, CapsuleStyle Style = CapsuleStyle.Island, bool Compact = false, int Accent = 0,
     bool GameOverlay = false, GameMetrics Metrics = GameMetrics.All, string Games = "", string GameShortcut = "Alt+=",
     bool English = false, int Theme = 0, string City = "", int HiddenTabs = 0, bool AutoClipboard = true, DockPosition? Position = null,
-    StripWidgets Strip = StripWidgets.All, bool RecordSystem = true, bool RecordMic = false)
+    StripWidgets Strip = StripWidgets.All, bool RecordSystem = true, bool RecordMic = false,
+    int VideoHeight = 1080, int VideoFps = 60, int VideoMbps = 14)
 {
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     static string FileName => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WinNotch", "settings.json");

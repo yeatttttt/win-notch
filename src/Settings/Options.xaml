@@ -18,11 +18,6 @@
    </ComboBox>
    <TextBlock Text="Язык / Language" VerticalAlignment="Center"/>
   </DockPanel>
-  <TextBlock x:Name="RecordingTitle" FontSize="16" FontWeight="SemiBold"/>
-  <WrapPanel Margin="0,5,0,12">
-   <CheckBox x:Name="RecordSystem" Width="184"/>
-   <CheckBox x:Name="RecordMic"/>
-  </WrapPanel>
   <TextBlock x:Name="StripTitle" FontSize="16" FontWeight="SemiBold"/>
   <DockPanel x:Name="CodexInstall" Visibility="Collapsed" Margin="0,6,0,4">
    <Button x:Name="DownloadCodex" DockPanel.Dock="Right" Padding="12,5" Click="OpenCodex"/>
