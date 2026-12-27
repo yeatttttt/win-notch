@@ -33,7 +33,7 @@ jobs:
       - name: Build, test and verify both packages
         shell: pwsh
         run: |
-          foreach ($image in 'home', 'sidebar-player', 'forecast', 'sidebar-settings', 'file-tiles', 'sidebar-tools') {
+          foreach ($image in 'home', 'recording', 'sources', 'clean-link', 'ocr', 'file-tiles', 'sidebar-tools') {
             if (!(Test-Path "docs/screenshots/$image.png" -PathType Leaf)) { throw "Missing screenshot $image" }
           }
           $options = @{}
@@ -88,6 +88,20 @@ jobs:
           **Windows 11 x64** · Отдельная установка .NET больше не нужна. В оба пакета встроены .NET 10 и WPF.
 
           EOF
+          if [ "$GITHUB_REF_NAME" = v0.4.0 ]; then
+            cat >> notes.md <<EOF
+          ### Новое в 0.4.0
+
+          * **Запись экрана**. Выбирайте окно или монитор внутри капсулы. До старта настройте разрешение до 2160p, битрейт, частоту до 60 кадров/с и звук. По умолчанию слышны все приложения на основном выходе, даже при записи одного окна. Микрофон включается отдельно.
+          * **Файлы и буфер**. Выделяйте файлы рамкой, с Ctrl или Shift и переносите их в Проводник. Del удаляет копии с полки после подтверждения. Буфер поддерживает изображения и собственные группы.
+          * **Утилиты**. Ведите несколько заметок, вставляйте изображения для OCR и проверяйте очищенные ссылки перед копированием. Диктовка показывает текст во время записи и автоматически определяет язык. Папка Obsidian необязательна.
+          * **Капсула**. Обновлены перемещение и вертикальная раскладка. На главной раскрываются громкость приложений и яркость мониторов. Тип устройства можно изменить карандашом на карточке.
+
+          <img src="$images/recording.png" width="644" alt="Параметры записи">
+          <img src="$images/file-tiles.png" width="644" alt="Выделение файлов на полке">
+
+          EOF
+          fi
           if [ "$GITHUB_REF_NAME" = v0.3.0 ]; then
             cat >> notes.md <<EOF
           ### Новое в 0.3.0
@@ -187,7 +201,7 @@ jobs:
           <img src="$images/forecast.png" width="720" alt="Прогноз погоды в теме Океан">
 
           EOF
-          elif [ "$GITHUB_REF_NAME" != v0.3.0 ]; then
+          elif [ "$GITHUB_REF_NAME" != v0.3.0 ] && [ "$GITHUB_REF_NAME" != v0.4.0 ]; then
             cat >> notes.md <<EOF
           ### Интерфейс
 
