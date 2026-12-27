@@ -1,27 +1,28 @@
 # WinNotch
 [![Windows](https://github.com/yeatttttt/win-notch/actions/workflows/windows.yml/badge.svg?branch=main)](https://github.com/yeatttttt/win-notch/actions/workflows/windows.yml)
 
-Нативная интерактивная капсула для Windows 11 x64. Управляйте музыкой и системной громкостью прямо у верхней границы экрана. Поддерживаются плееры и браузеры, которые публикуют медиасессии Windows.
+Нативная интерактивная капсула для Windows 11 x64. Таймер, медиаплеер, громкость и яркость у верхней границы экрана. Боковые вкладки открывают лимиты Codex, метрики ПК, историю буфера, заряд устройств, уведомления, календарь и погоду.
 
 **[Скачать установщик MSI](https://github.com/yeatttttt/win-notch/releases/latest/download/WinNotch-x64.msi)** · **[Скачать ZIP](https://github.com/yeatttttt/win-notch/releases/latest/download/WinNotch-x64.zip)** · [Последний релиз](https://github.com/yeatttttt/win-notch/releases/latest) · [SHA-256](https://github.com/yeatttttt/win-notch/releases/latest/download/SHA256SUMS.txt)
 
 **Windows 11 x64.** Начиная с версии 0.1.1 для запуска достаточно WinNotch.exe. В MSI и ZIP уже включены .NET 10 и WPF.
 
+<img src="docs/screenshots/home.png" width="720" alt="Главная WinNotch с таймером, плеером и ползунками громкости и яркости">
+
 <table>
+  <tr><th>Плеер</th><th>Погода</th></tr>
   <tr>
-    <th>Капсула и плеер</th>
-    <th>Настройки</th>
+    <td><img src="docs/screenshots/sidebar-player.png" width="430" alt="Плеер и боковые вкладки WinNotch"></td>
+    <td><img src="docs/screenshots/forecast.png" width="430" alt="Прогноз погоды на четыре дня в теме Океан"></td>
   </tr>
+  <tr><th>Настройки</th><th>Файлы в широкой раскладке</th></tr>
   <tr>
-    <td align="center" width="54%">
-      <img src="docs/screenshots/compact.png" width="422" alt="Компактная капсула с обложкой и названием трека"><br>
-      <img src="docs/screenshots/expanded.png" width="422" alt="Раскрытый плеер с перемоткой, кнопками воспроизведения и громкостью">
-    </td>
-    <td align="center"><img src="docs/screenshots/options.png" width="345" alt="Выбор экрана, автоскрытие, визуализатор и автозапуск"></td>
+    <td><img src="docs/screenshots/sidebar-settings.png" width="430" alt="Выбор языка, темы и истории буфера в настройках"></td>
+    <td><img src="docs/screenshots/file-tiles.png" width="430" alt="Полка с плитками трёх тестовых файлов"></td>
   </tr>
 </table>
 
-Снимки сделаны в Windows 11 с тестовой медиасессией.
+Снимки версии 0.2.0 сделаны на Windows 11. Для прогноза выбран Берлин, для полки использованы тестовые файлы.
 
 ## Запуск
 При обновлении сначала закройте WinNotch через меню значка в трее.
@@ -90,7 +91,7 @@ WinNotch проверяет GitHub Releases через 45 секунд посл�
 
 Откройте капсулу и нажмите кнопку «Инструменты» под стрелкой сворачивания. По умолчанию капсула раскрывается после короткого наведения. Щелчок по фону закрепляет её. Раскрытие при наведении можно отключить в настройках.
 
-<img src="docs/screenshots/tools.png" width="422" alt="Панель инструментов WinNotch с таймером и быстрыми действиями">
+<img src="docs/screenshots/sidebar-tools.png" width="422" alt="Панель инструментов WinNotch с таймером и быстрыми действиями">
 
 | Инструмент | Что делает |
 |---|---|

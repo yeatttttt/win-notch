@@ -33,7 +33,7 @@ jobs:
       - name: Build, test and verify both packages
         shell: pwsh
         run: |
-          foreach ($image in 'compact', 'expanded', 'options', 'tools') {
+          foreach ($image in 'home', 'sidebar-player', 'forecast', 'sidebar-settings', 'file-tiles', 'sidebar-tools') {
             if (!(Test-Path "docs/screenshots/$image.png" -PathType Leaf)) { throw "Missing screenshot $image" }
           }
           $options = @{}
@@ -165,7 +165,18 @@ jobs:
 
           Цифровой подписи нет. Во время полноэкранных приложений капсула скрывается. Открыть настройки можно через значок в трее.
 
-          ### Интерфейс предыдущей версии
+          EOF
+          if [ "$GITHUB_REF_NAME" = v0.2.0 ]; then
+            cat >> notes.md <<EOF
+          ### Интерфейс 0.2.0
+
+          <img src="$images/home.png" width="720" alt="Главная WinNotch">
+          <img src="$images/forecast.png" width="720" alt="Прогноз погоды в теме Океан">
+
+          EOF
+          else
+            cat >> notes.md <<EOF
+          ### Интерфейс
 
           <table>
             <tr><th>Капсула и плеер</th><th>Настройки</th></tr>
@@ -180,5 +191,6 @@ jobs:
 
           Снимки сделаны в Windows 11 с тестовой медиасессией.
           EOF
+          fi
           gh release create "$GITHUB_REF_NAME" WinNotch-x64.msi WinNotch-x64.zip WinNotch-Voice-Source.zip SHA256SUMS.txt \
             --repo "$GITHUB_REPOSITORY" --verify-tag --latest --title "WinNotch $GITHUB_REF_NAME" --notes-file notes.md
