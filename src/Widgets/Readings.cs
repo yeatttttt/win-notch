@@ -40,12 +40,13 @@ internal sealed class Gauge : Grid
 
 internal sealed class Readings : Grid
 {
-    readonly Gauge quota = new(20, "#BB9BFF", true), cpu = new(16, "#C6A0FF"), gpu = new(16, "#55DAFA"), ram = new(16, "#68E7AE");
+    readonly PetView pet;
+    readonly Gauge quota = new(17, "#BB9BFF", true), cpu = new(16, "#C6A0FF"), gpu = new(16, "#55DAFA"), ram = new(16, "#68E7AE");
     readonly TextBlock time = Label(), battery = Label(), weather = Label(), mouse = Label(), countdown = Label();
     bool vertical;
     readonly StackPanel column = new() { Width = 30, HorizontalAlignment = HorizontalAlignment.Center };
     readonly TextBlock sideClock = Label(), sideWeather = Label(), sideCharge = Label(), sideMouse = Label(), sideReset = Label(), sideTimer = Label();
-    readonly Gauge sideQuota = new(21, "#BB9BFF", true), sideCpu = new(18,"#C6A0FF"), sideGpu = new(18,"#55DAFA"), sideRam = new(18,"#68E7AE");
+    readonly Gauge sideQuota = new(18, "#BB9BFF", true), sideCpu = new(18,"#C6A0FF"), sideGpu = new(18,"#55DAFA"), sideRam = new(18,"#68E7AE");
     ImageBrush? sourceArt;
     readonly ImageBrush uprightArt = new() { Stretch = Stretch.UniformToFill };
     static readonly Brush ArtPlaceholder = Oled.BrushFrom("#282635");
@@ -89,7 +90,7 @@ internal sealed class Readings : Grid
     {
         selection = widgets;
         Visibility Show(StripWidgets item) => widgets.HasFlag(item) ? Visibility.Visible : Visibility.Collapsed;
-        quota.Visibility = Show(StripWidgets.Codex);
+        pet.Visibility = quota.Visibility = Show(StripWidgets.Codex);
         UpdateCountdown();
         cpu.Visibility = Show(StripWidgets.Cpu);
         gpu.Visibility = Show(StripWidgets.Gpu);
@@ -99,10 +100,17 @@ internal sealed class Readings : Grid
         mouse.Visibility = mouseIcon.Visibility = devices && pairVisible ? Visibility.Visible : Visibility.Collapsed;
         time.Visibility = Show(StripWidgets.Clock);
         weather.Visibility = Show(StripWidgets.Weather);
-        leadingWidth = (widgets.HasFlag(StripWidgets.Codex) ? 29 : 0)
-            + (widgets.HasFlag(StripWidgets.Cpu) ? 20 : 0)
-            + (widgets.HasFlag(StripWidgets.Gpu) ? 20 : 0)
-            + (widgets.HasFlag(StripWidgets.Ram) ? 20 : 0);
+        leadingWidth = widgets.HasFlag(StripWidgets.Codex) ? pet.Width + pet.Margin.Right + quota.Width : 0;
+        bool first = true;
+        foreach (var gauge in new[] { cpu, gpu, ram })
+        {
+            if (gauge.Visibility != Visibility.Visible) continue;
+            double gap = first ? (leadingWidth > 0 ? 12 : 0) : 5;
+            gauge.Margin = new(gap,0,0,0);
+            leadingWidth += gauge.Width + gap;
+            first = false;
+        }
+        UpdateGaps();
     }
     internal event Action? WidthChanged;
     readonly LiveData data;
@@ -112,14 +120,16 @@ internal sealed class Readings : Grid
     {
         data = source;
         var left = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Left };
-        quota.Margin = new(0,0,9,0);
+        pet = new PetView(data.Pets,24) { Margin = new(0,0,6,0) };
+        left.Children.Add(pet);
         left.Children.Add(quota);
         countdown.Foreground = Oled.BrushFrom("#D2B9FF");
         countdown.TextAlignment = TextAlignment.Center;
-        countdown.Margin = new(0,0,9,0);
+        countdown.Margin = new(6,0,0,0);
+        countdown.FontSize = 13;
         countdown.Visibility = Visibility.Collapsed;
         left.Children.Add(countdown);
-        foreach (var gauge in new[] { cpu, gpu, ram }) { gauge.Margin = new(4,0,0,0); left.Children.Add(gauge); }
+        foreach (var gauge in new[] { cpu, gpu, ram }) left.Children.Add(gauge);
         var right = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
         right.SizeChanged += (_, e) =>
         {
@@ -129,9 +139,6 @@ internal sealed class Readings : Grid
         };
         right.Children.Add(batteryIcon);
         mouseIcon.Text = "\uE962";
-        mouse.Margin = new(4,0,10,0);
-        battery.Margin = new(4,0,11,0);
-        weather.Margin = new(0,0,11,0);
         right.Children.Add(battery);
         right.Children.Add(mouseIcon);
         right.Children.Add(mouse);
@@ -145,6 +152,7 @@ internal sealed class Readings : Grid
             element.Tag = tab;
             ToolTipService.SetInitialShowDelay(element, 90);
         }
+        Link(pet, Capsule.CompactTab.Codex);
         Link(quota, Capsule.CompactTab.Codex);
         Link(countdown, Capsule.CompactTab.Codex);
         Link(cpu, Capsule.CompactTab.System);
@@ -171,7 +179,8 @@ internal sealed class Readings : Grid
             column.Children.Add(cell);
         }
         sideArt.Child = new TextBlock { Text = "♫", FontSize = 17, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-        Cell(sideQuota, StripWidgets.Codex, Capsule.CompactTab.Codex, 21, 1);
+        Cell(new PetView(data.Pets,24), StripWidgets.Codex, Capsule.CompactTab.Codex, 24, 2);
+        Cell(sideQuota, StripWidgets.Codex, Capsule.CompactTab.Codex, 18, 2);
         Cell(sideReset, StripWidgets.Codex, Capsule.CompactTab.Codex, 30, 1);
         sideReset.Foreground = countdown.Foreground;
         sideReset.VerticalAlignment = VerticalAlignment.Center;
@@ -208,7 +217,7 @@ internal sealed class Readings : Grid
         column.Visibility = vertical ? Visibility.Visible : Visibility.Collapsed;
         Children[0].Visibility = Children[1].Visibility = vertical ? Visibility.Collapsed : Visibility.Visible;
         UpdateCountdown();
-        foreach (var item in new FrameworkElement[] { quota, countdown, cpu, gpu, ram, batteryIcon, mouseIcon, battery, mouse, time, weather })
+        foreach (var item in new FrameworkElement[] { pet, quota, countdown, cpu, gpu, ram, batteryIcon, mouseIcon, battery, mouse, time, weather })
         {
             item.RenderTransformOrigin = new(.5, .5);
             item.RenderTransform = counterRotation;
@@ -229,11 +238,18 @@ internal sealed class Readings : Grid
         bool show = text.Length > 0;
         countdown.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
         sideReset.Text = text.Replace(' ', '\n');
-        countdown.Text = vertical ? text.Replace(' ', '\n') : text;
-        countdown.FontSize = vertical ? 10 : 12;
-        countdown.Width = vertical ? 29 : 51;
-        quota.Margin = new(0,0,show ? 4 : 9,0);
-        countdownWidth = show ? countdown.Width + 4 : 0;
+        countdown.Text = text;
+        if (show) countdown.Measure(new Size(double.PositiveInfinity,30));
+        countdownWidth = !show ? 0 : vertical ? 33 : Math.Ceiling(countdown.DesiredSize.Width);
+    }
+
+    void UpdateGaps()
+    {
+        bool clock = selection.HasFlag(StripWidgets.Clock);
+        bool forecast = selection.HasFlag(StripWidgets.Weather);
+        mouse.Margin = new(4,0,forecast || clock ? 12 : 0,0);
+        battery.Margin = new(4,0,pairVisible || forecast || clock ? 12 : 0,0);
+        weather.Margin = new(0,0,clock ? 12 : 0,0);
     }
 
     void Update()
@@ -260,7 +276,7 @@ internal sealed class Readings : Grid
         mouse.Text = $"{data.Mouse}%";
         mouse.Visibility = mouseIcon.Visibility = devices && pair ? Visibility.Visible : Visibility.Collapsed;
         battery.ToolTip = mouse.ToolTip = batteryIcon.ToolTip = mouseIcon.ToolTip = data.Details;
-        if (pair != pairVisible) { pairVisible = pair; if (devices) WidthChanged?.Invoke(); }
+        if (pair != pairVisible) { pairVisible = pair; UpdateGaps(); if (devices) WidthChanged?.Invoke(); }
         weather.Text = data.Weather is { } w ? $"{WeatherPage.Icon(w.Code)} {w.Temperature:0}°" : "☁ —";
         weather.ToolTip = data.Weather?.Place ?? Ui.Pick("Выберите город во вкладке «Погода»", "Set a city in Weather");
         sideCpu.Set(data.Load.Cpu); sideGpu.Set(data.Load.Gpu); sideRam.Set(data.Load.Ram);
