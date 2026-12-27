@@ -35,7 +35,7 @@
   </DockPanel>
   <UniformGrid Grid.Row="1" Rows="1" Margin="-3,8,-3,3">
    <Button x:Name="Quota" Style="{StaticResource Bare}" Background="#211B32" Margin="3,0">
-    <StackPanel>
+    <StackPanel x:Name="LimitFace">
      <TextBlock Text="Codex" Foreground="#CBB6FF" HorizontalAlignment="Center"/>
      <StackPanel Orientation="Horizontal" Margin="0,6,0,0"><ContentControl x:Name="Ring" VerticalAlignment="Center"/>
       <TextBlock x:Name="Remaining" Margin="8,0,0,0" FontSize="20" FontWeight="SemiBold"/></StackPanel>

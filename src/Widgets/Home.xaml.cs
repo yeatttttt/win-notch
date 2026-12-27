@@ -1,3 +1,4 @@
+using System.Windows.Media.Animation;
 using System.Collections.Generic;
 using System.Linq;
 using System.Windows.Controls;
@@ -23,7 +24,25 @@ public partial class Home : UserControl
         this.player = player;
         Ring.Content = quota;
         Settings.Click += (_,_) => settings();
-        Quota.Click += (_,_) => go(Capsule.CompactTab.Codex);
+        var pet = new PetView(data.Pets,72);
+        var flip = new ScaleTransform();
+        Quota.RenderTransformOrigin = new(.5,.5);
+        Quota.RenderTransform = flip;
+        Quota.Click += (_,_) =>
+        {
+            if (flip.HasAnimatedProperties) return;
+            void Swap() => Quota.Content = Quota.Content == pet ? LimitFace : pet;
+            if (!SystemParameters.ClientAreaAnimation) { Swap(); return; }
+            var fold = new DoubleAnimation(1,0,TimeSpan.FromMilliseconds(125)) { EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseIn } };
+            fold.Completed += (_,_) =>
+            {
+                Swap();
+                var unfold = new DoubleAnimation(0,1,TimeSpan.FromMilliseconds(175)) { EasingFunction = new QuadraticEase() };
+                unfold.Completed += (_,_) => flip.BeginAnimation(ScaleTransform.ScaleXProperty,null);
+                flip.BeginAnimation(ScaleTransform.ScaleXProperty,unfold);
+            };
+            flip.BeginAnimation(ScaleTransform.ScaleXProperty,fold);
+        };
         Timer.Click += (_,_) => go(Capsule.CompactTab.Tools);
         Forecast.Click += (_,_) => go(Capsule.CompactTab.Weather);
         Album.Click += (_,_) => go(Capsule.CompactTab.Player);
@@ -83,7 +102,7 @@ public partial class Home : UserControl
         var entry = data.DisplayLimit;
         Remaining.Text = entry == null ? "—" : $"{entry.Remaining}%";
         quota.Set(entry?.Remaining);
-        Quota.ToolTip = data.QuotaHint;
+        Quota.ToolTip = data.QuotaHint + Ui.Pick(" · Перевернуть карточку", " · Flip card");
         Time.Text = tools.TimeLabel.Text;
         TimerLabel.Text = string.IsNullOrEmpty(tools.TimerTitle.Text) ? Ui.Pick("Таймер", "Timer") : tools.TimerTitle.Text;
         if (tools.Active && !tools.Running) TimerLabel.Text = Ui.Pick("Пауза", "Paused");
