@@ -117,6 +117,13 @@ internal static class RedesignCheck
             var gap = right.TranslatePoint(new Point(),bar).X - left.TranslatePoint(new Point(left.ActualWidth,0),bar).X;
             Check(Math.Abs(gap-12) <= 1,"strip groups separated by 12 DIP");
         }
+        int revealed = 0;
+        w.RecordingSaved(() => revealed++);
+        await Task.Delay(500);
+        Check(w.SavedClip.IsVisible && !w.Expanded,"recording saved action visible");
+        Shot(w,"recording-saved");
+        Click(w.SavedClip);
+        Check(revealed == 1 && !w.SavedClip.IsVisible && !w.Expanded,"reveal once without expansion");
         w.Configure(prefs);
         await Task.Delay(800);
         foreach (var target in WinNotch.Windowing.Display.All())

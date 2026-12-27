@@ -49,9 +49,33 @@ public partial class Capsule : Window
     internal bool ShowingTools => PageOpen;
     internal event Action? SettingsRequested;
     internal event Action? RecordRequested;
+    readonly DispatcherTimer savedTimeout = new() { Interval = TimeSpan.FromSeconds(6) };
+    Action? revealClip;
+
+    internal void RecordingSaved(Action reveal)
+    {
+        if (!IsVisible) return;
+        dwell.Stop();
+        savedTimeout.Stop();
+        revealClip = reveal;
+        SavedClipLabel.Text = Ui.Pick("Запись завершена","Recording complete");
+        SavedClip.ToolTip = Ui.Pick("Показать видео в Проводнике","Show video in File Explorer");
+        System.Windows.Automation.AutomationProperties.SetName(SavedClip,SavedClipLabel.Text + " · " + SavedClip.ToolTip);
+        savedTimeout.Start();
+        UpdateShape();
+    }
+
+    void ClearSavedClip()
+    {
+        savedTimeout.Stop();
+        revealClip = null;
+        SavedClip.Visibility = Visibility.Collapsed;
+    }
+
     bool recording;
     internal void ShowRecording(bool active, bool shortcut)
     {
+        if (active) ClearSavedClip();
         recording = active;
         RecordingStop.ToolTip = Ui.Pick("Остановить запись", "Stop recording") + (shortcut ? " · Ctrl+Shift+F9" : "");
         if (tools != null)
@@ -102,6 +126,19 @@ public partial class Capsule : Window
             BackTool();
         };
         RecordingStop.Click += (_,_) => { if (recording) RecordRequested?.Invoke(); };
+        SavedClip.Click += (_,_) =>
+        {
+            var reveal = revealClip;
+            ClearSavedClip();
+            UpdateShape();
+            reveal?.Invoke();
+        };
+        savedTimeout.Tick += (_,_) =>
+        {
+            if (SavedClip.IsMouseOver) return;
+            ClearSavedClip();
+            UpdateShape();
+        };
         RecordingStop.MouseEnter += (_,_) => dwell.Stop();
         dragLeave.Tick += (_,_) => { dragLeave.Stop(); EndFileDrag(false); };
         SourceInitialized += (_,_) => { Host.Configure(this); ConfigureClipboard(); SyncInput(); };
@@ -109,7 +146,7 @@ public partial class Capsule : Window
         dwell.Tick += (_,_) =>
         {
             dwell.Stop();
-            if (DockAnimating || dockStart != null || gameActive || sliding || !HoverToOpen || !hovering || Expanded || RecordingStop.IsMouseOver || HoverAfterDrop()) return;
+            if (DockAnimating || dockStart != null || gameActive || sliding || !HoverToOpen || !hovering || Expanded || revealClip != null || RecordingStop.IsMouseOver || HoverAfterDrop()) return;
             if (!IsVisible || PresentationSource.FromVisual(Body) == null) return;
             previewOrigin = Rect.Empty;
             if (Side)
@@ -139,6 +176,7 @@ public partial class Capsule : Window
             dwell.Stop();
             leave.Stop();
             toast.Stop();
+            ClearSavedClip();
             hovering = false;
             outside.Stop();
             if (preview) preview = Expanded = false;
@@ -527,9 +565,12 @@ public partial class Capsule : Window
     {
         UpdateGame();
         bool game = GameHost.Visibility == Visibility.Visible;
+        bool saved = revealClip != null && !game && !dragging;
+        bool banner = saved && !Expanded;
+        SavedClip.Visibility = saved ? Visibility.Visible : Visibility.Collapsed;
         bool column = Side && readings != null && !game;
-        bool details = !column && !game && (StripPlayer && Playing || toast.IsEnabled);
-        bool live = !column && !game && LiveVisible;
+        bool details = !banner && !column && !game && (StripPlayer && Playing || toast.IsEnabled);
+        bool live = !banner && !column && !game && LiveVisible;
         Live.Visibility = live ? Visibility.Visible : Visibility.Collapsed;
         Live.Margin = new(live && details ? 222 : 0, style == CapsuleStyle.Notch ? 6 : 14, 0, 0);
         Mini.Margin = new(0, style == CapsuleStyle.Notch ? 6 : 14, live ? 114 : 0, 0);
@@ -539,7 +580,7 @@ public partial class Capsule : Window
         double stripWidth = 0;
         if (readings != null)
         {
-            readings.Visibility = game || Expanded ? Visibility.Collapsed : Visibility.Visible;
+            readings.Visibility = banner || game || Expanded ? Visibility.Collapsed : Visibility.Visible;
             double top = notch ? (toast.IsEnabled ? 9 : 1) : (style == CapsuleStyle.Notch ? 6 : 14) - (Side ? 2 : 0);
             double leading = readings.LeadingWidth;
             double trailing = readings.TrailingWidth;
@@ -570,6 +611,13 @@ public partial class Capsule : Window
             width.Target = Math.Max(200, width.Target);
             height.Target = toast.IsEnabled ? 48 : 32;
         }
+        if (banner)
+        {
+            width.Target = 228;
+            height.Target = notch ? 34 : 40;
+        }
+        if (saved)
+            SavedClip.Margin = new(0,Expanded ? height.Target - 40 : (notch ? 3 : 14),0,0);
         bool showStop = recording && bar && !Expanded;
         RecordingStop.Visibility = showStop ? Visibility.Visible : Visibility.Collapsed;
         if (showStop)

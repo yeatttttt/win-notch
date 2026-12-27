@@ -11,6 +11,17 @@ internal static class RecordingCheck
     static GraphicsCaptureItem TestWindow(System.Windows.Window window) =>
         CaptureSource.CreateItem(new WindowInteropHelper(window).Handle,false);
 
+    internal static async Task Reveal()
+    {
+        var dir = Directory.CreateDirectory(Path.GetFullPath(Path.Combine("artifacts","reveal-" + Guid.NewGuid().ToString("N"))));
+        var target = Path.Combine(dir.FullName,"Запись WinNotch, 01.mp4");
+        var sample = Directory.GetFiles("artifacts/recording-test","WinNotch *.mp4").Order().Last();
+        File.Copy(sample,target);
+        File.Copy(sample,Path.Combine(dir.FullName,"02.mp4"));
+        await WinNotch.Core.LaunchRecordingFolder(target);
+        Console.WriteLine("TARGET " + target);
+    }
+
     internal static async Task Run()
     {
         await Record(60,1080,14);

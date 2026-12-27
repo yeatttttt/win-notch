@@ -205,7 +205,7 @@ class Checks
         }
         if (args.Contains("--headless")) return 0;
         var app = new System.Windows.Application();
-        if (args.Contains("--recording") || args.Contains("--ocr-only"))
+        if (args.Contains("--recording") || args.Contains("--ocr-only") || args.Contains("--reveal-test"))
         {
             app.ShutdownMode = System.Windows.ShutdownMode.OnExplicitShutdown;
             app.Startup += async (_,_) =>
@@ -213,6 +213,7 @@ class Checks
                 try
                 {
                     if (args.Contains("--ocr-only")) await CheckOcr();
+                    else if (args.Contains("--reveal-test")) await RecordingCheck.Reveal();
                     else await RecordingCheck.Run();
                     app.Shutdown(0);
                 }
