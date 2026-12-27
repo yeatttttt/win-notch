@@ -12,7 +12,7 @@ namespace WinNotch.Widgets;
 internal sealed class Batteries : StackPanel, IDisposable
 {
     readonly DispatcherTimer refresh = new() { Interval = TimeSpan.FromMinutes(2) };
-    readonly StackPanel cards = new();
+    readonly System.Windows.Controls.Primitives.UniformGrid cards = new() { Columns = 4 };
     readonly Button reload = new() { Content = Ui.Pick("Обновить", "Refresh"), Margin = new(0,6,0,0) };
     bool closed, busy;
     internal bool Ready => !busy && cards.Children.Count > 0;
@@ -44,37 +44,21 @@ internal sealed class Batteries : StackPanel, IDisposable
         try
         {
             var levels = await Task.Run(Collect);
+            var types = await Task.Run(DeviceCard.Load);
             if (closed) return;
             cards.Children.Clear();
+            cards.Columns = levels.Count == 0 ? 1 : 4;
             if (levels.Count == 0)
                 cards.Children.Add(new TextBlock { Text = Ui.Pick("Нет данных о заряде. Подключите Bluetooth-устройство, которое сообщает уровень заряда Windows.", "Connect a Bluetooth device that reports battery levels to Windows."),
                     TextWrapping = TextWrapping.Wrap, Margin = new(8,16,8,16) });
             Reported = 0;
-            foreach (var (name, level) in levels.Values)
+            foreach (var (id, info) in levels)
             {
-                if (level != null) Reported++;
-                var row = new DockPanel();
-                var value = new TextBlock { Text = level.HasValue ? $"{level}%" : Ui.Pick("Нет данных", "Unknown"),
-                    Foreground = level switch { null => Brushes.Silver, <= 20 => Brushes.Orange, _ => Brushes.MediumSpringGreen },
-                    FontSize = 17, FontWeight = FontWeights.SemiBold };
-                DockPanel.SetDock(value, Dock.Right);
-                row.Children.Add(value);
-                row.Children.Add(new TextBlock { Text = name, FontSize = 15, ToolTip = name, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new(0,0,10,0) });
-                var body = new StackPanel();
-                body.Children.Add(row);
-                if (level.HasValue)
-                {
-                    var rail = new Border { Height = 6, Background = Oled.BrushFrom("#33333B"), CornerRadius = new(3), Margin = new(0,12,0,0) };
-                    var charge = new Border { Background = value.Foreground, CornerRadius = new(3), HorizontalAlignment = HorizontalAlignment.Left };
-                    rail.SizeChanged += (_,_) => charge.Width = rail.ActualWidth * level.Value / 100;
-                    rail.Child = charge;
-                    body.Children.Add(rail);
-                }
-                cards.Children.Add(new Border { Background = new SolidColorBrush(Color.FromRgb(28,29,34)), Padding = new(14,11,14,11),
-                    Margin = new(0,0,0,6), CornerRadius = new(13), Child = body });
+                if (info.Level != null) Reported++;
+                cards.Children.Add(new DeviceCard(id, info.Name, info.Level, types));
             }
         }
-        catch (Exception ex) { Trace.TraceWarning(ex.Message); cards.Children.Clear(); cards.Children.Add(new TextBlock { Text = Ui.Pick("Не удалось получить данные Windows", "Could not read Windows data") }); }
+        catch (Exception ex) { Trace.TraceWarning(ex.Message); cards.Children.Clear(); cards.Columns = 1; cards.Children.Add(new TextBlock { Text = Ui.Pick("Не удалось получить данные Windows", "Could not read Windows data") }); }
         finally { busy = false; reload.IsEnabled = true; reload.Content = Ui.Pick("Обновить", "Refresh"); }
     }
 

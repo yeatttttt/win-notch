@@ -71,6 +71,7 @@
     <TextBlock x:Name="Artist" TextTrimming="CharacterEllipsis" Foreground="#B4B4BD" FontSize="13"/>
    </StackPanel>
   </DockPanel>
+  <Border x:Name="Inline" Grid.Row="1" Grid.RowSpan="2" Background="#111117" CornerRadius="14" Padding="6" Margin="0,6" Visibility="Collapsed"/>
   <DockPanel Grid.Row="3">
    <Button x:Name="Mixer" Content="&#xE767;" ToolTip="{DynamicResource Ui.SystemVolume}"/>
    <Button x:Name="Apps" DockPanel.Dock="Right" Content="&#xE76C;"/>

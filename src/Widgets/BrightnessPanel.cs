@@ -32,7 +32,7 @@ internal sealed class BrightnessPanel : StackPanel
         Children.Add(rows);
         Children.Add(status);
         Loaded += async (_,_) => { if (!initialized) await Reload(); };
-        refresh.Click += async (_,_) => await Reload();
+        refresh.Click += async (_,_) => await Reload(true);
         debounce.Tick += async (_,_) =>
         {
             debounce.Stop();
@@ -40,7 +40,7 @@ internal sealed class BrightnessPanel : StackPanel
         };
     }
 
-    async Task Reload()
+    async Task Reload(bool force = false)
     {
         if (reading || writing || pending.Count > 0) return;
         initialized = reading = true;
@@ -48,7 +48,7 @@ internal sealed class BrightnessPanel : StackPanel
         status.Text = Ui.Pick("Поиск экранов…", "Finding displays…");
         try
         {
-            var displays = await Task.Run(MonitorBrightness.Read);
+            var displays = await MonitorBrightness.Get(force);
             rows.Children.Clear();
             foreach (var display in displays)
             {
@@ -98,6 +98,7 @@ internal sealed class BrightnessPanel : StackPanel
                 try
                 {
                     bool applied = await Task.Run(() => display.Apply!(percent));
+                    if (applied) MonitorBrightness.SetLevel(display, percent);
                     status.Text = applied ? "" : Ui.Pick($"{display.Name}: экран не принял настройку", $"{display.Name} rejected the change");
                 }
                 catch (Exception ex) { Trace.TraceWarning(ex.Message); status.Text = Ui.Pick($"{display.Name}: экран не принял настройку", $"{display.Name} rejected the change"); }
@@ -114,6 +115,26 @@ internal sealed class BrightnessPanel : StackPanel
 internal static class MonitorBrightness
 {
     internal sealed record Entry(string Name, int Level, Func<int, bool>? Apply);
+    static Task<List<Entry>>? cache;
+    static long expires;
+    // Accessed by the UI dispatcher. Enumeration and DDC/CI calls run off-thread.
+    internal static Task<List<Entry>> Get(bool force = false)
+    {
+        if (cache == null || cache.IsCompleted && (force || cache.IsFaulted || Environment.TickCount64 >= expires))
+        {
+            expires = Environment.TickCount64 + 60000;
+            cache = Task.Run(Read);
+        }
+        return cache;
+    }
+    internal static void Invalidate() => expires = 0;
+    internal static void SetLevel(Entry display, int level)
+    {
+        if (cache is not { IsCompletedSuccessfully: true }) return;
+        var rows = cache.Result;
+        int index = rows.FindIndex(item => item.Apply == display.Apply);
+        if (index >= 0) rows[index] = rows[index] with { Level = level };
+    }
     internal static List<Entry> Read()
     {
         List<Entry> rows = [];

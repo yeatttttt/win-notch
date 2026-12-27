@@ -147,7 +147,7 @@ internal sealed class LiveData : IDisposable
     {
         sampling = true;
         nextSample = Environment.TickCount64 + 950;
-        try { Load = await Task.Run(() => metrics.Read(Settings.GameMetrics.All)); }
+        try { Load = await Task.Run(() => metrics.Read(Settings.GameMetrics.Cpu | Settings.GameMetrics.Gpu | Settings.GameMetrics.Ram)); }
         catch { Load = default; }
         finally { sampling = false; }
     }

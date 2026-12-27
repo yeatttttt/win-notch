@@ -6,7 +6,7 @@ namespace WinNotch.Audio;
 
 internal static class AppMixer
 {
-    internal sealed record Row(string Key, string Name, int Percent);
+    internal sealed record Row(string Key, string Name, int Percent, ImageSource? Icon = null);
     const string Master = "master";
 
     internal static List<Row> Read()
@@ -21,7 +21,7 @@ internal static class AppMixer
         HashSet<string> seen = new(StringComparer.OrdinalIgnoreCase);
         Visit(enumerator, (device, session, key, name) =>
         {
-            if (seen.Add(key)) rows.Add(new(key, name, Percent(session.SimpleAudioVolume.Volume)));
+            if (seen.Add(key)) rows.Add(new(key, name, Percent(session.SimpleAudioVolume.Volume), IconOf(session.GetProcessID)));
         });
         return rows;
     }
@@ -45,6 +45,23 @@ internal static class AppMixer
             applied = true;
         });
         return applied;
+    }
+
+    static ImageSource? IconOf(uint id)
+    {
+        try
+        {
+            if (id == 0) return null;
+            var path = Windowing.Desktop.ImagePath(id);
+            if (string.IsNullOrEmpty(path) || path.StartsWith(@"\\")) return null;
+            using var icon = System.Drawing.Icon.ExtractAssociatedIcon(path);
+            if (icon == null) return null;
+            var bitmap = System.Windows.Interop.Imaging.CreateBitmapSourceFromHIcon(icon.Handle, Int32Rect.Empty,
+                System.Windows.Media.Imaging.BitmapSizeOptions.FromWidthAndHeight(20,20));
+            bitmap.Freeze();
+            return bitmap;
+        }
+        catch { return null; }
     }
 
     static int Percent(float level) => (int)Math.Round(level * 100);

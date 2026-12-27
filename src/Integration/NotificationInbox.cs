@@ -53,7 +53,7 @@ internal sealed class NotificationInbox : IDisposable
         {
             Trace.TraceWarning(ex.Message);
             Supported = false;
-            status = () => Ui.Pick("Только события WinNotch. Эта установка не получила доступ к уведомлениям приложений.", "WinNotch alerts only. This installation cannot access app notifications.");
+            status = () => Ui.Pick("Только события WinNotch. Windows не предоставила доступ этой сборке. Для системной ленты требуется пакет с разрешением User Notification Listener.", "WinNotch alerts only. This installation cannot access app notifications.");
         }
         finally { Changed?.Invoke(); }
     }

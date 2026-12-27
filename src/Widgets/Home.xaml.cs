@@ -29,10 +29,21 @@ public partial class Home : UserControl
         Album.Click += (_,_) => go(Capsule.CompactTab.Player);
         Apps.ToolTip = Capsule.TabName(Capsule.CompactTab.Mixer);
         Displays.ToolTip = Capsule.TabName(Capsule.CompactTab.Brightness);
-        Apps.Click += (_,_) => go(Capsule.CompactTab.Mixer);
-        Mixer.Click += (_,_) => go(Capsule.CompactTab.Mixer);
-        Displays.Click += (_,_) => go(Capsule.CompactTab.Brightness);
-        Light.Click += (_,_) => go(Capsule.CompactTab.Brightness);
+        void Expand(bool sound)
+        {
+            bool open = Inline.Child == null || (bool)Inline.Tag != sound;
+            Inline.Tag = sound;
+            Apps.Content = open && sound ? "\uE70E" : "\uE76C";
+            Displays.Content = open && !sound ? "\uE70E" : "\uE76C";
+            Inline.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+            Inline.Child = !open ? null : sound ? new SoundAndDisplay(true) : Oled.Scroll(new BrightnessPanel());
+            if (open) Capsule.Transition(Inline, 12);
+            else _ = ReadLight();
+        }
+        Apps.Click += (_,_) => Expand(true);
+        Mixer.Click += (_,_) => Expand(true);
+        Displays.Click += (_,_) => Expand(false);
+        Light.Click += (_,_) => Expand(false);
         Prev.Click += (_,_) => Click(player.Previous);
         Play.Click += (_,_) => Click(player.Toggle);
         Next.Click += (_,_) => Click(player.Next);
@@ -95,7 +106,7 @@ public partial class Home : UserControl
         Brightness.IsEnabled = false;
         try
         {
-            monitors = (await Task.Run(MonitorBrightness.Read)).Where(m => m.Apply != null).ToArray();
+            monitors = (await MonitorBrightness.Get()).Where(m => m.Apply != null).ToArray();
             if (monitors.Count == 0) { LightLabel.Text = "—"; return; }
             Brightness.Value = monitors.Average(m => m.Level) / 100;
             LightLabel.Text = $"{Brightness.Value:P0}";
@@ -123,6 +134,7 @@ public partial class Home : UserControl
                 }
                 return ok;
             });
+            MonitorBrightness.Invalidate();
             LightLabel.Text = success ? $"{value}%" : "—";
         }
         finally { writing = false; Brightness.IsEnabled = true; }

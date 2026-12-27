@@ -10,7 +10,6 @@ internal sealed class PerformancePage : Grid
 {
     readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromSeconds(1) };
     readonly Gauge cpu = new("CPU", "#A78BFA"), gpu = new("GPU", "#60D8EE"), ram = new("RAM", "#70E2A3");
-    readonly TextBlock clock = Oled.Text("—", 16);
     PerformanceSample? source;
     bool busy;
 
@@ -21,10 +20,6 @@ internal sealed class PerformancePage : Grid
         title.VerticalAlignment = VerticalAlignment.Top;
         title.FontWeight = FontWeights.SemiBold;
         Children.Add(title);
-        clock.HorizontalAlignment = HorizontalAlignment.Right;
-        clock.VerticalAlignment = VerticalAlignment.Top;
-        clock.Margin = new(0,6,0,0);
-        Children.Add(clock);
         var gauges = new UniformGrid { Rows = 1, Margin = new(-4,49,-4,30) };
         foreach (var gauge in new[] { cpu, gpu, ram }) gauges.Children.Add(gauge);
         Children.Add(gauges);
@@ -57,12 +52,11 @@ internal sealed class PerformancePage : Grid
         busy = true;
         try
         {
-            var values = await Task.Run(() => current.Read(GameMetrics.All));
+            var values = await Task.Run(() => current.Read(GameMetrics.Cpu | GameMetrics.Gpu | GameMetrics.Ram));
             if (current != source) return;
             cpu.Draw(values.Cpu);
             gpu.Draw(values.Gpu);
             ram.Draw(values.Ram);
-            clock.Text = values.Mhz is uint mhz ? $"CPU   {mhz / 1000d:F2} GHz" : "";
         }
         catch (Exception ex) { Trace.TraceWarning(ex.Message); }
         finally { busy = false; }

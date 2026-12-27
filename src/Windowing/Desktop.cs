@@ -169,7 +169,7 @@ internal sealed class Desktop : IDisposable
         debounce.Start();
     }
 
-    void ScreensChanged(object? sender, EventArgs e) => window.Dispatcher.InvokeAsync(() => debounce.Start());
+    void ScreensChanged(object? sender, EventArgs e) => window.Dispatcher.InvokeAsync(() => { Widgets.MonitorBrightness.Invalidate(); debounce.Start(); });
     void Dpi(object sender, DpiChangedEventArgs e) => debounce.Start();
     void Power(object sender, PowerModeChangedEventArgs e)
     {

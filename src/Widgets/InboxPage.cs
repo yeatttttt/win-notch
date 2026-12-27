@@ -28,9 +28,16 @@ internal sealed class InboxPage : StackPanel
         var test = new Button { Content = Ui.Pick("Проверить ленту", "Test feed"), Margin = new(0,6,0,8) };
         test.Click += (_,_) => inbox.Add(Ui.Pick("Лента WinNotch работает", "WinNotch feed is working"));
         actions.Children.Add(test);
+        var settings = new Button { Content = Ui.Pick("Настройки Windows ↗", "Windows settings ↗"), Margin = new(6,6,0,8) };
+        settings.Click += async (_,_) =>
+        {
+            try { await Windows.System.Launcher.LaunchUriAsync(new Uri("ms-settings:privacy-notifications")); }
+            catch (Exception ex) { status.Text = ex.Message; }
+        };
+        actions.Children.Add(settings);
         Children.Add(actions);
-        var hint = Oled.Text(Ui.Pick("«Не беспокоить» скрывает баннеры. Для доступа к центру уведомлений нужно разрешение Windows.",
-            "Do not disturb silences banners. Reading Notification Center requires Windows permission."), 12);
+        var hint = Oled.Text(Ui.Pick("Права администратора не нужны. «Не беспокоить» скрывает баннеры. Кнопка проверки создаёт только событие WinNotch. Для уведомлений приложений Windows должна разрешить доступ к центру уведомлений.",
+            "No admin rights needed. The test only checks local alerts. Windows permission is required for Notification Center."), 12);
         hint.Foreground = Brushes.DarkGray;
         hint.Margin = new(0,0,0,12);
         Children.Add(hint);

@@ -14,8 +14,10 @@ internal sealed class SoundAndDisplay : Grid
     readonly DispatcherTimer debounce = new() { Interval = TimeSpan.FromMilliseconds(120) };
     bool loading, writing;
 
-    internal SoundAndDisplay()
+    readonly bool embedded;
+    internal SoundAndDisplay(bool embedded = false)
     {
+        this.embedded = embedded;
         Margin = new(7,4,7,6);
         var audio = new StackPanel { Margin = new(3,0,5,0) };
         var header = new DockPanel { Margin = new(0,0,0,6) };
@@ -43,10 +45,16 @@ internal sealed class SoundAndDisplay : Grid
             audioRows.Children.Clear();
             foreach (var entry in levels)
             {
+                if (embedded && entry.Key == "master") continue;
                 var label = new DockPanel();
                 var value = new TextBlock { Text = $"{entry.Percent}%" };
                 DockPanel.SetDock(value, Dock.Right);
                 label.Children.Add(value);
+                FrameworkElement icon = entry.Icon != null ? new Image { Source = entry.Icon } :
+                    new TextBlock { Text = "\uE767", FontFamily = new("Segoe Fluent Icons"), VerticalAlignment = VerticalAlignment.Center };
+                icon.Width = icon.Height = 18;
+                icon.Margin = new(0,0,7,0);
+                label.Children.Add(icon);
                 label.Children.Add(new TextBlock { Text = entry.Name, TextTrimming = TextTrimming.CharacterEllipsis, ToolTip = entry.Name });
                 audioRows.Children.Add(label);
                 var slider = new Slider { Maximum = 100, TickFrequency = 1, IsSnapToTickEnabled = true, Value = entry.Percent,
