@@ -1,0 +1,201 @@
+using ModifierKeys = System.Windows.Input.ModifierKeys;
+using System.Diagnostics;
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using WinNotch;
+using WinNotch.Settings;
+using WinNotch.Widgets;
+using Button = System.Windows.Controls.Button;
+using Point = System.Windows.Point;
+
+internal static class RedesignCheck
+{
+    static void Check(bool ok,string label)
+    {
+        if (!ok) throw new Exception(label);
+        Console.WriteLine("OK " + label);
+    }
+
+    internal static void Storage()
+    {
+        var temp = Directory.CreateTempSubdirectory("WinNotch-check-");
+        try
+        {
+            string legacy = Path.Combine(temp.FullName,"note.txt");
+            string notes = Path.Combine(temp.FullName,"notes.json");
+            File.WriteAllText(legacy,"old");
+            NoteBook.Write(notes,[.. NoteBook.Read(notes,legacy),"new"]);
+            Check(NoteBook.Read(notes,legacy).SequenceEqual(["old","new"]), "multi-note migration");
+            string folder = Directory.CreateDirectory(Path.Combine(temp.FullName,"copies")).FullName;
+            Check(FileShelf.CopyFiles(folder,[notes,legacy]).Saved == 2 && FileShelf.CopyFiles(folder,[notes]).Saved == 1, "batch storage without overwriting");
+            FileShelf.RemoveCopies(folder,Directory.GetFiles(folder));
+            Check(Directory.GetFiles(folder).Length == 0 && File.Exists(legacy) && File.Exists(notes),"delete copies only");
+            var image = Toolbox.EncodeQr("https://example.org");
+            var clip = ClipBoardPage.FromImage(image)!;
+            var clips = new List<ClipBoardPage.Snippet>();
+            ClipBoardPage.Remember(clips,clip with { Group = 5 });
+            ClipBoardPage.Remember(clips,ClipBoardPage.FromImage(image)!);
+            Check(clips.Count == 1 && clips[0].Group == 5 && clips[0].Image!.IsFrozen,"image deduplication retains group");
+        }
+        finally { temp.Delete(true); }
+    }
+
+    static void Shot(Capsule window,string name)
+    {
+        var area = window.Body.TransformToAncestor(window).TransformBounds(window.Body.Clip.Bounds);
+        area.Inflate(3,3);
+        var target = new RenderTargetBitmap((int)window.Width,(int)window.Height,96,96,PixelFormats.Pbgra32);
+        target.Render(window);
+        area.Intersect(new Rect(0,0,window.Width,window.Height));
+        var bitmap = new CroppedBitmap(target,new Int32Rect((int)area.X,(int)area.Y,(int)area.Width,(int)area.Height));
+        var png = new PngBitmapEncoder();
+        png.Frames.Add(BitmapFrame.Create(bitmap));
+        using var output = File.Create($"artifacts/ui-{name}.png");
+        png.Save(output);
+    }
+    static void Click(Button b) => b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+    internal static async Task Run(Capsule w,string directory)
+    {
+        var screen = WinNotch.Windowing.Display.All().Last();
+        w.HoverToOpen = false;
+        var prefs = new Preferences(Compact:true,AutoClipboard:false);
+        w.Configure(prefs);
+        w.StartFeeds();
+        w.SetDock(new(screen.DeviceName,DockEdge.Left));
+        w.PlaceDock(screen);
+        await Task.Delay(2400);
+        Shot(w,"side");
+        Check(w.Body.Clip.Bounds.Width < 450 && w.Body.Clip.Bounds.Height <= 40,"side strip");
+        w.SetDock(new(screen.DeviceName));
+        w.PlaceDock(screen);
+        await Task.Delay(800);
+        foreach (var target in WinNotch.Windowing.Display.All())
+        {
+        w.SetDock(new(target.DeviceName));
+        w.PlaceDock(target);
+        await Task.Delay(350);
+            var point = w.Body.PointToScreen(new(476,24));
+            Check(w.BeginDock(point),"drag test");
+            var timer = Stopwatch.StartNew();
+            var times = new List<double>();
+            var last = TimeSpan.MinValue;
+            double previous = 0;
+            void Follow(object? sender,EventArgs args)
+            {
+                var stamp = ((RenderingEventArgs)args).RenderingTime;
+                if (stamp == last) return;
+                last = stamp;
+                double ms = timer.Elapsed.TotalMilliseconds;
+                if (previous != 0) times.Add(ms-previous);
+                previous = ms;
+                w.PreviewDock(new Point(point.X + 280*Math.Sin(ms*.005),point.Y + 150));
+            }
+            CompositionTarget.Rendering += Follow;
+            try { await Task.Delay(1350); }
+            finally { CompositionTarget.Rendering -= Follow; }
+            w.FinishDock(point);
+            times.Sort();
+            Console.WriteLine($"Drag {target.DeviceName} WPF n={times.Count} median={times[times.Count/2]:F2}ms p95={times[times.Count*95/100]:F2}ms");
+            await Task.Delay(700);
+        }
+        w.Toggle();
+        await Task.Delay(850);
+        var home = (Home)w.CurrentWidget!;
+        Shot(w,"home");
+        Click(home.Apps);
+        await Task.Delay(500);
+        Check(home.Inline.Child is SoundAndDisplay && w.SelectedTab == Capsule.CompactTab.Home,"inline mixer");
+        Click(home.Displays);
+        await Task.Delay(700);
+        Check(home.Inline.Child != null && w.SelectedTab == Capsule.CompactTab.Home,"inline brightness");
+        w.ShowCompactTab(Capsule.CompactTab.Tools);
+        await Task.Delay(450);
+        var tools = (ToolsPanel)w.CurrentWidget!;
+        Shot(w,"tools");
+        tools.Toolbox.ShowImageTool();
+        await Task.Delay(450);
+        w.CloseFromOutside();
+        Check(w.PageOpen && w.Expanded && w.Panel.IsVisible && w.PageScroll.Content is ImageReader,"OCR pinned with sidebar");
+        Shot(w,"ocr");
+        var back = (Button)((DockPanel)w.Page.Children[0]).Children[0];
+        Click(back);
+        await Task.Delay(350);
+        Check(!w.PageOpen && w.CurrentWidget == tools,"reverse transition restores tools");
+        var setup = new RecordingSetup(prefs);
+        w.OpenTool("Запись экрана",setup);
+        await Task.Delay(500);
+        Shot(w,"record");
+        Click((Button)setup.Children[setup.Children.Count - 1]);
+        await Task.Delay(500);
+        Check(setup.Children[0] is SourceChooser,"inline source picker");
+        Shot(w,"sources");
+        w.ClosePage();
+        tools.Toolbox.ShowLink();
+        await Task.Delay(450);
+        var body = (StackPanel)w.PageScroll.Content;
+        var input = (System.Windows.Controls.TextBox)((DockPanel)body.Children[1]).Children[1];
+        input.Text = "https://example.org/post?id=42&utm_source=mail#top";
+        Check(((System.Windows.Controls.TextBox)body.Children[2]).Text == "https://example.org/post?id=42#top","live tracking preview");
+        await Task.Delay(150);
+        Shot(w,"link");
+        w.ShowCompactTab(Capsule.CompactTab.Clipboard);
+        await Task.Delay(450);
+        Check(!w.PageOpen && w.CurrentWidget is ClipBoardPage,"navigation closes tool");
+        Shot(w,"clipboard");
+        w.ShowCompactTab(Capsule.CompactTab.Tools);
+        w.OpenTool("Заметки",new NoteBook(Path.Combine(directory,"notes.json")));
+        await Task.Delay(450);
+        Check(w.PageOpen,"notes embedded");
+        Shot(w,"notes");
+        w.ClosePage();
+        tools.Toolbox.ShowQr();
+        await Task.Delay(450);
+        Shot(w,"qr");
+        w.ClosePage();
+        w.OpenTool("Диктовка",new WinNotch.Voice.VoiceNote());
+        await Task.Delay(450);
+        Check(w.PageOpen,"voice embedded");
+        w.ClosePage();
+        Directory.CreateDirectory(directory);
+        foreach (var name in new[] { "План.md", "Снимок.png", "Архив.zip", "Смета.xlsx", "Доклад.pdf", "Видео.mp4", "Звук.wav", "Код.cs" })
+            File.WriteAllText(Path.Combine(directory,name),"test");
+        w.ShowCompactTab(Capsule.CompactTab.Files);
+        await Task.Delay(450);
+        var shelf = (FileShelf)w.CurrentWidget!;
+        var list = (System.Windows.Controls.ListBox)((Grid)shelf.Children[shelf.Children.Count - 1]).Children[0];
+        shelf.BeginSelection((FileShelf.Tile)list.Items[0],ModifierKeys.None);
+        shelf.BeginSelection((FileShelf.Tile)list.Items[2],ModifierKeys.Control);
+        Check(((string[])shelf.DragData().GetData(System.Windows.DataFormats.FileDrop)!).Length == 2,"ctrl multi-file drag");
+        shelf.BeginSelection((FileShelf.Tile)list.Items[4],ModifierKeys.Shift);
+        Check(list.SelectedItems.Count == 3,"shift range");
+        shelf.BeginSelection(null,ModifierKeys.None);
+        Point Center(int index)
+        {
+            var row = (ListBoxItem)list.ItemContainerGenerator.ContainerFromIndex(index);
+            return row.TranslatePoint(new Point(row.ActualWidth/2,row.ActualHeight/2),list);
+        }
+        shelf.SelectArea(new Rect(Center(0),Center(1)));
+        Check(list.SelectedItems.Count == 2,"marquee bounds");
+        await Task.Delay(150);
+        Shot(w,"files");
+        w.ShowCompactTab(Capsule.CompactTab.Devices);
+        await Task.Delay(3200);
+        Shot(w,"devices");
+        var devices = (Batteries)((ScrollViewer)w.CurrentWidget!).Content;
+        var cards = (System.Windows.Controls.Primitives.UniformGrid)devices.Children[1];
+        if (cards.Children.Count > 0 && cards.Children[0] is DeviceCard card)
+        {
+            Check(cards.Columns == 4,"four device columns");
+            var editor = (System.Windows.Controls.ComboBox)((Grid)card.Child).Children[1];
+            editor.IsDropDownOpen = true;
+            await Task.Delay(180);
+            var menu = (ComboBoxItem)editor.ItemContainerGenerator.ContainerFromIndex(0);
+            Check(menu.IsVisible && menu.ActualWidth > 80,"pencil menu visible");
+            editor.IsDropDownOpen = false;
+        }
+        w.StopFeeds();
+    }
+}

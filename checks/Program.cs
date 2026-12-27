@@ -128,6 +128,7 @@ class Checks
         Check(WinNotch.Widgets.Toolbox.DecodeQr(WinNotch.Widgets.Toolbox.EncodeQr(qrText)) == qrText,
             "QR code round trip");
         VoiceCheck.TestNotes();
+        RedesignCheck.Storage();
         Check(WinNotch.Integration.RadioBattery.ParseVoltage([0,2,7,0,6,0x85,0,0xf0,0x0f]) == 4080 &&
               WinNotch.Integration.RadioBattery.ParseVoltage([0,2,7,0,6,0x81,0,0xf0,0x0f]) == null, "G435 battery reply");
         var clips = new List<WinNotch.Widgets.ClipBoardPage.Snippet>();
@@ -195,12 +196,17 @@ class Checks
         if (args.Contains("--mic")) return VoiceCheck.Capture().GetAwaiter().GetResult();
         if (args.Contains("--headless")) return 0;
         var app = new System.Windows.Application();
-        if (args.Contains("--recording"))
+        if (args.Contains("--recording") || args.Contains("--ocr-only"))
         {
             app.ShutdownMode = System.Windows.ShutdownMode.OnExplicitShutdown;
             app.Startup += async (_,_) =>
             {
-                try { await RecordingCheck.Run(); app.Shutdown(0); }
+                try
+                {
+                    if (args.Contains("--ocr-only")) await CheckOcr();
+                    else await RecordingCheck.Run();
+                    app.Shutdown(0);
+                }
                 catch (Exception ex) { Console.Error.WriteLine(ex); app.Shutdown(1); }
             };
             return app.Run();
@@ -210,12 +216,18 @@ class Checks
         string testShelf = System.IO.Path.Combine("artifacts", "shelf-test-" + Guid.NewGuid().ToString("N"));
         // Keep the multi-tab screenshot sequence open while the desktop is in use.
         // The regular --view scenario verifies outside-click dismissal separately.
-        var w = new Capsule(testShelf, dismissOnOutsideClick: !args.Contains("--compact"));
+        var w = new Capsule(testShelf, dismissOnOutsideClick: !args.Contains("--compact") && !args.Contains("--redesign"));
         w.ContentRendered += async (_,_) =>
         {
             try
             {
                 await Task.Delay(350);
+                if (args.Contains("--redesign"))
+                {
+                    await RedesignCheck.Run(w, testShelf);
+                    app.Shutdown(0);
+                    return;
+                }
                 if (args.Contains("--motion"))
                 {
                     await MotionCheck.Run(w);
@@ -278,7 +290,14 @@ class Checks
                     w.Playing = true;
                     w.UpdateShape();
                     await Task.Delay(900);
-                    Check(w.Mini.IsVisible && w.QuickToggle.IsVisible, "player visible by default");
+                    w.CapsuleMode = CapsuleStyle.Notch;
+                    w.Caption.Text = "I Had to take it";
+                    await Task.Delay(900);
+                    Check(w.Body.Clip.Bounds.Height == 32, "notch baseline height");
+                    var center = w.MiniArt.TranslatePoint(new System.Windows.Point(11,11),w.Body);
+                    Check(Math.Abs(center.Y - w.Body.Clip.Bounds.Top - w.Body.Clip.Bounds.Height / 2) <= 1, "cover centered on notch");
+                    w.CapsuleMode = CapsuleStyle.Island;
+                    Check(w.Mini.IsVisible && w.MiniArt.ActualWidth == 22, "player visible by default");
                     var options = new Options(all);
                     var player = options.StripChoices.Children.OfType<System.Windows.Controls.CheckBox>()
                         .Single(c => (StripWidgets)c.Tag == StripWidgets.Player);
@@ -287,7 +306,7 @@ class Checks
                     var next = all with { Strip = options.SelectedStrip };
                     w.Configure(System.Text.Json.JsonSerializer.Deserialize<Preferences>(System.Text.Json.JsonSerializer.Serialize(next))!);
                     await Task.Delay(900);
-                    Check(!w.Mini.IsVisible && !w.QuickToggle.IsVisible && w.Mask.Rect.Width < 490, "hide player and reclaim space");
+                    Check(!w.Mini.IsVisible && w.Mask.Rect.Width < 490, "hide player and reclaim space");
                     w.Configure(all with { Strip = StripWidgets.Clock });
                     await Task.Delay(850);
                     Check(w.Mask.Rect.Width < 135, "clock only");
@@ -403,7 +422,7 @@ class Checks
                     w.UpdateShape();
                     for (int i = 0; i < 35 && !w.LiveReady; i++) await Task.Delay(600);
                     await Task.Delay(1250);
-                    Check(w.LiveReady && w.Mask.Rect.Width > 500, "automatic quota and forecast in strip");
+                    Check(w.LiveReady && w.Mask.Rect.Width >= 180 + 30 && w.Mini.IsVisible, "automatic quota and forecast in strip");
                     Snapshot(w.Body, "artifacts/strip.png");
                     w.Toggle();
                     await Task.Delay(3600);
@@ -595,14 +614,12 @@ class Checks
                 w.Player.Display(new(Toggle: true, SessionId: 1));
                 w.Playing = true;
                 w.UpdateShape();
-                int toggles = 0;
-                w.Player.Toggle.Click += (_,_) => toggles++;
-                Click(w.QuickToggle);
-                Check(w.QuickToggle.IsVisible && toggles == 1 && !w.Expanded, "quick resume without expanding");
+                Check(w.Mini.IsVisible && !w.Expanded && w.FindName("QuickToggle") == null, "collapsed player is display only");
                 w.Player.Display(new());
                 w.Playing = false;
                 w.UpdateShape();
-                Check(!w.QuickToggle.IsVisible, "no transport without media");
+                await Task.Delay(650);
+                Check(!w.Mini.IsVisible, "no mini player without media");
                 var clock = System.Diagnostics.Stopwatch.StartNew();
                 w.Toggle();
                 w.UpdateLayout();

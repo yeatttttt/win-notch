@@ -1,5 +1,5 @@
 using System.IO;
-using System.Runtime.InteropServices;
+using System.Windows.Media.Animation;
 using System.Windows.Interop;
 using Windows.Graphics.Capture;
 using Windows.Storage;
@@ -8,22 +8,15 @@ using WinNotch.Integration;
 
 internal static class RecordingCheck
 {
-    [UnmanagedFunctionPointer(CallingConvention.StdCall)]
-    delegate int CreateForWindow(nint self, nint hwnd, in Guid iid, out nint item);
-
-    static GraphicsCaptureItem TestWindow(System.Windows.Window window)
-    {
-        using var factory = WinRT.ActivationFactory.Get("Windows.Graphics.Capture.GraphicsCaptureItem",
-            new Guid("3628E81B-3CAC-4C60-B7F4-23CE0E0C3356"));
-        var method = Marshal.ReadIntPtr(Marshal.ReadIntPtr(factory.ThisPtr), 3 * IntPtr.Size);
-        var create = Marshal.GetDelegateForFunctionPointer<CreateForWindow>(method);
-        var iid = new Guid("79c3f95b-31f7-4ec2-a464-632ef5d30760");
-        Marshal.ThrowExceptionForHR(create(factory.ThisPtr, new WindowInteropHelper(window).Handle, in iid, out var item));
-        try { return GraphicsCaptureItem.FromAbi(item); }
-        finally { Marshal.Release(item); }
-    }
+    static GraphicsCaptureItem TestWindow(System.Windows.Window window) =>
+        CaptureSource.CreateItem(new WindowInteropHelper(window).Handle,false);
 
     internal static async Task Run()
+    {
+        await Record(60,1080,14);
+        await Record(30,720,5);
+    }
+    static async Task Record(int fps, int height, int mbps)
     {
         var label = new System.Windows.Controls.TextBlock { FontSize = 32, Foreground = System.Windows.Media.Brushes.White };
         var window = new System.Windows.Window
@@ -35,7 +28,12 @@ internal static class RecordingCheck
         var area = Screen.AllScreens.Last().WorkingArea;
         window.Left = area.Left + 80;
         window.Top = area.Top + 100;
+        // Keep the source moving throughout the test, including the final seconds.
+        var motion = new System.Windows.Media.TranslateTransform();
+        label.RenderTransform = motion;
         window.Show();
+        motion.BeginAnimation(System.Windows.Media.TranslateTransform.XProperty,
+            new DoubleAnimation(0, 170, TimeSpan.FromSeconds(1)) { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever });
         var audio = new RecordingAudio();
         audio.Add(0, new short[] { 20000, -20000 });
         audio.Add(0, new short[] { 20000, -20000 });
@@ -43,7 +41,7 @@ internal static class RecordingCheck
         if (BitConverter.ToInt16(samples) != short.MaxValue || BitConverter.ToInt16(samples, 2) != short.MinValue)
             throw new Exception("Audio mix overflow");
         audio.Add(960, new short[] { 2000, -2000 });
-        var recorder = new ScreenRecorder(testAudio: audio);
+        var recorder = new ScreenRecorder(testAudio: audio, height: height, fps: fps, mbps: mbps);
         try
         {
             var target = TestWindow(window);
@@ -61,10 +59,15 @@ internal static class RecordingCheck
             var profile = await Windows.Media.MediaProperties.MediaEncodingProfile.CreateFromFileAsync(file);
             var rate = profile.Video.FrameRate;
             Console.WriteLine($"Audio {profile.Audio?.Subtype}, FPS {rate.Numerator}/{rate.Denominator}");
-            if (profile.Audio == null || rate.Numerator < 55 * rate.Denominator) throw new Exception("Missing audio or low frame rate");
+            if (profile.Audio == null || Math.Abs((double)rate.Numerator/rate.Denominator - fps) > 5) throw new Exception("Missing audio or low frame rate");
             Console.WriteLine($"MP4 {video.Width}x{video.Height}, {video.Duration}, {new FileInfo(path).Length} bytes");
             if (video.Duration.TotalSeconds < 3.5 || video.Width == 0 || video.Height == 0) throw new Exception("Invalid video");
         }
-        finally { recorder.Stop(); window.Close(); }
+        finally
+        {
+            motion.BeginAnimation(System.Windows.Media.TranslateTransform.XProperty, null);
+            recorder.Stop();
+            window.Close();
+        }
     }
 }
