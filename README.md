@@ -14,7 +14,16 @@ WinNotch is a native **Windows 11 x64** app that puts a small, interactive panel
 
 [Get started](#get-started) · [Codex](#codex-limits-and-pets) · [Files](#file-shelf) · [Tools](#tools) · [Screen recording](#screen-recording) · [Build](#build-and-test)
 
-## New in 0.5.2
+## New in 0.6.0
+
+- **Sony WH-1000XM6:** quick noise cancellation, ambient sound and off controls, ambient level, a dedicated device settings panel with EQ and supported listening modes, plus an optional Bluetooth codec indicator in the collapsed capsule.
+- **Device battery warnings:** only devices with known charge below a configurable shared threshold appear in the collapsed capsule (20% by default; 0% disables warnings).
+- **System:** CPU, GPU and RAM history is preserved across tab changes.
+- **UI:** continuous slider dragging, responsive Home cards, accent-colored player controls and refined Sony icons and layout.
+
+Sony support is specific to WH-1000XM6; other models are not claimed to be supported. [Technical details](docs/sony-xm6.md).
+
+### New in 0.5.2
 
 Open the Codex tab to refresh your limits immediately. The tab listens for updates and checks every 10 seconds. The collapsed capsule checks once a minute and keeps a consistent gap between the countdown and nearby widgets.
 
