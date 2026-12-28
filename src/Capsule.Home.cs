@@ -68,7 +68,7 @@ public partial class Capsule
         {
             if (!VisibleTab(compactTab)) ShowCompactTab(CompactTab.Home, false);
             var tabs = Enum.GetValues<CompactTab>();
-            rowHeight = Math.Min(38, 304d / Array.FindAll(tabs, VisibleTab).Length);
+            rowHeight = Math.Min(38, workspace!.Height / Array.FindAll(tabs, VisibleTab).Length);
             foreach (var tab in tabs)
             {
                 var button = compactButtons[(int)tab];
@@ -109,7 +109,7 @@ public partial class Capsule
 
     Home CreateHome()
     {
-        var result = new Home(data, tools!, Player, Navigate, level => SetMaster?.Invoke(level), Sony, OpenSony);
+        var result = new Home(data, tools!, Player, Navigate, () => SettingsRequested?.Invoke(), level => SetMaster?.Invoke(level), Sony, OpenSony);
         result.UpdateVolume(volume);
         result.ShowSonyCodec(Sony.OutputCodec);
         return result;

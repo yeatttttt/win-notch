@@ -4,36 +4,6 @@ using WinNotch.Widgets;
 
 namespace WinNotch.Settings;
 
-public sealed class OptionsColumns : Panel
-{
-    const double Gap=16, MinWide=610;
-    static bool Wide(double width)=>double.IsFinite(width)&&width>=MinWide;
-    protected override Size MeasureOverride(Size available)
-    {
-        bool wide=Wide(available.Width);
-        double width=wide?(available.Width-Gap)/2:available.Width;
-        double height=0,desiredWidth=0;
-        foreach(UIElement child in Children)
-        {
-            child.Measure(new Size(width,double.PositiveInfinity));
-            height=wide?Math.Max(height,child.DesiredSize.Height):height+child.DesiredSize.Height;
-            desiredWidth=Math.Max(desiredWidth,child.DesiredSize.Width);
-        }
-        return new Size(double.IsFinite(available.Width)?available.Width:desiredWidth,height);
-    }
-    protected override Size ArrangeOverride(Size final)
-    {
-        bool wide=Wide(final.Width);double width=wide?(final.Width-Gap)/2:final.Width;
-        double y=0;int index=0;
-        foreach(UIElement child in Children)
-        {
-            child.Arrange(new Rect(wide?index*(width+Gap):0,wide?0:y,width,child.DesiredSize.Height));
-            y+=child.DesiredSize.Height;index++;
-        }
-        return final;
-    }
-}
-
 public partial class Options : System.Windows.Controls.UserControl
 {
     internal event Action<Preferences>? Saved;
@@ -91,7 +61,7 @@ public partial class Options : System.Windows.Controls.UserControl
         {
             if (!Capsule.Optional(tab)) continue;
             int bit = 1 << (int)tab;
-            TabChoices.Children.Add(new CheckBox { Content = Capsule.TabName(tab), Tag = bit, Width = 145,
+            TabChoices.Children.Add(new CheckBox { Content = Capsule.TabName(tab), Tag = bit, Width = 164,
                 IsChecked = (current.HiddenTabs & bit) == 0 });
         }
         Fullscreen.IsChecked = current.Fullscreen;
@@ -109,7 +79,7 @@ public partial class Options : System.Windows.Controls.UserControl
         BatteryThreshold.ValueChanged+=(_,_)=>ShowThreshold();
         ShowThreshold();
         void AddWidget(StripWidgets flag, string label) =>
-            StripChoices.Children.Add(new CheckBox { Content = label, Tag = flag, Width = 145, IsChecked = current.Strip.HasFlag(flag) });
+            StripChoices.Children.Add(new CheckBox { Content = label, Tag = flag, Width = 164, IsChecked = current.Strip.HasFlag(flag) });
         AddWidget(StripWidgets.Player, Ui.Pick("Плеер", "Player"));
         AddWidget(StripWidgets.Codex, "Codex");
         AddWidget(StripWidgets.Timer, Ui.Pick("Таймер", "Timer"));

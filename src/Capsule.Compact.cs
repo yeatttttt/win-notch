@@ -10,12 +10,11 @@ namespace WinNotch;
 
 public partial class Capsule
 {
-    internal enum CompactTab { Codex, Player, System, Clipboard, Devices, Notifications, Calendar, Weather, Tools, Files, Mixer, Home, Brightness, Settings }
+    internal enum CompactTab { Codex, Player, System, Clipboard, Devices, Notifications, Calendar, Weather, Tools, Files, Mixer, Home, Brightness }
 
     internal static string TabName(CompactTab tab) => tab switch
     {
         CompactTab.Home => Ui.Pick("Главная", "Home"),
-        CompactTab.Settings => Ui.Pick("Настройки", "Settings"),
         CompactTab.Brightness => Ui.Pick("Яркость", "Brightness"),
         CompactTab.Codex => "Codex",
         CompactTab.Player => Ui.Pick("Плеер", "Player"),
@@ -30,7 +29,7 @@ public partial class Capsule
         _ => Ui.Pick("Микшер", "Mixer")
     };
 
-    internal static bool Optional(CompactTab tab) => tab is not (CompactTab.Home or CompactTab.Player or CompactTab.Tools or CompactTab.Files or CompactTab.Settings);
+    internal static bool Optional(CompactTab tab) => tab is not (CompactTab.Home or CompactTab.Player or CompactTab.Tools or CompactTab.Files);
     readonly List<string> clipGroups = [];
     internal void LoadClipGroups(string[] names) => clipGroups.AddRange(names);
     readonly List<ClipBoardPage.Snippet> clips = [];
@@ -63,35 +62,6 @@ public partial class Capsule
     internal CompactTab SelectedTab => compactTab;
     internal bool GameVisible => gameActive && !Expanded && IsVisible;
     const double CompactWidth = 644;
-    internal Func<FrameworkElement>? SettingsFactory;
-    internal bool SettingsTabExpanded => compactMode && compactTab==CompactTab.Settings && workspace!=null && Expanded && !PageOpen;
-    internal Size SettingsTabSize => workspace==null?new(CompactWidth,332):new(workspace.Width+22,workspace.Height+28);
-    internal bool SidebarSettingsVisible => compactButtons[(int)CompactTab.Settings]?.Visibility==Visibility.Visible;
-    internal void OpenSettingsTab()
-    {
-        if(PageOpen)ClosePage();
-        if(!Expanded)Toggle();
-        ShowCompactTab(CompactTab.Settings);
-    }
-    internal void RefreshSettingsTab()
-    {
-        if(!compactMode || compactTab!=CompactTab.Settings || compactContent==null)return;
-        compactContent.Child=null;
-        ShowCompactTab(CompactTab.Settings,false);
-    }
-    void SizeSettingsTab()
-    {
-        if(workspace==null || compactContent?.Child is not FrameworkElement view)return;
-        var dpi=VisualTreeHelper.GetDpi(this);
-        double availableWidth=dockScreen is { } display?display.WorkArea.Width/dpi.DpiScaleX:1920;
-        double availableHeight=dockScreen is { } screen?screen.WorkArea.Height/dpi.DpiScaleY:1080;
-        double targetWidth=Math.Min(850,Math.Max(360,availableWidth-64));
-        workspace.Width=targetWidth-22;
-        view.Measure(new Size(Math.Max(160,workspace.Width-171),double.PositiveInfinity));
-        workspace.Height=Math.Min(Math.Max(304,view.DesiredSize.Height+8),Math.Max(220,availableHeight-92));
-        Body.Height=Math.Max(376,workspace.Height+64);
-        ResizePageHost();
-    }
 
     internal void Configure(Preferences preferences)
     {
@@ -189,7 +159,7 @@ public partial class Capsule
         DockPanel.SetDock(header, Dock.Left);
         var tabs = Enum.GetValues<CompactTab>().OrderBy(Order).ToArray();
         rowHeight = Math.Min(38, workspace.Height / tabs.Count(VisibleTab));
-        string[] icons = ["\uE943","\uE8D6","\uE9D9","\uE77F","\uE83F","\uEA8F","\uE787","\uE706","\uE90F","\uE8B7","\uE767","\uE80F","\uE706","\uE713"];
+        string[] icons = ["\uE943","\uE8D6","\uE9D9","\uE77F","\uE83F","\uEA8F","\uE787","\uE706","\uE90F","\uE8B7","\uE767","\uE80F","\uE706"];
         var navigation = new StackPanel();
         indicator = new TranslateTransform();
         var marker = new Border { Width = 3, Height = 15, CornerRadius = new(2), RenderTransform = indicator,
@@ -238,7 +208,7 @@ public partial class Capsule
         int direction = Math.Sign(Order(tab) - Order(compactTab));
         compactTab = tab;
         filesSelected = tab == CompactTab.Files;
-        workspace!.Width = CompactWidth - 22;workspace.Height=304;
+        workspace!.Width = CompactWidth - 22;
         foreach (var button in compactButtons)
         {
             button.Background = Brushes.Transparent;
@@ -266,11 +236,8 @@ public partial class Capsule
             CompactTab.Tools => tools,
             CompactTab.Files => shelf ??= new FileShelf(shelfStorage),
             CompactTab.Mixer => new SoundAndDisplay(),
-            CompactTab.Settings => SettingsFactory?.Invoke() ?? new Options(new Preferences(),data),
             _ => Oled.Scroll(new InboxPage(inbox))
         };
-        if(tab==CompactTab.Settings)SizeSettingsTab();
-        else if(!IsVisible)RestorePageHost();
         if (animate && compactContent.Child is FrameworkElement view) Transition(view, direction * 24);
         UpdateShape();
     }

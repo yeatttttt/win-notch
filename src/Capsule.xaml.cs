@@ -314,7 +314,7 @@ public partial class Capsule : Window
     }
     void RestorePageHost()
     {
-        if(PageScroll.Content is Widgets.SonyPage||SettingsTabExpanded||Body.Height<=376)return;
+        if(PageScroll.Content is Widgets.SonyPage||Body.Height<=376)return;
         Body.Height=376;ResizePageHost();
     }
 
@@ -641,11 +641,6 @@ public partial class Capsule : Window
         {
             width.Target=Page.Width+44;
             height.Target=Page.Height+18;
-        }
-        if(SettingsTabExpanded&&!dragging)
-        {
-            width.Target=SettingsTabSize.Width;height.Target=SettingsTabSize.Height;
-            if(Body.Height<workspace!.Height+64){Body.Height=workspace.Height+64;ResizePageHost();}
         }
         if (bar && Side && !Expanded) height.Target = extra ? 40 : 38;
         if (style == CapsuleStyle.Notch && Expanded) height.Target += 8;
