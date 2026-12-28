@@ -46,6 +46,7 @@ internal sealed class UsagePage : DockPanel
         Children.Add(change);
         rows.VerticalAlignment = VerticalAlignment.Center;
         Children.Add(rows);
+        IsVisibleChanged += (_,_) => source.SetLimitsVisible(IsVisible);
         Loaded += (_,_) =>
         {
             source.LimitsChanged += Render;
@@ -93,7 +94,7 @@ internal sealed class UsagePage : DockPanel
                 Padding = new(13,12,9,12), Margin = new(0,10,0,0), Child = line });
         }
         status.Text = failed ? Ui.Pick("Проверьте вход в Codex CLI. Повторим через минуту.", "Check Codex CLI sign-in. Retrying in a minute.")
-            : updated is { } at ? Ui.Pick("Обновлено ", "Updated ") + at.ToString("HH:mm")
+            : updated is { } at ? Ui.Pick("Обновлено ", "Updated ") + at.ToString("HH:mm:ss")
             : Ui.Pick("Получаем лимиты…", "Checking limits…");
         if (limits.Length == 0)
         {

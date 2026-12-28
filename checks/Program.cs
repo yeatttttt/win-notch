@@ -7,6 +7,32 @@ using Codex = WinNotch.Integration.CodexLimits;
 
 class Checks
 {
+    sealed class SnapshotSink(Action<Codex.Window[]> handler) : IProgress<Codex.Window[]>
+    {
+        public void Report(Codex.Window[] value) => handler(value);
+    }
+
+    static async Task CheckLimitsNotification()
+    {
+        using var output = new System.IO.StringReader("""
+            {"id":1,"result":{}}
+            {"id":2,"result":{"rateLimits":{"primary":{"usedPercent":35}}}}
+            {"method":"account/rateLimits/updated","params":{"rateLimits":{}}}
+            {"id":3,"result":{"rateLimits":{"primary":{"usedPercent":67}}}}
+            """);
+        using var input = new System.IO.StringWriter();
+        using var stop = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(6));
+        var seen = new System.Collections.Generic.List<int>();
+        var sink = new SnapshotSink(snapshot =>
+        {
+            seen.Add(snapshot[0].Remaining);
+            if (seen.Count == 2) stop.Cancel();
+        });
+        try { await Codex.Exchange(output,input,stop.Token,sink); }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
+        Check(seen is [65,33],"sparse notification refreshes limits before next poll");
+    }
+
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     static extern bool SetWindowPos(nint h, nint after, int x, int y, int width, int height, uint flags);
     static void Check(bool success, string name)
@@ -226,7 +252,7 @@ class Checks
         string testShelf = System.IO.Path.Combine("artifacts", "shelf-test-" + Guid.NewGuid().ToString("N"));
         // Keep the multi-tab screenshot sequence open while the desktop is in use.
         // The regular --view scenario verifies outside-click dismissal separately.
-        var w = new Capsule(testShelf, dismissOnOutsideClick: !args.Contains("--compact") && !args.Contains("--redesign"));
+        var w = new Capsule(testShelf, dismissOnOutsideClick: !args.Contains("--compact") && !args.Contains("--redesign") && !args.Contains("--codex-live"));
         w.ContentRendered += async (_,_) =>
         {
             try
@@ -257,6 +283,41 @@ class Checks
                 }
                 if (!args.Contains("--workspace") && !args.Contains("--compact")) Check(Hit(0,22) && !Hit(145,22), "alpha hit test");
                 if (!args.Contains("--workspace")) Check(Host.GetForegroundWindow() == focus, "no activation");
+                if (args.Contains("--codex-live"))
+                {
+                    await CheckLimitsNotification();
+                    w.HoverToOpen = false;
+                    w.Configure(new(Compact:true,AutoClipboard:false));
+                    w.StartFeeds();
+                    try
+                    {
+                        async Task WaitForUpdate(DateTime? old)
+                        {
+                            for (int i = 0; i < 250 && w.Feeds.Updated == old && !w.Feeds.LimitsFailed; i++)
+                                await Task.Delay(100);
+                            Check(!w.Feeds.LimitsFailed && w.Feeds.Updated != old,"fresh limits");
+                        }
+                        await WaitForUpdate(null);
+                        var previous = w.Feeds.Updated;
+                        w.Toggle();
+                        w.ShowCompactTab(Capsule.CompactTab.Codex,false);
+                        await WaitForUpdate(previous);
+                        previous = w.Feeds.Updated;
+                        await WaitForUpdate(previous);
+                        Console.WriteLine($"Visible tab refresh {(w.Feeds.Updated - previous)?.TotalSeconds:F2}s");
+                        w.ShowCompactTab(Capsule.CompactTab.Home,false);
+                        previous = w.Feeds.Updated;
+                        await Task.Delay(12500);
+                        Check(w.Feeds.Updated == previous,"leaving tab stops live polling");
+                        w.ShowCompactTab(Capsule.CompactTab.Codex,false);
+                        await WaitForUpdate(previous);
+                        w.Toggle();
+                        await Task.Delay(1100);
+                    }
+                    finally { w.StopFeeds(); }
+                    app.Shutdown(0);
+                    return;
+                }
                 if (args.Contains("--codex-strip"))
                 {
                     var prefs = new Preferences(Compact: true, AutoClipboard: false, Strip: StripWidgets.Codex);

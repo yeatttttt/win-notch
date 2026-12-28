@@ -75,9 +75,11 @@ internal static class CodexLimits
     }
 
     // Only the installed CLI handles sign-in. Never read credentials, session logs or conversations.
-    internal static async Task<Window[]> Read(CancellationToken token, string? executable = null)
+    internal static async Task<Window[]> Read(CancellationToken token, string? executable = null,
+        IProgress<Window[]>? live = null)
     {
         executable ??= FindExecutable() ?? throw new FileNotFoundException();
+        token.ThrowIfCancellationRequested();
         using var process = new Process { StartInfo = new(executable, "app-server --listen stdio://")
         {
             UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardInput = true,
@@ -87,24 +89,79 @@ internal static class CodexLimits
         try
         {
             process.BeginErrorReadLine();
-            await process.StandardInput.WriteLineAsync("""{"id":1,"method":"initialize","params":{"clientInfo":{"name":"winnotch","version":"1.0"}}}""");
-            while (await process.StandardOutput.ReadLineAsync(token) is { } line)
-            {
-                using var message = JsonDocument.Parse(line);
-                var root = message.RootElement;
-                if (!root.TryGetProperty("id", out var id) || id.ValueKind != JsonValueKind.Number) continue;
-                if (root.TryGetProperty("error", out _)) throw new InvalidOperationException();
-                if (id.GetInt32() == 2) return Parse(root.GetProperty("result"));
-                if (id.GetInt32() != 1) continue;
-                await process.StandardInput.WriteLineAsync("""{"method":"initialized"}""");
-                await process.StandardInput.WriteLineAsync("""{"id":2,"method":"account/rateLimits/read","params":{"excludeResetCreditDetails":true}}""");
-            }
-            throw new EndOfStreamException();
+            return await Exchange(process.StandardOutput,process.StandardInput,token,live);
         }
         finally
         {
             process.StandardInput.Close();
             if (!process.WaitForExit(500)) process.Kill();
+        }
+    }
+
+    // One outstanding read across timer and notification wake-ups. Only a full snapshot
+    // replaces the current limits, since rateLimits/updated can omit one of the windows.
+    internal static async Task<Window[]> Exchange(TextReader output, TextWriter input,
+        CancellationToken token, IProgress<Window[]>? live)
+    {
+        await input.WriteLineAsync("""{"id":1,"method":"initialize","params":{"clientInfo":{"name":"winnotch","version":"1.0"}}}""");
+        int id = 1;
+        Task<string?>? pending = null;
+        async Task<JsonElement> Receive()
+        {
+            pending ??= output.ReadLineAsync(token).AsTask();
+            var line = await pending.WaitAsync(token) ?? throw new EndOfStreamException();
+            pending = null;
+            using var json = JsonDocument.Parse(line);
+            return json.RootElement.Clone();
+        }
+
+        async Task<JsonElement> Response()
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+            timeout.CancelAfter(TimeSpan.FromSeconds(15));
+            while (true)
+            {
+                var message = await Receive().WaitAsync(timeout.Token);
+                if (!message.TryGetProperty("id",out var key) || key.ValueKind != JsonValueKind.Number ||
+                    !key.TryGetInt32(out int received) || received != id) continue;
+                if (message.TryGetProperty("error",out _)) throw new InvalidOperationException();
+                return message.GetProperty("result");
+            }
+        }
+
+        await Response();
+        await input.WriteLineAsync("""{"method":"initialized"}""");
+        while (true)
+        {
+            token.ThrowIfCancellationRequested();
+            id++;
+            await input.WriteLineAsync($$$"""{"id":{{{id}}},"method":"account/rateLimits/read","params":{"excludeResetCreditDetails":true}}""");
+            var snapshot = Parse(await Response());
+            if (live == null) return snapshot;
+            if (snapshot.Length == 0) throw new InvalidDataException();
+            live.Report(snapshot);
+
+            var interval = TimeSpan.FromSeconds(10);
+            foreach (var window in snapshot)
+            {
+                if (window.Reset is not { } reset) continue;
+                var until = reset - DateTimeOffset.Now;
+                if (until > TimeSpan.Zero && until < interval) interval = until + TimeSpan.FromMilliseconds(250);
+            }
+            var started = Environment.TickCount64;
+            var poll = Task.Delay(interval,token);
+            while (!poll.IsCompleted)
+            {
+                pending ??= output.ReadLineAsync(token).AsTask();
+                if (await Task.WhenAny(poll,pending) == poll) break;
+                var message = await Receive();
+                if (!message.TryGetProperty("method",out var method) ||
+                    method.GetString() != "account/rateLimits/updated") continue;
+                // Coalesce bursts rather than sending a request for every event.
+                int wait = 2000 - (int)(Environment.TickCount64 - started);
+                if (wait > 0) await Task.Delay(wait,token);
+                break;
+            }
         }
     }
 }

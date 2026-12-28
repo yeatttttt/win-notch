@@ -10,7 +10,8 @@ internal sealed class LiveData : IDisposable
     readonly CancellationTokenSource lifetime = new();
     readonly PerformanceSample metrics = new();
     long nextPet, nextLimits, nextWeather, nextCharge, nextSample;
-    bool checking, forecasting, sampling, collecting, disposed;
+    bool limitsVisible, forecasting, sampling, collecting, disposed;
+    CancellationTokenSource? limitsRequest;
     public CodexLimits.Window[] Limits { get; private set; } = [];
     internal PetLibrary Pets { get; } = new();
     internal bool? CodexInstalled { get; private set; }
@@ -38,7 +39,22 @@ internal sealed class LiveData : IDisposable
     {
         if (disposed || visible == timer.IsEnabled) return;
         timer.IsEnabled = visible;
-        if (visible) Tick(null, EventArgs.Empty);
+        if (visible)
+        {
+            if (limitsVisible) nextLimits = 0;
+            Tick(null, EventArgs.Empty);
+        }
+        else limitsRequest?.Cancel();
+    }
+
+    internal void SetLimitsVisible(bool visible)
+    {
+        if (disposed || limitsVisible == visible) return;
+        limitsVisible = visible;
+        if (visible && !LimitsFailed) nextLimits = 0;
+        if (!visible) limitsRequest?.Cancel();
+        if (visible && timer.IsEnabled && limitsRequest == null && Environment.TickCount64 >= nextLimits)
+            _ = FetchLimits();
     }
 
     internal void SetCity(string city)
@@ -60,7 +76,7 @@ internal sealed class LiveData : IDisposable
             nextPet = now + 30000;
             _ = Pets.Load(checkOnly:true);
         }
-        if (!checking && now >= nextLimits) _ = FetchLimits();
+        if (limitsRequest == null && now >= nextLimits) _ = FetchLimits();
         if (!forecasting && City.Length > 0 && now >= nextWeather) _ = FetchWeather();
         if (!collecting && now >= nextCharge) _ = FetchCharge();
         if (!sampling && now >= nextSample && NeedMetrics?.Invoke() == true) _ = Sample();
@@ -81,38 +97,59 @@ internal sealed class LiveData : IDisposable
         CodexInstallationChanged?.Invoke();
     }
 
+    void PublishLimits(CodexLimits.Window[] snapshot)
+    {
+        if (snapshot.Length == 0) throw new InvalidOperationException();
+        Limits = snapshot;
+        Updated = DateTime.Now;
+        LimitsFailed = false;
+        long delay = 60000;
+        foreach (var window in snapshot)
+        {
+            if (window.Reset is not { } reset) continue;
+            var ms = (reset - DateTimeOffset.Now).TotalMilliseconds;
+            if (ms > 0) delay = Math.Min(delay,(long)ms + 1000);
+        }
+        nextLimits = Environment.TickCount64 + delay;
+        LimitsChanged?.Invoke();
+        Changed?.Invoke();
+    }
+
     async Task FetchLimits()
     {
-        checking = true;
-        using var token = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
-        token.CancelAfter(TimeSpan.FromSeconds(15));
+        using var request = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+        limitsRequest = request;
+        bool live = limitsVisible;
+        nextLimits = Environment.TickCount64 + 60000;
         try
         {
             var executable = await Task.Run(CodexLimits.FindExecutable);
-            if (disposed) return;
+            if (request.IsCancellationRequested) return;
             SetCodexInstalled(executable != null);
-            if (executable == null)
+            if (executable == null) return;
+
+            live = limitsVisible;
+            var progress = live ? new Progress<CodexLimits.Window[]>(snapshot =>
             {
-                nextLimits = Environment.TickCount64 + 60000;
-                return;
-            }
-            Limits = await Task.Run(() => CodexLimits.Read(token.Token, executable));
-            Updated = DateTime.Now;
-            LimitsFailed = Limits.Length == 0;
+                if (limitsRequest == request && !request.IsCancellationRequested)
+                    PublishLimits(snapshot);
+            }) : null;
+            var result = await Task.Run(() => CodexLimits.Read(request.Token,executable,progress));
+            if (!request.IsCancellationRequested) PublishLimits(result);
         }
-        catch { LimitsFailed = true; }
-        finally { checking = false; }
-        long delay = LimitsFailed ? 60000 : 300000;
-        if (DisplayLimit?.Reset is { } reset)
+        catch (Exception) when (request.IsCancellationRequested) { }
+        catch
         {
-            double ms = (reset - DateTimeOffset.Now).TotalMilliseconds;
-            delay = ms > 0 ? Math.Min(delay, (long)ms + 1000) : 60000;
-        }
-        nextLimits = Environment.TickCount64 + delay;
-        if (!disposed)
-        {
+            LimitsFailed = true;
+            nextLimits = Environment.TickCount64 + 60000;
             LimitsChanged?.Invoke();
-            Changed?.Invoke();
+        }
+        finally
+        {
+            limitsRequest = null;
+            // A tab can reopen while the previous process is still shutting down.
+            if (limitsVisible && (!live || request.IsCancellationRequested) && !LimitsFailed)
+                nextLimits = 0;
         }
     }
 
