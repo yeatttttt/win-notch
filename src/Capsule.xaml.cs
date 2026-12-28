@@ -182,6 +182,7 @@ public partial class Capsule : Window
             if (preview) preview = Expanded = false;
             gameStrip.Run(0);
             StopDockMotion();
+            RestorePageHost();
             EndFrames();
         };
         Closed += (_,_) => { EndDock(); StopDockMotion(); EndFrames(); StopFeeds(); dragLeave.Stop(); gameStrip.Dispose(); devices?.Dispose(); inbox.Dispose(); outside.Dispose(); (PageScroll.Content as IDisposable)?.Dispose(); tools?.Dispose(); };
@@ -249,7 +250,7 @@ public partial class Capsule : Window
         if (!Expanded) Toggle();
         preview = false;
         leave.Stop();
-        outside.Start();
+        if(IsVisible)outside.Start();
 #pragma warning disable WPF0001
         if (ThemeMode != ThemeMode.Dark) ThemeMode = ThemeMode.Dark;
 #pragma warning restore WPF0001
@@ -271,6 +272,7 @@ public partial class Capsule : Window
             layer.Children.Add(Page);
             host.Child = layer;
         }
+        if(content is Widgets.SonyPage)SizeSonyPage();
         PageTitle.Text = title;
         PageScroll.VerticalScrollBarVisibility = content is Options ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto;
         PageScroll.Content = content;
@@ -287,6 +289,33 @@ public partial class Capsule : Window
             if (editor != null) editor.Focus();
             else { content.Focusable = true; content.Focus(); }
         }, DispatcherPriority.Input);
+    }
+
+    internal static Size SonyPageSize(double availableWidth,double availableHeight) =>
+        new(Math.Min(850,Math.Max(280,availableWidth-64)),Math.Min(780,Math.Max(220,availableHeight-64)));
+
+    void SizeSonyPage()
+    {
+        var dpi=VisualTreeHelper.GetDpi(this);
+        var size=dockScreen is { } display
+            ? SonyPageSize(display.WorkArea.Width/dpi.DpiScaleX,display.WorkArea.Height/dpi.DpiScaleY)
+            : SonyPageSize(1920,1080);
+        Page.Width=size.Width;Page.Height=size.Height;
+        Body.Height=Math.Max(376,size.Height+52);
+        ResizePageHost();
+    }
+    void ResizePageHost()
+    {
+        double newHeight=Side||DockAnimating&&initialAngle!=0?Math.Max(952,Body.Height):Body.Height;
+        if(Height==newHeight)return;
+        Height=newHeight;
+        if(dockScreen is { } screen&&IsSourceInitialized())Host.Place(this,screen,Position.Edge);
+        AlignDock();
+    }
+    void RestorePageHost()
+    {
+        if(PageScroll.Content is Widgets.SonyPage||Body.Height<=376)return;
+        Body.Height=376;ResizePageHost();
     }
 
     static System.Windows.Controls.TextBox? FindEditor(DependencyObject root)
@@ -325,7 +354,9 @@ public partial class Capsule : Window
     {
         if (!PageOpen) return;
         if (PageScroll.Content is IDisposable disposable) disposable.Dispose();
+        bool wide=PageScroll.Content is Widgets.SonyPage;
         PageScroll.Content = null;
+        if(wide){Page.Width=408;Page.Height=324;if(!IsVisible)RestorePageHost();}
         bool inline = inlineTool;
         if (inline)
         {
@@ -605,6 +636,11 @@ public partial class Capsule : Window
         DropZone.Width = compactMode ? 450 : 910;
         width.Target = Expanded ? (dragging ? (compactMode ? 478 : 942) : PageOpen && !inlineTool ? 460 : compactMode ? CompactWidth : 942) : game ? gameStrip.StripWidth + 22 : bar ? stripWidth : (toast.IsEnabled ? 268 : live ? (details ? 352 : 144) : details ? 246 : style == CapsuleStyle.Notch ? 190 : 104) + (extra ? 12 : 0);
         height.Target = Expanded ? (PageOpen && !inlineTool ? 342 : compactMode ? 332 : 298) : game ? 62 : (toast.IsEnabled ? 48 : bar || live || details ? 42 : 30) + (extra ? 4 : 0);
+        if(Expanded&&!dragging&&PageOpen&&!inlineTool&&PageScroll.Content is Widgets.SonyPage)
+        {
+            width.Target=Page.Width+44;
+            height.Target=Page.Height+18;
+        }
         if (bar && Side && !Expanded) height.Target = extra ? 40 : 38;
         if (style == CapsuleStyle.Notch && Expanded) height.Target += 8;
         if (notch)
@@ -665,6 +701,7 @@ public partial class Capsule : Window
         if (!moving)
         {
             if (compact.Target == 0) Mini.Visibility = Visibility.Collapsed;
+            RestorePageHost();
             EndFrames();
         }
     }

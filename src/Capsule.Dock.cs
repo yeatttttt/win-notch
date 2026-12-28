@@ -77,7 +77,7 @@ public partial class Capsule
             MiniCover.RelativeTransform = artRotation;
             RotateIndicators(Morphing ? -initialAngle : CounterAngle);
         }
-        Height = Side || (DockAnimating && initialAngle != 0) ? 952 : 376;
+        Height = Side || (DockAnimating && initialAngle != 0) ? Math.Max(952,Body.Height) : Body.Height;
         DockLock.Content = position.Locked ? "\uE72E" : "\uE785";
         DockLock.ToolTip = position.Locked ? Ui.Pick("Разрешить перемещение", "Unlock position")
             : Ui.Pick("Закрепить положение", "Lock position");
@@ -93,6 +93,7 @@ public partial class Capsule
     {
         dockScreen = screen;
         if (DockAnimating) return;
+        if(PageOpen&&PageScroll.Content is Widgets.SonyPage){SizeSonyPage();UpdateShape();}
         AlignDock();
         Host.Place(this, screen, Position.Edge);
     }

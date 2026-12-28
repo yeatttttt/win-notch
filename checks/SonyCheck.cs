@@ -293,6 +293,25 @@ internal static class SonyCheck
             using(var stream=File.Create($"artifacts/sony-page-test-{i}.png"))png.Save(stream);
         }
         Check(page.ActualHeight<600,"multipoint screen bounded");
+        page.SelectSection(0);
+        page.Measure(new System.Windows.Size(820,double.PositiveInfinity));
+        page.Arrange(new Rect(0,0,820,page.DesiredSize.Height));
+        Console.WriteLine($"Sony wide page desired height {page.DesiredSize.Height:F0}");
+        Capture(page,"sony-page-wide.png",820,(int)Math.Ceiling(page.DesiredSize.Height));
+        Check(page.DesiredSize.Height<=709,"wide settings fit two columns without scrolling at desktop size");
+        field.SetValue(provider,state with{BackgroundMusic=true});
+        typeof(SonyPage).GetMethod("Render",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.DeclaredOnly)!.Invoke(page,null);
+        page.Measure(new System.Windows.Size(820,double.PositiveInfinity));page.Arrange(new Rect(0,0,820,page.DesiredSize.Height));
+        Check(page.DesiredSize.Height<=709,"wide settings also fit when Background Music adds room options");
+        field.SetValue(provider,state);
+        Check(WinNotch.Capsule.SonyPageSize(1920,1080)==new System.Windows.Size(850,780)&&WinNotch.Capsule.SonyPageSize(800,600)==new System.Windows.Size(736,536),"Sony page fits work area and scales down");
+        Check(quick.TransparencyButton.Background is System.Windows.Media.SolidColorBrush accent && accent.Color==((System.Windows.Media.SolidColorBrush)app.FindResource("Accent")).Color,"selected Sony mode uses app accent");
+        var shell=new WinNotch.Capsule(Path.Combine("artifacts","sony-shell-test"),dismissOnOutsideClick:false);
+        shell.OpenPage("Sony",new SonyPage(provider));
+        Check(shell.PageOpen&&shell.Page.Width==850&&shell.Body.Height>780&&shell.Height==shell.Body.Height&&!shell.OutsideHookActive,"actual Sony host expands without displaying or capturing input");
+        shell.ClosePage();
+        Check(!shell.PageOpen&&shell.Page.Width==408&&shell.Body.Height==376&&shell.Height==376,"closing Sony restores normal capsule host size");
+        shell.Close();
         field.SetValue(provider,state with{Ready=false,Connected=false});
         quick.Render();
         Check(quick.Visibility==Visibility.Collapsed,"quick controls after disconnect");
