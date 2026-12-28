@@ -68,6 +68,7 @@ public partial class Capsule
         Oled.Apply(Resources, preferences.Accent);
         strip = preferences.Strip & StripWidgets.All;
         showCollapsedCodec=preferences.ShowCollapsedCodec;
+        data.SetBatteryThreshold(preferences.LowBatteryThreshold);
         readings?.Configure(AvailableStrip);
         if (!StripPlayer && !SystemNotice) toast.Stop();
         gameMetrics = preferences.Metrics & GameMetrics.All;

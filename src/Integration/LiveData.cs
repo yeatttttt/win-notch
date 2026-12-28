@@ -40,8 +40,20 @@ internal sealed class LiveData : IDisposable
         MetricsChanged?.Invoke();
     }
     public string Charge { get; private set; } = "—";
-    internal int? Headset { get; private set; }
-    internal int? Mouse { get; private set; }
+    PeripheralCharge.Reading[] deviceCharges=[];
+    internal PeripheralCharge.Reading[] LowBattery {get;private set;}=[];
+    internal int BatteryThreshold {get;private set;}=20;
+    internal void SetBatteryThreshold(int threshold)
+    {
+        BatteryThreshold=Math.Clamp(threshold,0,100);
+        LowBattery=PeripheralCharge.Low(deviceCharges,BatteryThreshold);
+        Changed?.Invoke();
+    }
+    internal void RecordDeviceCharges(PeripheralCharge.Reading[] readings)
+    {
+        deviceCharges=readings;
+        LowBattery=PeripheralCharge.Low(readings,BatteryThreshold);
+    }
     public string Details { get; private set; } = "";
     internal event Action? Changed, ForecastChanged, LimitsChanged;
     internal Func<bool>? NeedMetrics;
@@ -195,10 +207,9 @@ internal sealed class LiveData : IDisposable
             var summary = await Task.Run(PeripheralCharge.Read);
             Charge = summary.Label;
             Details = summary.Details;
-            Headset = summary.Headset;
-            Mouse = summary.Mouse;
+            RecordDeviceCharges(summary.Devices);
         }
-        catch { Charge = "—"; Details = ""; Headset = Mouse = null; }
+        catch { Charge = "—"; Details = ""; RecordDeviceCharges([]); }
         finally { collecting = false; nextCharge = Environment.TickCount64 + 60000; }
     }
 

@@ -278,6 +278,22 @@ internal static class SonyCheck
         player.Arrange(new Rect(0,0,392,player.DesiredSize.Height));
         Check(player.Height>254 && player.SonyControl.Content is SonyQuick { Visibility:Visibility.Visible },"expanded player fits Sony controls");
         using var data=new WinNotch.Integration.LiveData();
+        var batteryDevices=new System.Collections.Generic.Dictionary<string,(string Name,int? Level)> {
+            ["sony"]=("WH-1000XM6",100),["keyboard"]=("Wireless Keyboard",12),["mouse"]=("Wireless Mouse",20),
+            ["unknown"]=("Other device",null),["generic"]=("Accessory",8),["headphones"]=("Headset",3),["phone"]=("Phone",6)};
+        var known=PeripheralCharge.Known(batteryDevices,new System.Collections.Generic.Dictionary<string,int>{{"phone",6}});
+        Check(known.Length==6&&known.Single(x=>x.Id=="keyboard").Kind==3&&known.Single(x=>x.Id=="sony").Kind==1,"battery records include generic and classified devices but omit unknown levels");
+        data.RecordDeviceCharges(known);
+        Check(data.LowBattery.Length==4&&data.LowBattery.All(x=>x.Level<20)&&data.LowBattery.All(x=>x.Id!="mouse"),"default low threshold is strict and includes keyboard");
+        var readings=new Readings(data);
+        readings.Configure(WinNotch.Settings.StripWidgets.Devices);
+        Check(readings.VisibleBatteryAlerts==4,"low battery strip shows three devices and overflow count");
+        data.SetBatteryThreshold(10);readings.UpdateBatteries();
+        Check(data.LowBattery.Length==3&&readings.VisibleBatteryAlerts==3,"global threshold updates the strip immediately");
+        data.SetBatteryThreshold(0);readings.UpdateBatteries();
+        Check(readings.VisibleBatteryAlerts==0,"zero threshold hides all battery warnings");
+        data.SetBatteryThreshold(20);readings.Configure(WinNotch.Settings.StripWidgets.None);
+        Check(readings.VisibleBatteryAlerts==0,"disabled devices widget remains hidden");
         for(int i=0;i<65;i++)data.RecordMetrics(new(i,10,40,null));
         Check(data.PerformanceHistory.Count==60 && data.Load.Cpu==64 && data.PerformanceHistory[0].Cpu==5,"shared system history retains latest 60 samples");
         var firstSystem=new PerformancePage(data);firstSystem.Measure(new System.Windows.Size(400,248));firstSystem.Arrange(new Rect(0,0,400,248));firstSystem.Render();
@@ -378,6 +394,9 @@ internal static class SonyCheck
         Check(shell.CollapsedCodec=="AAC"&&shell.MiniCodec.Visibility==Visibility.Visible,"collapsed codec can be enabled again");
         var settings=new WinNotch.Settings.Options(new WinNotch.Settings.Preferences(ShowCollapsedCodec:false));
         Check(settings.CollapsedCodec.IsChecked==false,"codec switch reflects saved preference");
+        Check(settings.BatteryThreshold.Value==20,"battery threshold defaults to 20 percent");
+        var configuredThreshold=new WinNotch.Settings.Options(new WinNotch.Settings.Preferences(LowBatteryThreshold:35));
+        Check(configuredThreshold.BatteryThreshold.Value==35,"battery threshold setting reflects saved preference");
         shell.OpenPage("Sony",new SonyPage(provider));
         Check(shell.PageOpen&&shell.Page.Width==850&&shell.Body.Height==762&&shell.Height==shell.Body.Height&&!shell.OutsideHookActive,"actual Sony host expands without displaying or capturing input");
         shell.ClosePage();

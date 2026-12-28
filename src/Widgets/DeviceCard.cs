@@ -28,11 +28,14 @@ internal sealed class DeviceCard : Border
         }
     }
 
+    internal static readonly string[] Icons = ["\uE772","\uE7F6","\uE962","\uE765","\uE7F8","\uE7FC","\uE8EA","\uE995"];
+    internal static int Kind(string id,string name,IReadOnlyDictionary<string,int> types)
+        => types.TryGetValue(id,out int kind)&&kind>0&&kind<Icons.Length?kind:Guess(id,name);
     static int Guess(string id, string name)
     {
         var n = name.ToLowerInvariant();
         if (id == "pc") return 4;
-        if (id == "g435" || n.Contains("head") || n.Contains("buds") || n.Contains("науш") || n.Contains("pods")) return 1;
+        if (id == "g435" || Headphones.SonyProtocol.IsXm6(name) || n.Contains("head") || n.Contains("buds") || n.Contains("науш") || n.Contains("pods")) return 1;
         if (id == "r1se" || n.Contains("mouse") || n.Contains("мыш")) return 2;
         if (n.Contains("cidoo") || n.Contains("qk61") || n.Contains("keyboard") || n.Contains("клав")) return 3;
         if (n.Contains("gamepad") || n.Contains("controller") || n.Contains("xbox")) return 5;
@@ -66,7 +69,7 @@ internal sealed class DeviceCard : Border
                 RenderTransformOrigin = new(.5,.5), RenderTransform = new RotateTransform(133.2) });
         }
         Arc(1, Oled.BrushFrom("#343441")); Arc((level ?? 0)/100d, color);
-        string[] icons = ["\uE772","\uE7F6","\uE962","\uE765","\uE7F8","\uE7FC","\uE8EA","\uE995"];
+        string[] icons=Icons;
         var glyph = new TextBlock { FontFamily = new("Segoe Fluent Icons"), FontSize = 19,
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         dial.Children.Add(glyph);
