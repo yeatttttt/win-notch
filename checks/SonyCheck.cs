@@ -290,12 +290,13 @@ internal static class SonyCheck
             page.SelectSection(i);
             page.InvalidateMeasure();
             page.Measure(new System.Windows.Size(380,double.PositiveInfinity));
-            page.Arrange(new Rect(new System.Windows.Point(),page.DesiredSize));
+            page.Arrange(new Rect(new System.Windows.Point(),page.DesiredSize));page.UpdateLayout();
             var bitmap=new RenderTargetBitmap(380,(int)Math.Ceiling(page.ActualHeight),96,96,System.Windows.Media.PixelFormats.Pbgra32);
             bitmap.Render(page);
             var png=new PngBitmapEncoder(); png.Frames.Add(BitmapFrame.Create(bitmap));
             using(var stream=File.Create($"artifacts/sony-page-test-{i}.png"))png.Save(stream);
         }
+        Console.WriteLine($"Sony multipoint height {page.ActualHeight:F0} extent {page.DetailScroller.ExtentHeight:F0}");
         Check(page.ActualHeight<600,"multipoint screen bounded");
         page.SelectSection(0);
         page.Measure(new System.Windows.Size(820,double.PositiveInfinity));
@@ -308,6 +309,14 @@ internal static class SonyCheck
         page.Measure(new System.Windows.Size(820,double.PositiveInfinity));page.Arrange(new Rect(0,0,820,page.DesiredSize.Height));
         Check(page.DesiredSize.Height<=639,"wide settings also fit when Background Music adds room options");
         field.SetValue(provider,state);
+        page.SelectSection(1);
+        page.Measure(new System.Windows.Size(820,639));page.Arrange(new Rect(0,0,820,639));page.UpdateLayout();
+        Check(page.DetailScroller.ScrollableHeight<1 && page.DetailScroller.ComputedVerticalScrollBarVisibility==Visibility.Collapsed,"desktop equalizer does not scroll when content fits");
+        page.Measure(new System.Windows.Size(380,300));page.Arrange(new Rect(0,0,380,300));page.UpdateLayout();
+        var headerPosition=page.Header.TranslatePoint(new System.Windows.Point(),page);
+        Check(page.DetailScroller.ScrollableHeight>0 && page.DetailScroller.ComputedVerticalScrollBarVisibility==Visibility.Visible,"small viewport scrolls only Sony details");
+        page.DetailScroller.ScrollToEnd();page.UpdateLayout();
+        Check(page.Header.TranslatePoint(new System.Windows.Point(),page)==headerPosition,"Sony header remains fixed during detail scrolling");
         Check(WinNotch.Capsule.SonyPageSize(1920,1080)==new System.Windows.Size(850,710)&&WinNotch.Capsule.SonyPageSize(800,600)==new System.Windows.Size(736,536),"Sony page fits work area and scales down");
         Check(quick.TransparencyButton.Background is System.Windows.Media.SolidColorBrush accent && accent.Color==((System.Windows.Media.SolidColorBrush)app.FindResource("Accent")).Color,"selected Sony mode uses app accent");
         var shell=new WinNotch.Capsule(Path.Combine("artifacts","sony-shell-test"),dismissOnOutsideClick:false);

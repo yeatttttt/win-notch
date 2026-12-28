@@ -274,7 +274,7 @@ public partial class Capsule : Window
         }
         if(content is Widgets.SonyPage)SizeSonyPage();
         PageTitle.Text = title;
-        PageScroll.VerticalScrollBarVisibility = content is Options ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto;
+        PageScroll.VerticalScrollBarVisibility = content is Options or Widgets.SonyPage ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto;
         PageScroll.Content = content;
         PageScroll.ScrollToTop();
         if (inlineTool) ZoomTool(false); else Transition(Page, 28);

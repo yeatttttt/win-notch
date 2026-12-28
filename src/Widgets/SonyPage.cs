@@ -39,6 +39,7 @@ internal static class SonyUi
           </ControlTemplate.Triggers>
         </ControlTemplate>
         """);
+    internal static ScrollViewer Scroll() => new() { Style=(Style)styles["OledScroll"], VerticalScrollBarVisibility=ScrollBarVisibility.Auto, HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled, VerticalContentAlignment=VerticalAlignment.Stretch, HorizontalContentAlignment=HorizontalAlignment.Stretch };
     internal static Button Button(string label, Action click, bool compact = false)
     {
         var b = new Button { Content = label, Style = (Style)styles[typeof(Button)], Template=plain,
@@ -264,7 +265,7 @@ internal sealed class SonyChoices(int count) : UniformGrid
     }
 }
 
-internal sealed class SonyPage : StackPanel, IDisposable
+internal sealed class SonyPage : Grid, IDisposable
 {
     readonly SonyHeadphoneProvider provider;
 
@@ -273,8 +274,11 @@ internal sealed class SonyPage : StackPanel, IDisposable
     readonly TextBox name;
     readonly SonyColumns options = new();
     readonly StackPanel sources = new(), presets = new();
-    readonly StackPanel eqPanel = new(), soundPanel = new(), multipointPanel = new();
-    readonly Border detail = new();
+    readonly SonyColumns eqPanel = new();
+    readonly StackPanel soundPanel = new(), multipointPanel = new();
+    internal ScrollViewer DetailScroller {get;}=SonyUi.Scroll();
+    internal Border Header {get;}=new();
+
     readonly Button[] tabs = new Button[3];
     readonly Slider[] bands = new Slider[10];
     readonly LatestWriter<int[]> eqWriter;
@@ -299,6 +303,9 @@ internal sealed class SonyPage : StackPanel, IDisposable
             Render();
         };
         Margin = new(5,2,5,12);
+        RowDefinitions.Add(new(){Height=GridLength.Auto});
+        RowDefinitions.Add(new(){Height=GridLength.Auto});
+        RowDefinitions.Add(new());
         var hero = new Grid { MinHeight = 70 };
         hero.ColumnDefinitions.Add(new() { Width = new(78) }); hero.ColumnDefinitions.Add(new()); hero.ColumnDefinitions.Add(new(){Width=GridLength.Auto});
         // Original schematic silhouette of the XM6: curved seamless headband,
@@ -325,7 +332,8 @@ internal sealed class SonyPage : StackPanel, IDisposable
         retry = SonyUi.Round(Ui.Pick("Обновить состояние", "Refresh state"),"refresh",async () => { if(provider.State.Ready) await provider.Refresh(); else await provider.Retry(); },34);
         retry.VerticalAlignment=VerticalAlignment.Center;Grid.SetColumn(retry,2);hero.Children.Add(retry);
         Grid.SetColumn(info,1); hero.Children.Add(info);
-        Children.Add(new Border { Background = Oled.BrushFrom("#181818"), CornerRadius = new(14), Padding=new(9,6,9,6),Child = hero });
+        Header.Background=Oled.BrushFrom("#181818"); Header.CornerRadius=new(14); Header.Padding=new(9,6,9,6); Header.Child=hero;
+        Children.Add(Header);
 
 
 
@@ -337,16 +345,16 @@ internal sealed class SonyPage : StackPanel, IDisposable
             tabs[i]=SonyUi.Button(labels[i],()=>SelectSection(tab),true);
             nav.Children.Add(tabs[i]);
         }
-        Children.Add(nav);
-        Children.Add(detail);
-        Section(eqPanel,"Эквалайзер", "Equalizer");
-        eqStatus = SonyUi.Text(""); eqPanel.Children.Add(eqStatus);
+        Grid.SetRow(nav,1); Children.Add(nav);
+        Grid.SetRow(DetailScroller,2); Children.Add(DetailScroller);
+        Section(eqPanel.Primary,"Эквалайзер", "Equalizer");
+        eqStatus = SonyUi.Text(""); eqPanel.Primary.Children.Add(eqStatus);
         foreach (var p in new (byte Value,string Label)[] { (0,"Off"),(0x30,"Heavy"),(0x31,"Clear"),(0x32,"Hard"),(0x33,"Soft") })
         {
             var b = SonyUi.Button(p.Label, async () => { eqWriter.CancelPending(); editing = false; await provider.Preset(p.Value); });
             b.Tag = p.Value; factoryPresets.Children.Add(b);
         }
-        eqPanel.Children.Add(factoryPresets);
+        eqPanel.Primary.Children.Add(factoryPresets);
         var curve = new Grid { Margin = new(2,5,2,8) };
         var eqNames = new[] { "31","63","125","250","500","1k","2k","4k","8k","16k" };
         // Compact graphic equalizer: 10 keyboard-accessible vertical faders.
@@ -370,7 +378,7 @@ internal sealed class SonyPage : StackPanel, IDisposable
             var label=SonyUi.Text(eqNames[i],11); label.TextAlignment=TextAlignment.Center; label.Margin = new(0,3,0,0);
             column.Children.Add(label); curve.Children.Add(column);
         }
-        eqPanel.Children.Add(curve);
+        eqPanel.Primary.Children.Add(curve);
         var buttons = new UniformGrid { Columns = 2 };
         copy = SonyUi.Button(Ui.Pick("Считать с наушников", "Load from headset"), () => { editing = false; Render(); });
         apply = SonyUi.Button(Ui.Pick("Применить 10 полос", "Apply 10 bands"), async () =>
@@ -378,15 +386,15 @@ internal sealed class SonyPage : StackPanel, IDisposable
             int[] values = Values(); editing = false;
             if (!await provider.Bands(values)) { editing = true; SetValues(values); }
         });
-        buttons.Children.Add(copy); buttons.Children.Add(apply); eqPanel.Children.Add(buttons);
-        Section(eqPanel,"Локальные пресеты", "Local presets");
-        eqPanel.Children.Add(SonyUi.Text(Ui.Pick("Ползунки подключённых наушников работают сразу. Локальный пресет загружается только в редактор; нажмите «Применить» для отправки.", "Connected headset sliders apply live. Local presets load into the editor; use Apply to send them."),12));
+        buttons.Children.Add(copy); buttons.Children.Add(apply); eqPanel.Primary.Children.Add(buttons);
+        Section(eqPanel.Secondary,"Локальные пресеты", "Local presets");
+        eqPanel.Secondary.Children.Add(SonyUi.Text(Ui.Pick("Ползунки подключённых наушников работают сразу. Локальный пресет загружается только в редактор; нажмите «Применить» для отправки.", "Connected headset sliders apply live. Local presets load into the editor; use Apply to send them."),12));
         name = new TextBox { MaxLength = 60, Margin = new(2,3,2,3), ToolTip = Ui.Pick("Имя пресета", "Preset name") };
         System.Windows.Automation.AutomationProperties.SetName(name,Ui.Pick("Имя пресета", "Preset name"));
-        eqPanel.Children.Add(name);
+        eqPanel.Secondary.Children.Add(name);
         save = SonyUi.Button(Ui.Pick("Сохранить локально", "Save locally"), SavePreset);
-        eqPanel.Children.Add(save); eqPanel.Children.Add(presets);
-        message = SonyUi.Text(""); eqPanel.Children.Add(message);
+        eqPanel.Secondary.Children.Add(save); eqPanel.Secondary.Children.Add(presets);
+        message = SonyUi.Text(""); eqPanel.Secondary.Children.Add(message);
         options.Margin=new(0,5,0,0);soundPanel.Children.Add(options);
         Section(multipointPanel,"Подключённые устройства", "Connected devices"); multipointPanel.Children.Add(sources);
         SelectSection(0);
@@ -405,13 +413,12 @@ internal sealed class SonyPage : StackPanel, IDisposable
     }
     internal void SelectSection(int tab)
     {
-        detail.Child = null;
-        detail.Child = tab switch { 0 => soundPanel, 1 => eqPanel, _ => multipointPanel };
+        DetailScroller.Content = tab switch { 0 => soundPanel, 1 => eqPanel, _ => multipointPanel };
         for(int i=0;i<tabs.Length;i++) SonyUi.Selected(tabs[i],i==tab);
-        if (detail.Child is FrameworkElement view && IsLoaded) Capsule.Transition(view,8);
+        if (DetailScroller.Content is FrameworkElement view && IsLoaded) Capsule.Transition(view,8);
+        DetailScroller.InvalidateMeasure();
         InvalidateMeasure();
-        for(DependencyObject? node=this;node!=null;node=VisualTreeHelper.GetParent(node))
-            if(node is ScrollViewer scroll){scroll.ScrollToTop();break;}
+        DetailScroller.ScrollToTop();
     }
     static ControlTemplate VerticalFader() => (ControlTemplate)System.Windows.Markup.XamlReader.Parse("""
         <ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:widgets="clr-namespace:WinNotch.Widgets;assembly=WinNotch" TargetType="Slider">
