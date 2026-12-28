@@ -248,6 +248,10 @@ internal static class SonyCheck
         ringMode.Measure(new System.Windows.Size(36,36));ringMode.Arrange(new Rect(0,0,36,36));ringMode.UpdateLayout();
         var ring=(System.Windows.Shapes.Ellipse)ringMode.Template.FindName("Ring",ringMode);
         Check(ring!=null && System.Windows.Media.RenderOptions.GetEdgeMode(ring)==System.Windows.Media.EdgeMode.Unspecified,"Sony mode ring uses antialiased ellipse");
+        Check(ring!.StrokeThickness==1 && ringMode.Content is System.Windows.Shapes.Path { StrokeThickness:1.1 },"inactive Sony mode uses thin vector strokes");
+        SonyUi.Selected(ringMode,true);
+        Check(ringMode.Content is System.Windows.Shapes.Path { StrokeThickness:1.4 } && ringMode.BorderBrush==System.Windows.Media.Brushes.Transparent,"selected Sony mode remains accented without outline");
+        SonyUi.Selected(ringMode,false);
         foreach(double dpi in new[]{96d,120d,144d})
         {
             int side=(int)Math.Ceiling(30*dpi/96);

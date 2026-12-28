@@ -18,7 +18,7 @@ internal static class SonyUi
     static readonly ControlTemplate modeCircle = (ControlTemplate)System.Windows.Markup.XamlReader.Parse("""
         <ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" TargetType="Button">
           <Grid x:Name="Face" RenderOptions.EdgeMode="Unspecified" SnapsToDevicePixels="False">
-            <Ellipse x:Name="Ring" Fill="{TemplateBinding Background}" Stroke="{TemplateBinding BorderBrush}" StrokeThickness="1.5" RenderOptions.EdgeMode="Unspecified" SnapsToDevicePixels="False"/>
+            <Ellipse x:Name="Ring" Fill="{TemplateBinding Background}" Stroke="{TemplateBinding BorderBrush}" StrokeThickness="1" RenderOptions.EdgeMode="Unspecified" SnapsToDevicePixels="False"/>
             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
           </Grid>
           <ControlTemplate.Triggers>
@@ -120,7 +120,8 @@ internal static class SonyUi
         if(button.Template==modeCircle)
         {
             button.BorderBrush=selected?Brushes.Transparent:Oled.BrushFrom("#858585");
-            if(!selected)button.Background=Brushes.Transparent;
+            if(!selected){button.Background=Brushes.Transparent;button.Foreground=Oled.BrushFrom("#B9B9B9");}
+            if(button.Content is System.Windows.Shapes.Path glyph)glyph.StrokeThickness=selected?1.4:1.1;
         }
     }
 }
