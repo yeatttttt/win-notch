@@ -183,7 +183,7 @@ internal sealed class SonyQuick : Border
         panel.Children.Add(bar);
         status=SonyUi.Text("",12,"#D6B0A1");status.TextAlignment=TextAlignment.Center;
         status.Visibility=Visibility.Collapsed;panel.Children.Add(status);
-        ambientRow=new DockPanel{Visibility=Visibility.Collapsed,Margin=new(12,0,12,0)};
+        ambientRow=new DockPanel{Visibility=Visibility.Collapsed,Margin=new(12,separateSystem?0:6,12,0)};
         var ambientLabel=SonyUi.Text(Ui.Pick("Прозрачность","Transparency"),12);
         ambientLabel.VerticalAlignment=VerticalAlignment.Center;ambientLabel.Margin=new(0,0,8,0);
         DockPanel.SetDock(ambientLabel,Dock.Left);ambientRow.Children.Add(ambientLabel);
