@@ -729,8 +729,13 @@ public partial class Capsule : Window
             Body.Clip = Mask;
             return;
         }
+        Body.Clip = AttachedNotch(x, w, h, r, reveal.Value);
+    }
+
+    internal static Geometry AttachedNotch(double x, double w, double h, double r, double reveal)
+    {
         r = Math.Min(r, h / 2);
-        double shoulder = Math.Min(Math.Max(0, x), Math.Min(r * (.7 + .95 * reveal.Value), h * .22));
+        double shoulder = Math.Min(Math.Max(0, x), Math.Min(r * (.7 + .95 * reveal), h * .22));
         double shoulderDepth = Math.Min(h - r, shoulder * 1.45);
         var shape = new StreamGeometry();
         using (var ctx = shape.Open())
@@ -747,7 +752,7 @@ public partial class Capsule : Window
                 new Point(x+w+shoulder, 0), true, false);
         }
         shape.Freeze();
-        Body.Clip = shape;
+        return shape;
     }
 
     private void EndFrames()
