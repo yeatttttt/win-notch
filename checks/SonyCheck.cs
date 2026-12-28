@@ -235,6 +235,9 @@ internal static class SonyCheck
         Check(SonyPage.CodecLabel(state with{Ready=false},null)==WinNotch.Ui.Pick("Кодек: неизвестен","Codec: unknown"),"settings do not guess codec when disconnected");
         quick.Render();
         Check(quick.Visibility==Visibility.Visible,"quick controls on confirmed connection");
+        quick.Measure(new System.Windows.Size(352,100));quick.Arrange(new Rect(0,0,352,quick.DesiredSize.Height));
+        var center=quick.TransparencyButton.TranslatePoint(new System.Windows.Point(quick.TransparencyButton.ActualWidth/2,0),quick).X;
+        Check(Math.Abs(center-quick.ActualWidth/2)<1,"transparency is centered independently of gear");
         var player=new WinNotch.Widgets.Player();
         player.BindSony(provider,()=>{});
         player.ShowSonyCodec("AAC");

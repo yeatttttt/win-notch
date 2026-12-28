@@ -107,6 +107,7 @@ internal sealed class SonyQuick : Border
 {
     readonly SonyHeadphoneProvider provider;
     readonly Button[] modeButtons;
+    internal Button TransparencyButton => modeButtons[(int)NoiseMode.Ambient];
     readonly Slider ambient;
     readonly DockPanel ambientRow;
     readonly TextBlock status, level;
@@ -123,7 +124,10 @@ internal sealed class SonyQuick : Border
         Background=Brushes.Transparent; Padding=new(0); Margin=new(0,0,0,1);
         Visibility=Visibility.Collapsed;
         var panel=new StackPanel();Child=panel;
+        var bar=new Grid();
+        bar.ColumnDefinitions.Add(new());bar.ColumnDefinitions.Add(new(){Width=GridLength.Auto});bar.ColumnDefinitions.Add(new());
         var modes=new StackPanel { Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Center };
+        Grid.SetColumn(modes,1);bar.Children.Add(modes);
         modeButtons=new Button[3];
         foreach(var mode in new[]{NoiseMode.Anc,NoiseMode.Ambient,NoiseMode.Off})
         {
@@ -138,8 +142,9 @@ internal sealed class SonyQuick : Border
             });
             modeButtons[(int)mode]=b;modes.Children.Add(b);
         }
-        modes.Children.Add(SonyUi.Gear(Ui.Pick("Настройки наушников","Headphone settings"),open));
-        panel.Children.Add(modes);
+        var gear=SonyUi.Gear(Ui.Pick("Настройки наушников","Headphone settings"),open);
+        gear.HorizontalAlignment=HorizontalAlignment.Left;Grid.SetColumn(gear,2);bar.Children.Add(gear);
+        panel.Children.Add(bar);
         status=SonyUi.Text("",12,"#D6B0A1");status.TextAlignment=TextAlignment.Center;
         status.Visibility=Visibility.Collapsed;panel.Children.Add(status);
         ambientRow=new DockPanel{Visibility=Visibility.Collapsed,Margin=new(12,0,12,0)};
