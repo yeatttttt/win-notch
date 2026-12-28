@@ -292,7 +292,7 @@ public partial class Capsule : Window
     }
 
     internal static Size SonyPageSize(double availableWidth,double availableHeight) =>
-        new(Math.Min(850,Math.Max(280,availableWidth-64)),Math.Min(780,Math.Max(220,availableHeight-64)));
+        new(Math.Min(850,Math.Max(280,availableWidth-64)),Math.Min(710,Math.Max(220,availableHeight-64)));
 
     void SizeSonyPage()
     {

@@ -299,7 +299,7 @@ internal sealed class SonyPage : StackPanel, IDisposable
             Render();
         };
         Margin = new(5,2,5,12);
-        var hero = new Grid { MinHeight = 82 };
+        var hero = new Grid { MinHeight = 70 };
         hero.ColumnDefinitions.Add(new() { Width = new(78) }); hero.ColumnDefinitions.Add(new()); hero.ColumnDefinitions.Add(new(){Width=GridLength.Auto});
         // Original schematic silhouette of the XM6: curved seamless headband,
         // oval swivelling cups. No downloaded renders/assets.
@@ -314,16 +314,18 @@ internal sealed class SonyPage : StackPanel, IDisposable
         Shape("M 21,50 C 6,49 6,64 6,76 C 6,96 17,101 29,99 C 42,97 41,84 40,69 C 39,55 33,50 21,50 Z", "#2B2C35","#6D707E");
         Shape("M 91,50 C 106,49 106,64 106,76 C 106,96 95,101 83,99 C 70,97 71,84 72,69 C 73,55 79,50 91,50 Z", "#2B2C35","#6D707E");
         Shape("M 33,54 C 43,58 45,90 33,98 L 29,97 C 35,83 34,67 29,54 Z M 79,54 C 69,58 67,90 79,98 L 83,97 C 77,83 78,67 83,54 Z", "#121218","#464650");
-        hero.Children.Add(new Viewbox { Child = picture, Stretch = Stretch.Uniform, Width=68,Height=68,Margin=new(0,0,8,0),VerticalAlignment=VerticalAlignment.Center });
+        hero.Children.Add(new Viewbox { Child = picture, Stretch = Stretch.Uniform, Width=60,Height=60,Margin=new(0,0,8,0),VerticalAlignment=VerticalAlignment.Center });
         var info = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         info.Children.Add(SonyUi.Text("WH-1000XM6", 19, "#FFFFFF"));
-        status = SonyUi.Text("", 13); info.Children.Add(status);
-        firmware = SonyUi.Text("",12); info.Children.Add(firmware);
-        codec = SonyUi.Text("",14,"#F0F0F0"); info.Children.Add(codec);
+        var metadata=new WrapPanel{Orientation=Orientation.Horizontal};
+        status = SonyUi.Text("", 13); metadata.Children.Add(status);
+        firmware = SonyUi.Text("",12); firmware.Margin=new(10,3,3,3);metadata.Children.Add(firmware);
+        codec = SonyUi.Text("",13,"#F0F0F0"); codec.Margin=new(10,3,3,3);metadata.Children.Add(codec);
+        info.Children.Add(metadata);
         retry = SonyUi.Round(Ui.Pick("Обновить состояние", "Refresh state"),"refresh",async () => { if(provider.State.Ready) await provider.Refresh(); else await provider.Retry(); },34);
         retry.VerticalAlignment=VerticalAlignment.Center;Grid.SetColumn(retry,2);hero.Children.Add(retry);
         Grid.SetColumn(info,1); hero.Children.Add(info);
-        Children.Add(new Border { Background = Oled.BrushFrom("#181818"), CornerRadius = new(14), Padding=new(9,8,9,8),Child = hero });
+        Children.Add(new Border { Background = Oled.BrushFrom("#181818"), CornerRadius = new(14), Padding=new(9,6,9,6),Child = hero });
 
 
 
@@ -447,9 +449,9 @@ internal sealed class SonyPage : StackPanel, IDisposable
     static StackPanel Group(StackPanel target,string title)
     {
         var group=new StackPanel();
-        var label=SonyUi.Text(title,16,"#FFFFFF");label.FontWeight=FontWeights.SemiBold;label.Margin=new(3,0,3,7);
+        var label=SonyUi.Text(title,16,"#FFFFFF");label.FontWeight=FontWeights.SemiBold;label.Margin=new(3,0,3,5);
         group.Children.Add(label);
-        target.Children.Add(new Border{Background=Oled.BrushFrom("#191919"),CornerRadius=new(13),Padding=new(9),Margin=new(0,0,0,10),Child=group});
+        target.Children.Add(new Border{Background=Oled.BrushFrom("#191919"),CornerRadius=new(13),Padding=new(8),Margin=new(0,0,0,7),Child=group});
         return group;
     }
     void Row(StackPanel target,string title,string? detail,string[] choices,int current,Action<int> select,bool allowed)
@@ -473,7 +475,7 @@ internal sealed class SonyPage : StackPanel, IDisposable
         {
             int index=i;
             var column=new StackPanel{HorizontalAlignment=HorizontalAlignment.Center,Margin=new(1)};
-            var b=SonyUi.Round(titles[i],icons[i],()=>choose(index),44);
+            var b=SonyUi.Round(titles[i],icons[i],()=>choose(index),40);
             b.IsEnabled=allowed;SonyUi.Selected(b,i==selected);
             column.Children.Add(b);
             var text=SonyUi.Text(titles[i],12,i==selected?"#FFFFFF":"#B9B9B9");text.TextAlignment=TextAlignment.Center;
