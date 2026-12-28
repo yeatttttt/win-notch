@@ -54,7 +54,7 @@
    <RowDefinition Height="Auto"/><RowDefinition/><RowDefinition/>
   </Grid.RowDefinitions>
   <DockPanel>
-   <Button x:Name="Settings" Content="&#xE713;" DockPanel.Dock="Right" ToolTip="{DynamicResource Ui.Settings}"/>
+
    <TextBlock x:Name="Date" VerticalAlignment="Center" FontSize="16" FontWeight="SemiBold"/>
   </DockPanel>
   <UniformGrid Grid.Row="1" Rows="1" Margin="-3,8,-3,3">

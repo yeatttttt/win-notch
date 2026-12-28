@@ -16,7 +16,7 @@ public partial class Home : UserControl
     bool reading, writing, adjusting, adjustingLight;
     LatestWriter<double>? lightWriter;
 
-    internal Home(LiveData source, ToolsPanel tools, Player player, Action<Capsule.CompactTab> go, Action settings, Action<float> volume, Headphones.SonyHeadphoneProvider? sony = null, Action? openSony = null)
+    internal Home(LiveData source, ToolsPanel tools, Player player, Action<Capsule.CompactTab> go, Action<float> volume, Headphones.SonyHeadphoneProvider? sony = null, Action? openSony = null)
     {
         InitializeComponent();
         data = source;
@@ -43,7 +43,7 @@ public partial class Home : UserControl
         this.tools = tools;
         this.player = player;
         Ring.Content = quota;
-        Settings.Click += (_,_) => settings();
+
         void UpdateQuotaHint() => Quota.ToolTip = data.QuotaHint + (Quota.Content == pet ? Ui.Pick(" · Показать лимиты", " · Show usage") : Ui.Pick(" · Показать питомца", " · Show pet"));
         Quota.Click += (_,_) =>
         {

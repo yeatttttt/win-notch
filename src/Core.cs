@@ -24,15 +24,26 @@ internal sealed partial class Core : IDisposable
     internal Capsule Window => window;
     Desktop desktop = null!;
 
+    Options CreateSettings(bool compact)
+    {
+        var options=new Options(preferences,window.Feeds);
+        options.Cancelled+=()=>{if(compact)window.ShowCompactTab(Capsule.CompactTab.Home);else window.ClosePage();};
+        options.Saved+=value=>
+        {
+            preferences=value;Apply();
+            if(compact&&window.CompactMode)window.RefreshSettingsTab();
+            else window.ClosePage();
+        };
+        return options;
+    }
+
     internal void Settings()
     {
-        if (desktop.GameActive) return;
-        if (tray.Hidden) tray.Toggle();
-        window.SetDesktopVisibility(true, false);
-        var options = new Options(preferences, window.Feeds);
-        options.Cancelled += window.ClosePage;
-        options.Saved += value => { preferences = value; Apply(); window.ClosePage(); };
-        window.OpenPage(Ui.Pick("Настройки", "Settings"), options);
+        if(desktop.GameActive)return;
+        if(tray.Hidden)tray.Toggle();
+        window.SetDesktopVisibility(true,false);
+        if(window.CompactMode){window.OpenSettingsTab();return;}
+        window.OpenPage(Ui.Pick("Настройки","Settings"),CreateSettings(false));
     }
 
     void Apply()
@@ -63,10 +74,11 @@ internal sealed partial class Core : IDisposable
             preferences = next;
         };
         window.SettingsRequested += Settings;
+        window.SettingsFactory=()=>CreateSettings(true);
         window.Player.Bind(media);
         window.Player.BindAudio(audio);
         window.Player.Meter.Content = full = new Meter(audio);
-        window.MouseRightButtonUp += (_,_) => Settings();
+
         window.MiniMeter.Content = mini = new Meter(audio) { Margin = new(8,0,0,0) };
         audio.Changed += state =>
         {

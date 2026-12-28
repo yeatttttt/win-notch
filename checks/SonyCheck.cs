@@ -302,7 +302,7 @@ internal static class SonyCheck
         var reopenedSystem=new PerformancePage(data);reopenedSystem.Measure(new System.Windows.Size(400,248));reopenedSystem.Arrange(new Rect(0,0,400,248));reopenedSystem.Render();
         Check(reopenedSystem.CpuLabel=="37%"&&reopenedSystem.CpuPointCount==60,"reopened system page renders retained history plus background reading");
         using var tools=new WinNotch.Widgets.ToolsPanel();
-        var home=new WinNotch.Widgets.Home(data,tools,player,_=>{},()=>{},_=>{},provider,()=>{});
+        var home=new WinNotch.Widgets.Home(data,tools,player,_=>{},_=>{},provider,()=>{});
         home.ShowSonyCodec("AAC");
         foreach(var slider in new[]{home.Volume,home.Brightness})
             Check(slider.Cursor==System.Windows.Input.Cursors.Hand&&slider.ForceCursor,"home slider uses hand cursor");
@@ -401,6 +401,16 @@ internal static class SonyCheck
         Check(shell.PageOpen&&shell.Page.Width==850&&shell.Body.Height==762&&shell.Height==shell.Body.Height&&!shell.OutsideHookActive,"actual Sony host expands without displaying or capturing input");
         shell.ClosePage();
         Check(!shell.PageOpen&&shell.Page.Width==408&&shell.Body.Height==376&&shell.Height==376,"closing Sony restores normal capsule host size");
+        shell.Configure(new WinNotch.Settings.Preferences(Compact:true));
+        shell.SettingsFactory=()=>new WinNotch.Settings.Options(new WinNotch.Settings.Preferences());
+        shell.OpenSettingsTab();
+        Check(shell.SidebarSettingsVisible&&shell.SelectedTab==WinNotch.Capsule.CompactTab.Settings&&!shell.PageOpen&&shell.CurrentWidget is WinNotch.Settings.Options,"settings opens in the sidebar workspace rather than the separate page");
+        Check(shell.SettingsTabSize.Width>644&&shell.SettingsTabSize.Width<=850&&shell.SettingsTabSize.Height>332,"settings expands compact workspace only as needed");
+        var settingsSize=shell.SettingsTabSize;
+        Console.WriteLine($"Settings workspace {settingsSize.Width:F0}x{settingsSize.Height:F0}");
+        Capture(shell.CurrentWidget!,"settings-wide.png",(int)(settingsSize.Width-193),(int)(settingsSize.Height-28));
+        shell.ShowCompactTab(WinNotch.Capsule.CompactTab.Home,false);
+        Check(shell.SettingsTabSize.Width==644&&shell.SettingsTabSize.Height==332&&!shell.PageOpen,"leaving settings restores the normal workspace without a back page");
         shell.Close();
         field.SetValue(provider,state with{Ready=false,Connected=false});
         quick.Render();
