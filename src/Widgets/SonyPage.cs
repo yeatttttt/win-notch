@@ -14,6 +14,18 @@ internal static class SonyUi
     static readonly ResourceDictionary styles = new() { Source = new Uri("/WinNotch;component/Widgets/Oled.xaml", UriKind.Relative) };
     static readonly ControlTemplate plain = Template(9);
     static readonly ControlTemplate circle = Template(22);
+    static readonly ControlTemplate iconOnly = (ControlTemplate)System.Windows.Markup.XamlReader.Parse("""
+        <ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" TargetType="Button">
+          <Border x:Name="Face" Background="Transparent" Padding="2" CornerRadius="6" BorderThickness="1" BorderBrush="Transparent">
+            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Face" Property="Opacity" Value=".7"/></Trigger>
+            <Trigger Property="IsPressed" Value="True"><Setter TargetName="Face" Property="Opacity" Value=".5"/></Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Face" Property="BorderBrush" Value="#888888"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+        """);
     static ControlTemplate Template(int radius) => (ControlTemplate)System.Windows.Markup.XamlReader.Parse($$"""
         <ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" TargetType="Button">
           <Border x:Name="Face" Background="{TemplateBinding Background}" CornerRadius="{{radius}}" BorderBrush="Transparent" BorderThickness="1" Padding="{TemplateBinding Padding}">
@@ -61,6 +73,13 @@ internal static class SonyUi
             glyph.SetBinding(System.Windows.Shapes.Shape.StrokeProperty,new System.Windows.Data.Binding("Foreground"){Source=b});
             b.Content=glyph;
         }
+        return b;
+    }
+    internal static Button Gear(string label,Action click)
+    {
+        var b=Round(label,"gear",click,37);
+        b.Template=iconOnly;b.Background=Brushes.Transparent;b.Foreground=Oled.BrushFrom("#B9B9B9");
+        b.Margin=new(12,3,3,3);
         return b;
     }
     internal static Slider Slider(int min, int max, string label)
@@ -119,7 +138,7 @@ internal sealed class SonyQuick : Border
             });
             modeButtons[(int)mode]=b;modes.Children.Add(b);
         }
-        modes.Children.Add(SonyUi.Round(Ui.Pick("Настройки наушников","Headphone settings"),"gear",open,37));
+        modes.Children.Add(SonyUi.Gear(Ui.Pick("Настройки наушников","Headphone settings"),open));
         panel.Children.Add(modes);
         status=SonyUi.Text("",12,"#D6B0A1");status.TextAlignment=TextAlignment.Center;
         status.Visibility=Visibility.Collapsed;panel.Children.Add(status);
