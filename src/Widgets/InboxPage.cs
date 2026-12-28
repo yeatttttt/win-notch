@@ -58,8 +58,9 @@ internal sealed class InboxPage : StackPanel
                 Foreground = Brushes.Silver, FontSize = 11 });
             card.Children.Add(new TextBlock { Text = entry.Title, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
             if (entry.Body.Length > 0) card.Children.Add(Oled.Text(entry.Body, 12));
-            items.Children.Add(new Border { Child = card, Background = Oled.BrushFrom("#101017"),
-                CornerRadius = new(10), Padding = new(10), Margin = new(0,0,0,6) });
+            var row = new Border { Child = card, BorderThickness = new(0,0,0,1), Padding = new(2,8,2,8) };
+            row.SetResourceReference(Border.BorderBrushProperty, "LinearBorder");
+            items.Children.Add(row);
         }
         if (items.Children.Count == 0) items.Children.Add(Oled.Text(Ui.Pick("Пока нет уведомлений.", "No notifications yet.")));
     }

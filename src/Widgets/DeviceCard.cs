@@ -46,7 +46,8 @@ internal sealed class DeviceCard : Border
     internal DeviceCard(string id, string name, int? level, Dictionary<string,int> types, Action? open = null, string? connection = null)
     {
         Margin = new(3); Padding = new(3,0,3,7);
-        CornerRadius = new(12); Background = Oled.BrushFrom("#15151C");
+        CornerRadius = new(7);
+        SetResourceReference(BackgroundProperty, "LinearSurface");
         var panel = new StackPanel();
         var root = new Grid();
         Child = root;

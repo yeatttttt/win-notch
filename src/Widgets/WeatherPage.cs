@@ -51,9 +51,9 @@ internal sealed class WeatherPage : DockPanel
     {
         status.Text = "Open-Meteo · GeoNames  " + source.ForecastTime.ToString("HH:mm");
         body.Children.Clear();
-        var head = new DockPanel { Margin = new(12,14,12,14) };
+        var head = new DockPanel { Margin = new(0,10,0,14) };
         var temp = Oled.Text($"{Icon(weather.Code)}  {weather.Temperature:0}°C", 36);
-        temp.Foreground = Oled.BrushFrom("#97D6FF");
+        temp.SetResourceReference(TextBlock.ForegroundProperty, "LinearText");
         SetDock(temp, Dock.Right);
         head.Children.Add(temp);
         var text = new StackPanel();
@@ -61,18 +61,22 @@ internal sealed class WeatherPage : DockPanel
         text.Children.Add(Oled.Text(Ui.Pick("Влажность ", "Humidity ") + $"{weather.Humidity}%  ·  " +
             Ui.Pick("Ветер ", "Wind ") + $"{weather.Wind:0}" + Ui.Pick(" км/ч", " km/h"), 12));
         head.Children.Add(text);
-        body.Children.Add(new Border { Background = new LinearGradientBrush(Color.FromRgb(28,66,100), Color.FromRgb(16,26,52), 30),
-            CornerRadius = new(18), Margin = new(0,0,0,10), Child = head });
+        var header = new Border { BorderThickness = new(0,0,0,1), Margin = new(0,0,0,10), Child = head };
+        header.SetResourceReference(Border.BorderBrushProperty, "LinearBorder");
+        body.Children.Add(header);
         var days = new UniformGrid { Rows = 1 };
         var culture = System.Globalization.CultureInfo.GetCultureInfo(Ui.English ? "en-US" : "ru-RU");
         foreach (var day in weather.Days)
         {
             var panel = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
             panel.Children.Add(Oled.Text(day.Date.ToString("ddd d", culture)));
-            panel.Children.Add(new TextBlock { Text = Icon(day.Code), FontSize = 25, Foreground = Brushes.SkyBlue,
+            panel.Children.Add(new TextBlock { Text = Icon(day.Code), FontSize = 25,
                 HorizontalAlignment = HorizontalAlignment.Center, Margin = new(0,6,0,6) });
             panel.Children.Add(Oled.Text($"{day.Low:0}°  /  {day.High:0}°", 14));
-            days.Children.Add(new Border { Background = Oled.BrushFrom("#121B26"), Margin = new(2), Padding = new(4,15,4,15), CornerRadius = new(14), Child = panel });
+            var dayCell = new Border { BorderThickness = new(days.Children.Count == 0 ? 0 : 1,0,0,0),
+                Padding = new(4,10,4,10), Child = panel };
+            dayCell.SetResourceReference(Border.BorderBrushProperty, "LinearBorder");
+            days.Children.Add(dayCell);
         }
         body.Children.Add(days);
     }

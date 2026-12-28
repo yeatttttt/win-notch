@@ -13,7 +13,7 @@
    <Setter Property="Template">
     <Setter.Value>
      <ControlTemplate TargetType="Button">
-      <Border Background="{TemplateBinding Background}" CornerRadius="13" Padding="{TemplateBinding Padding}">
+      <Border Background="{TemplateBinding Background}" CornerRadius="7" Padding="{TemplateBinding Padding}">
        <StackPanel VerticalAlignment="Center">
         <TextBlock Text="{TemplateBinding Tag}" FontFamily="Segoe Fluent Icons" FontSize="19" HorizontalAlignment="Center" Foreground="#F4F4F5" Margin="0,0,0,6" x:Name="Glyph"/>
         <ContentPresenter HorizontalAlignment="Center"/>
@@ -21,7 +21,7 @@
       </Border>
       <ControlTemplate.Triggers>
        <Trigger Property="Tag" Value="{x:Null}"><Setter TargetName="Glyph" Property="Visibility" Value="Collapsed"/></Trigger>
-       <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="#252529"/><Setter Property="Foreground" Value="White"/></Trigger>
+       <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="{DynamicResource LinearHover}"/><Setter Property="Foreground" Value="White"/></Trigger>
        <Trigger Property="IsPressed" Value="True"><Setter Property="Opacity" Value=".72"/></Trigger>
       </ControlTemplate.Triggers>
      </ControlTemplate>
@@ -34,8 +34,8 @@
    <DockPanel>
     <Button DockPanel.Dock="Right" x:Name="ResetButton" Padding="3,5" Content="{DynamicResource Ui.Reset}" Click="ResetClick"/>
     <Button DockPanel.Dock="Right" x:Name="TimerButton" Padding="10,8" FontWeight="SemiBold" Background="{DynamicResource Accent}" Foreground="Black" Content="{DynamicResource Ui.Start}" Click="TimerClick"/>
-    <Button DockPanel.Dock="Right" x:Name="More" Width="26" Height="26" Background="#1B1B1E" Content="+" Click="MoreClick" ToolTip="{DynamicResource Ui.AddMinute}"/>
-    <Button DockPanel.Dock="Right" x:Name="Less" Width="26" Height="26" Background="#1B1B1E" Content="−" Click="LessClick" ToolTip="{DynamicResource Ui.SubtractMinute}"/>
+    <Button DockPanel.Dock="Right" x:Name="More" Width="26" Height="26" Background="{DynamicResource LinearSurface}" Content="+" Click="MoreClick" ToolTip="{DynamicResource Ui.AddMinute}"/>
+    <Button DockPanel.Dock="Right" x:Name="Less" Width="26" Height="26" Background="{DynamicResource LinearSurface}" Content="−" Click="LessClick" ToolTip="{DynamicResource Ui.SubtractMinute}"/>
     <StackPanel VerticalAlignment="Center" Margin="3,0,0,0">
      <TextBlock x:Name="TimerTitle" Text="{DynamicResource Ui.Timer}" Foreground="#B1B6C2" FontSize="11"/>
      <TextBlock x:Name="TimeLabel" Foreground="White" Text="25:00" FontSize="27" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"/>
@@ -47,14 +47,14 @@
    <Button x:Name="DisplayButton" DockPanel.Dock="Right" FontFamily="Segoe Fluent Icons" Content="&#xE706;" ToolTip="{DynamicResource Ui.Brightness}" Click="BrightnessClick"/>
    <Button DockPanel.Dock="Right" FontFamily="Segoe Fluent Icons" Content="&#xE713;" ToolTip="{DynamicResource Ui.Settings}" Click="SettingsClick"/>
    <StackPanel x:Name="Presets" Orientation="Horizontal" DockPanel.Dock="Left">
-    <Button Content="{DynamicResource Ui.5min}" Background="#161619" CommandParameter="5" Click="Preset"/>
-    <Button Content="{DynamicResource Ui.15min}" Background="#161619" CommandParameter="15" Click="Preset"/>
-    <Button Content="{DynamicResource Ui.25min}" Background="#161619" CommandParameter="25" Click="Preset"/>
+    <Button Content="{DynamicResource Ui.5min}" Background="{DynamicResource LinearSurface}" CommandParameter="5" Click="Preset"/>
+    <Button Content="{DynamicResource Ui.15min}" Background="{DynamicResource LinearSurface}" CommandParameter="15" Click="Preset"/>
+    <Button Content="{DynamicResource Ui.25min}" Background="{DynamicResource LinearSurface}" CommandParameter="25" Click="Preset"/>
    </StackPanel>
    <Button x:Name="SwitchMode" DockPanel.Dock="Right" Content="{DynamicResource Ui.Stopwatch}" Click="SwitchClock"/>
    <TextBlock x:Name="Status" TextTrimming="CharacterEllipsis"  VerticalAlignment="Center" HorizontalAlignment="Center" Foreground="#FFAE42"/>
   </DockPanel>
-  <Border Height="1" Background="#222226" Margin="5,0,5,4"/>
+  <Border Height="1" Background="{DynamicResource LinearBorder}" Margin="5,0,5,4"/>
   <UniformGrid Columns="4" Height="112">
    <Button Tag="&#xE70F;" Content="{DynamicResource Ui.Note}" Click="NotesClick"/>
    <Button Tag="&#xE8C6;" Content="{DynamicResource Ui.Screenshot}" Click="SnipClick"/>

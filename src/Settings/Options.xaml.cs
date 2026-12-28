@@ -120,7 +120,7 @@ public partial class Options : System.Windows.Controls.UserControl
     {
         theme = Math.Clamp(value, 0, 2);
         Themes.Children.Clear();
-        string[] labels = [Ui.Pick("Чёрная", "Black"), Ui.Pick("Сумерки", "Dusk"), Ui.Pick("Океан", "Ocean")];
+        string[] labels = [Ui.Pick("OLED", "OLED"), Ui.Pick("Сумерки", "Dusk"), Ui.Pick("Океан", "Ocean")];
         for (int i = 0; i < labels.Length; i++)
         {
             int choice = i;

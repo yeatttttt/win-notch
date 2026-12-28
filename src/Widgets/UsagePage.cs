@@ -14,7 +14,8 @@ internal sealed class UsagePage : DockPanel
     {
         source = data;
         Margin = new(8,12,8,8);
-        var title = Oled.Text("Codex",23);
+        var title = Oled.Text("Codex",17);
+        title.FontWeight = FontWeights.SemiBold;
         SetDock(title,Dock.Top);
         Children.Add(title);
         status.Margin = new(0,10,0,0);
@@ -35,9 +36,10 @@ internal sealed class UsagePage : DockPanel
         var change = new Button
         {
             Width = 164, Margin = new(0,14,12,0), Content = portrait, Padding = new(0),
-            Background = new LinearGradientBrush(Color.FromRgb(53,41,85),Color.FromRgb(23,20,37),90),
+            BorderThickness = new(0),
             ToolTip = Ui.Pick("Нажмите, чтобы питомец подпрыгнул","Click to make your pet jump")
         };
+        change.SetResourceReference(Control.BackgroundProperty, "LinearSurface");
         change.Click += async (_,_) =>
         {
             if (data.Pets.Current.Jump is { Length: > 0 }) pet.Jump();
@@ -90,8 +92,9 @@ internal sealed class UsagePage : DockPanel
                 info.Children.Add(new TextBlock { Foreground = Brushes.Silver, FontSize = 11,
                     Margin = new(0,4,0,0), Text = Ui.Pick("Сброс ", "Resets ") + reset.ToString("dd.MM · HH:mm") });
             line.Children.Add(info);
-            rows.Children.Add(new Border { Background = Oled.BrushFrom("#18181F"), CornerRadius = new(14),
-                Padding = new(13,12,9,12), Margin = new(0,10,0,0), Child = line });
+            var row = new Border { BorderThickness = new(0,0,0,1), Padding = new(2,10,2,10), Child = line };
+            row.SetResourceReference(Border.BorderBrushProperty, "LinearBorder");
+            rows.Children.Add(row);
         }
         status.Text = failed ? Ui.Pick("Проверьте вход в Codex CLI. Повторим через минуту.", "Check Codex CLI sign-in. Retrying in a minute.")
             : updated is { } at ? Ui.Pick("Обновлено ", "Updated ") + at.ToString("HH:mm:ss")
