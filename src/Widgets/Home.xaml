@@ -99,7 +99,7 @@
     <ContentControl x:Name="Signal" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="6,0,2,0"/>
     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,0,0">
      <Button x:Name="Prev" Content="&#xE892;" ToolTip="{DynamicResource Ui.PreviousTrack}"/>
-     <Button x:Name="Play" FontSize="19" Width="36" Height="34"/>
+     <Button x:Name="Play" FontSize="19" Width="36" Height="34" Foreground="{DynamicResource Accent}"/>
      <Button x:Name="Next" Content="&#xE893;" ToolTip="{DynamicResource Ui.NextTrack}"/>
     </StackPanel>
     <StackPanel VerticalAlignment="Center">
