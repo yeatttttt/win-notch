@@ -65,8 +65,7 @@ internal sealed class SoundAndDisplay : Grid
                     int percent = (int)slider.Value;
                     value.Text = $"{percent}%";
                     pending[entry.Key] = percent;
-                    debounce.Stop();
-                    debounce.Start();
+                    if(!debounce.IsEnabled)debounce.Start();
                 };
                 audioRows.Children.Add(slider);
             }

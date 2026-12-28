@@ -70,6 +70,14 @@ public partial class Options : System.Windows.Controls.UserControl
         GameOverlay.IsChecked = current.GameOverlay;
         legacyGames = current.Games;
         StripTitle.Text = Ui.Pick("Свёрнутая капсула", "Collapsed capsule");
+        CollapsedCodec.IsChecked=current.ShowCollapsedCodec;
+        BatteryThresholdTitle.Text=Ui.Pick("Порог низкого заряда","Low battery threshold");
+        BatteryThresholdHint.Text=Ui.Pick("В свёрнутой капсуле отображаются только устройства с зарядом ниже порога. 0% отключает индикаторы.","Only devices below this level appear in the collapsed capsule. 0% disables indicators.");
+        BatteryThreshold.Value=Math.Clamp(current.LowBatteryThreshold,0,100);
+        AutomationProperties.SetName(BatteryThreshold,BatteryThresholdTitle.Text);
+        void ShowThreshold()=>BatteryThresholdValue.Text=BatteryThreshold.Value==0?Ui.Pick("Выкл.","Off"):$"{BatteryThreshold.Value:0}%";
+        BatteryThreshold.ValueChanged+=(_,_)=>ShowThreshold();
+        ShowThreshold();
         void AddWidget(StripWidgets flag, string label) =>
             StripChoices.Children.Add(new CheckBox { Content = label, Tag = flag, Width = 164, IsChecked = current.Strip.HasFlag(flag) });
         AddWidget(StripWidgets.Player, Ui.Pick("Плеер", "Player"));
@@ -169,7 +177,7 @@ public partial class Options : System.Windows.Controls.UserControl
         var next = new Preferences(Fullscreen.IsChecked == true,
             Visualizer.IsChecked == true, Alerts.IsChecked == true, Hover.IsChecked == true,
             Notch.IsChecked == true ? CapsuleStyle.Notch : CapsuleStyle.Island, Compact.IsChecked == true, accent,
-            GameOverlay.IsChecked == true, metrics, legacyGames, shortcut, Locale.SelectedIndex == 1, theme, city, hidden, AutoClipboard.IsChecked == true, position, SelectedStrip, previous.RecordSystem, previous.RecordMic, previous.VideoHeight, previous.VideoFps, previous.VideoMbps);
+            GameOverlay.IsChecked == true, metrics, legacyGames, shortcut, Locale.SelectedIndex == 1, theme, city, hidden, AutoClipboard.IsChecked == true, position, SelectedStrip, previous.RecordSystem, previous.RecordMic, previous.VideoHeight, previous.VideoFps, previous.VideoMbps, CollapsedCodec.IsChecked == true,(int)BatteryThreshold.Value);
         bool auto = Startup.IsChecked == true;
         Save.IsEnabled = false;
         try

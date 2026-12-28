@@ -9,6 +9,7 @@ public partial class Player
     Track track = new();
     readonly DispatcherTimer progress = new() { Interval = TimeSpan.FromMilliseconds(250) };
     bool scrubbing;
+    LatestWriter<double>? seekWriter;
 
     internal void Bind(MediaService media)
     {
@@ -16,36 +17,40 @@ public partial class Player
         Toggle.Click += async (_,_) => await media.Send(Command.Toggle, track.SessionId);
         Next.Click += async (_,_) => await media.Send(Command.Next, track.SessionId);
         progress.Tick += (_,_) => ShowTime();
-        Drag(Seek, v => Elapsed.Text = Format(v * track.Length),
-            async v => await media.Send(Command.Seek, track.SessionId, v), b => scrubbing = b);
+        seekWriter = Drag(Seek, v => Elapsed.Text = Format(v * track.Length),
+            async v => await media.Send(Command.Seek, track.SessionId, v), b => scrubbing = b,100);
         media.CommandFailed += () => SourceName.Text = Ui.Pick("Плеер отклонил команду", "Player rejected the command");
     }
 
-    // Own the full rail so dragging can start at any point, without keyboard focus.
-    internal static void Drag(Slider slider, Action<double> preview, Action<double> commit, Action<bool> captured)
+    // Update immediately, pace writes, preserve the last drag value.
+    internal static LatestWriter<double> Drag(Slider slider, Action<double> preview, Func<double,Task> apply, Action<bool> captured,int interval=40)
     {
-        void Update(MouseEventArgs e)
+        var writer=new LatestWriter<double>(apply,interval);
+        var gesture=TrackDrag.Attach(slider);
+        writer.Settled+=()=>{if(!gesture.Active)captured(false);};
+        double last=double.NaN;
+        void Submit(double value)
         {
-            slider.Value = Math.Clamp(e.GetPosition(slider).X / slider.ActualWidth, 0, 1);
-            preview(slider.Value);
+            preview(value);
+            if(last==value)return;
+            last=value;writer.Submit(value);
         }
-        slider.PreviewMouseLeftButtonDown += (_,e) =>
+        gesture.Started+=()=>{last=double.NaN;captured(true);};
+        gesture.Input+=Submit;
+        gesture.Finished+=()=>{if(!writer.Busy)captured(false);};
+        slider.PreviewKeyDown+=(_,e)=>
         {
-            e.Handled = true;
-            if (!slider.CaptureMouse()) return;
-            captured(true);
-            Update(e);
+            if(!slider.IsEnabled)return;
+            double change=slider.SmallChange;
+            double? next=e.Key switch { Key.Left or Key.Down=>slider.Value-change, Key.Right or Key.Up=>slider.Value+change,
+                Key.Home=>slider.Minimum,Key.End=>slider.Maximum,Key.PageUp=>slider.Value+slider.LargeChange,
+                Key.PageDown=>slider.Value-slider.LargeChange,_=>null };
+            if(next==null)return;
+            captured(true);last=double.NaN;slider.Value=Math.Clamp(next.Value,slider.Minimum,slider.Maximum);Submit(slider.Value);
+            if(!writer.Busy)captured(false);
+            e.Handled=true;
         };
-        slider.PreviewMouseMove += (_,e) => { if (slider.IsMouseCaptured) Update(e); };
-        slider.LostMouseCapture += (_,_) => captured(false);
-        slider.PreviewMouseLeftButtonUp += (_,e) =>
-        {
-            if (!slider.IsMouseCaptured) return;
-            Update(e);
-            slider.ReleaseMouseCapture();
-            commit(slider.Value);
-            e.Handled = true;
-        };
+        return writer;
     }
 
     internal void RefreshLanguage()
@@ -55,7 +60,12 @@ public partial class Player
 
     internal void Display(Track value)
     {
-        if (track.SessionId != value.SessionId && Seek.IsMouseCaptured) Seek.ReleaseMouseCapture();
+        if (track.SessionId != value.SessionId)
+        {
+            seekWriter?.CancelPending();
+            if(Seek.IsMouseCaptured)Seek.ReleaseMouseCapture();
+            scrubbing=false;
+        }
         bool changed = track.SessionId != value.SessionId || track.Title != value.Title;
         track = value;
         if (changed && IsVisible) Capsule.Transition(NowPlaying, 16);

@@ -38,7 +38,7 @@
       </Grid>
      </Border>
      <ContentControl x:Name="MiniMeter" DockPanel.Dock="Right" VerticalAlignment="Center"/>
-     <TextBlock x:Name="Caption" TextTrimming="CharacterEllipsis" FontWeight="SemiBold" VerticalAlignment="Center" FontSize="12"/>
+     <TextBlock x:Name="MiniCodec" Visibility="Collapsed" DockPanel.Dock="Right" FontSize="11" Foreground="#E6E6E9" Margin="4,0,3,0" VerticalAlignment="Center"/><TextBlock x:Name="Caption" TextTrimming="CharacterEllipsis" FontWeight="SemiBold" VerticalAlignment="Center" FontSize="12"/>
     </DockPanel>
    </Grid>
    <StackPanel x:Name="Live" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Top"

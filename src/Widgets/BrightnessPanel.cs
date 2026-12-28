@@ -66,7 +66,7 @@ internal sealed class BrightnessPanel : StackPanel
                     continue;
                 }
                 var slider = new Slider { Minimum = 0, Maximum = 100, Value = display.Level, TickFrequency = 1,
-                    IsSnapToTickEnabled = true, IsMoveToPointEnabled = true, Margin = new(0,3,0,0) };
+                    IsSnapToTickEnabled = true, Margin = new(0,3,0,0) };
                 System.Windows.Automation.AutomationProperties.SetName(slider, Ui.Pick($"Яркость · {display.Name}", $"Brightness · {display.Name}"));
                 slider.ValueChanged += (_,_) =>
                 {
@@ -74,8 +74,7 @@ internal sealed class BrightnessPanel : StackPanel
                     level.Text = $"{percent}%";
                     pending[display] = percent;
                     refresh.IsEnabled = false;
-                    debounce.Stop();
-                    debounce.Start();
+                    if(!debounce.IsEnabled)debounce.Start();
                 };
                 card.Children.Add(slider);
             }

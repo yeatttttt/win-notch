@@ -17,6 +17,30 @@
     </ControlTemplate.Triggers>
    </ControlTemplate></Setter.Value></Setter>
   </Style>
+  <Style TargetType="Button" x:Key="Card" BasedOn="{StaticResource Bare}">
+   <Setter Property="ClickMode" Value="Release"/>
+   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
+    <Border x:Name="CardFace" CornerRadius="16" Background="{TemplateBinding Background}" RenderTransformOrigin=".5,.5">
+     <Border.RenderTransform><ScaleTransform ScaleX="1" ScaleY="1"/></Border.RenderTransform>
+     <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center"/>
+    </Border>
+    <ControlTemplate.Triggers>
+     <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="CardFace" Property="Opacity" Value=".93"/></Trigger>
+     <Trigger Property="IsPressed" Value="True">
+      <Setter TargetName="CardFace" Property="Opacity" Value=".79"/>
+      <Trigger.EnterActions><BeginStoryboard><Storyboard>
+       <DoubleAnimation Storyboard.TargetName="CardFace" Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleX)" To=".955" Duration="0:0:.08"/>
+       <DoubleAnimation Storyboard.TargetName="CardFace" Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleY)" To=".955" Duration="0:0:.08"/>
+      </Storyboard></BeginStoryboard></Trigger.EnterActions>
+      <Trigger.ExitActions><BeginStoryboard><Storyboard>
+       <DoubleAnimation Storyboard.TargetName="CardFace" Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleX)" To="1" Duration="0:0:.13"/>
+       <DoubleAnimation Storyboard.TargetName="CardFace" Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleY)" To="1" Duration="0:0:.13"/>
+      </Storyboard></BeginStoryboard></Trigger.ExitActions>
+     </Trigger>
+     <Trigger Property="IsEnabled" Value="False"><Setter TargetName="CardFace" Property="Opacity" Value=".4"/></Trigger>
+    </ControlTemplate.Triggers>
+   </ControlTemplate></Setter.Value></Setter>
+  </Style>
   <Style TargetType="Button" BasedOn="{StaticResource Bare}">
    <Setter Property="FontFamily" Value="Segoe Fluent Icons"/>
    <Setter Property="FontSize" Value="16"/>
@@ -24,40 +48,40 @@
    <Setter Property="Height" Value="32"/>
   </Style>
  </UserControl.Resources>
- <Grid Margin="6,4">
+ <Grid x:Name="HomeGrid" Margin="6,4">
   <Grid.RowDefinitions>
    <RowDefinition Height="32"/><RowDefinition Height="92"/><RowDefinition Height="86"/>
-   <RowDefinition/><RowDefinition/>
+   <RowDefinition Height="Auto"/><RowDefinition/><RowDefinition/>
   </Grid.RowDefinitions>
   <DockPanel>
    <Button x:Name="Settings" Content="&#xE713;" DockPanel.Dock="Right" ToolTip="{DynamicResource Ui.Settings}"/>
    <TextBlock x:Name="Date" VerticalAlignment="Center" FontSize="16" FontWeight="SemiBold"/>
   </DockPanel>
   <UniformGrid Grid.Row="1" Rows="1" Margin="-3,8,-3,3">
-   <Button x:Name="Quota" Style="{StaticResource Bare}" Background="#211B32" Margin="3,0">
+   <Button x:Name="Quota" Style="{StaticResource Card}" Background="#211B32" Margin="3,0">
     <StackPanel x:Name="LimitFace">
      <TextBlock Text="Codex" Foreground="#CBB6FF" HorizontalAlignment="Center"/>
      <StackPanel Orientation="Horizontal" Margin="0,6,0,0"><ContentControl x:Name="Ring" VerticalAlignment="Center"/>
       <TextBlock x:Name="Remaining" Margin="8,0,0,0" FontSize="20" FontWeight="SemiBold"/></StackPanel>
     </StackPanel>
    </Button>
-   <Button x:Name="Timer" Style="{StaticResource Bare}" Background="#2B2116" Margin="3,0">
+   <Button x:Name="Timer" Style="{StaticResource Card}" Background="#2B2116" Margin="3,0">
     <StackPanel>
      <TextBlock x:Name="TimerLabel" HorizontalAlignment="Center" Foreground="#EFBE89"/>
      <TextBlock x:Name="Time" HorizontalAlignment="Center" FontSize="20" FontWeight="SemiBold" Margin="0,6,0,0"/>
     </StackPanel>
    </Button>
-   <Button x:Name="Forecast" Style="{StaticResource Bare}" Background="#112434" Margin="3,0">
+   <Button x:Name="Forecast" Style="{StaticResource Card}" Background="#112434" Margin="3,0">
     <StackPanel>
      <TextBlock x:Name="City" MaxWidth="120" TextTrimming="CharacterEllipsis" HorizontalAlignment="Center" Foreground="#91D4FF"/>
      <TextBlock x:Name="Temperature" HorizontalAlignment="Center" FontSize="20" FontWeight="SemiBold" Margin="0,6,0,0"/>
     </StackPanel>
    </Button>
   </UniformGrid>
-  <DockPanel Grid.Row="2" Margin="2,10">
+  <DockPanel x:Name="HomePlayer" Grid.Row="2" Margin="2,10">
    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
     <Button x:Name="Prev" Content="&#xE892;" ToolTip="{DynamicResource Ui.PreviousTrack}"/>
-    <Button x:Name="Play" Background="White" Foreground="Black" Margin="6,0"/>
+    <Button x:Name="Play" Background="{DynamicResource Accent}" Foreground="Black" Margin="6,0"/>
     <Button x:Name="Next" Content="&#xE893;" ToolTip="{DynamicResource Ui.NextTrack}"/>
    </StackPanel>
    <Button x:Name="Album" Style="{StaticResource Bare}" DockPanel.Dock="Left" Width="54" Height="54" Background="#222228">
@@ -68,18 +92,20 @@
    </Button>
    <StackPanel Margin="12,0,5,0" VerticalAlignment="Center">
     <TextBlock x:Name="Track" TextTrimming="CharacterEllipsis" FontWeight="SemiBold" FontSize="15"/>
-    <TextBlock x:Name="Artist" TextTrimming="CharacterEllipsis" Foreground="#B4B4BD" FontSize="13"/>
+    <TextBlock x:Name="Artist" TextTrimming="CharacterEllipsis" Foreground="#B4B4BD" FontSize="13"/><TextBlock x:Name="SonyCodec" TextTrimming="CharacterEllipsis" Foreground="#C4C4CC" FontSize="11" Visibility="Collapsed"/>
    </StackPanel>
   </DockPanel>
   <Border x:Name="Inline" Grid.Row="1" Grid.RowSpan="2" Background="#111117" CornerRadius="14" Padding="6" Margin="0,6" Visibility="Collapsed"/>
-  <DockPanel Grid.Row="3">
+  <ContentControl x:Name="SonyControl" Grid.Row="3"/><DockPanel Grid.Row="4">
    <Button x:Name="Mixer" Content="&#xE767;" ToolTip="{DynamicResource Ui.SystemVolume}"/>
+   <TextBlock x:Name="VolumeCaption" Text="{DynamicResource Ui.VolumeCaption}" Width="94" Foreground="#C4C4CC" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Visibility="Collapsed"/>
    <Button x:Name="Apps" DockPanel.Dock="Right" Content="&#xE76C;"/>
    <TextBlock x:Name="VolumeLabel" Text="—" DockPanel.Dock="Right" Width="48" TextAlignment="Right" VerticalAlignment="Center"/>
    <Slider x:Name="Volume" Maximum="1" Margin="8,0" IsEnabled="False" VerticalAlignment="Center" ToolTip="{DynamicResource Ui.SystemVolume}"/>
   </DockPanel>
-  <DockPanel Grid.Row="4">
+  <DockPanel Grid.Row="5">
    <Button x:Name="Light" Content="&#xE706;" ToolTip="{DynamicResource Ui.Brightness}"/>
+   <TextBlock x:Name="BrightnessCaption" Text="{DynamicResource Ui.BrightnessCaption}" Width="94" Foreground="#C4C4CC" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Visibility="Collapsed"/>
    <Button x:Name="Displays" DockPanel.Dock="Right" Content="&#xE76C;"/>
    <TextBlock x:Name="LightLabel" Text="—" DockPanel.Dock="Right" Width="48" TextAlignment="Right" VerticalAlignment="Center"/>
    <Slider x:Name="Brightness" Maximum="1" Margin="8,0" IsEnabled="False" VerticalAlignment="Center" ToolTip="{DynamicResource Ui.Brightness}"/>

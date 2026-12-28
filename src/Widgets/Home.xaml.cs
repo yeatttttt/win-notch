@@ -1,4 +1,3 @@
-using System.Windows.Media.Animation;
 using System.Collections.Generic;
 using System.Linq;
 using System.Windows.Controls;
@@ -14,34 +13,42 @@ public partial class Home : UserControl
     readonly Player player;
     readonly Gauge quota = new(23, "#BC9AFF", true);
     IReadOnlyList<MonitorBrightness.Entry> monitors = [];
-    bool reading, writing, adjusting;
+    bool reading, writing, adjusting, adjustingLight;
+    LatestWriter<double>? lightWriter;
 
-    internal Home(LiveData source, ToolsPanel tools, Player player, Action<Capsule.CompactTab> go, Action settings, Action<float> volume)
+    internal Home(LiveData source, ToolsPanel tools, Player player, Action<Capsule.CompactTab> go, Action settings, Action<float> volume, Headphones.SonyHeadphoneProvider? sony = null, Action? openSony = null)
     {
         InitializeComponent();
         data = source;
+        var pet = new PetView(data.Pets,72);
+        if (sony != null && openSony != null)
+        {
+            var quick = new SonyQuick(sony,openSony,true);
+            SonyControl.Content = quick;
+            void Space()
+            {
+                bool show = quick.Visibility == Visibility.Visible;
+                HomeGrid.RowDefinitions[0].Height = new(32);
+                HomeGrid.RowDefinitions[1].Height = new(show ? 66 : 92);
+                HomeGrid.RowDefinitions[2].Height = new(show ? 68 : 86);
+                HomePlayer.Margin = show ? new(2,2,2,2) : new(2,10,2,10);
+                pet.Width=pet.Height=show?52:72;
+                Mixer.Height=Apps.Height=Light.Height=Displays.Height=show?26:32;
+                VolumeCaption.Visibility=BrightnessCaption.Visibility=show?Visibility.Visible:Visibility.Collapsed;
+            }
+            quick.IsVisibleChanged += (_,_) => Space();
+            quick.SizeChanged += (_,_) => Space();
+            Space();
+        }
         this.tools = tools;
         this.player = player;
         Ring.Content = quota;
         Settings.Click += (_,_) => settings();
-        var pet = new PetView(data.Pets,72);
-        var flip = new ScaleTransform();
-        Quota.RenderTransformOrigin = new(.5,.5);
-        Quota.RenderTransform = flip;
+        void UpdateQuotaHint() => Quota.ToolTip = data.QuotaHint + (Quota.Content == pet ? Ui.Pick(" · Показать лимиты", " · Show usage") : Ui.Pick(" · Показать питомца", " · Show pet"));
         Quota.Click += (_,_) =>
         {
-            if (flip.HasAnimatedProperties) return;
-            void Swap() => Quota.Content = Quota.Content == pet ? LimitFace : pet;
-            if (!SystemParameters.ClientAreaAnimation) { Swap(); return; }
-            var fold = new DoubleAnimation(1,0,TimeSpan.FromMilliseconds(125)) { EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseIn } };
-            fold.Completed += (_,_) =>
-            {
-                Swap();
-                var unfold = new DoubleAnimation(0,1,TimeSpan.FromMilliseconds(175)) { EasingFunction = new QuadraticEase() };
-                unfold.Completed += (_,_) => flip.BeginAnimation(ScaleTransform.ScaleXProperty,null);
-                flip.BeginAnimation(ScaleTransform.ScaleXProperty,unfold);
-            };
-            flip.BeginAnimation(ScaleTransform.ScaleXProperty,fold);
+            Quota.Content = Quota.Content == pet ? LimitFace : pet;
+            UpdateQuotaHint();
         };
         Timer.Click += (_,_) => go(Capsule.CompactTab.Tools);
         Forecast.Click += (_,_) => go(Capsule.CompactTab.Weather);
@@ -66,8 +73,8 @@ public partial class Home : UserControl
         Prev.Click += (_,_) => Click(player.Previous);
         Play.Click += (_,_) => Click(player.Toggle);
         Next.Click += (_,_) => Click(player.Next);
-        Player.Drag(Volume, v => VolumeLabel.Text = $"{v:P0}", v => volume((float)v), held => adjusting = held);
-        Player.Drag(Brightness, v => LightLabel.Text = $"{v:P0}", WriteLight, _ => {});
+        Player.Drag(Volume, v => VolumeLabel.Text = $"{v:P0}", v => { volume((float)v);return Task.CompletedTask; }, held => adjusting = held);
+        lightWriter=Player.Drag(Brightness, v => LightLabel.Text = $"{v:P0}", WriteLight, held=>adjustingLight=held,150);
         IsVisibleChanged += (_,_) =>
         {
             data.Changed -= Render;
@@ -83,6 +90,12 @@ public partial class Home : UserControl
     static void Click(Button button)
     {
         if (button.IsEnabled) button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+    }
+
+    internal void ShowSonyCodec(string? codec)
+    {
+        SonyCodec.Text = codec ?? "";
+        SonyCodec.Visibility = codec != null ? Visibility.Visible : Visibility.Collapsed;
     }
 
     internal void UpdateVolume(VolumeState state)
@@ -102,7 +115,7 @@ public partial class Home : UserControl
         var entry = data.DisplayLimit;
         Remaining.Text = entry == null ? "—" : $"{entry.Remaining}%";
         quota.Set(entry?.Remaining);
-        Quota.ToolTip = data.QuotaHint + Ui.Pick(" · Перевернуть карточку", " · Flip card");
+        Quota.ToolTip = data.QuotaHint + (Quota.Content == LimitFace ? Ui.Pick(" · Показать питомца", " · Show pet") : Ui.Pick(" · Показать лимиты", " · Show usage"));
         Time.Text = tools.TimeLabel.Text;
         TimerLabel.Text = string.IsNullOrEmpty(tools.TimerTitle.Text) ? Ui.Pick("Таймер", "Timer") : tools.TimerTitle.Text;
         if (tools.Active && !tools.Running) TimerLabel.Text = Ui.Pick("Пауза", "Paused");
@@ -120,7 +133,7 @@ public partial class Home : UserControl
 
     async Task ReadLight()
     {
-        if (reading || writing) return;
+        if (reading || writing || adjustingLight || lightWriter?.Busy==true) return;
         reading = true;
         Brightness.IsEnabled = false;
         try
@@ -135,11 +148,10 @@ public partial class Home : UserControl
         finally { reading = false; }
     }
 
-    async void WriteLight(double level)
+    async Task WriteLight(double level)
     {
         if (writing || reading || monitors.Count == 0) return;
         writing = true;
-        Brightness.IsEnabled = false;
         try
         {
             int value = (int)Math.Round(level * 100);
@@ -154,8 +166,8 @@ public partial class Home : UserControl
                 return ok;
             });
             MonitorBrightness.Invalidate();
-            LightLabel.Text = success ? $"{value}%" : "—";
+            if(Math.Abs(Brightness.Value-level)<.005) LightLabel.Text = success ? $"{value}%" : "-";
         }
-        finally { writing = false; Brightness.IsEnabled = true; }
+        finally { writing = false; }
     }
 }

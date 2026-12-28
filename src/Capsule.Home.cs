@@ -8,6 +8,21 @@ namespace WinNotch;
 public partial class Capsule
 {
     readonly LiveData data = new();
+    internal Headphones.SonyHeadphoneProvider Sony { get; } = new(Dispatcher.CurrentDispatcher);
+    bool showCollapsedCodec=true;
+    internal string? CollapsedCodec=>showCollapsedCodec&&StripPlayer?Sony.OutputCodec:null;
+    void OpenSony()
+    {
+        if (gameActive || sliding) return;
+        OpenPage(Ui.Pick("Управление наушниками", "Headphone controls"),new SonyPage(Sony));
+    }
+    void RenderSony()
+    {
+        var codec = Sony.OutputCodec;
+        Player.ShowSonyCodec(codec);
+        home?.ShowSonyCodec(codec);
+        UpdateShape();
+    }
     internal LiveData Feeds => data;
     Settings.StripWidgets AvailableStrip => data.CodexInstalled == true ? strip : strip & ~Settings.StripWidgets.Codex;
     ClipListener? clipboard;
@@ -33,9 +48,13 @@ public partial class Capsule
         readings.Orient(CounterAngle);
         readings.WidthChanged += UpdateShape;
         Body.Children.Insert(0, readings);
-        data.NeedMetrics = () => (strip & Settings.StripWidgets.Performance) != 0 && !Expanded && !gameActive && !sliding;
+        data.NeedMetrics = () => !gameActive;
         IsVisibleChanged += FeedVisibilityChanged;
         data.SetActive(IsVisible);
+        Player.BindSony(Sony, OpenSony);
+        Sony.Changed += RenderSony;
+        Sony.Discovered += () => Notify(Ui.Pick("Sony WH-1000XM6: настройки в Устройствах", "Sony WH-1000XM6: controls in Devices"), "\uE7F6", true);
+        Sony.Start();
         ConfigureClipboard();
         UpdateShape();
     }
@@ -83,13 +102,16 @@ public partial class Capsule
         clipboard?.Dispose();
         clipboard = null;
         if (readings != null) readings.WidthChanged -= UpdateShape;
+        Sony.Changed -= RenderSony;
+        Sony.Dispose();
         data.Dispose();
     }
 
     Home CreateHome()
     {
-        var result = new Home(data, tools!, Player, Navigate, () => SettingsRequested?.Invoke(), level => SetMaster?.Invoke(level));
+        var result = new Home(data, tools!, Player, Navigate, () => SettingsRequested?.Invoke(), level => SetMaster?.Invoke(level), Sony, OpenSony);
         result.UpdateVolume(volume);
+        result.ShowSonyCodec(Sony.OutputCodec);
         return result;
     }
 
@@ -105,8 +127,8 @@ public partial class Capsule
         if (VisibleTab(tab)) { ShowCompactTab(tab); return; }
         FrameworkElement content = tab switch
         {
-            CompactTab.System => new PerformancePage { Height = 248 },
-            CompactTab.Devices => new Batteries(),
+            CompactTab.System => new PerformancePage(data) { Height = 248 },
+            CompactTab.Devices => new Batteries(Sony, OpenSony),
             CompactTab.Codex => new UsagePage(data),
             CompactTab.Mixer => new SoundAndDisplay { Height = 240 },
             CompactTab.Brightness => new BrightnessPanel(),

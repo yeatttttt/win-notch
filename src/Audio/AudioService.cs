@@ -21,6 +21,7 @@ internal sealed class AudioService : IMMNotificationClient, IDisposable
     long timestamp;
     internal event Action<VolumeState>? Changed;
     internal event Action<string>? OutputChanged;
+    internal event Action<string>? OutputRouteChanged;
     internal bool Receiving => Stopwatch.GetElapsedTime(Interlocked.Read(ref timestamp)).TotalMilliseconds < 250;
     internal float Band(int i) => Volatile.Read(ref levels[i]);
 
@@ -65,6 +66,8 @@ internal sealed class AudioService : IMMNotificationClient, IDisposable
             var volume = output.AudioEndpointVolume;
             volume.OnVolumeNotification += Volume;
             Publish(new(volume.MasterVolumeLevelScalar, volume.Mute, true));
+            string route = output.FriendlyName;
+            dispatcher.InvokeAsync(() => OutputRouteChanged?.Invoke(route));
             if (announce)
             {
                 var name = output.FriendlyName;
@@ -75,6 +78,7 @@ internal sealed class AudioService : IMMNotificationClient, IDisposable
         {
             Trace.TraceWarning(e.Message);
             Publish(default);
+            dispatcher.InvokeAsync(() => OutputRouteChanged?.Invoke(""));
             return;
         }
         if (wanted) BeginCapture();

@@ -6,7 +6,14 @@ namespace WinNotch.Widgets;
 
 internal static class PeripheralCharge
 {
-    internal readonly record struct Summary(string Label, string Details, int? Headset, int? Mouse);
+    internal readonly record struct Reading(string Id,string Name,int Level,int Kind);
+    internal readonly record struct Summary(string Label, string Details, Reading[] Devices);
+    internal static Reading[] Known(IReadOnlyDictionary<string,(string Name,int? Level)> devices,IReadOnlyDictionary<string,int> types)
+        => devices.Where(p=>p.Value.Level is >=0 and <=100)
+            .Select(p=>new Reading(p.Key,p.Value.Name,p.Value.Level!.Value,DeviceCard.Kind(p.Key,p.Value.Name,types)))
+            .OrderBy(p=>p.Level).ThenBy(p=>p.Id,StringComparer.Ordinal).ToArray();
+    internal static Reading[] Low(IEnumerable<Reading> devices,int threshold)
+        => devices.Where(d=>d.Level<Math.Clamp(threshold,0,100)).OrderBy(d=>d.Level).ThenBy(d=>d.Id,StringComparer.Ordinal).ToArray();
 
     internal static async Task<Summary> Read()
     {
@@ -20,7 +27,7 @@ internal static class PeripheralCharge
             : controllerLevels.Count > 0 ? controllerLevels[0].Level : devices.TryGetValue("pc", out var pc) ? $"{pc.Level}%" : "—";
         return new(label, details.Length > 0 ? string.Join(Environment.NewLine, details)
             : Ui.Pick("Подключённые устройства не сообщили уровень заряда.", "No battery data from connected devices."),
-            devices.GetValueOrDefault("g435").Level, devices.GetValueOrDefault("r1se").Level);
+            Known(devices,DeviceCard.Load()));
     }
 
     static List<(int Slot, string Level)> Controllers()

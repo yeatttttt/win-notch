@@ -26,7 +26,9 @@ public partial class ToolsPanel : System.Windows.Controls.UserControl, IDisposab
 
     void BrightnessClick(object sender, RoutedEventArgs e) => Opened?.Invoke(Ui.Pick("Яркость мониторов", "Display brightness"), new BrightnessPanel());
 
-    void BatteryClick(object sender, RoutedEventArgs e) => Opened?.Invoke(Ui.Pick("Заряд устройств", "Batteries"), new Batteries());
+    internal Headphones.SonyHeadphoneProvider? Sony { get; set; }
+    internal Action? OpenSony { get; set; }
+    void BatteryClick(object sender, RoutedEventArgs e) => Opened?.Invoke(Ui.Pick("Заряд устройств", "Batteries"), new Batteries(Sony,OpenSony));
 
     void Preset(object sender, RoutedEventArgs e)
     {

@@ -14,12 +14,16 @@ internal sealed class Batteries : StackPanel, IDisposable
     readonly DispatcherTimer refresh = new() { Interval = TimeSpan.FromMinutes(2) };
     readonly System.Windows.Controls.Primitives.UniformGrid cards = new() { Columns = 4 };
     readonly Button reload = new() { Content = Ui.Pick("Обновить", "Refresh"), Margin = new(0,6,0,0) };
+    readonly Headphones.SonyHeadphoneProvider? sony;
+    readonly Action? openSony;
     bool closed, busy;
     internal bool Ready => !busy && cards.Children.Count > 0;
     internal int Reported { get; private set; }
 
-    internal Batteries()
+    internal Batteries(Headphones.SonyHeadphoneProvider? sony = null, Action? openSony = null)
     {
+        this.sony = sony;
+        this.openSony = openSony;
         Margin = new(6);
         Children.Add(new TextBlock { Text = Ui.Pick("Заряд устройств", "Device batteries"), FontSize = 21,
             FontWeight = FontWeights.SemiBold, Margin = new(0,5,0,14) });
@@ -29,10 +33,23 @@ internal sealed class Batteries : StackPanel, IDisposable
         refresh.Tick += async (_,_) => await Read();
         IsVisibleChanged += async (_,_) =>
         {
+            if (sony != null) sony.Changed -= SonyChanged;
             if (!IsVisible || closed) { refresh.Stop(); return; }
+            if (sony != null) sony.Changed += SonyChanged;
             refresh.Start();
             await Read();
         };
+    }
+
+    (bool Seen,bool Connected,bool Ready) lastSony;
+    void SonyChanged()
+    {
+        if (sony == null) return;
+        var s = sony.State;
+        var next = (s.Seen,s.Connected,s.Ready);
+        if (lastSony == next) return;
+        lastSony = next;
+        if (IsVisible && !closed) _ = Read();
     }
 
     async Task Read()
@@ -46,6 +63,8 @@ internal sealed class Batteries : StackPanel, IDisposable
             var levels = await Task.Run(Collect);
             var types = await Task.Run(DeviceCard.Load);
             if (closed) return;
+            if (sony?.State.Seen == true && !System.Linq.Enumerable.Any(levels.Values, v => Headphones.SonyProtocol.IsXm6(v.Name)))
+                levels["sony-xm6"] = ("WH-1000XM6", null);
             cards.Children.Clear();
             cards.Columns = levels.Count == 0 ? 1 : 4;
             if (levels.Count == 0)
@@ -55,7 +74,8 @@ internal sealed class Batteries : StackPanel, IDisposable
             foreach (var (id, info) in levels)
             {
                 if (info.Level != null) Reported++;
-                cards.Children.Add(new DeviceCard(id, info.Name, info.Level, types));
+                bool xm6 = Headphones.SonyProtocol.IsXm6(info.Name) && sony != null && openSony != null;
+                cards.Children.Add(new DeviceCard(id,info.Name,info.Level,types,xm6 ? openSony : null,xm6 ? (sony!.State.Connected ? Ui.Pick("Подключены", "Connected") : Ui.Pick("Не подключены", "Disconnected")) : null));
             }
         }
         catch (Exception ex) { Trace.TraceWarning(ex.Message); cards.Children.Clear(); cards.Columns = 1; cards.Children.Add(new TextBlock { Text = Ui.Pick("Не удалось получить данные Windows", "Could not read Windows data") }); }
@@ -142,7 +162,7 @@ internal sealed class Batteries : StackPanel, IDisposable
         return null;
     }
 
-    public void Dispose() { closed = true; refresh.Stop(); }
+    public void Dispose() { closed = true; refresh.Stop(); if (sony != null) sony.Changed -= SonyChanged; }
     [StructLayout(LayoutKind.Sequential)] struct PropertyKey { public Guid Format; public uint Id; }
     [StructLayout(LayoutKind.Sequential)] struct Power { public byte Ac, Flags, Percent, Saver; public uint Life, Full; }
     [DllImport("kernel32.dll")] static extern bool GetSystemPowerStatus(out Power power);

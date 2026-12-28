@@ -1,0 +1,667 @@
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Controls.Primitives;
+using WinNotch.Headphones;
+
+namespace WinNotch.Widgets;
+
+internal static class SonyUi
+{
+    static readonly ResourceDictionary styles = new() { Source = new Uri("/WinNotch;component/Widgets/Oled.xaml", UriKind.Relative) };
+    static readonly ControlTemplate plain = Template(9);
+    static readonly ControlTemplate circle = Template(22);
+    // A real antialiased ellipse avoids rounded-rectangle border artifacts at small sizes.
+    static readonly ControlTemplate modeCircle = (ControlTemplate)System.Windows.Markup.XamlReader.Parse("""
+        <ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" TargetType="Button">
+          <Grid x:Name="Face" RenderOptions.EdgeMode="Unspecified" SnapsToDevicePixels="False">
+            <Ellipse x:Name="Ring" Fill="{TemplateBinding Background}" Stroke="{TemplateBinding BorderBrush}" StrokeThickness="1.25" RenderOptions.EdgeMode="Unspecified" SnapsToDevicePixels="False"/>
+            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+          </Grid>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Face" Property="Opacity" Value=".80"/></Trigger>
+            <Trigger Property="IsPressed" Value="True"><Setter TargetName="Face" Property="Opacity" Value=".55"/></Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Ring" Property="Stroke" Value="#9A9A9A"/></Trigger>
+            <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Face" Property="Opacity" Value=".40"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+        """);
+    static readonly ControlTemplate iconOnly = (ControlTemplate)System.Windows.Markup.XamlReader.Parse("""
+        <ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" TargetType="Button">
+          <Border x:Name="Face" Background="Transparent" Padding="2" CornerRadius="6" BorderThickness="1" BorderBrush="Transparent">
+            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Face" Property="Opacity" Value=".7"/></Trigger>
+            <Trigger Property="IsPressed" Value="True"><Setter TargetName="Face" Property="Opacity" Value=".5"/></Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Face" Property="BorderBrush" Value="#888888"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+        """);
+    static ControlTemplate Template(int radius) => (ControlTemplate)System.Windows.Markup.XamlReader.Parse($$"""
+        <ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" TargetType="Button">
+          <Border x:Name="Face" Background="{TemplateBinding Background}" CornerRadius="{{radius}}" BorderBrush="Transparent" BorderThickness="1" Padding="{TemplateBinding Padding}">
+            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Face" Property="Opacity" Value=".80"/><Setter TargetName="Face" Property="BorderBrush" Value="#525252"/></Trigger>
+            <Trigger Property="IsPressed" Value="True"><Setter TargetName="Face" Property="Opacity" Value=".55"/></Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Face" Property="BorderBrush" Value="#9A9A9A"/></Trigger>
+            <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Face" Property="Opacity" Value=".40"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+        """);
+    internal static ScrollViewer Scroll() => new() { Style=(Style)styles["OledScroll"], VerticalScrollBarVisibility=ScrollBarVisibility.Auto, HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled, VerticalContentAlignment=VerticalAlignment.Stretch, HorizontalContentAlignment=HorizontalAlignment.Stretch };
+    internal static Button Button(string label, Action click, bool compact = false)
+    {
+        var b = new Button { Content = label, Style = (Style)styles[typeof(Button)], Template=plain,
+            FontSize = compact ? 13 : 14, FontFamily = new("Segoe UI"), Width = double.NaN, Height = double.NaN,
+            MinHeight = compact ? 30 : 34, Background=Oled.BrushFrom("#242424"),Foreground=Brushes.White,
+            Margin = new(3), Padding = compact ? new(8,4,8,4) : new(10,6,10,6), Focusable = true };
+        b.Click += (_, _) => click();
+        return b;
+    }
+    // Own line icons; no external artwork. Button names remain screen-reader accessible.
+    internal static Button Round(string label,string icon,Action click,double size=37)
+    {
+        var b=Button(label,click,true);
+        b.Width=b.Height=size; b.MinHeight=0; b.Padding=new(0); b.Template=icon is "anc" or "ambient" or "off" ? modeCircle : circle;
+        b.ToolTip=label;
+        System.Windows.Automation.AutomationProperties.SetName(b,label);
+        if(icon=="gear"||icon=="refresh")
+            b.Content=new TextBlock { Text=icon=="gear"?"\uE713":"\uE72C",FontFamily=new("Segoe Fluent Icons, Segoe MDL2 Assets"),FontSize=18 };
+        else
+        {
+            string path=icon switch
+            {
+                "anc"=>"M12,8 A3.1,3.1 0 1 1 11.99,8 Z M5,21 L5,19 Q5,16 12,16 Q19,16 19,19 L19,21 Z M4.3,14.8 A8.2,8.2 0 1 1 19.7,14.8",
+                "ambient"=>"M12,8 A3.1,3.1 0 1 1 11.99,8 Z M5,21 L5,19 Q5,16 12,16 Q19,16 19,19 L19,21 Z M4.3,14.8 L4.35,14.8 M3.8,11.7 L3.85,11.7 M4.5,8.5 L4.55,8.5 M6.3,5.7 L6.35,5.7 M9,3.9 L9.05,3.9 M12,3.2 L12.05,3.2 M15,3.9 L15.05,3.9 M17.7,5.7 L17.75,5.7 M19.5,8.5 L19.55,8.5 M20.2,11.7 L20.25,11.7 M19.7,14.8 L19.75,14.8",
+                "off"=>"M12,5 A7,7 0 1 1 11.99,5 Z",
+                "standard"=>"M3,12 L6,12 L8,7 L11,17 L14,5 L17,17 L19,12 L21,12",
+                "music"=>"M9,17 L9,5 L20,2 L20,14 M9,7 L20,4 M9,17 A3,2 0 1 1 3,17 A3,2 0 1 1 9,17 M20,14 A3,2 0 1 1 14,14 A3,2 0 1 1 20,14",
+                _=>"M3,6 L21,6 L21,19 L3,19 Z M10,9 L16,12.5 L10,16 Z"
+            };
+            double glyphSize=icon=="off" ? Math.Round(size*14/40) : icon is "anc" or "ambient" ? Math.Round(size*22/40) : 20;
+            var glyph=new System.Windows.Shapes.Path { Data=Geometry.Parse(path), Width=glyphSize,Height=glyphSize,Stretch=Stretch.Uniform,
+                StrokeThickness=1.6,StrokeLineJoin=PenLineJoin.Round,StrokeStartLineCap=PenLineCap.Round,StrokeEndLineCap=PenLineCap.Round };
+            glyph.SetBinding(System.Windows.Shapes.Shape.StrokeProperty,new System.Windows.Data.Binding("Foreground"){Source=b});
+            b.Content=glyph;
+        }
+        return b;
+    }
+    internal static Button Gear(string label,Action click)
+    {
+        var b=Round(label,"gear",click,37);
+        b.Template=iconOnly;b.Background=Brushes.Transparent;b.Foreground=Oled.BrushFrom("#B9B9B9");
+        b.Margin=new(12,3,3,3);
+        return b;
+    }
+    internal static Slider Slider(int min, int max, string label)
+    {
+        var s = new Slider { Style = (Style)styles[typeof(Slider)], Minimum = min, Maximum = max,
+            IsSnapToTickEnabled = true, TickFrequency = 1, SmallChange = 1, LargeChange = 1, Height = 24 };
+        System.Windows.Automation.AutomationProperties.SetName(s, label);
+        return s;
+    }
+    internal static TextBlock Text(string text, double size = 14, string color = "#C4C4C4") =>
+        new() { Text = text, FontSize = size, Foreground = Oled.BrushFrom(color), TextWrapping = TextWrapping.Wrap, Margin = new(3,3,3,3) };
+    internal static string Status(SonyState state) => state.Busy ? Ui.Pick("Подключение / запрос…", "Connecting / requesting…")
+        : !state.Connected ? Ui.Pick("Не подключены", "Disconnected")
+        : state.Error == "confirm" ? Ui.Pick("Изменение не подтверждено", "Change not confirmed")
+        : !state.Ready ? Ui.Pick("Управление недоступно", "Control unavailable")
+        : Ui.Pick("Подключены", "Connected");
+    internal static void Selected(Button button, bool selected)
+    {
+        if(selected)button.SetResourceReference(Control.BackgroundProperty,"Accent");
+        else button.Background=Oled.BrushFrom("#292929");
+        button.Foreground = selected ? Brushes.Black : Brushes.White;
+        if(button.Template==modeCircle)
+        {
+            button.BorderBrush=selected?Brushes.Transparent:Oled.BrushFrom("#858585");
+            if(!selected){button.Background=Brushes.Transparent;button.Foreground=Oled.BrushFrom("#B9B9B9");}
+            if(button.Content is System.Windows.Shapes.Path glyph)glyph.StrokeThickness=selected?1.4:1.2;
+        }
+    }
+}
+
+internal sealed class SonyQuick : Border
+{
+    readonly SonyHeadphoneProvider provider;
+    readonly Button[] modeButtons;
+    internal Button TransparencyButton => modeButtons[(int)NoiseMode.Ambient];
+    readonly Slider ambient;
+    readonly DockPanel ambientRow;
+    readonly TextBlock status, level;
+    readonly LatestWriter<int> ambientWriter;
+    bool updating, subscribed;
+    internal SonyQuick(SonyHeadphoneProvider source, Action open,bool separateSystem=false)
+    {
+        provider=source;
+        ambientWriter=new(async next=>
+        {
+            if(provider.State is {Ready:true,Connected:true,Noise:{Mode:NoiseMode.Ambient} n}&&next!=n.Level)
+                await provider.Noise(NoiseMode.Ambient,next,n.Focus);
+        },100);
+        Background=Brushes.Transparent; Padding=new(0); Margin=new(0,0,0,1);
+        Visibility=Visibility.Collapsed;
+        var panel=new StackPanel();Child=panel;
+        var bar=new Grid();
+        bar.ColumnDefinitions.Add(new());bar.ColumnDefinitions.Add(new(){Width=GridLength.Auto});bar.ColumnDefinitions.Add(new());
+        var modes=new StackPanel { Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Center };
+        Grid.SetColumn(modes,1);bar.Children.Add(modes);
+        modeButtons=new Button[3];
+        foreach(var mode in new[]{NoiseMode.Anc,NoiseMode.Ambient,NoiseMode.Off})
+        {
+            var label=mode switch {NoiseMode.Anc=>Ui.Pick("Шумоподавление","Noise Canceling"),
+                NoiseMode.Ambient=>Ui.Pick("Прозрачность","Ambient Sound"),_=>Ui.Pick("Выкл.","Off")};
+            var icon=mode switch{NoiseMode.Anc=>"anc",NoiseMode.Ambient=>"ambient",_=>"off"};
+            var b=SonyUi.Round(label,icon,async()=>
+            {
+                if(provider.State.Noise is not {} n||n.Mode==mode)return;
+                ambientWriter.CancelPending();
+                await provider.Noise(mode,Math.Max(1,n.Level),n.Focus);
+            },36);
+            var column=new StackPanel{Width=98,HorizontalAlignment=HorizontalAlignment.Center};
+            b.HorizontalAlignment=HorizontalAlignment.Center;b.Margin=new(0,0,0,1);
+            column.Children.Add(b);
+            var caption=SonyUi.Text(mode switch
+            {
+                NoiseMode.Anc=>Ui.Pick("Шумоподавление","Noise canceling"),
+                NoiseMode.Ambient=>Ui.Pick("Прозрачность","Ambient sound"),
+                _=>Ui.Pick("Выкл.","Off")
+            },11,"#D0D0D0");
+            caption.Margin=new(0);caption.TextAlignment=TextAlignment.Center;
+            caption.TextWrapping=TextWrapping.NoWrap;caption.IsHitTestVisible=false;
+            column.Children.Add(caption);
+            modeButtons[(int)mode]=b;modes.Children.Add(column);
+        }
+        var gear=SonyUi.Gear(Ui.Pick("Настройки наушников","Headphone settings"),open);
+        gear.Width=gear.Height=27;gear.Margin=new(0,3,2,3);gear.HorizontalAlignment=HorizontalAlignment.Right;Grid.SetColumn(gear,2);bar.Children.Add(gear);
+        panel.Children.Add(bar);
+        status=SonyUi.Text("",12,"#D6B0A1");status.TextAlignment=TextAlignment.Center;
+        status.Visibility=Visibility.Collapsed;panel.Children.Add(status);
+        ambientRow=new DockPanel{Visibility=Visibility.Collapsed,Margin=new(12,separateSystem?0:6,12,0)};
+        var ambientLabel=SonyUi.Text(Ui.Pick("Прозрачность","Transparency"),12);
+        ambientLabel.VerticalAlignment=VerticalAlignment.Center;ambientLabel.Margin=new(0,0,8,0);
+        DockPanel.SetDock(ambientLabel,Dock.Left);ambientRow.Children.Add(ambientLabel);
+        level=SonyUi.Text("—",13);level.Width=26;level.TextAlignment=TextAlignment.Right;
+        DockPanel.SetDock(level,Dock.Right);ambientRow.Children.Add(level);
+        ambient=SonyUi.Slider(1,20,Ui.Pick("Уровень окружающего звука","Ambient Sound level"));ambient.Margin=new(3,0,4,0);
+        ambientRow.Children.Add(ambient);panel.Children.Add(ambientRow);
+        if(separateSystem)panel.Children.Add(new Border{Height=1,Background=Oled.BrushFrom("#353535"),Margin=new(8,2,8,2)});
+        ambientWriter.Settled+=()=>{if(subscribed)Render();};
+        ambient.ValueChanged+=(_,_) =>
+        {
+            if(updating)return;
+            int next=(int)ambient.Value;level.Text=next.ToString();
+            if(provider.State is {Ready:true,Connected:true,Noise:{Mode:NoiseMode.Ambient}} && (!provider.State.Busy||ambientWriter.Busy))
+                ambientWriter.Submit(next);
+        };
+        Loaded+=(_,_)=>{if(!subscribed){provider.Changed+=Render;subscribed=true;}Render();};
+        Unloaded+=(_,_)=>{if(subscribed){provider.Changed-=Render;subscribed=false;}ambientWriter.CancelPending();};
+        Render();
+    }
+    internal void Render()
+    {
+        var state=provider.State;
+        bool show=state.Connected&&state.Ready&&state.Noise!=null;
+        Visibility=show?Visibility.Visible:Visibility.Collapsed;
+        if(!show){ambientWriter.CancelPending();return;}
+        updating=true;
+        try
+        {
+            var n=state.Noise!;
+            status.Text=state.Error=="confirm"?Ui.Pick("Изменение не подтверждено","Change not confirmed"):n.Mode==null?Ui.Pick("Режим неизвестен","Mode unknown"):"";
+            status.Visibility=status.Text.Length>0?Visibility.Visible:Visibility.Collapsed;
+            foreach(var mode in Enum.GetValues<NoiseMode>())
+            {var b=modeButtons[(int)mode];b.IsEnabled=!state.Busy&&!ambientWriter.Busy;SonyUi.Selected(b,n.Mode==mode);}
+            bool expand=n.Mode==NoiseMode.Ambient;
+            if(expand&&ambientRow.Visibility!=Visibility.Visible){ambientRow.Visibility=Visibility.Visible;Capsule.Transition(ambientRow,6);}
+            else if(!expand){ambientRow.Visibility=Visibility.Collapsed;ambientWriter.CancelPending();}
+            ambient.IsEnabled=!state.Busy||ambientWriter.Busy;
+            if(!ambient.IsMouseCaptureWithin&&!ambientWriter.Busy)
+            {ambient.Value=Math.Max(1,n.Level);level.Text=n.Level.ToString();}
+        }
+        finally{updating=false;}
+    }
+}
+
+
+internal sealed record SonyPreset(string Name, int[] Bands);
+internal static class SonyPresets
+{
+    static string DefaultPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WinNotch", "sony-presets.json");
+    internal static List<SonyPreset> Load(string? path = null)
+    {
+        try
+        {
+            return (JsonSerializer.Deserialize<List<SonyPreset>>(File.ReadAllText(path ?? DefaultPath)) ?? [])
+                .Where(p => p.Name != null && p.Name.Length is > 0 and <= 60 && p.Bands is { Length: 10 } && p.Bands.All(b => b is >= -6 and <= 6))
+                .Take(100).ToList();
+        }
+        catch { return []; }
+    }
+    static readonly object gate = new();
+    internal static void Save(SonyPreset preset, string? path = null)
+    {
+        if (preset.Name.Length is < 1 or > 60 || preset.Bands.Length != 10 || preset.Bands.Any(b => b is < -6 or > 6))
+            throw new ArgumentException("Invalid preset");
+        path ??= DefaultPath;
+        lock (gate)
+        {
+            var all = Load(path);
+            all.RemoveAll(x => x.Name.Equals(preset.Name,StringComparison.OrdinalIgnoreCase));
+            if (all.Count >= 100) throw new IOException("Too many presets");
+            all.Add(preset);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllText(path + ".tmp", JsonSerializer.Serialize(all));
+            File.Move(path + ".tmp", path, true);
+        }
+    }
+}
+
+// The cards retain their semantic order on small screens; a wide capsule
+// measures the two independent stacks side by side, without a layout timer.
+internal sealed class SonyColumns : Panel
+{
+    const double Gap=12, MinimumWide=680;
+    internal StackPanel Primary {get;}=new();
+    internal StackPanel Secondary {get;}=new();
+    internal SonyColumns(){Children.Add(Primary);Children.Add(Secondary);}
+    internal static bool IsWide(double width)=>width>=MinimumWide&&double.IsFinite(width);
+    protected override Size MeasureOverride(Size available)
+    {
+        double w=available.Width;
+        bool wide=IsWide(w);double column=wide?(w-Gap)/2:w;
+        Primary.Measure(new(column,double.PositiveInfinity));Secondary.Measure(new(column,double.PositiveInfinity));
+        return new(double.IsFinite(w)?w:Math.Max(Primary.DesiredSize.Width,Secondary.DesiredSize.Width),
+            wide?Math.Max(Primary.DesiredSize.Height,Secondary.DesiredSize.Height):Primary.DesiredSize.Height+Secondary.DesiredSize.Height);
+    }
+    protected override Size ArrangeOverride(Size final)
+    {
+        bool wide=IsWide(final.Width);double column=wide?(final.Width-Gap)/2:final.Width;
+        Primary.Arrange(new Rect(0,0,column,Primary.DesiredSize.Height));
+        Secondary.Arrange(new Rect(wide?column+Gap:0,wide?0:Primary.DesiredSize.Height,column,Secondary.DesiredSize.Height));
+        return final;
+    }
+}
+
+internal sealed class SonyChoices(int count) : UniformGrid
+{
+    protected override Size MeasureOverride(Size available)
+    {
+        int columns=count==4&&available.Width>=365?4:Math.Min(count,3);
+        if(Columns!=columns)Columns=columns;
+        return base.MeasureOverride(available);
+    }
+}
+
+internal sealed class SonyPage : Grid, IDisposable
+{
+    readonly SonyHeadphoneProvider provider;
+
+    readonly TextBlock status, eqStatus, message, codec, firmware;
+    readonly Button retry, apply, save, copy;
+    readonly TextBox name;
+    readonly SonyColumns options = new();
+    readonly StackPanel sources = new(), presets = new();
+    readonly SonyColumns eqPanel = new();
+    readonly StackPanel soundPanel = new(), multipointPanel = new();
+    internal ScrollViewer DetailScroller {get;}=SonyUi.Scroll();
+    internal Border Header {get;}=new();
+
+    readonly Button[] tabs = new Button[3];
+    readonly Slider[] bands = new Slider[10];
+    readonly LatestWriter<int[]> eqWriter;
+    static ControlTemplate? verticalFader;
+    readonly TextBlock[] gains = new TextBlock[10];
+    readonly UniformGrid factoryPresets = new() { Columns = 3 };
+    bool closed, editing, rendering, loaded;
+    SonyState? previous;
+    bool previousActive;
+    internal SonyPage(SonyHeadphoneProvider source)
+    {
+        provider = source;
+        eqWriter=new(async values=>
+        {
+            if(!closed&&provider.State is {Connected:true,Ready:true,Eq:not null})
+                await provider.Bands(values);
+        },100);
+        eqWriter.Settled+=()=>
+        {
+            if(closed)return;
+            if(provider.State.Eq is {Bands.Length:10} eq&&eq.Bands.SequenceEqual(Values()))editing=false;
+            Render();
+        };
+        Margin = new(5,2,5,12);
+        RowDefinitions.Add(new(){Height=GridLength.Auto});
+        RowDefinitions.Add(new(){Height=GridLength.Auto});
+        RowDefinitions.Add(new());
+        var hero = new Grid { MinHeight = 70 };
+        hero.ColumnDefinitions.Add(new() { Width = new(78) }); hero.ColumnDefinitions.Add(new()); hero.ColumnDefinitions.Add(new(){Width=GridLength.Auto});
+        // Original schematic silhouette of the XM6: curved seamless headband,
+        // oval swivelling cups. No downloaded renders/assets.
+        var picture = new Canvas { Width = 112, Height = 104, HorizontalAlignment = HorizontalAlignment.Center };
+        void Shape(string path, string fill, string stroke, double width = 1)
+        {
+            picture.Children.Add(new System.Windows.Shapes.Path { Data = Geometry.Parse(path),
+                Fill = Oled.BrushFrom(fill), Stroke = Oled.BrushFrom(stroke), StrokeThickness = width, StrokeLineJoin = PenLineJoin.Round });
+        }
+        Shape("M 16,62 C 12,25 25,8 56,8 C 87,8 100,25 96,62 L 88,62 C 91,32 80,17 56,17 C 32,17 21,32 24,62 Z", "#43444E","#777985");
+        Shape("M 22,48 L 23,66 L 17,68 L 15,47 Z M 90,48 L 89,66 L 95,68 L 97,47 Z", "#777985","#777985",.5);
+        Shape("M 21,50 C 6,49 6,64 6,76 C 6,96 17,101 29,99 C 42,97 41,84 40,69 C 39,55 33,50 21,50 Z", "#2B2C35","#6D707E");
+        Shape("M 91,50 C 106,49 106,64 106,76 C 106,96 95,101 83,99 C 70,97 71,84 72,69 C 73,55 79,50 91,50 Z", "#2B2C35","#6D707E");
+        Shape("M 33,54 C 43,58 45,90 33,98 L 29,97 C 35,83 34,67 29,54 Z M 79,54 C 69,58 67,90 79,98 L 83,97 C 77,83 78,67 83,54 Z", "#121218","#464650");
+        hero.Children.Add(new Viewbox { Child = picture, Stretch = Stretch.Uniform, Width=60,Height=60,Margin=new(0,0,8,0),VerticalAlignment=VerticalAlignment.Center });
+        var info = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        info.Children.Add(SonyUi.Text("WH-1000XM6", 19, "#FFFFFF"));
+        var metadata=new WrapPanel{Orientation=Orientation.Horizontal};
+        status = SonyUi.Text("", 13); metadata.Children.Add(status);
+        firmware = SonyUi.Text("",12); firmware.Margin=new(10,3,3,3);metadata.Children.Add(firmware);
+        codec = SonyUi.Text("",13,"#F0F0F0"); codec.Margin=new(10,3,3,3);metadata.Children.Add(codec);
+        info.Children.Add(metadata);
+        retry = SonyUi.Round(Ui.Pick("Обновить состояние", "Refresh state"),"refresh",async () => { if(provider.State.Ready) await provider.Refresh(); else await provider.Retry(); },34);
+        retry.VerticalAlignment=VerticalAlignment.Center;Grid.SetColumn(retry,2);hero.Children.Add(retry);
+        Grid.SetColumn(info,1); hero.Children.Add(info);
+        Header.Background=Oled.BrushFrom("#181818"); Header.CornerRadius=new(14); Header.Padding=new(9,6,9,6); Header.Child=hero;
+        Children.Add(Header);
+
+
+
+        var nav = new UniformGrid { Columns = 3, Margin = new(0,4,0,4) };
+        string[] labels = [Ui.Pick("Звук","Sound"),"EQ","Multipoint"];
+        for(int i=0;i<tabs.Length;i++)
+        {
+            int tab=i;
+            tabs[i]=SonyUi.Button(labels[i],()=>SelectSection(tab),true);
+            nav.Children.Add(tabs[i]);
+        }
+        Grid.SetRow(nav,1); Children.Add(nav);
+        Grid.SetRow(DetailScroller,2); Children.Add(DetailScroller);
+        Section(eqPanel.Primary,"Эквалайзер", "Equalizer");
+        eqStatus = SonyUi.Text(""); eqPanel.Primary.Children.Add(eqStatus);
+        foreach (var p in new (byte Value,string Label)[] { (0,"Off"),(0x30,"Heavy"),(0x31,"Clear"),(0x32,"Hard"),(0x33,"Soft") })
+        {
+            var b = SonyUi.Button(p.Label, async () => { eqWriter.CancelPending(); editing = false; await provider.Preset(p.Value); });
+            b.Tag = p.Value; factoryPresets.Children.Add(b);
+        }
+        eqPanel.Primary.Children.Add(factoryPresets);
+        var curve = new Grid { Margin = new(2,5,2,8) };
+        var eqNames = new[] { "31","63","125","250","500","1k","2k","4k","8k","16k" };
+        // Compact graphic equalizer: 10 keyboard-accessible vertical faders.
+        for(int i = 0; i < bands.Length; i++)
+        {
+            int index = i; curve.ColumnDefinitions.Add(new());
+            var column = new StackPanel(); Grid.SetColumn(column,i);
+            var gain = gains[i] = SonyUi.Text("0",12); gain.TextAlignment = TextAlignment.Center; column.Children.Add(gain);
+            var slider = bands[i] = SonyUi.Slider(-6,6,eqNames[i] + " Hz");
+            slider.Orientation = Orientation.Vertical; slider.Height = 112; slider.Width = 24;
+            slider.Template = verticalFader ??= VerticalFader();
+            slider.ValueChanged += (_,_) =>
+            {
+                gains[index].Text=((int)slider.Value).ToString("+0;-0;0");
+                if(rendering)return;
+                editing=true;
+                if(provider.State is {Connected:true,Ready:true,Eq:not null}&&(!provider.State.Busy||eqWriter.Busy)&&bands.All(b=>b!=null))
+                    eqWriter.Submit(Values());
+            };
+            column.Children.Add(slider);
+            var label=SonyUi.Text(eqNames[i],11); label.TextAlignment=TextAlignment.Center; label.Margin = new(0,3,0,0);
+            column.Children.Add(label); curve.Children.Add(column);
+        }
+        eqPanel.Primary.Children.Add(curve);
+        var buttons = new UniformGrid { Columns = 2 };
+        copy = SonyUi.Button(Ui.Pick("Считать с наушников", "Load from headset"), () => { editing = false; Render(); });
+        apply = SonyUi.Button(Ui.Pick("Применить 10 полос", "Apply 10 bands"), async () =>
+        {
+            int[] values = Values(); editing = false;
+            if (!await provider.Bands(values)) { editing = true; SetValues(values); }
+        });
+        buttons.Children.Add(copy); buttons.Children.Add(apply); eqPanel.Primary.Children.Add(buttons);
+        Section(eqPanel.Secondary,"Локальные пресеты", "Local presets");
+        eqPanel.Secondary.Children.Add(SonyUi.Text(Ui.Pick("Ползунки подключённых наушников работают сразу. Локальный пресет загружается только в редактор; нажмите «Применить» для отправки.", "Connected headset sliders apply live. Local presets load into the editor; use Apply to send them."),12));
+        name = new TextBox { MaxLength = 60, Margin = new(2,3,2,3), ToolTip = Ui.Pick("Имя пресета", "Preset name") };
+        System.Windows.Automation.AutomationProperties.SetName(name,Ui.Pick("Имя пресета", "Preset name"));
+        eqPanel.Secondary.Children.Add(name);
+        save = SonyUi.Button(Ui.Pick("Сохранить локально", "Save locally"), SavePreset);
+        eqPanel.Secondary.Children.Add(save); eqPanel.Secondary.Children.Add(presets);
+        message = SonyUi.Text(""); eqPanel.Secondary.Children.Add(message);
+        options.Margin=new(0,5,0,0);soundPanel.Children.Add(options);
+        Section(multipointPanel,"Подключённые устройства", "Connected devices"); multipointPanel.Children.Add(sources);
+        SelectSection(0);
+        provider.Changed += Render;
+        Loaded += async (_,_) => { if (!loaded) { loaded = true; Capsule.Transition(picture,8); await LoadPresets(); } };
+        Render();
+    }
+    async void SavePreset()
+    {
+        if (string.IsNullOrWhiteSpace(name.Text)) return;
+        var preset = new SonyPreset(name.Text.Trim(), Values());
+        save.IsEnabled = false;
+        try { await Task.Run(() => SonyPresets.Save(preset)); await LoadPresets(); }
+        catch { message.Text = Ui.Pick("Не удалось сохранить пресет", "Could not save preset"); }
+        finally { save.IsEnabled = true; }
+    }
+    internal void SelectSection(int tab)
+    {
+        DetailScroller.Content = tab switch { 0 => soundPanel, 1 => eqPanel, _ => multipointPanel };
+        for(int i=0;i<tabs.Length;i++) SonyUi.Selected(tabs[i],i==tab);
+        if (DetailScroller.Content is FrameworkElement view && IsLoaded) Capsule.Transition(view,8);
+        DetailScroller.InvalidateMeasure();
+        InvalidateMeasure();
+        DetailScroller.ScrollToTop();
+    }
+    static ControlTemplate VerticalFader() => (ControlTemplate)System.Windows.Markup.XamlReader.Parse("""
+        <ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:widgets="clr-namespace:WinNotch.Widgets;assembly=WinNotch" TargetType="Slider">
+          <Grid Background="Transparent">
+            <widgets:SliderRail Orientation="Vertical" Minimum="{TemplateBinding Minimum}" Maximum="{TemplateBinding Maximum}" Value="{TemplateBinding Value}" ThumbSize="12" ThumbCenteredEnds="True" RailBrush="#3A3A3A" FillBrush="{DynamicResource Accent}" IsHitTestVisible="False"/>
+            <Track x:Name="PART_Track" Orientation="Vertical" IsDirectionReversed="False">
+              <Track.DecreaseRepeatButton><RepeatButton Command="{x:Static Slider.DecreaseLarge}" Focusable="False"><RepeatButton.Template><ControlTemplate><Border Background="Transparent"/></ControlTemplate></RepeatButton.Template></RepeatButton></Track.DecreaseRepeatButton>
+              <Track.IncreaseRepeatButton><RepeatButton Command="{x:Static Slider.IncreaseLarge}" Focusable="False"><RepeatButton.Template><ControlTemplate><Border Background="Transparent"/></ControlTemplate></RepeatButton.Template></RepeatButton></Track.IncreaseRepeatButton>
+              <Track.Thumb><Thumb Height="12" Width="12"><Thumb.Template><ControlTemplate><Ellipse Fill="{DynamicResource Accent}" Stroke="#222222" StrokeThickness="1"/></ControlTemplate></Thumb.Template></Thumb></Track.Thumb>
+            </Track>
+          </Grid>
+        </ControlTemplate>
+        """);
+    void Section(StackPanel panel,string ru, string en)
+    {
+        var title = SonyUi.Text(Ui.Pick(ru,en),15,"#FFFFFF"); title.FontWeight = FontWeights.SemiBold; title.Margin = new(4,12,4,3);
+        panel.Children.Add(title);
+    }
+    int[] Values() => bands.Select(s => (int)s.Value).ToArray();
+    void SetValues(int[] values)
+    {
+        if (values.Length != 10) return;
+        rendering = true;
+        try { for(int i=0;i<10;i++) bands[i].Value = values[i]; }
+        finally { rendering = false; }
+    }
+    async Task LoadPresets()
+    {
+        var list = await Task.Run(() => SonyPresets.Load());
+        if (closed) return;
+        presets.Children.Clear();
+        foreach (var p in list)
+            presets.Children.Add(SonyUi.Button(p.Name, () => { eqWriter.CancelPending(); editing = true; SetValues(p.Bands); }));
+    }
+    static StackPanel Group(StackPanel target,string title)
+    {
+        var group=new StackPanel();
+        var label=SonyUi.Text(title,16,"#FFFFFF");label.FontWeight=FontWeights.SemiBold;label.Margin=new(3,0,3,5);
+        group.Children.Add(label);
+        target.Children.Add(new Border{Background=Oled.BrushFrom("#191919"),CornerRadius=new(13),Padding=new(8),Margin=new(0,0,0,7),Child=group});
+        return group;
+    }
+    void Row(StackPanel target,string title,string? detail,string[] choices,int current,Action<int> select,bool allowed)
+    {
+        var block=new StackPanel{Margin=new(0,2,0,4)};
+        block.Children.Add(SonyUi.Text(title,14,"#F0F0F0"));
+        if(detail!=null)block.Children.Add(SonyUi.Text(detail,13));
+        var buttons=new SonyChoices(choices.Length){Margin=new(0,2,0,0)};
+        for(int i=0;i<choices.Length;i++)
+        {
+            int index=i;
+            var b=SonyUi.Button(choices[i],()=>select(index),true);
+            b.IsEnabled=allowed;SonyUi.Selected(b,current==i);buttons.Children.Add(b);
+        }
+        block.Children.Add(buttons);target.Children.Add(block);
+    }
+    void RoundModes(StackPanel target,string[] titles,string[] icons,int selected,Action<int> choose,bool allowed)
+    {
+        var items=new UniformGrid{Columns=titles.Length,Margin=new(0,2,0,5)};
+        for(int i=0;i<titles.Length;i++)
+        {
+            int index=i;
+            var column=new StackPanel{HorizontalAlignment=HorizontalAlignment.Center,Margin=new(1)};
+            var b=SonyUi.Round(titles[i],icons[i],()=>choose(index),40);
+            b.IsEnabled=allowed;SonyUi.Selected(b,i==selected);
+            column.Children.Add(b);
+            var text=SonyUi.Text(titles[i],12,i==selected?"#FFFFFF":"#B9B9B9");text.TextAlignment=TextAlignment.Center;
+            text.MaxWidth=110;text.Margin=new(0,2,0,0);
+            column.Children.Add(text);items.Children.Add(column);
+        }
+        target.Children.Add(items);
+    }
+    async Task ListenMode(int mode)
+    {
+        var s=provider.State;
+        if(!s.Ready||s.Busy||s.BackgroundMusic==null||s.Cinema==null||s.Room is not byte room)return;
+        // The wire represents two independent features. Present a single mode only
+        // after both state reports agree; turn off the other mode before enabling.
+        if(s.BackgroundMusic==true&&mode!=1)
+            if(!await provider.Change(SonyFrame.Command,[0xe8,9,1,room],x=>x.BackgroundMusic==false,[0xe6,9]))return;
+        if(provider.State.Cinema==true&&mode!=2)
+            if(!await provider.Change(SonyFrame.Command,[0xe8,4,1],x=>x.Cinema==false,[0xe6,4]))return;
+        if(mode==1&&provider.State.BackgroundMusic!=true)
+            await provider.Change(SonyFrame.Command,[0xe8,9,0,room],x=>x.BackgroundMusic==true,[0xe6,9]);
+        if(mode==2&&provider.State.Cinema!=true)
+            await provider.Change(SonyFrame.Command,[0xe8,4,0],x=>x.Cinema==true,[0xe6,4]);
+    }
+
+    internal static string CodecLabel(SonyState state,string? localCodec) =>
+        localCodec is { } local ? Ui.Pick($"Кодек ПК: {local}",$"PC codec: {local}") :
+        state.Ready && state.Codec is { } reported ? Ui.Pick($"Кодек наушников: {reported}",$"Headset codec: {reported}") :
+        Ui.Pick("Кодек: неизвестен","Codec: unknown");
+
+    void Render()
+    {
+        if (closed) return;
+        var s = provider.State;
+        bool active = s.Ready && !s.Busy && !eqWriter.Busy;
+        if(!s.Connected||!s.Ready)eqWriter.CancelPending();
+        status.Text = SonyUi.Status(s);
+        firmware.Text = s.Firmware is { } fw ? "FW " + fw : "";
+        firmware.Visibility = firmware.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        codec.Text = CodecLabel(s,provider.OutputCodec);
+        retry.Visibility = s.Connected ? Visibility.Visible : Visibility.Collapsed;
+        retry.IsEnabled = !s.Busy;
+        retry.ToolTip = s.Ready ? Ui.Pick("Обновить состояние","Refresh state") : Ui.Pick("Повторить подключение","Retry control connection");
+        System.Windows.Automation.AutomationProperties.SetName(retry,retry.ToolTip.ToString()!);
+        eqStatus.Text = s.Eq is { } eq ? Ui.Pick("Пресет наушников: ", "Headset preset: ") +
+            (eq.Preset switch { 0=>"Off",0x30=>"Heavy",0x31=>"Clear",0x32=>"Hard",0x33=>"Soft",0xa0=>"Custom",_=>$"0x{eq.Preset:X2}" })
+            : Ui.Pick("Настройки EQ наушников пока не получены. Можно редактировать локальный пресет.", "Headset EQ not reported. You can edit a local preset.");
+        foreach (Button b in factoryPresets.Children) { b.IsEnabled = active && s.Eq != null; SonyUi.Selected(b,s.Eq?.Preset == (byte)b.Tag); }
+        factoryPresets.Visibility = s.Eq != null ? Visibility.Visible : Visibility.Collapsed;
+        apply.IsEnabled = active && s.Eq != null;
+        copy.IsEnabled = s.Eq?.Bands.Length == 10&&!eqWriter.Busy;
+        if (!editing && s.Eq is { Bands.Length: 10 } known && !bands.Any(b=>b.IsMouseCaptureWithin)) SetValues(known.Bands);
+        if (ReferenceEquals(previous,s)&&previousActive==active) return;
+        previous = s;previousActive=active;
+        options.Primary.Children.Clear();options.Secondary.Children.Clear();
+        string off=Ui.Pick("Выкл.","Off"),on=Ui.Pick("Вкл.","On");
+        void Toggle(StackPanel group,string title,string? description,bool value,byte[] get,Func<int,byte[]> command,Func<SonyState,bool?> result,string? enabledLabel=null)=>
+            Row(group,title,description,[off,enabledLabel??on],value?1:0,
+              async i=>await provider.Change(SonyFrame.Command,command(i),x=>result(x)==(i==1),get),active);
+        if(s.Noise is {} n)
+        {
+            var group=Group(options.Primary,Ui.Pick("Управление окружающим звуком","Ambient Sound Control"));
+            RoundModes(group,[Ui.Pick("Шумоподавление","Noise Canceling"),Ui.Pick("Окружающий звук","Ambient Sound"),off],
+                ["anc","ambient","off"],n.Mode==NoiseMode.Anc?0:n.Mode==NoiseMode.Ambient?1:n.Mode==NoiseMode.Off?2:-1,
+                async i=>await provider.Noise(i==0?NoiseMode.Anc:i==1?NoiseMode.Ambient:NoiseMode.Off,Math.Max(1,n.Level),n.Focus),active);
+            if(n.Mode==null)group.Children.Add(SonyUi.Text(Ui.Pick("Текущий режим неизвестен","Current mode unknown"),13));
+            if(n.Mode==NoiseMode.Ambient)
+                Row(group,Ui.Pick("Фокус на голосе","Focus on Voice"),null,[off,on],n.Focus?1:0,
+                    async i=>await provider.Noise(NoiseMode.Ambient,n.Level,i==1),active);
+        }
+        if(s.BackgroundMusic is bool bgm&&s.Cinema is bool cinema&&s.Room is byte room)
+        {
+            var group=Group(options.Primary,Ui.Pick("Режим прослушивания","Listening Mode"));
+            int selected=bgm&&cinema?-1:cinema?2:bgm?1:0;
+            RoundModes(group,[Ui.Pick("Стандартный","Standard"),Ui.Pick("Фоновая музыка","Background Music"),Ui.Pick("Кино","Cinema")],
+                ["standard","music","cinema"],selected,async i=>await ListenMode(i),active);
+            if(bgm)Row(group,Ui.Pick("Размер комнаты","Room Size"),null,[Ui.Pick("Моя комната","My Room"),Ui.Pick("Гостиная","Living Room"),Ui.Pick("Кафе","Cafe")],room,
+                async i=>await provider.Change(SonyFrame.Command,[0xe8,9,0,(byte)i],x=>x.BackgroundMusic==true&&x.Room==i,[0xe6,9]),active);
+        }
+        else if((s.BackgroundMusic!=null&&s.Room!=null)||s.Cinema!=null)
+        {
+            var group=Group(options.Primary,Ui.Pick("Режим прослушивания","Listening Mode"));
+            if(s.BackgroundMusic is bool b&&s.Room is byte r)Toggle(group,"Background Music",null,b,[0xe6,9],i=>[0xe8,9,(byte)(1-i),r],x=>x.BackgroundMusic);
+            if(s.Cinema is bool cinemaOnly)Toggle(group,"Cinema",null,cinemaOnly,[0xe6,4],i=>[0xe8,4,(byte)(1-i)],x=>x.Cinema);
+        }
+        if(s.Dsee is bool dsee)
+        {
+            var group=Group(options.Primary,Ui.Pick("Качество звука","Sound Quality"));
+            Toggle(group,"DSEE Extreme",Ui.Pick("Восстановление деталей сжатого звука.","Enhance compressed audio."),dsee,[0xe6,1],i=>[0xe8,1,(byte)i],x=>x.Dsee,Ui.Pick("Авто","Auto"));
+        }
+        if(s.Speak!=null||s.Sensitivity!=null&&s.Timeout!=null)
+        {
+            var group=Group(options.Secondary,"Speak-to-Chat");
+            if(s.Speak is bool speak)Toggle(group,Ui.Pick("Автоматическое распознавание голоса","Automatic Voice Detection"),
+                Ui.Pick("При разговоре музыка становится тише и включается окружающий звук.","Lowers music and captures ambient sound when you speak."),speak,
+                [0xf6,0x0c],i=>[0xf8,0x0c,(byte)(1-i),1],x=>x.Speak);
+            if(s.Sensitivity is byte sensitivity&&s.Timeout is byte timeout)
+            {
+                Row(group,Ui.Pick("Чувствительность обнаружения голоса","Voice Detect Sensitivity"),null,
+                    ["Auto",Ui.Pick("Высокая","H Sensitivity"),Ui.Pick("Низкая","L Sensitivity")],sensitivity,
+                    async i=>await provider.Change(SonyFrame.Command,[0xfc,0x0c,(byte)i,timeout],x=>x.Sensitivity==i&&x.Timeout==timeout,[0xfa,0x0c]),active);
+                Row(group,Ui.Pick("Время до окончания режима","Time Until the Mode Ends"),null,
+                    [Ui.Pick("Короткое","Short"),Ui.Pick("Обычное","Standard"),Ui.Pick("Долгое","Long"),Ui.Pick("Вручную","Manual")],timeout,
+                    async i=>await provider.Change(SonyFrame.Command,[0xfc,0x0c,sensitivity,(byte)i],x=>x.Timeout==i&&x.Sensitivity==sensitivity,[0xfa,0x0c]),active);
+            }
+        }
+        if(s.Power!=null||s.Wearing!=null)
+        {
+            var group=Group(options.Secondary,Ui.Pick("Система","System"));
+            if(s.Power is byte power)Row(group,Ui.Pick("Автоматическое выключение","Automatic Power Off"),null,
+                [Ui.Pick("При снятии","When Taken Off"),Ui.Pick("Не выключать","Do Not Turn Off")],power==0x10?0:1,
+                async i=>await provider.Change(SonyFrame.Command,[0x28,5,(byte)(0x10+i),0],x=>x.Power==0x10+i,[0x26,5]),active);
+            if(s.Wearing is bool wearing)Toggle(group,Ui.Pick("Пауза при снятии наушников","Pause When Headphones Are Removed"),null,
+                wearing,[0xf6,1],i=>[0xf8,1,(byte)(1-i)],x=>x.Wearing);
+        }
+        if(options.Primary.Children.Count+options.Secondary.Children.Count==0)options.Primary.Children.Add(SonyUi.Text(Ui.Pick("Подключите наушники для проверки доступных функций.","Connect the headset to discover supported controls.")));
+
+        sources.Children.Clear();
+        if (s.Sources is not { } devices) sources.Children.Add(SonyUi.Text(Ui.Pick("Список устройств пока не получен.","Device list not reported.")));
+        else
+        {
+            sources.Children.Add(SonyUi.Text(Ui.Pick($"Подключено: {devices.Count(x=>x.Connected)} / {s.MaxConnections?.ToString()??"2"}", $"Connected: {devices.Count(x=>x.Connected)} / {s.MaxConnections?.ToString()??"2"}"),12));
+            foreach (var d in devices)
+            {
+                var row = new DockPanel { Margin = new(2,3,2,3) };
+                if (d.Connected && !d.Playing && s.SourceSwitchEnabled == true)
+                {
+                    var b = SonyUi.Button(Ui.Pick("Выбрать звук","Play here"),async()=>await provider.Source(d),true);
+                    b.IsEnabled=active; DockPanel.SetDock(b,Dock.Right); row.Children.Add(b);
+                }
+                var item = new StackPanel(); item.Children.Add(SonyUi.Text(d.Name.Length>0?d.Name:Ui.Pick("Устройство","Device"),13,"#FFFFFF"));
+                item.Children.Add(SonyUi.Text(d.Playing?Ui.Pick("Активный источник","Active source"):d.Connected?Ui.Pick("Подключено","Connected"):Ui.Pick("Сопряжено · отключено","Paired · disconnected"),11));
+                if (provider.CanConnect(d) || provider.CanDisconnect(d))
+                {
+                    bool connect = provider.CanConnect(d);
+                    var link = SonyUi.Button(connect ? Ui.Pick("Подключить","Connect") : Ui.Pick("Отключить","Disconnect"),async()=>await provider.ManageLink(d,connect),true);
+                    link.IsEnabled = active;
+                    item.Children.Add(link);
+                }
+                row.Children.Add(item); sources.Children.Add(new Border { Background=Oled.BrushFrom("#191919"), CornerRadius=new(12),Padding=new(8),Margin=new(0,0,0,7),Child=row });
+            }
+            sources.Children.Add(SonyUi.Text(Ui.Pick("Переключение звука между активными соединениями. Подключение только в свободный слот. Текущий ПК не отключается из WinNotch.","Playback switches among connected sources. Connect only into a free slot. WinNotch never disconnects the local PC."),11));
+        }
+    }
+    public void Dispose()
+    {
+        closed = true; eqWriter.CancelPending(); provider.Changed -= Render;
+    }
+}
