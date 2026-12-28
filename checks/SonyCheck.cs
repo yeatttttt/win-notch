@@ -278,6 +278,17 @@ internal static class SonyCheck
         using var tools=new WinNotch.Widgets.ToolsPanel();
         var home=new WinNotch.Widgets.Home(data,tools,player,_=>{},()=>{},_=>{},provider,()=>{});
         home.ShowSonyCodec("AAC");
+        foreach(var card in new[]{home.Quota,home.Timer,home.Forecast})
+        {
+            card.ApplyTemplate();
+            var pressed=card.Template.Triggers.OfType<Trigger>().Single(t=>t.Property==System.Windows.Controls.Primitives.ButtonBase.IsPressedProperty);
+            Check(card.ClickMode==ClickMode.Release && pressed.EnterActions.Count==1 && pressed.ExitActions.Count==1,"home card press and release animate, action on release");
+        }
+        var quotaFace=home.Quota.Content;
+        home.Quota.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        Check(home.Quota.Content!=quotaFace,"quota card switches face on click without folding animation");
+        home.Quota.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        Check(home.Quota.Content==quotaFace,"quota card switches back immediately");
         home.Measure(new System.Windows.Size(450,304));
         home.Arrange(new Rect(0,0,450,304));
         Check(home.SonyControl.Content is SonyQuick { Visibility:Visibility.Visible } && home.HomeGrid.RowDefinitions[5].ActualHeight>=23,"home retains volume and brightness with Ambient controls");
