@@ -62,9 +62,9 @@ internal static class SonyUi
         {
             string path=icon switch
             {
-                "anc"=>"M4,12 C4,6 8,3 12,3 C16,3 20,6 20,12 L20,15 M4,12 L4,15 M4,15 L7,15 L7,20 L4,20 Z M17,15 L20,15 L20,20 L17,20 Z M3,21 L21,3",
-                "ambient"=>"M4,12 C4,6 8,3 12,3 C16,3 20,6 20,12 M4,12 L4,18 L7,18 L7,13 L4,13 M17,13 L20,13 L20,18 L17,18 Z M10,15 Q12,12 14,15 M9,18 Q12,22 15,18",
-                "off"=>"M12,2 A10,10 0 1 1 11.99,2 M5,19 L19,5",
+                "anc"=>"M8,13 C8,8 10,5 12,5 C14,5 16,8 16,13 M8,12 L8,19 L11,19 L11,13 L8,13 M16,13 L13,13 L13,19 L16,19 Z M4,5 Q0,12 4,19 M20,5 Q24,12 20,19",
+                "ambient"=>"M8,11 C6,3 17,1 19,8 C21,14 15,15 14,19 C13,23 8,22 8,18 M11,11 C9,6 16,5 16,10 Q16,12 13,14 L12,17 M4,5 Q1,8 3,12 M5,2 Q0,4 0,9",
+                "off"=>"M4,13 C4,6 7,3 12,3 C17,3 20,6 20,13 M4,12 L4,19 L8,19 L8,13 L4,13 M20,13 L16,13 L16,19 L20,19 Z",
                 "standard"=>"M3,12 L6,12 L8,7 L11,17 L14,5 L17,17 L19,12 L21,12",
                 "music"=>"M9,17 L9,5 L20,2 L20,14 M9,7 L20,4 M9,17 A3,2 0 1 1 3,17 A3,2 0 1 1 9,17 M20,14 A3,2 0 1 1 14,14 A3,2 0 1 1 20,14",
                 _=>"M3,6 L21,6 L21,19 L3,19 Z M10,9 L16,12.5 L10,16 Z"
@@ -141,8 +141,20 @@ internal sealed class SonyQuick : Border
                 if(provider.State.Noise is not {} n||n.Mode==mode)return;
                 ambientWriter.CancelPending();
                 await provider.Noise(mode,Math.Max(1,n.Level),n.Focus);
-            });
-            modeButtons[(int)mode]=b;modes.Children.Add(b);
+            },30);
+            var column=new StackPanel{Width=82,HorizontalAlignment=HorizontalAlignment.Center};
+            b.HorizontalAlignment=HorizontalAlignment.Center;b.Margin=new(0,0,0,1);
+            column.Children.Add(b);
+            var caption=SonyUi.Text(mode switch
+            {
+                NoiseMode.Anc=>Ui.Pick("Шумодав","Noise cancel"),
+                NoiseMode.Ambient=>Ui.Pick("Прозрачность","Ambient sound"),
+                _=>Ui.Pick("Выкл.","Off")
+            },11,"#D0D0D0");
+            caption.Margin=new(0);caption.TextAlignment=TextAlignment.Center;
+            caption.TextWrapping=TextWrapping.NoWrap;caption.IsHitTestVisible=false;
+            column.Children.Add(caption);
+            modeButtons[(int)mode]=b;modes.Children.Add(column);
         }
         var gear=SonyUi.Gear(Ui.Pick("Настройки наушников","Headphone settings"),open);
         gear.HorizontalAlignment=HorizontalAlignment.Left;Grid.SetColumn(gear,2);bar.Children.Add(gear);
