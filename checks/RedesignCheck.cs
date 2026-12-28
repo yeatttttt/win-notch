@@ -205,7 +205,7 @@ internal static class RedesignCheck
         w.CloseFromOutside();
         Check(w.PageOpen && w.Expanded && w.Panel.IsVisible && w.PageScroll.Content is ImageReader,"OCR pinned with sidebar");
         Shot(w,"ocr");
-        var back = (Button)((DockPanel)w.Page.Children[0]).Children[0];
+        var back = w.Page.Children.OfType<DockPanel>().Single().Children.OfType<Button>().Single();
         Click(back);
         await Task.Delay(350);
         Check(!w.PageOpen && w.CurrentWidget == tools,"reverse transition restores tools");
