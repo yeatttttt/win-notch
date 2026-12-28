@@ -260,7 +260,7 @@ class Checks
                 await Task.Delay(350);
                 if (args.Contains("--redesign"))
                 {
-                    await RedesignCheck.Run(w, testShelf);
+                    await RedesignCheck.Run(w, testShelf, args.Contains("--english"));
                     app.Shutdown(0);
                     return;
                 }

@@ -86,16 +86,17 @@ internal static class RedesignCheck
         var bitmap = new CroppedBitmap(target,new Int32Rect((int)area.X,(int)area.Y,(int)area.Width,(int)area.Height));
         var png = new PngBitmapEncoder();
         png.Frames.Add(BitmapFrame.Create(bitmap));
-        using var output = File.Create($"artifacts/ui-{name}.png");
+        var prefix = Ui.English ? "ui-en" : "ui";
+        using var output = File.Create($"artifacts/{prefix}-{name}.png");
         png.Save(output);
     }
     static void Click(Button b) => b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-    internal static async Task Run(Capsule w,string directory)
+    internal static async Task Run(Capsule w,string directory,bool english)
     {
         await PetFiles(Directory.CreateDirectory(Path.Combine(directory,"test-pets")).FullName);
         var screen = WinNotch.Windowing.Display.All().Last();
         w.HoverToOpen = false;
-        var prefs = new Preferences(Compact:true,AutoClipboard:false);
+        var prefs = new Preferences(Compact:true,AutoClipboard:false,English:english);
         w.Configure(prefs);
         w.StartFeeds();
         w.SetDock(new(screen.DeviceName,DockEdge.Left));
@@ -209,7 +210,7 @@ internal static class RedesignCheck
         await Task.Delay(350);
         Check(!w.PageOpen && w.CurrentWidget == tools,"reverse transition restores tools");
         var setup = new RecordingSetup(prefs);
-        w.OpenTool("Запись экрана",setup);
+        w.OpenTool(Ui.Pick("Запись экрана","Screen recording"),setup);
         await Task.Delay(500);
         Shot(w,"record");
         Click((Button)setup.Children[setup.Children.Count - 1]);
@@ -230,7 +231,7 @@ internal static class RedesignCheck
         Check(!w.PageOpen && w.CurrentWidget is ClipBoardPage,"navigation closes tool");
         Shot(w,"clipboard");
         w.ShowCompactTab(Capsule.CompactTab.Tools);
-        w.OpenTool("Заметки",new NoteBook(Path.Combine(directory,"notes.json")));
+        w.OpenTool(Ui.Pick("Заметки","Notes"),new NoteBook(Path.Combine(directory,"notes.json")));
         await Task.Delay(450);
         Check(w.PageOpen,"notes embedded");
         Shot(w,"notes");
@@ -239,12 +240,15 @@ internal static class RedesignCheck
         await Task.Delay(450);
         Shot(w,"qr");
         w.ClosePage();
-        w.OpenTool("Диктовка",new WinNotch.Voice.VoiceNote());
+        w.OpenTool(Ui.Pick("Диктовка","Dictation"),new WinNotch.Voice.VoiceNote());
         await Task.Delay(450);
         Check(w.PageOpen,"voice embedded");
         w.ClosePage();
         Directory.CreateDirectory(directory);
-        foreach (var name in new[] { "План.md", "Снимок.png", "Архив.zip", "Смета.xlsx", "Доклад.pdf", "Видео.mp4", "Звук.wav", "Код.cs" })
+        string[] names = english
+            ? ["Plan.md", "Photo.png", "Archive.zip", "Budget.xlsx", "Report.pdf", "Video.mp4", "Audio.wav", "Code.cs"]
+            : ["План.md", "Снимок.png", "Архив.zip", "Смета.xlsx", "Доклад.pdf", "Видео.mp4", "Звук.wav", "Код.cs"];
+        foreach (var name in names)
             File.WriteAllText(Path.Combine(directory,name),"test");
         w.ShowCompactTab(Capsule.CompactTab.Files);
         await Task.Delay(450);

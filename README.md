@@ -1,205 +1,229 @@
 # WinNotch
+
+**English** · [Русский](README.ru.md)
+
 [![Windows](https://github.com/yeatttttt/win-notch/actions/workflows/windows.yml/badge.svg?branch=main)](https://github.com/yeatttttt/win-notch/actions/workflows/windows.yml)
 
-Нативная интерактивная капсула для Windows 11 x64. Перетащите её к краю любого монитора и выберите виджеты для свёрнутого режима. На панели доступны таймер, медиаплеер, громкость, яркость, запись экрана, лимиты Codex, метрики ПК, история буфера, заряд устройств, уведомления, календарь и погода.
+WinNotch is a native **Windows 11 x64** app that puts a small, interactive panel at the edge of any monitor. Glance at your timer, music, device batteries, and Codex limits while the panel is collapsed. Hover to open it and adjust the volume, change display brightness, record a window, or pick up files you saved earlier.
 
-**[Скачать установщик MSI](https://github.com/yeatttttt/win-notch/releases/latest/download/WinNotch-x64.msi)** · **[Скачать ZIP](https://github.com/yeatttttt/win-notch/releases/latest/download/WinNotch-x64.zip)** · [Последний релиз](https://github.com/yeatttttt/win-notch/releases/latest) · [SHA-256](https://github.com/yeatttttt/win-notch/releases/latest/download/SHA256SUMS.txt)
+**[Download the MSI installer](https://github.com/yeatttttt/win-notch/releases/latest/download/WinNotch-x64.msi)** · **[Download the portable ZIP](https://github.com/yeatttttt/win-notch/releases/latest/download/WinNotch-x64.zip)** · [Latest release](https://github.com/yeatttttt/win-notch/releases/latest) · [SHA-256 checksums](https://github.com/yeatttttt/win-notch/releases/latest/download/SHA256SUMS.txt)
 
-**Windows 11 x64.** Начиная с версии 0.1.1 для запуска достаточно WinNotch.exe. В MSI и ZIP уже включены .NET 10 и WPF.
+<img src="docs/screenshots/en/pet-home.png" width="650" alt="WinNotch Home with a Codex pet, timer, weather tile, player, volume, and brightness controls">
 
-## Что нового в 0.5.1
+**Switch to English** by right-clicking the capsule, choosing **English** under **Язык / Language**, and clicking **Сохранить** (Save). The interface changes immediately and your timer keeps running.
 
-Нажмите **«Запись завершена»**, чтобы открыть папку с видео в Проводнике. WinNotch выделит только что сохранённый MP4.
+[Get started](#get-started) · [Codex](#codex-limits-and-pets) · [Files](#file-shelf) · [Tools](#tools) · [Screen recording](#screen-recording) · [Build](#build-and-test)
 
-<img src="docs/screenshots/recording-saved.png" width="234" alt="Кнопка «Запись завершена» со значком папки">
+## New in 0.5.1
 
-## Питомец Codex
+Click **Recording complete** to open File Explorer with the MP4 you just recorded selected. The button stays visible for six seconds and remains available while you hover over it.
 
-В свёрнутой капсуле рядом с таймером сброса появился выбранный в Codex питомец. Нажмите карточку **Codex** на главной, чтобы перевернуть её. Повторное нажатие вернёт остаток квоты.
+<img src="docs/screenshots/en/recording-saved.png" width="234" alt="Recording complete button with a folder icon">
 
-<img src="docs/screenshots/pet-page.png" width="650" alt="Питомец BSOD рядом с кольцами пятичасового и недельного лимитов">
+## Get started
 
-На вкладке **Codex** видны оба лимита и время их сброса. Питомец машет при открытии. Нажмите на него, чтобы он подпрыгнул. При отключённых эффектах анимации Windows виден статичный кадр.
+1. **Install** by running `WinNotch-x64.msi`, then open WinNotch from Start. The unsigned installer uses `%LOCALAPPDATA%\Programs\WinNotch` for the current user. For a **portable setup**, extract `WinNotch-x64.zip` into its own folder and run `WinNotch.exe`.
+2. Look for the black capsule at the top of your primary display and the four-bar icon in the system tray. Only one instance runs at a time. Full-screen apps hide the capsule by default. You can still open Settings from the tray.
+3. Right-click the capsule to choose a layout, theme, and widgets. Under **Collapsed capsule**, choose any combination of Player, Codex, Timer, Clock, Device batteries, Weather, CPU, GPU, and RAM. Hiding Player here leaves playback controls available on Home and the Player tab.
+
+Both downloads include .NET 10 and WPF. On the first launch of each version, .NET extracts native libraries to your temporary folder. Updating WinNotch also updates its bundled runtime.
+
+### Updates
+
+WinNotch checks GitHub Releases 45 seconds after launch and every 15 minutes after that. To check manually, right-click the tray icon and choose **Check for updates…**.
+
+After you approve an update, WinNotch downloads the appropriate MSI or ZIP, verifies its SHA-256 checksum, installs the update, and restarts. Portable copies update in place. If you are updating manually, quit WinNotch from the tray first. Versions 0.1.1 and earlier require a one-time manual update to 0.1.2.
+
+### Move and pin the capsule
+
+Drag an empty part of the capsule toward any edge of any monitor. When the panel is open, drag the handle beside the lock to keep it open as you move it. Release on the target monitor. The capsule snaps to the center of the nearest work-area edge, leaving room for the taskbar. It turns vertical along the left and right edges.
+
+Flick toward an edge to send the capsule farther, or pause before releasing for precise placement. Click the lock beside the handle to prevent dragging. WinNotch remembers the monitor, edge, and lock state. If you disconnect that monitor, the capsule temporarily moves to the primary display.
+
+Enable **Attach to the screen edge** for a flush notch, or leave it off for a floating capsule. Both support hover expansion. Turn off **Expand on hover** if you prefer to click.
+
+| Action | Result |
+| --- | --- |
+| Click the capsule background | Pin the open panel or collapse it |
+| Click outside a pinned panel | Collapse it |
+| Click the countdown | Open the timer controls |
+| Press **Esc** on a tool page | Go back to the panel |
+| Right-click the capsule or click the gear | Open Settings |
+| Click or drag the playback or volume slider | Seek or change the volume on release |
+| Click the speaker | Mute or unmute system audio |
+| Click the tray icon | Hide or restore WinNotch |
+| Right-click the tray icon | Open the tray menu, including Settings and Exit |
+
+## Codex limits and pets
+
+The **Codex** tab shows your remaining quota and reset time for each period. Click the Codex card on **Home** to flip it over and see your pet. Click again to return to the quota. On the Codex tab, the pet waves when you open the page and jumps when you click it. With Windows animations disabled, the pet stays still.
 
 <table>
-  <tr><th>Оборот карточки на главной</th><th>Реакция на нажатие</th></tr>
+  <tr><th>Quota and reset times</th><th>Click the pet to make it jump</th></tr>
   <tr>
-    <td><img src="docs/screenshots/pet-home.png" width="430" alt="BSOD на обороте карточки Codex"></td>
-    <td><img src="docs/screenshots/pet-jump.png" width="430" alt="Прыжок BSOD на вкладке Codex"></td>
+    <td><img src="docs/screenshots/en/pet-page.png" width="430" alt="BSOD waving beside the five-hour and weekly quota rings"></td>
+    <td><img src="docs/screenshots/en/pet-jump.png" width="430" alt="BSOD jumping on the Codex tab"></td>
   </tr>
 </table>
 
-На снимках показаны интерфейс WinNotch с установленным Codex и тестовые значения лимитов.
+The screenshots use example quotas and reset times.
 
-### Как выбрать питомца
+### Set up Codex
 
-Выберите питомца в настольном Codex. Пока капсула видна, WinNotch проверяет выбор раз в 30 секунд. Чтобы убрать питомца вместе с таймером квоты, отключите Codex в настройках свёрнутой капсулы.
+Install the [Codex CLI](https://developers.openai.com/codex/cli/) and sign in with ChatGPT. WinNotch looks for `codex.exe` on `PATH`, in the local installation folder, and in the Codex directory. Until it finds the CLI, the tab, Home card, and collapsed widget stay hidden. The download button in Settings opens the setup instructions. WinNotch checks again every minute while visible. If the installer changed `PATH`, restart WinNotch.
 
-WinNotch читает `selected-avatar-id` в разделе `[desktop]` файла `config.toml`. Для своих питомцев используется каталог `pets` в `CODEX_HOME` или `%USERPROFILE%\.codex`. Встроенная графика загружается локально из установленного приложения Codex для Windows и не входит в дистрибутив WinNotch. Если доступен только CLI, изменился формат ресурсов или Windows не может прочитать WebP, появится резервный персонаж WinNotch.
+WinNotch checks your limits when you open the Codex tab. While the tab is visible, it listens for updates from the local Codex app server and checks again every 10 seconds. Other views refresh once a minute. WinNotch also checks at reset time and runs the countdown locally. A sign-in error leaves the tab visible. WinNotch does not read chat history or authentication files.
 
-## Файлы и инструменты
+The collapsed capsule shows the time until the five-hour limit resets. If you run out of weekly quota, it shows the weekly reset instead. When both limits are exhausted, it shows the later reset. On a vertical edge, hours and minutes appear on separate lines.
 
-Выделяйте файлы рамкой и перетаскивайте всю группу в Проводник. Сохраняйте изображения в истории буфера, создавайте группы и ведите несколько заметок. На главной можно раскрыть микшер и яркость отдельных мониторов, оставаясь рядом с плеером.
+### Choose a pet
 
-<img src="docs/screenshots/file-tiles.png" width="650" alt="На полке рамкой выбраны два файла из восьми">
+Select a pet in the Codex desktop app. WinNotch checks the selection every 30 seconds while visible. To hide both the pet and the quota countdown, turn off **Codex** under **Collapsed capsule**.
+
+WinNotch reads `selected-avatar-id` from the `[desktop]` section of `config.toml`. It looks for custom pets in the `pets` folder under `CODEX_HOME`, which defaults to `%USERPROFILE%\.codex`. Built-in artwork loads from your local Codex installation for Windows. WinNotch does not bundle it. A fallback pet appears if the artwork is unavailable, the resource format changes, or Windows cannot decode WebP.
+
+## Dashboard and sidebar
+
+New installations use the sidebar. To switch from the wide layout, turn on **Sidebar instead of wide dashboard** in Settings. You can hide nine optional tabs and choose the Black, Dusk, or Ocean theme. Home, Player, Tools, and Files remain available. The wide dashboard brings the calendar, player, and workspace together, with Tools and Files in the workspace.
+
+### Home, music, and displays
+
+**Home** combines your timer, Codex quota, weather, and player. Use the arrows beside volume and brightness to expand the app mixer or individual display controls without leaving Home. Click the arrow again to collapse the list.
+
+- **Player** uses Windows media sessions. It prefers the current system session, then a playing session if the current one is paused. The source app determines which controls, artwork, timing, and seeking features are available. WinNotch shortens the application ID for display.
+- **Mixer** shows master volume, system sounds, and active audio sessions. If an app is missing, play audio in it first.
+- **Brightness** shows a slider for each supported display. The master slider shows the average and sets all supported displays to the same level. Detection starts at launch and results are cached for one minute. External monitors use DDC/CI. Built-in displays depend on Windows driver support.
+- **System** charts CPU, GPU, and RAM usage. It keeps up to 60 samples and refreshes once per second while visible. A dash means the counter is unavailable.
+- **Devices** shows up to four cards per row. The ring and percentage show battery charge. Click the pencil to correct the device type or choose **Auto** to restore detection. A dash means there is no battery reading. WinNotch can query the Logitech G435 LIGHTSPEED and VXE R1 SE+ directly. The G435 percentage is an estimate based on voltage.
+
+### Clipboard, calendar, and weather
+
+**Clipboard** automatically remembers text and images. You can turn collection off in Settings. WinNotch keeps up to 50 entries in memory until you quit, with a limit of 32,000 characters per text entry and 64 MiB total for bitmap images. **Copied passwords can appear in history** if the source app does not mark them as sensitive.
+
+Use **Images** to see only pictures. To organize clips, click **＋ Group**, enter a name, then assign clips to the group from **All**. Group names persist on disk. Clipboard contents stay in memory.
+
+**Calendar** stores events locally in `%LOCALAPPDATA%\WinNotch\calendar.json`. Select a day, click **+ Event**, and enter a title and time. A dot marks days with events. Click **×** and confirm to delete an event. Calendar does not send reminders or sync with external services.
+
+**Weather** refreshes every 20 minutes while WinNotch is visible. Enter a city on the Weather tab or clear it to stop requests. WinNotch sends the city name to [Open-Meteo Geocoding](https://open-meteo.com/en/docs/geocoding-api) and uses the first result’s coordinates for a [four-day forecast](https://open-meteo.com/en/docs). It does not detect your location automatically. Data from [Open-Meteo](https://open-meteo.com/) and [GeoNames](https://www.geonames.org/) is available under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+
+### Notifications
+
+Click **Test feed** to check local WinNotch events. If **Connect Windows** is available, use it to request permission for Windows notifications.
+
+Windows requires the [User Notification Listener capability](https://learn.microsoft.com/en-us/windows/apps/develop/notifications/app-notifications/notification-listener) in the package manifest. Builds without package identity may show only WinNotch events. Running as administrator does not grant this permission. **Do not disturb** controls Windows banners and leaves events in Notification Center.
+
+### Game overlay
+
+In Settings, open **Game overlay**, enable **Show automatically in games**, and choose the metrics you want. The overlay can show CPU, GPU and RAM usage, CPU clock speed, and wireless battery levels.
+
+WinNotch checks the foreground window for game engine identifiers, Steam, Epic Games, Xbox, or GOG library paths, and the Direct3D full-screen signal. It also honors older game lists. Unusual install locations can lead to missed games, and other apps installed inside game libraries may trigger the overlay. Exclusive full-screen support depends on the game and driver.
+
+Mouse input passes through to the game. Double-click the overlay to hide it. Both clicks still reach the game. Press **Alt+=** to toggle the overlay. You can change this shortcut in Settings. WinNotch registers it only while a game is active. With full-screen hiding enabled, the capsule slides off-screen during full-screen video and returns when playback leaves full screen.
+
+For Bluetooth devices the overlay shows the lowest known charge. Hover for details. Compatible XInput controllers report battery levels in steps. Other 2.4 GHz USB receivers require device-specific protocol support.
+
+## File shelf
+
+Drag files onto the capsule and drop them into the highlighted area. WinNotch saves copies in `%LOCALAPPDATA%\WinNotch\Shelf` and opens **Files**. The shelf works in both layouts, ignores folders, and keeps files across restarts.
+
+<img src="docs/screenshots/en/file-tiles.png" width="650" alt="Two of eight example files selected on the shelf">
+
+- Drag a selection box from empty space. Hold **Ctrl** to toggle individual files or **Shift** to select a range.
+- Press **Ctrl+A** or click **Select all** to select everything.
+- Drag any selected tile to File Explorer to copy the whole selection.
+- Press **Delete** or click the trash icon and confirm. Only the shelf copies are removed.
+
+## Tools
+
+Open **Tools** in the sidebar. Each tool opens on the right, keeping the sidebar in place. Use the back arrow to return to the grid.
+
+<img src="docs/screenshots/en/sidebar-tools.png" width="650" alt="Timer presets, stopwatch, and eight tools in the sidebar layout">
+
+| Tool | How to use it |
+| --- | --- |
+| Timer and stopwatch | Start a 5, 15, or 25-minute timer. The collapsed capsule shows the countdown and progress ring. Click the countdown to pause or reset it. Reset before switching modes. |
+| Notes | Select a note on the left and edit it on the right. The first line becomes the title. WinNotch saves notes automatically to `%LOCALAPPDATA%\WinNotch\notes.json` and imports the old `note.txt` on first use. |
+| Screenshot | Open the Windows snipping tool. |
+| Record | [Record a window or display](#screen-recording) with optional system audio and microphone input. |
+| Read text | Drop an image or paste with **Ctrl+V**. The panel stays open while you choose an image from **Win+V**. After recognition, copy the result. Windows needs an OCR language pack for the text. |
+| Pick color | Inspect magnified pixels around the pointer. Click outside the capsule to copy a HEX value or press **Esc** to cancel. |
+| QR code | Enter a URL and click **Create and copy QR code**. To scan an existing code, paste its image with **Ctrl+V**. |
+| Clean link | Paste a URL and compare it with the version stripped of tracking parameters such as `utm_*`, `gclid`, and `fbclid`. Click **Copy clean link** to copy the result. |
+| Dictate | [Transcribe speech locally](#dictation) and optionally save a Markdown file. |
 
 <table>
-  <tr><th>Настройки записи</th><th>Выбор источника в капсуле</th></tr>
+  <tr><th>Read text from an image</th><th>Remove tracking tags</th></tr>
   <tr>
-    <td><img src="docs/screenshots/recording.png" width="430" alt="Качество, частота кадров, битрейт и источники звука"></td>
-    <td><img src="docs/screenshots/sources.png" width="430" alt="Выбор одного из двух мониторов"></td>
-  </tr>
-  <tr><th>Текст с фото</th><th>Очистка ссылки</th></tr>
-  <tr>
-    <td><img src="docs/screenshots/ocr.png" width="430" alt="Область для вставки и перетаскивания изображения"></td>
-    <td><img src="docs/screenshots/clean-link.png" width="430" alt="Адрес до и после удаления рекламных меток"></td>
+    <td><img src="docs/screenshots/en/ocr.png" width="430" alt="Image drop area with a Ctrl+V shortcut"></td>
+    <td><img src="docs/screenshots/en/clean-link.png" width="430" alt="Original and cleaned example.org URLs shown together before copying"></td>
   </tr>
 </table>
 
-Снимки сделаны в Windows 11 на тестовых файлах и ссылке example.org.
+## Screen recording
 
-## Запуск
-При обновлении сначала закройте WinNotch через меню значка в трее.
+1. Choose **Tools → Record** or **Record screen…** from the tray menu.
+2. Set the maximum resolution (720p, 1080p, 1440p, or 2160p), frame rate (24, 30, or 60 fps), and bitrate (2–60 Mbps). Choose your audio sources.
+3. Click **Select a window or screen**, open **Displays** or **Windows**, select a source, then click **Start recording**. If the window is minimized, restore it and refresh the list.
+4. Stop with the red square on the capsule, **Stop** in Tools, **Stop recording** in the tray, or **Ctrl+Shift+F9** if the shortcut is available.
+5. Click **Recording complete** to open File Explorer with the saved MP4 selected. You can also choose **Open recordings folder** from the tray to browse **Videos → WinNotch**.
 
-* Для установки текущему пользователю откройте `WinNotch-x64.msi`, затем запустите WinNotch из меню «Пуск». Каталог установки — `%LOCALAPPDATA%\Programs\WinNotch`. Цифровой подписи нет.
-* Для запуска без установки распакуйте `WinNotch-x64.zip` в отдельную папку и откройте `WinNotch.exe`.
+<table>
+  <tr><th>Recording settings</th><th>Source selection</th></tr>
+  <tr>
+    <td><img src="docs/screenshots/en/recording.png" width="430" alt="Resolution, frame rate, bitrate, system audio, and microphone controls"></td>
+    <td><img src="docs/screenshots/en/sources.png" width="430" alt="Display picker showing two monitors and their resolutions"></td>
+  </tr>
+</table>
 
-При первом запуске каждой версии .NET распаковывает нативные библиотеки в пользовательскую временную папку. Для обновления встроенной среды выполнения устанавливайте новые версии WinNotch.
+**System audio is on by default and includes all apps on the default output device, even when you record a single window.** The microphone is off by default and uses the default input device when enabled. WinNotch mixes both sources into one AAC track. Turn both off for silent video.
 
-## Автообновление
+WinNotch remembers your quality and audio settings when recording starts. It preserves the aspect ratio and never upscales the source. Actual quality depends on the encoder and system load. Closing or resizing the captured window ends the recording.
 
-WinNotch проверяет GitHub Releases через 45 секунд после запуска. Начиная с 0.1.6 повторная проверка выполняется каждые 15 минут. В трее есть пункт «Проверить обновления…».
+## Dictation
 
-Когда доступна новая стабильная версия, подтвердите установку в диалоге. WinNotch скачает MSI или ZIP для текущего способа установки, сверит SHA-256 и перезапустится после обновления. Портативный EXE обновляется в той же папке. Для перехода с 0.1.1 и более ранних версий скачайте 0.1.2 вручную один раз.
+1. Open **Tools → Dictate**. Choose an Obsidian vault to save Markdown files, or leave the field blank to keep the transcript in the panel.
+2. Click the microphone. On first use, WinNotch downloads about 39 MB of model files for [TinyASR](https://huggingface.co/TelegramMessenger/TinyASR), Silero VAD, and TinyLID, then checks their SHA-256 hashes. A gradient glow indicates that recording is active.
+3. Speak in English, Russian, or Ukrainian. WinNotch detects the language from the first few seconds and updates the transcript as you speak. Click the square to stop. The limit is five minutes.
 
-Чтобы включить английский интерфейс, щёлкните правой кнопкой по капсуле, выберите English в списке «Язык / Language» и нажмите «Сохранить». Язык меняется сразу. Таймер продолжает работать. Язык диктовки выбирается отдельно.
+Without a vault, copy the result before closing the page. Obsidian picks up saved notes automatically. If saving fails, the transcript stays in the panel so you can choose a different folder and try again.
 
-При первом запуске ищите чёрную капсулу вверху основного экрана и значок с четырьмя полосками в трее. Полноэкранное приложение по умолчанию скрывает капсулу. Настройки остаются доступны через трей. Одновременно работает один экземпляр.
+## Local data and removal
 
-### Виджеты свёрнутой капсулы
+The audio visualizer analyzes the default output locally during playback. It does not use the microphone, save audio, or send audio over the network. Protected content and output routed to another device can affect the visualization.
 
-Щёлкните правой кнопкой по панели. В разделе «Свёрнутая капсула» выберите плеер, Codex, таймер, часы, заряд устройств, погоду, CPU, GPU и RAM. Нажмите «Сохранить». Чтобы убрать музыку только из шторки, снимите галочку «Плеер». Доступ к управлению воспроизведением на главной и на вкладке плеера сохранится.
+Settings are stored in `%LOCALAPPDATA%\WinNotch\settings.json`. Startup is off by default. Enabling it creates a `WinNotch` entry under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`.
 
-### Перемещение между экранами
+Before moving or removing WinNotch, disable startup in Settings and quit from the tray. Uninstall the MSI through **Installed apps** in Windows Settings. The MSI does not manage your preferences or the startup entry created by the app.
 
-Зажмите левую кнопку на свободной части капсулы и тяните к нужному краю любого монитора. Раскрытую панель можно тянуть за полоску рядом с замком. Она остаётся открытой. Отпустите кнопку, чтобы закрепить панель. Панель плавно переместится к центру ближайшего края рабочей области с учётом панели задач. При смене ориентации капсула сжимается и вытягивается вдоль нового края. Быстро бросьте её в нужную сторону, чтобы отпустить мышь раньше. Остановите указатель перед отпусканием для точного выбора ближайшего края. Монитор определяется по указателю в момент отпускания. При наведении можно оставить курсор у любого конца шторки или перевести его на раскрытую панель.
+## Build and test
 
-Замок рядом с полоской блокирует перемещение. Нажмите его ещё раз, чтобы разрешить перенос. WinNotch запоминает монитор, край и состояние замка. Если монитор отключён, панель временно переходит на основной экран.
-
-| Действие | Результат |
-|---|---|
-| Щелчок по времени на свёрнутой капсуле | Открыть управление таймером |
-| Esc на встроенной странице | Вернуться к панели |
-| Щелчок по фону капсулы | Закрепить раскрытую панель или свернуть её |
-| Щелчок вне закреплённой панели | Свернуть панель |
-| Щелчок правой кнопкой по капсуле или по шестерёнке левой | Открыть настройки |
-| Щелчок или перетаскивание по шкале | Выбрать позицию или системную громкость, применить при отпускании |
-| Щелчок по динамику | Включить или отключить системный звук |
-| Щелчок по значку в трее | Временно скрыть или вернуть |
-| Правая кнопка в трее | Скрытие, настройки, выход |
-
-Запустите музыку в приложении или браузере, который передаёт Windows медиасессию. Приоритет получает текущая системная сессия, затем играющая сессия, если текущая стоит на паузе. Плеер определяет наличие обложки, точность времени, перемотку и доступность команд. Источник отображается сокращённым именем из идентификатора приложения.
-
-В настройках можно выбрать Dynamic Island или «Чёлка MacBook». Во втором стиле панель примыкает к выбранному краю экрана. Оба стиля поддерживают плеер, инструменты и раскрытие при наведении.
-
-## Рабочая панель
-
-В широкой раскладке нажмите на остров, чтобы открыть календарь, плеер и рабочую зону. В рабочей зоне две вкладки, «Утилиты» и «Файлы».
-
-Перетащите файл на остров и сбросьте его в появившуюся область. WinNotch сохранит копию в `%LOCALAPPDATA%\WinNotch\Shelf` и откроет вкладку «Файлы». Плитки различаются значками по расширению. Файлы остаются доступными после перезапуска. Полка принимает файлы, а папки пропускает.
-
-Зажмите левую кнопку на свободном месте и обведите файлы рамкой. Ctrl добавляет или убирает отдельные файлы, Shift выделяет диапазон. Чтобы выделить всё, нажмите Ctrl+A или «Выбрать все». Потяните за любую выделенную плитку, чтобы скопировать всю группу в Проводник. Del или кнопка корзины после подтверждения удаляет только копии с полки.
-
-Яркость доступна в инструментах. У каждого поддерживаемого экрана есть отдельный ползунок. Для внешних экранов используется DDC/CI, для встроенных доступность зависит от драйвера Windows.
-
-## Боковые вкладки
-
-При первом запуске без настроек открывается панель с боковыми вкладками. Если вы обновили WinNotch и видите широкую панель, щёлкните правой кнопкой по капсуле, включите «Боковые вкладки вместо широкой панели» и сохраните. В настройках можно скрыть девять дополнительных вкладок и выбрать тему «Чёрная», «Сумерки» или «Океан». Главная, плеер, утилиты и файлы остаются доступны. Перетаскивание файлов работает в обеих раскладках.
-
-* **Главная** показывает таймер, остаток квоты, погоду и плеер. Общая громкость и яркость регулируются отдельно. Стрелки раскрывают список приложений со значками или список мониторов на главной. Повторное нажатие сворачивает список. Поиск мониторов начинается при запуске. Результат кэшируется на минуту. Общая яркость показывает среднее и задаёт один уровень всем поддерживаемым экранам. В свёрнутой панели видны также заряд и кольца загрузки CPU, GPU и RAM.
-* **Codex**. В свёрнутой капсуле рядом с кольцом видно время до сброса пятичасового лимита, например «1ч 05м». Если исчерпан недельный лимит, показывается время до его сброса. Когда исчерпаны оба, таймер показывает более поздний срок. На боковой панели часы и минуты располагаются друг под другом. Скрыть индикатор можно в настройках в разделе «Свёрнутая капсула».
-
-  WinNotch ищет codex.exe в PATH, локальной папке установки и каталоге Codex. Пока CLI не найден, вкладка, карточка на главной и индикатор скрыты. Кнопка «Скачать Codex» в настройках открывает [инструкции OpenAI для Codex CLI](https://developers.openai.com/codex/cli/). Установите CLI и войдите через ChatGPT. При видимой панели поиск повторяется раз в минуту. Если установщик изменил PATH, может понадобиться перезапуск WinNotch.
-
-  Приложение получает лимиты через локальный app-server раз в пять минут и при наступлении срока сброса. Отсчёт идёт локально. При ошибке входа вкладка остаётся доступной. WinNotch не читает историю чатов и файлы авторизации.
-* **Система**. Загрузка CPU, GPU и RAM и графики до 60 последних измерений. Обновление раз в секунду, пока вкладка видна. Если счётчик недоступен, вместо значения показано тире.
-* **Буфер** автоматически запоминает текст и изображения. Отключить сбор можно в настройках. В памяти хранится до 50 записей до выхода, до 32 000 символов на текст и до 64 МиБ суммарно на растровые изображения. Если источник не пометил пароль как конфиденциальный, он может попасть в историю. «Картинки» показывает только изображения. Нажмите «＋ Группа», введите название, затем во вкладке «Все» выберите группу у нужного фрагмента. Названия групп сохраняются на диске, содержимое буфера остаётся в памяти.
-* **Устройства**. Центральная иконка показывает тип, дуга и число под ней показывают заряд. В ряду помещается четыре карточки. Чтобы изменить тип, нажмите карандаш в правом верхнем углу карточки. «Авто» возвращает автоматическое определение. Прочерк означает отсутствие данных. Есть прямой опрос Logitech G435 LIGHTSPEED и VXE R1 SE+. У G435 процент приблизительный, он рассчитан по напряжению.
-* **Календарь**. Выберите день и нажмите «+ Событие». Укажите название и время. Дни с событиями отмечены точкой. Для удаления нажмите × и подтвердите. Данные хранятся локально в `%LOCALAPPDATA%\WinNotch\calendar.json`. Напоминаний и внешней синхронизации нет.
-* **Погода**. Выберите город прямо на вкладке. Прогноз обновляется автоматически каждые 20 минут, пока видна капсула. Очистите город, чтобы отключить запросы. Название города передаётся [Open-Meteo Geocoding](https://open-meteo.com/en/docs/geocoding-api), координаты первого результата используются для [прогноза на четыре дня](https://open-meteo.com/en/docs). Нет автоматического определения местоположения. Данные [Open-Meteo](https://open-meteo.com/) и [GeoNames](https://www.geonames.org/) по [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
-
-«Микшер» показывает общую громкость и отдельные ползунки открытых аудиосессий, включая системные звуки. Чтобы увидеть приложение, сначала запустите в нём звук. Настройка яркости доступна для каждого экрана, который сообщает о поддержке управления.
-
-Запуск от администратора не заменяет разрешение Windows. Для системных уведомлений [Microsoft требует декларацию User Notification Listener в манифесте пакета](https://learn.microsoft.com/en-us/windows/apps/develop/notifications/app-notifications/notification-listener). В сборках без идентичности пакета могут отображаться только события WinNotch. Нажмите «Проверить ленту» для локального теста. Для системных событий выберите «Подключить Windows», если кнопка доступна. Лента показывает события WinNotch и может подключить уведомления Windows с разрешения пользователя, если оно доступно в текущем способе установки. «Не беспокоить» управляет баннерами в Windows. Включение этого режима не удаляет события из центра уведомлений Windows.
-
-В разделе «Игровой виджет» включите «Автоматически показывать в играх» и выберите показатели. WinNotch распознаёт активное окно по признакам движка, пути установки в библиотеках Steam, Epic Games, Xbox или GOG и полноэкранному сигналу Direct3D. Старые списки игр продолжают учитываться. Возможны пропуски игр с нестандартной установкой и ложные срабатывания на приложениях из игровых библиотек. Виджет показывает доступные CPU, GPU, RAM, частоту CPU и заряд беспроводных устройств. Для Bluetooth отображается минимальный известный процент, детали по устройствам видны при наведении. Совместимые беспроводные геймпады через XInput сообщают ступень заряда. Для других USB-приёмников 2,4 ГГц требуется поддержка протокола устройства. Работа поверх эксклюзивного полноэкранного режима зависит от игры и драйвера.
-
-В игре остров пропускает указатель и клики в окно под ним. Двойной щелчок в области острова скрывает виджет, оба нажатия остаются доступны игре. Показать или скрыть его можно сочетанием Alt+=. Сочетание меняется в настройках и регистрируется только при активной игре. Полноэкранное видео скрывает остров с уходом за край экрана, если включено автоскрытие. При выходе из полноэкранного режима панель возвращается.
-
-## Инструменты
-
-Откройте капсулу и выберите «Утилиты» в боковом меню. По умолчанию капсула раскрывается после короткого наведения. Щелчок по фону закрепляет её. Раскрытие при наведении можно отключить в настройках.
-
-<img src="docs/screenshots/sidebar-tools.png" width="650" alt="Панель инструментов WinNotch с таймером и быстрыми действиями">
-
-| Инструмент | Что делает |
-|---|---|
-| Таймер и секундомер | Быстрый старт на 5, 15 или 25 минут. Время и кольцо прогресса видны в свёрнутой панели. Нажмите на неё, чтобы поставить отсчёт на паузу или сбросить его. Для смены режима сначала сбросьте отсчёт |
-| Заметки | Слева список, справа редактор. Первая строка становится названием. Заметки автоматически сохраняются в `%LOCALAPPDATA%\WinNotch\notes.json`. Старый `note.txt` импортируется при первом открытии |
-| Снимок | Открывает системный захват фрагмента |
-| Запись | Записывает окно или монитор в MP4 с выбором источников звука |
-| Текст с фото | Перетащите файл или вставьте изображение через Ctrl+V. При выборе из Win+V панель остаётся открытой до возврата назад. После распознавания появятся текст и кнопка копирования. Для OCR нужна доступная языковая модель Windows |
-| Пипетка | Посмотрите увеличенную область вокруг указателя и щёлкните вне капсулы, чтобы скопировать HEX-код. Esc отменяет выбор |
-| QR-код | Введите ссылку и нажмите «Создать QR-код и скопировать». Через Ctrl+V можно также прочитать QR с изображения |
-| Без меток | Вставьте адрес, чтобы увидеть его без рекламных меток `utm_*`, `gclid` и `fbclid`. Сравните оба адреса и нажмите «Скопировать чистую ссылку» |
-| Диктовка | Выводит текст во время записи. При указанной папке создаёт Markdown-файл |
-
-В боковой раскладке инструменты раскрываются справа, сохраняя навигацию. Кнопка назад возвращает к плиткам. В текстовых полях работает Ctrl+V. В QR и «Текст с фото» можно вставить изображение из буфера.
-
-### Запись экрана
-
-Нажмите «Запись» в инструментах или «Запись экрана…» в трее. В панели выберите максимальное разрешение (720p, 1080p, 1440p или 2160p), частоту 24, 30 или 60 кадров/с и битрейт 2–60 Мбит/с. Проверьте источники звука и нажмите «Выбрать окно или экран». Внутри капсулы откройте «Экраны» или «Окна», выберите источник и нажмите «Начать запись». Если нужное окно свёрнуто, разверните его и обновите список. Для остановки нажмите красный квадрат на капсуле, «Стоп» в инструментах или «Остановить запись» в трее. Во время записи доступно сочетание **Ctrl+Shift+F9**, если оно свободно.
-
-Параметры качества и звука сохраняются при запуске записи. По умолчанию включён только системный звук. Он включает всё, что воспроизводится на устройстве вывода по умолчанию, даже при выборе одного окна. Микрофон берётся с устройства ввода по умолчанию. Оба источника смешиваются в одну дорожку AAC. Выключите оба для записи без звука.
-
-После сохранения нажмите **«Запись завершена»** в капсуле. Проводник откроет папку и выделит только что записанный MP4. Кнопка видна шесть секунд и остаётся доступной при наведении.
-
-Файл появится в папке «Видео» → WinNotch. Её можно открыть через «Открыть папку записей» в трее. Запись сохраняет пропорции без увеличения исходника. Доступное качество зависит от кодировщика и нагрузки. Закрытие или изменение размера выбранного окна завершает запись.
-
-### Диктовка
-
-1. Откройте «Утилиты» → «Диктовка». Если хотите сохранять Markdown, укажите папку Obsidian. Пустое поле оставляет расшифровку в окне.
-2. Нажмите значок микрофона. При первом запуске WinNotch скачает около 39 МБ моделей TinyASR, Silero VAD и TinyLID и проверит SHA-256. После старта записи появится градиентная подсветка.
-3. По первым секундам речи приложение выбирает русский, английский или украинский язык. Текст уточняется во время диктовки. Нажмите квадрат для остановки. Максимальная длительность — пять минут. Без папки скопируйте результат до закрытия страницы.
-
-Obsidian обнаруживает файл в своём хранилище автоматически. Если запись в папку завершилась ошибкой, расшифровка останется в окне. Можно выбрать другую папку и повторить сохранение. [Модель TinyASR](https://huggingface.co/TelegramMessenger/TinyASR)
-
-Визуализатор локально анализирует общий звук стандартного выхода во время воспроизведения. Визуализатор не использует микрофон, не сохраняет аудио и не отправляет его по сети. Защищённое содержимое и перенаправление звука на другое устройство могут влиять на индикатор.
-
-Настройки находятся в `%LOCALAPPDATA%\WinNotch\settings.json`. Автозапуск выключен по умолчанию и управляется значением WinNotch в `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`. Перед переносом или удалением отключите автозапуск в настройках и завершите приложение через трей. MSI удаляется через «Установленные приложения». Настройки и созданная вручную из приложения запись Run не входят в пакет MSI.
-
-## Сборка и проверки
-Из корня в PowerShell на Windows 11 x64 выполните одну из команд. Для сборки нужны SDK .NET 10, Rust stable, MSVC Build Tools и доступ к NuGet и GitHub. Скрипт автоматически использует локальный SDK .NET в `.tools\dotnet`, если он есть. [Сборка помощника TinyASR](voice-worker/README.md)
+Use PowerShell from the repository root on Windows 11 x64. You need the .NET 10 SDK, stable Rust, MSVC Build Tools, and access to NuGet and GitHub. The build script uses the local SDK in `.tools\dotnet` when available. See the [TinyASR helper build notes](voice-worker/README.md).
 
 ```powershell
 .\build.ps1
 .\build.ps1 -Integration -Package
 ```
 
-Первая команда собирает Release, проверяет окно и пружины, публикует приложение в `artifacts\WinNotch`. Для сборки без интерактивного рабочего стола доступен `-SkipChecks`. Для тестов закройте другие экземпляры WinNotch, не переключайте фокус во время проверки активации. Интеграционный тест требует работающего аудиовыхода и создаёт в Windows MediaPlayer временную очередь из двух беззвучных WAV. Он не меняет системную громкость. Параметр `-Package` загружает WiX 4.0.6 в `.tools\wix`, собирает MSI и ZIP, сверяет SHA-256 содержимого MSI с публикацией.
+The first command builds Release, tests the window and spring animations, and publishes to `artifacts\WinNotch`. Use `-SkipChecks` to skip tests. Close other WinNotch instances before running interactive tests and keep focus unchanged during activation checks.
 
-Дополнительные прогоны после сборки доступны из корня проекта.
+- `-Integration` tests the window, tray, and live media session. It requires an audio output and creates a temporary Windows MediaPlayer queue with two silent WAV files. It leaves system volume unchanged.
+- `-Package` downloads WiX 4.0.6 into `.tools\wix`, creates the MSI and ZIP, and compares SHA-256 hashes of installed files with the published build.
+
+Additional checks and English UI captures are available after building.
 
 ```powershell
 $checks = '.\checks\bin\Release\net10.0-windows10.0.22621.0\win-x64\Checks.exe'
 & $checks --media --repeat
 & $checks --core --profile
+& $checks --redesign --english
 ```
 
-Результаты измерений и непроверенные сценарии приведены в [PLAN.md](PLAN.md). Целевой расход памяти пока превышен.
+The last command writes English screenshots to `artifacts\ui-en-*.png`. Review captures for personal data before publishing. See [PLAN.md](PLAN.md) for measurements and untested scenarios. Memory usage currently exceeds the project target.
 
-## Выпуск версии
+## Releases
 
-[GitHub Actions](.github/workflows/windows.yml) на Windows собирает проект при push в main, при pull request в main и по тегам v*. Проверки без рабочего стола охватывают пружины и обработку звука. Каждый пакет сверяется с опубликованными файлами. Локальный эквивалент — `./build.ps1 -Headless -Package`. Проверки окна, трея и живой медиасессии запускаются локально с `-Integration`.
+[GitHub Actions](.github/workflows/windows.yml) builds on pushes and pull requests to `main` and on `v*` tags. Headless checks cover the animation springs and audio processing. The workflow verifies both packages against the published files. Run `.\build.ps1 -Headless -Package` for the local equivalent.
 
-Для нового выпуска измените `Version` в [WinNotch.csproj](src/WinNotch.csproj), отправьте изменения в main и дождитесь успешной проверки. На проверенном коммите создайте тег с префиксом v, например `git tag v0.5.1`, затем выполните `git push origin v0.5.1`. Версия MSI берётся из проекта. Если тег не совпадает с версией проекта, публикация прерывается. После проверки GitHub Actions создаёт релиз с MSI, ZIP, исходниками голосового помощника и SHA256SUMS.txt. Постоянные ссылки в начале README ведут на последний стабильный релиз.
+To publish a release, update `Version` in [WinNotch.csproj](src/WinNotch.csproj), push to `main`, and wait for checks to pass. Tag the verified commit with a matching version, for example `git tag v0.5.1`, then run `git push origin v0.5.1`. The MSI uses the project version. A tag mismatch stops publication.
+
+After verification, GitHub Actions publishes the MSI, portable ZIP, voice helper source archive, and `SHA256SUMS.txt`. The download links at the top of this page always point to the latest stable release.
