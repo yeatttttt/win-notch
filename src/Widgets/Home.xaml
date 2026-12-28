@@ -116,7 +116,7 @@
    </DockPanel>
   </Grid>
   <Border x:Name="Inline" Grid.Row="2" Grid.ColumnSpan="2" Background="{DynamicResource LinearSurface}" CornerRadius="8" Padding="6" Margin="0,8,0,0" Visibility="Collapsed"/>
-  <Border Grid.Row="3" Grid.ColumnSpan="2" Height="1" Background="{DynamicResource LinearBorder}" Margin="0,9,0,9"/>
+  <Border Grid.Row="3" Grid.ColumnSpan="2" Height="1" VerticalAlignment="Top" Background="{DynamicResource LinearBorder}" Margin="0,9,0,9" IsHitTestVisible="False"/>
   <Border x:Name="SonyBlock" Grid.Row="3" Grid.ColumnSpan="2" BorderBrush="{DynamicResource LinearBorder}" Margin="0,15,0,4" Visibility="Collapsed">
    <ContentControl x:Name="SonyControl" VerticalAlignment="Center"/>
   </Border>
