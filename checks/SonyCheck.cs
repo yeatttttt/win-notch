@@ -214,6 +214,8 @@ internal static class SonyCheck
             Dsee:true,Speak:false,Sensitivity:0,Timeout:1,Power:0x10,Wearing:true,BackgroundMusic:false,Room:0,Cinema:false,
             Sources:SonyProtocol.SourceList(SourceFixture()),Codec:"AAC",SourceSwitchEnabled:true,MaxConnections:2,Model:"WH-1000XM6",Firmware:"3.1.5");
         field.SetValue(provider,state);
+        Check(SonyPage.CodecLabel(state,null).Contains("AAC"),"settings show reported codec even when PC is not active");
+        Check(SonyPage.CodecLabel(state with{Ready=false},null)==WinNotch.Ui.Pick("Кодек: неизвестен","Codec: unknown"),"settings do not guess codec when disconnected");
         quick.Render();
         Check(quick.Visibility==Visibility.Visible,"quick controls on confirmed connection");
         var player=new WinNotch.Widgets.Player();

@@ -203,7 +203,7 @@ internal sealed class SonyPage : StackPanel, IDisposable
 {
     readonly SonyHeadphoneProvider provider;
 
-    readonly TextBlock status, eqStatus, message, codec;
+    readonly TextBlock status, eqStatus, message, codec, firmware;
     readonly Button retry, apply, save, copy;
     readonly TextBox name;
     readonly StackPanel options = new(), sources = new(), presets = new();
@@ -252,7 +252,8 @@ internal sealed class SonyPage : StackPanel, IDisposable
         var info = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         info.Children.Add(SonyUi.Text("WH-1000XM6", 19, "#FFFFFF"));
         status = SonyUi.Text("", 13); info.Children.Add(status);
-        codec = SonyUi.Text("",13); info.Children.Add(codec);
+        firmware = SonyUi.Text("",12); info.Children.Add(firmware);
+        codec = SonyUi.Text("",14,"#F0F0F0"); info.Children.Add(codec);
         retry = SonyUi.Round(Ui.Pick("Обновить состояние", "Refresh state"),"refresh",async () => { if(provider.State.Ready) await provider.Refresh(); else await provider.Retry(); },34);
         retry.VerticalAlignment=VerticalAlignment.Center;Grid.SetColumn(retry,2);hero.Children.Add(retry);
         Grid.SetColumn(info,1); hero.Children.Add(info);
@@ -431,13 +432,21 @@ internal sealed class SonyPage : StackPanel, IDisposable
             await provider.Change(SonyFrame.Command,[0xe8,4,0],x=>x.Cinema==true,[0xe6,4]);
     }
 
+    internal static string CodecLabel(SonyState state,string? localCodec) =>
+        localCodec is { } local ? Ui.Pick($"Кодек ПК: {local}",$"PC codec: {local}") :
+        state.Ready && state.Codec is { } reported ? Ui.Pick($"Кодек наушников: {reported}",$"Headset codec: {reported}") :
+        Ui.Pick("Кодек: неизвестен","Codec: unknown");
+
     void Render()
     {
         if (closed) return;
         var s = provider.State;
         bool active = s.Ready && !s.Busy && !eqWriter.Busy;
         if(!s.Connected||!s.Ready)eqWriter.CancelPending();
-        status.Text = SonyUi.Status(s); codec.Text = (s.Firmware is { } fw ? "FW " + fw : "") + (provider.OutputCodec is { } c ? "  ·  " + c : "");
+        status.Text = SonyUi.Status(s);
+        firmware.Text = s.Firmware is { } fw ? "FW " + fw : "";
+        firmware.Visibility = firmware.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        codec.Text = CodecLabel(s,provider.OutputCodec);
         retry.Visibility = s.Connected ? Visibility.Visible : Visibility.Collapsed;
         retry.IsEnabled = !s.Busy;
         retry.ToolTip = s.Ready ? Ui.Pick("Обновить состояние","Refresh state") : Ui.Pick("Повторить подключение","Retry control connection");
