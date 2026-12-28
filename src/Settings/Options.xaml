@@ -23,7 +23,8 @@
    <Button x:Name="DownloadCodex" DockPanel.Dock="Right" Padding="12,5" Click="OpenCodex"/>
    <TextBlock x:Name="MissingCodex" VerticalAlignment="Center" Foreground="#C5C5CD"/>
   </DockPanel>
-  <WrapPanel x:Name="StripChoices" Margin="0,5,0,12"/>
+  <WrapPanel x:Name="StripChoices" Margin="0,5,0,4"/>
+  <CheckBox x:Name="CollapsedCodec" Content="{DynamicResource Ui.CollapsedCodec}" Margin="0,0,0,12"/>
   <TextBlock Text="{DynamicResource Ui.Appearance}" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,6"/>
   <CheckBox x:Name="Compact" Content="{DynamicResource Ui.CompactTabs}"/>
   <CheckBox x:Name="AutoClipboard"/>

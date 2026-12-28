@@ -9,6 +9,8 @@ public partial class Capsule
 {
     readonly LiveData data = new();
     internal Headphones.SonyHeadphoneProvider Sony { get; } = new(Dispatcher.CurrentDispatcher);
+    bool showCollapsedCodec=true;
+    internal string? CollapsedCodec=>showCollapsedCodec&&StripPlayer?Sony.OutputCodec:null;
     void OpenSony()
     {
         if (gameActive || sliding) return;
@@ -19,8 +21,6 @@ public partial class Capsule
         var codec = Sony.OutputCodec;
         Player.ShowSonyCodec(codec);
         home?.ShowSonyCodec(codec);
-        MiniCodec.Text = codec ?? "";
-        MiniCodec.Visibility = codec != null && !SystemNotice ? Visibility.Visible : Visibility.Collapsed;
         UpdateShape();
     }
     internal LiveData Feeds => data;

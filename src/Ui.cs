@@ -51,6 +51,7 @@ internal static class Ui
         resources["Ui.Mute"] = Pick("Выключить или включить звук", "Mute or unmute");
         resources["Ui.SystemVolume"] = Pick("Системная громкость", "System volume");
         resources["Ui.VolumeCaption"] = Pick("Громкость", "Volume");
+        resources["Ui.CollapsedCodec"] = Pick("Кодек Bluetooth рядом с плеером", "Bluetooth codec beside player");
         resources["Ui.BrightnessCaption"] = Pick("Яркость", "Brightness");
         resources["Ui.Note"] = Pick("Заметки", "Notes");
         resources["Ui.CleanLink"] = Pick("Без меток", "Clean link");

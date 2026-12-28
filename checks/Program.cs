@@ -143,6 +143,7 @@ class Checks
             StringComparison.OrdinalIgnoreCase), "active process path API");
         var oldPrefs = System.Text.Json.JsonSerializer.Deserialize<Preferences>("{}")!;
         Check(oldPrefs.Strip == StripWidgets.All, "existing settings retain all strip widgets");
+        Check(oldPrefs.ShowCollapsedCodec,"existing settings preserve codec display by default");
         var spectrum = new WinNotch.Audio.Spectrum(48000);
         float[] bands = new float[5];
         for (int i=0; i<4800; i++) spectrum.Feed((float)Math.Sin(i*2*Math.PI*3200/48000)*.3f,bands);

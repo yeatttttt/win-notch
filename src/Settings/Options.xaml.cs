@@ -70,6 +70,7 @@ public partial class Options : System.Windows.Controls.UserControl
         GameOverlay.IsChecked = current.GameOverlay;
         legacyGames = current.Games;
         StripTitle.Text = Ui.Pick("Свёрнутая капсула", "Collapsed capsule");
+        CollapsedCodec.IsChecked=current.ShowCollapsedCodec;
         void AddWidget(StripWidgets flag, string label) =>
             StripChoices.Children.Add(new CheckBox { Content = label, Tag = flag, Width = 164, IsChecked = current.Strip.HasFlag(flag) });
         AddWidget(StripWidgets.Player, Ui.Pick("Плеер", "Player"));
@@ -169,7 +170,7 @@ public partial class Options : System.Windows.Controls.UserControl
         var next = new Preferences(Fullscreen.IsChecked == true,
             Visualizer.IsChecked == true, Alerts.IsChecked == true, Hover.IsChecked == true,
             Notch.IsChecked == true ? CapsuleStyle.Notch : CapsuleStyle.Island, Compact.IsChecked == true, accent,
-            GameOverlay.IsChecked == true, metrics, legacyGames, shortcut, Locale.SelectedIndex == 1, theme, city, hidden, AutoClipboard.IsChecked == true, position, SelectedStrip, previous.RecordSystem, previous.RecordMic, previous.VideoHeight, previous.VideoFps, previous.VideoMbps);
+            GameOverlay.IsChecked == true, metrics, legacyGames, shortcut, Locale.SelectedIndex == 1, theme, city, hidden, AutoClipboard.IsChecked == true, position, SelectedStrip, previous.RecordSystem, previous.RecordMic, previous.VideoHeight, previous.VideoFps, previous.VideoMbps, CollapsedCodec.IsChecked == true);
         bool auto = Startup.IsChecked == true;
         Save.IsEnabled = false;
         try

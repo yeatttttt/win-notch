@@ -311,6 +311,15 @@ internal static class SonyCheck
         Check(WinNotch.Capsule.SonyPageSize(1920,1080)==new System.Windows.Size(850,780)&&WinNotch.Capsule.SonyPageSize(800,600)==new System.Windows.Size(736,536),"Sony page fits work area and scales down");
         Check(quick.TransparencyButton.Background is System.Windows.Media.SolidColorBrush accent && accent.Color==((System.Windows.Media.SolidColorBrush)app.FindResource("Accent")).Color,"selected Sony mode uses app accent");
         var shell=new WinNotch.Capsule(Path.Combine("artifacts","sony-shell-test"),dismissOnOutsideClick:false);
+        field.SetValue(shell.Sony,state);
+        typeof(SonyHeadphoneProvider).GetField("adapter",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance)!.SetValue(shell.Sony,"010203040506");
+        typeof(SonyHeadphoneProvider).GetField("output",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance)!.SetValue(shell.Sony,"WH-1000XM6");
+        shell.Configure(new WinNotch.Settings.Preferences(ShowCollapsedCodec:false));
+        Check(shell.CollapsedCodec==null&&shell.MiniCodec.Visibility==Visibility.Collapsed&&shell.Sony.OutputCodec=="AAC","collapsed codec can be hidden without disabling headset codec");
+        shell.Configure(new WinNotch.Settings.Preferences(ShowCollapsedCodec:true));
+        Check(shell.CollapsedCodec=="AAC"&&shell.MiniCodec.Visibility==Visibility.Visible,"collapsed codec can be enabled again");
+        var settings=new WinNotch.Settings.Options(new WinNotch.Settings.Preferences(ShowCollapsedCodec:false));
+        Check(settings.CollapsedCodec.IsChecked==false,"codec switch reflects saved preference");
         shell.OpenPage("Sony",new SonyPage(provider));
         Check(shell.PageOpen&&shell.Page.Width==850&&shell.Body.Height>780&&shell.Height==shell.Body.Height&&!shell.OutsideHookActive,"actual Sony host expands without displaying or capturing input");
         shell.ClosePage();
