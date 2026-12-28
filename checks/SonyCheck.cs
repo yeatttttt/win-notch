@@ -278,6 +278,13 @@ internal static class SonyCheck
         player.Arrange(new Rect(0,0,392,player.DesiredSize.Height));
         Check(player.Height>254 && player.SonyControl.Content is SonyQuick { Visibility:Visibility.Visible },"expanded player fits Sony controls");
         using var data=new WinNotch.Integration.LiveData();
+        for(int i=0;i<65;i++)data.RecordMetrics(new(i,10,40,null));
+        Check(data.PerformanceHistory.Count==60 && data.Load.Cpu==64 && data.PerformanceHistory[0].Cpu==5,"shared system history retains latest 60 samples");
+        var firstSystem=new PerformancePage(data);firstSystem.Measure(new System.Windows.Size(400,248));firstSystem.Arrange(new Rect(0,0,400,248));firstSystem.Render();
+        Check(firstSystem.CpuLabel=="64%"&&firstSystem.CpuPointCount==60,"system page immediately renders cached readings");
+        data.RecordMetrics(new(37,12,41,null));
+        var reopenedSystem=new PerformancePage(data);reopenedSystem.Measure(new System.Windows.Size(400,248));reopenedSystem.Arrange(new Rect(0,0,400,248));reopenedSystem.Render();
+        Check(reopenedSystem.CpuLabel=="37%"&&reopenedSystem.CpuPointCount==60,"reopened system page renders retained history plus background reading");
         using var tools=new WinNotch.Widgets.ToolsPanel();
         var home=new WinNotch.Widgets.Home(data,tools,player,_=>{},()=>{},_=>{},provider,()=>{});
         home.ShowSonyCodec("AAC");

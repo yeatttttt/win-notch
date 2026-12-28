@@ -227,7 +227,7 @@ public partial class Capsule
             CompactTab.Brightness => Oled.Scroll(new BrightnessPanel()),
             CompactTab.Player => playerHost = new Viewbox { Child = Player, StretchDirection = StretchDirection.DownOnly },
             CompactTab.Calendar => new AgendaPage(agenda, OpenPage, ClosePage) { VerticalAlignment = VerticalAlignment.Center, Height = 248 },
-            CompactTab.System => new PerformancePage(),
+            CompactTab.System => new PerformancePage(data),
             CompactTab.Codex => usage ??= new UsagePage(data),
             CompactTab.Clipboard => new ClipBoardPage(clips, captureText, clipGroups),
             CompactTab.Devices => devicesView ??= Oled.Scroll(devices = new Batteries(Sony, OpenSony)),

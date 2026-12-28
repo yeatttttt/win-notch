@@ -48,7 +48,7 @@ public partial class Capsule
         readings.Orient(CounterAngle);
         readings.WidthChanged += UpdateShape;
         Body.Children.Insert(0, readings);
-        data.NeedMetrics = () => (strip & Settings.StripWidgets.Performance) != 0 && !Expanded && !gameActive && !sliding;
+        data.NeedMetrics = () => !gameActive;
         IsVisibleChanged += FeedVisibilityChanged;
         data.SetActive(IsVisible);
         Player.BindSony(Sony, OpenSony);
@@ -127,7 +127,7 @@ public partial class Capsule
         if (VisibleTab(tab)) { ShowCompactTab(tab); return; }
         FrameworkElement content = tab switch
         {
-            CompactTab.System => new PerformancePage { Height = 248 },
+            CompactTab.System => new PerformancePage(data) { Height = 248 },
             CompactTab.Devices => new Batteries(Sony, OpenSony),
             CompactTab.Codex => new UsagePage(data),
             CompactTab.Mixer => new SoundAndDisplay { Height = 240 },

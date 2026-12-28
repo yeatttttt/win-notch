@@ -2,19 +2,21 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Shapes;
 using WinNotch.Integration;
-using WinNotch.Settings;
+using System.Collections.Generic;
 
 namespace WinNotch.Widgets;
 
 internal sealed class PerformancePage : Grid
 {
-    readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromSeconds(1) };
+    readonly LiveData data;
     readonly Gauge cpu = new("CPU", "#A78BFA"), gpu = new("GPU", "#60D8EE"), ram = new("RAM", "#70E2A3");
-    PerformanceSample? source;
-    bool busy;
+    bool subscribed;
+    internal string CpuLabel => cpu.Label;
+    internal int CpuPointCount => cpu.PointCount;
 
-    internal PerformancePage()
+    internal PerformancePage(LiveData source)
     {
+        data=source;
         Margin = new(6,14,6,14);
         var title = Oled.Text(Ui.Pick("Система", "System"), 21);
         title.VerticalAlignment = VerticalAlignment.Top;
@@ -27,39 +29,26 @@ internal sealed class PerformancePage : Grid
         hint.Foreground = Brushes.DarkGray;
         hint.VerticalAlignment = VerticalAlignment.Bottom;
         Children.Add(hint);
-        timer.Tick += async (_,_) => await Sample();
-        IsVisibleChanged += async (_,_) =>
+        void Subscribe()
         {
-            if (IsVisible)
-            {
-                source = new();
-                timer.Start();
-                await Sample();
-            }
-            else
-            {
-                timer.Stop();
-                var old = source;
-                source = null;
-                if (old != null) await Task.Run(old.Dispose);
-            }
-        };
+            bool show=IsLoaded&&IsVisible;
+            if(show&&!subscribed){data.MetricsChanged+=Render;subscribed=true;}
+            else if(!show&&subscribed){data.MetricsChanged-=Render;subscribed=false;}
+            if(show)Render();
+        }
+        Loaded+=(_,_)=>Subscribe();
+        Unloaded+=(_,_)=>{if(subscribed){data.MetricsChanged-=Render;subscribed=false;}};
+        IsVisibleChanged+=(_,_)=>Subscribe();
+        SizeChanged+=(_,_)=>Render();
+        Render();
     }
 
-    async Task Sample()
+    internal void Render()
     {
-        if (busy || source is not { } current) return;
-        busy = true;
-        try
-        {
-            var values = await Task.Run(() => current.Read(GameMetrics.Cpu | GameMetrics.Gpu | GameMetrics.Ram));
-            if (current != source) return;
-            cpu.Draw(values.Cpu);
-            gpu.Draw(values.Gpu);
-            ram.Draw(values.Ram);
-        }
-        catch (Exception ex) { Trace.TraceWarning(ex.Message); }
-        finally { busy = false; }
+        var history=data.PerformanceHistory;
+        cpu.Draw(history,v=>v.Cpu);
+        gpu.Draw(history,v=>v.Gpu);
+        ram.Draw(history,v=>v.Ram);
     }
 
     sealed class Gauge : Grid
@@ -67,7 +56,8 @@ internal sealed class PerformancePage : Grid
         readonly TextBlock number = Oled.Text("—", 30);
         readonly Polyline graph = new() { StrokeThickness = 2, StrokeLineJoin = PenLineJoin.Round };
         readonly Polygon fill = new();
-        readonly double?[] samples = new double?[60];
+        internal string Label => number.Text;
+        internal int PointCount => graph.Points.Count;
         public Gauge(string name, string color)
         {
             Margin = new(4,0,4,0);
@@ -94,20 +84,25 @@ internal sealed class PerformancePage : Grid
             Children.Add(graph);
         }
 
-        public void Draw(double? value)
+        public void Draw(IReadOnlyList<PerformanceSample.Values> samples,Func<PerformanceSample.Values,double?> select)
         {
-            number.Text = value.HasValue ? $"{value:0}%" : "—";
-            Array.Copy(samples, 1, samples, 0, 59);
-            samples[59] = value;
-            var points = new PointCollection();
-            int first = Array.FindLastIndex(samples, sample => sample == null) + 1;
-            double width = Math.Max(0, ActualWidth - 24), height = Math.Max(0, ActualHeight - 98);
-            for (int i = first; i < samples.Length; i++)
-                points.Add(new Point((i - first) * width / Math.Max(1, 59 - first), height * (1 - samples[i]!.Value / 100)));
+            var value=samples.Count==0?null:select(samples[samples.Count-1]);
+            number.Text=value.HasValue?$"{value:0}%":"-";
+            var points=new PointCollection();
+            int first=0;
+            for(int i=samples.Count-1;i>=0;i--)
+                if(select(samples[i])==null){first=i+1;break;}
+            double width=Math.Max(0,ActualWidth-24),height=Math.Max(0,ActualHeight-98);
+            for(int i=first;i<samples.Count;i++)
+                if(select(samples[i]) is double n)
+                    points.Add(new Point((60-samples.Count+i)*width/59,height*(1-Math.Clamp(n,0,100)/100)));
             graph.Points = points;
             var area = points.Clone();
-            area.Add(new Point(width, height));
-            area.Add(new Point(0, height));
+            if(points.Count>0)
+            {
+                area.Add(new Point(points[points.Count-1].X,height));
+                area.Add(new Point(points[0].X,height));
+            }
             fill.Points = area;
         }
     }

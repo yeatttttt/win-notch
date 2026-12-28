@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Threading;
 using WinNotch.Widgets;
 
@@ -10,7 +11,7 @@ internal sealed class LiveData : IDisposable
     readonly CancellationTokenSource lifetime = new();
     readonly PerformanceSample metrics = new();
     long nextPet, nextLimits, nextWeather, nextCharge, nextSample;
-    bool limitsVisible, forecasting, sampling, collecting, disposed;
+    bool active, limitsVisible, forecasting, sampling, collecting, disposed;
     CancellationTokenSource? limitsRequest;
     public CodexLimits.Window[] Limits { get; private set; } = [];
     internal PetLibrary Pets { get; } = new();
@@ -27,6 +28,17 @@ internal sealed class LiveData : IDisposable
     public DateTime ForecastTime { get; private set; }
     public bool WeatherFailed { get; private set; }
     public PerformanceSample.Values Load { get; private set; }
+    readonly List<PerformanceSample.Values> performanceHistory = new(60);
+    internal IReadOnlyList<PerformanceSample.Values> PerformanceHistory => performanceHistory;
+    internal event Action? MetricsChanged;
+    internal void RecordMetrics(PerformanceSample.Values values)
+    {
+        if(disposed)return;
+        Load=values;
+        if(performanceHistory.Count==60)performanceHistory.RemoveAt(0);
+        performanceHistory.Add(values);
+        MetricsChanged?.Invoke();
+    }
     public string Charge { get; private set; } = "—";
     internal int? Headset { get; private set; }
     internal int? Mouse { get; private set; }
@@ -37,14 +49,16 @@ internal sealed class LiveData : IDisposable
 
     internal void SetActive(bool visible)
     {
-        if (disposed || visible == timer.IsEnabled) return;
-        timer.IsEnabled = visible;
-        if (visible)
-        {
-            if (limitsVisible) nextLimits = 0;
-            Tick(null, EventArgs.Empty);
-        }
-        else limitsRequest?.Cancel();
+        if(disposed)return;
+        bool first=!timer.IsEnabled;
+        if(!first&&active==visible)return;
+        active=visible;
+        // The shared timer continues collecting a bounded metrics history even
+        // while the capsule is hidden. Network and peripheral feeds stay paused.
+        if(first)timer.Start();
+        if(visible && limitsVisible)nextLimits=0;
+        if(!visible)limitsRequest?.Cancel();
+        Tick(null,EventArgs.Empty);
     }
 
     internal void SetLimitsVisible(bool visible)
@@ -53,7 +67,7 @@ internal sealed class LiveData : IDisposable
         limitsVisible = visible;
         if (visible && !LimitsFailed) nextLimits = 0;
         if (!visible) limitsRequest?.Cancel();
-        if (visible && timer.IsEnabled && limitsRequest == null && Environment.TickCount64 >= nextLimits)
+        if (visible && active && limitsRequest == null && Environment.TickCount64 >= nextLimits)
             _ = FetchLimits();
     }
 
@@ -65,12 +79,14 @@ internal sealed class LiveData : IDisposable
         WeatherFailed = false;
         nextWeather = 0;
         ForecastChanged?.Invoke();
-        if (timer.IsEnabled) Tick(null, EventArgs.Empty);
+        if (active) Tick(null, EventArgs.Empty);
     }
 
     void Tick(object? sender, EventArgs args)
     {
         long now = Environment.TickCount64;
+        if (!sampling && now >= nextSample && NeedMetrics?.Invoke() == true) _ = Sample();
+        if(!active)return;
         if (CodexInstalled == true && now >= nextPet)
         {
             nextPet = now + 30000;
@@ -79,7 +95,6 @@ internal sealed class LiveData : IDisposable
         if (limitsRequest == null && now >= nextLimits) _ = FetchLimits();
         if (!forecasting && City.Length > 0 && now >= nextWeather) _ = FetchWeather();
         if (!collecting && now >= nextCharge) _ = FetchCharge();
-        if (!sampling && now >= nextSample && NeedMetrics?.Invoke() == true) _ = Sample();
         Changed?.Invoke();
     }
 
@@ -191,8 +206,8 @@ internal sealed class LiveData : IDisposable
     {
         sampling = true;
         nextSample = Environment.TickCount64 + 950;
-        try { Load = await Task.Run(() => metrics.Read(Settings.GameMetrics.Cpu | Settings.GameMetrics.Gpu | Settings.GameMetrics.Ram)); }
-        catch { Load = default; }
+        try { RecordMetrics(await Task.Run(() => metrics.Read(Settings.GameMetrics.Cpu | Settings.GameMetrics.Gpu | Settings.GameMetrics.Ram))); }
+        catch (Exception ex) { Trace.TraceWarning(ex.Message); }
         finally { sampling = false; }
     }
 
