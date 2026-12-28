@@ -225,6 +225,7 @@ internal static class SonyCheck
         var field=typeof(SonyHeadphoneProvider).GetField("current",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance)!;
         var app=new System.Windows.Application { ShutdownMode=ShutdownMode.OnExplicitShutdown };
         app.Resources.MergedDictionaries.Add(new ResourceDictionary { Source=new Uri("/WinNotch;component/Widgets/Oled.xaml",UriKind.Relative) });
+        WinNotch.Ui.Apply(app.Resources,false);
         var quick=new SonyQuick(provider,()=>{});
         Check(quick.Visibility==Visibility.Collapsed,"quick controls hidden without Sony");
         var state=new SonyState(Seen:true,Connected:true,Ready:true,Noise:new(NoiseMode.Ambient,10,false,0x17),Eq:new(0xa0,4,new int[10]),
@@ -251,6 +252,7 @@ internal static class SonyCheck
         home.Measure(new System.Windows.Size(450,304));
         home.Arrange(new Rect(0,0,450,304));
         Check(home.SonyControl.Content is SonyQuick { Visibility:Visibility.Visible } && home.HomeGrid.RowDefinitions[5].ActualHeight>=23,"home retains volume and brightness with Ambient controls");
+        Check(home.VolumeCaption.Visibility==Visibility.Visible&&home.BrightnessCaption.Visibility==Visibility.Visible&&home.VolumeCaption.Text.Length>0&&home.BrightnessCaption.Text.Length>0,"home separates system slider captions from transparency");
         // Screenshot the actual compact/player entry points with synthetic data,
         // along with the detached settings sections.
         void Capture(FrameworkElement element,string filename,int width,int height)

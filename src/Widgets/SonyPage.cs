@@ -113,7 +113,7 @@ internal sealed class SonyQuick : Border
     readonly TextBlock status, level;
     readonly LatestWriter<int> ambientWriter;
     bool updating, subscribed;
-    internal SonyQuick(SonyHeadphoneProvider source, Action open)
+    internal SonyQuick(SonyHeadphoneProvider source, Action open,bool separateSystem=false)
     {
         provider=source;
         ambientWriter=new(async next=>
@@ -148,10 +148,14 @@ internal sealed class SonyQuick : Border
         status=SonyUi.Text("",12,"#D6B0A1");status.TextAlignment=TextAlignment.Center;
         status.Visibility=Visibility.Collapsed;panel.Children.Add(status);
         ambientRow=new DockPanel{Visibility=Visibility.Collapsed,Margin=new(12,0,12,0)};
+        var ambientLabel=SonyUi.Text(Ui.Pick("Прозрачность","Transparency"),12);
+        ambientLabel.VerticalAlignment=VerticalAlignment.Center;ambientLabel.Margin=new(0,0,8,0);
+        DockPanel.SetDock(ambientLabel,Dock.Left);ambientRow.Children.Add(ambientLabel);
         level=SonyUi.Text("—",13);level.Width=26;level.TextAlignment=TextAlignment.Right;
         DockPanel.SetDock(level,Dock.Right);ambientRow.Children.Add(level);
         ambient=SonyUi.Slider(1,20,Ui.Pick("Уровень окружающего звука","Ambient Sound level"));ambient.Margin=new(3,0,4,0);
         ambientRow.Children.Add(ambient);panel.Children.Add(ambientRow);
+        if(separateSystem)panel.Children.Add(new Border{Height=1,Background=Oled.BrushFrom("#353535"),Margin=new(8,2,8,2)});
         ambientWriter.Settled+=()=>{if(subscribed)Render();};
         ambient.ValueChanged+=(_,_) =>
         {

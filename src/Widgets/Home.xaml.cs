@@ -24,7 +24,7 @@ public partial class Home : UserControl
         var pet = new PetView(data.Pets,72);
         if (sony != null && openSony != null)
         {
-            var quick = new SonyQuick(sony,openSony);
+            var quick = new SonyQuick(sony,openSony,true);
             SonyControl.Content = quick;
             void Space()
             {
@@ -35,6 +35,7 @@ public partial class Home : UserControl
                 HomePlayer.Margin = show ? new(2,2,2,2) : new(2,10,2,10);
                 pet.Width=pet.Height=show?52:72;
                 Mixer.Height=Apps.Height=Light.Height=Displays.Height=show?26:32;
+                VolumeCaption.Visibility=BrightnessCaption.Visibility=show?Visibility.Visible:Visibility.Collapsed;
             }
             quick.IsVisibleChanged += (_,_) => Space();
             quick.SizeChanged += (_,_) => Space();
