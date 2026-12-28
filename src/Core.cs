@@ -74,6 +74,7 @@ internal sealed partial class Core : IDisposable
                     state.Muted ? "\uE74F" : "\uE767", true);
             connected = state.Available;
         };
+        audio.OutputRouteChanged += window.Sony.SetOutput;
         audio.OutputChanged += name => { if (preferences.Alerts) window.Notify(name, "\uE7F6", true); };
         audio.Start();
         window.ModeChanged += Update;

@@ -24,10 +24,10 @@
    <Setter Property="Height" Value="32"/>
   </Style>
  </UserControl.Resources>
- <Grid Margin="6,4">
+ <Grid x:Name="HomeGrid" Margin="6,4">
   <Grid.RowDefinitions>
    <RowDefinition Height="32"/><RowDefinition Height="92"/><RowDefinition Height="86"/>
-   <RowDefinition/><RowDefinition/>
+   <RowDefinition Height="Auto"/><RowDefinition/><RowDefinition/>
   </Grid.RowDefinitions>
   <DockPanel>
    <Button x:Name="Settings" Content="&#xE713;" DockPanel.Dock="Right" ToolTip="{DynamicResource Ui.Settings}"/>
@@ -54,7 +54,7 @@
     </StackPanel>
    </Button>
   </UniformGrid>
-  <DockPanel Grid.Row="2" Margin="2,10">
+  <DockPanel x:Name="HomePlayer" Grid.Row="2" Margin="2,10">
    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
     <Button x:Name="Prev" Content="&#xE892;" ToolTip="{DynamicResource Ui.PreviousTrack}"/>
     <Button x:Name="Play" Background="White" Foreground="Black" Margin="6,0"/>
@@ -68,17 +68,17 @@
    </Button>
    <StackPanel Margin="12,0,5,0" VerticalAlignment="Center">
     <TextBlock x:Name="Track" TextTrimming="CharacterEllipsis" FontWeight="SemiBold" FontSize="15"/>
-    <TextBlock x:Name="Artist" TextTrimming="CharacterEllipsis" Foreground="#B4B4BD" FontSize="13"/>
+    <TextBlock x:Name="Artist" TextTrimming="CharacterEllipsis" Foreground="#B4B4BD" FontSize="13"/><TextBlock x:Name="SonyCodec" TextTrimming="CharacterEllipsis" Foreground="#CBB6FF" FontSize="10" Visibility="Collapsed"/>
    </StackPanel>
   </DockPanel>
   <Border x:Name="Inline" Grid.Row="1" Grid.RowSpan="2" Background="#111117" CornerRadius="14" Padding="6" Margin="0,6" Visibility="Collapsed"/>
-  <DockPanel Grid.Row="3">
+  <ContentControl x:Name="SonyControl" Grid.Row="3"/><DockPanel Grid.Row="4">
    <Button x:Name="Mixer" Content="&#xE767;" ToolTip="{DynamicResource Ui.SystemVolume}"/>
    <Button x:Name="Apps" DockPanel.Dock="Right" Content="&#xE76C;"/>
    <TextBlock x:Name="VolumeLabel" Text="—" DockPanel.Dock="Right" Width="48" TextAlignment="Right" VerticalAlignment="Center"/>
    <Slider x:Name="Volume" Maximum="1" Margin="8,0" IsEnabled="False" VerticalAlignment="Center" ToolTip="{DynamicResource Ui.SystemVolume}"/>
   </DockPanel>
-  <DockPanel Grid.Row="4">
+  <DockPanel Grid.Row="5">
    <Button x:Name="Light" Content="&#xE706;" ToolTip="{DynamicResource Ui.Brightness}"/>
    <Button x:Name="Displays" DockPanel.Dock="Right" Content="&#xE76C;"/>
    <TextBlock x:Name="LightLabel" Text="—" DockPanel.Dock="Right" Width="48" TextAlignment="Right" VerticalAlignment="Center"/>

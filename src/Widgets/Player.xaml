@@ -83,7 +83,7 @@
  <Grid Margin="20,12,20,10">
   <Grid.RowDefinitions>
    <RowDefinition Height="94"/><RowDefinition Height="31"/><RowDefinition Height="13"/>
-   <RowDefinition Height="59"/><RowDefinition Height="35"/>
+   <RowDefinition Height="59"/><RowDefinition Height="35"/><RowDefinition Height="Auto"/>
   </Grid.RowDefinitions>
   <Grid x:Name="NowPlaying">
    <Grid.ColumnDefinitions>
@@ -118,7 +118,7 @@
    <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,6,0">
     <TextBlock x:Name="Title" FontSize="19" FontWeight="SemiBold" Text="{DynamicResource Ui.NothingPlaying}"/>
     <TextBlock x:Name="Artist" Margin="0,4,0,0" FontSize="14" Foreground="#B4B4BC" Text="{DynamicResource Ui.PlayHint}"/>
-    <TextBlock x:Name="SourceName" Margin="0,6,0,0" FontSize="11" Foreground="#96969F"/>
+    <TextBlock x:Name="SonyCodec" FontSize="11" Foreground="#CBB6FF" Visibility="Collapsed"/><TextBlock x:Name="SourceName" Margin="0,6,0,0" FontSize="11" Foreground="#96969F"/>
    </StackPanel>
 
   </Grid>
@@ -135,7 +135,7 @@
    </StackPanel>
    <ContentControl x:Name="Meter" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,6,0"/>
   </Grid>
-  <Grid Grid.Row="4">
+  <ContentControl x:Name="SonyControl" Grid.Row="5"/><Grid Grid.Row="4">
    <Grid.ColumnDefinitions>
     <ColumnDefinition Width="37"/><ColumnDefinition/><ColumnDefinition Width="40"/>
    </Grid.ColumnDefinitions>

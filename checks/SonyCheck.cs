@@ -1,0 +1,234 @@
+using WinNotch.Headphones;
+using WinNotch.Widgets;
+using System.IO;
+using System.Threading.Channels;
+using System.Text;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using Windows.Devices.Bluetooth;
+using Windows.Devices.Enumeration;
+
+internal static class SonyCheck
+{
+    static void Check(bool success, string label)
+    {
+        if (!success) throw new Exception("Sony: " + label);
+        Console.WriteLine("OK Sony " + label);
+    }
+
+    sealed class Fake : IHeadphoneTransport
+    {
+        readonly Channel<byte[]> incoming = Channel.CreateUnbounded<byte[]>();
+        internal bool Reject, NoAck;
+        byte remoteSeq;
+        internal readonly List<byte[]> Commands = [];
+        public Task<byte[]> Read(CancellationToken token) => incoming.Reader.ReadAsync(token).AsTask();
+        void Report(byte type, byte[] payload)
+        {
+            incoming.Writer.TryWrite(new SonyFrame(type, remoteSeq, payload).Encode());
+            remoteSeq ^= 1;
+        }
+        public Task Write(byte[] data,CancellationToken token)
+        {
+            var f = new SonyFrameParser().Feed(data).Single();
+            if (f.Type == SonyFrame.Ack) return Task.CompletedTask;
+            Commands.Add(f.Payload);
+            if (NoAck) return Task.CompletedTask;
+            incoming.Writer.TryWrite(new SonyFrame(SonyFrame.Ack,(byte)(f.Sequence ^ 1),[]).Encode());
+            switch (f.Payload)
+            {
+                case [0,0]: Report(f.Type,[1,0,2,0,0,0,0,0]); break;
+                case [4,1]: Report(f.Type,new byte[]{5,1,10}.Concat(Encoding.ASCII.GetBytes("WH-1000XM6")).ToArray()); break;
+                case [4,2]: Report(f.Type,[5,2,5,51,46,49,46,53]); break;
+                case [0x66,0x19]: Report(f.Type,[0x67,0x19,1,1,1,0,10,0,0]); break;
+                case [0x56,4]: Report(f.Type,[0x57,4,0xa0,10,6,6,6,6,6,6,6,6,6,6]); break;
+                case [0xe6,1]: Report(f.Type,[0xe7,1,0]); break;
+                case [0xf6,0x0c]: Report(f.Type,[0xf7,0x0c,1,1]); break;
+                case [0xfa,0x0c]: Report(f.Type,[0xfb,0x0c,0,1]); break;
+                case [0x28,5,..] when !Reject: Report(f.Type,[0x29,5,f.Payload[2],0]); break;
+                // Unrelated codec update is not an authoritative ANC confirmation.
+                case [0x68,..] when Reject: Report(f.Type,[0x15,2,1]); break;
+                case [0x68,..]: Report(f.Type,[0x69,0x19,1,f.Payload[3],f.Payload[4],f.Payload[^2],f.Payload[^1],0,0]); break;
+            }
+            return Task.CompletedTask;
+        }
+        public void Dispose() => incoming.Writer.TryComplete();
+    }
+    static byte[] SourceFixture()
+    {
+        var p = new List<byte> { 0x37,2,3 };
+        void Add(string mac, string name,byte connection)
+        {
+            p.AddRange(Encoding.ASCII.GetBytes(mac)); p.Add(connection); p.AddRange(new byte[3]);
+            var n=Encoding.UTF8.GetBytes(name); p.Add((byte)n.Length); p.AddRange(n);
+        }
+        Add("01:02:03:04:05:06","Synthetic PC",1);
+        Add("11:22:33:44:55:66","Synthetic phone",2);
+        Add("21:22:23:24:25:26","Synthetic laptop",0);
+        p.Add(1);return p.ToArray();
+    }
+    internal static async Task Run()
+    {
+        var frame = new SonyFrame(0x0c,0,[0x3c,0x3d,0x3e,0x64]);
+        var wire = frame.Encode();
+        Check(wire.SequenceEqual(new byte[]{0x3e,0x0c,0,0,0,0,4,0x3d,0x2c,0x3d,0x2d,0x3d,0x2e,0x64,0x2b,0x3c}),"framing known vector");
+        var parser = new SonyFrameParser();
+        Check(!parser.Feed(wire[..4]).Any() && parser.Feed(wire[4..]).Single().Payload.SequenceEqual(frame.Payload),"fragmented escapes");
+        var bad = (byte[])wire.Clone(); bad[^2] ^= 1;
+        Check(parser.Feed(bad.Concat(wire).ToArray()).Count()==1,"bad checksum and stream recovery");
+        Check(!parser.Feed(new byte[]{0x3e,0x0c,0,0,0,0,0,0x0c,0x3d,0x3c}).Any(),"invalid escape rejected");
+        Check(!parser.Feed(new byte[]{0x3e}.Concat(new byte[9000]).ToArray()).Any() && parser.Feed(wire).Count()==1,"bounded corruption recovery");
+        var initial = new SonyState(Seen:true, Connected:true, Ready:true);
+        SonyState Apply(SonyState s,byte[] p,byte type=0x0c)=>SonyProtocol.Apply(s,new(type,0,p));
+        var n = Apply(initial,[0x67,0x19,1,0,0,0,10,0,0]);
+        Check(n.Noise is { Mode:null, Level:10 },"ambiguous ANC query not guessed");
+        n = Apply(n,[0x69,0x19,1,1,0,0,10,0,0]);
+        Check(n.Noise?.Mode==NoiseMode.Anc,"physical button notification updates ANC");
+        Check(SonyProtocol.NoiseSet(n.Noise!,NoiseMode.Ambient,20,true).SequenceEqual(new byte[]{0x68,0x17,1,1,1,1,20}),"XM6 ambient command");
+        var eq=Apply(initial,[0x59,4,0xa0,10,9,8,7,6,5,4,3,6,6,6]);
+        Check(eq.Eq!.Bands.SequenceEqual(new[]{3,2,1,0,-1,-2,-3,0,0,0}),"10-band EQ readback");
+        Check(SonyProtocol.EqSet(eq.Eq,eq.Eq.Bands).SequenceEqual(new byte[]{0x58,4,0xa0,10,9,8,7,6,5,4,3,6,6,6}),"XM6 recorded EQ vector");
+        Check(Apply(initial,[0x57,4,0xa0,10,7]).Eq==null,"truncated EQ rejected");
+        Check(Apply(initial,[0xe7,1,1]).Dsee==true && Apply(initial,[0xf7,0x0c,0,1]).Speak==true,"DSEE / Speak state");
+        Check(Apply(initial,[0xfb,0x0c,2,3]) is { Sensitivity:2,Timeout:3 },"Speak configuration");
+        Check(Apply(initial,[0x27,5,0x10,0]).Power==0x10 && Apply(initial,[0x27,5,3,0]).Power==null,"power valid modes only");
+        Check(Apply(initial,[0xf7,1,0]).Wearing==true,"wearing detection");
+        var sources=Apply(initial,SourceFixture(),0x0e);
+        Check(sources.Sources is { Length:3 } && sources.Sources.Count(d=>d.Connected)==2 && sources.Sources[0].Playing,"multipoint paired vs connected vs active");
+        Check(Apply(initial,SourceFixture(),0x0c).Sources==null && SonyProtocol.SourceList(SourceFixture()[..^2])==null,"multipoint type and boundaries");
+        Check(SonyProtocol.SwitchSource(sources.Sources![0].Address)[..2].SequenceEqual(new byte[]{0x3c,1}),"source-switch table 2");
+        Check(Apply(sources,[0x31,2,8,2,0],0x0e).MaxConnections==2 && Apply(sources,[0x37,1,1],0x0e).SourceSwitchEnabled==true,"multipoint reported capabilities");
+        Check(SonyProtocol.LinkAction(sources.Sources[2].Address,true)[..3].SequenceEqual(new byte[]{0x3c,2,1}),"connect known paired slot");
+        Check(SonyProtocol.LinkAction(sources.Sources[1].Address,false)[..3].SequenceEqual(new byte[]{0x3c,2,0}),"disconnect explicit remote slot");
+        Check(Apply(sources,[0x15,2,0x10]).Codec=="LDAC" && Apply(sources,[0x15,2,0]).Codec==null,"codec from status, unknown remains unknown");
+        var fake=new Fake();
+        using var session=new SonySession(fake);
+        await session.Start();
+        Check(session.State.Ready && session.State.Noise?.Mode==NoiseMode.Ambient,"handshake and state queries");
+        Check(await session.Change(0x0c,[0x68,0x17,1,1,0,0,10],s=>s.Noise?.Mode==NoiseMode.Anc,[0x66,0x19]),"ACK plus verified noise state");
+        fake.Reject=true;
+        Check(!await session.Change(0x0c,[0x68,0x17,1,0,0,0,10],s=>s.Noise?.Mode==NoiseMode.Off,[0x66,0x19]),"ACK without expected state times out");
+        fake.NoAck=true;
+        try { await session.Send(0x0c,[0x12,2]); throw new Exception("ACK timeout was not enforced"); }
+        catch(OperationCanceledException) { Console.WriteLine("OK Sony ACK timeout and transport shutdown"); }
+        string path=Path.Combine("artifacts","sony-tests-"+Guid.NewGuid().ToString("N"),"presets.json");
+        try
+        {
+            SonyPresets.Save(new("Flat",new int[10]),path);
+            SonyPresets.Save(new("Flat",Enumerable.Repeat(2,10).ToArray()),path);
+            Check(SonyPresets.Load(path) is [{Name:"Flat",Bands.Length:10}] && SonyPresets.Load(path)[0].Bands[4]==2,"local preset persistence and replacement");
+        }
+        finally { if(File.Exists(path)) File.Delete(path); if(Directory.Exists(Path.GetDirectoryName(path))) Directory.Delete(Path.GetDirectoryName(path)!); }
+    }
+
+    // Read-only physical probe, no pairing, playback switch or setting writes.
+    internal static async Task<int> Probe()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var paired=await DeviceInformation.FindAllAsync(BluetoothDevice.GetDeviceSelectorFromPairingState(true),
+            new[]{"System.Devices.Aep.IsConnected"},DeviceInformationKind.AssociationEndpoint).AsTask(timeout.Token);
+        var xm6=paired.FirstOrDefault(d=>SonyProtocol.IsXm6(d.Name));
+        if(xm6==null){Console.WriteLine("XM6 not found");return 2;}
+        bool connected=xm6.Properties.TryGetValue("System.Devices.Aep.IsConnected",out object? value)&&value is true;
+        Console.WriteLine("XM6 paired; Windows connected="+connected);
+        if(!connected)return 3;
+        try
+        {
+            using var transport=await SonyTransport.Connect(xm6.Id,timeout.Token);
+            using var session=new SonySession(transport);
+            await session.Start().WaitAsync(timeout.Token);
+            await Task.Delay(1500,timeout.Token);
+            var s=session.State;
+            var adapter = await BluetoothAdapter.GetDefaultAsync();
+            bool pcAudio=s.Sources?.Any(d=>d.Playing&&SonyProtocol.Normalize(d.Address)==adapter?.BluetoothAddress.ToString("X12"))==true;
+            using var enumerator = new NAudio.CoreAudioApi.MMDeviceEnumerator();
+            using var endpoint = enumerator.GetDefaultAudioEndpoint(NAudio.CoreAudioApi.DataFlow.Render,NAudio.CoreAudioApi.Role.Multimedia);
+            bool outputSony=endpoint.FriendlyName.Contains("WH-1000XM6",StringComparison.OrdinalIgnoreCase);
+            Console.WriteLine($"Model={s.Model}; firmware={s.Firmware}");
+            Console.WriteLine($"Source-switch enabled={s.SourceSwitchEnabled}; Max connected={s.MaxConnections}; current source=local PC: {pcAudio}; Windows default XM6: {outputSony}");
+            Console.WriteLine($"MDR v2={s.Ready}; ANC report={s.Noise!=null}; mode={s.Noise?.Mode}; EQ bands={s.Eq?.Bands.Length}; DSEE reported={s.Dsee!=null}; Speak reported={s.Speak!=null}; Speak config={s.Sensitivity!=null}; Power={s.Power!=null}; Wearing={s.Wearing!=null}; BGM={s.BackgroundMusic!=null}; Cinema={s.Cinema!=null}; source count={s.Sources?.Length}; active links={s.Sources?.Count(d=>d.Connected)}; codec={s.Codec??"unknown"}");
+            return s.Ready?0:4;
+        }
+        catch(Exception ex){Console.WriteLine("XM6 control probe: "+ex.GetType().Name+" "+ex.Message);return 5;}
+    }
+
+    internal static int Watch()
+    {
+        var app = new System.Windows.Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        string marker=Path.Combine("artifacts","sony-test-"+Guid.NewGuid().ToString("N")+".marker");
+        using var provider=new SonyHeadphoneProvider(Dispatcher.CurrentDispatcher,seenMarker:Path.GetFullPath(marker));
+        app.Startup += async (_,_) =>
+        {
+            try
+            {
+                using var enumerator = new NAudio.CoreAudioApi.MMDeviceEnumerator();
+                using var endpoint=enumerator.GetDefaultAudioEndpoint(NAudio.CoreAudioApi.DataFlow.Render,NAudio.CoreAudioApi.Role.Multimedia);
+                provider.SetOutput(endpoint.FriendlyName);
+                provider.Start();
+                var watch=System.Diagnostics.Stopwatch.StartNew();
+                while(watch.ElapsedMilliseconds<25000 && (!provider.State.Ready||provider.State.Busy)) await Task.Delay(200);
+                var state=provider.State;
+                if(!state.Ready){Console.WriteLine($"Watcher: seen={state.Seen}, connected={state.Connected}, error={state.Error}");app.Shutdown(3);return;}
+                Console.WriteLine($"Watcher: ready, model={state.Model}, firmware={state.Firmware}, source switch={state.SourceSwitchEnabled}, max connections={state.MaxConnections}, indicator={provider.OutputCodec??"hidden"}");
+                using var process=System.Diagnostics.Process.GetCurrentProcess();
+                process.Refresh(); var cpu=process.TotalProcessorTime;
+                await Task.Delay(5000); process.Refresh();
+                Console.WriteLine($"Watcher idle 5 seconds: CPU {(process.TotalProcessorTime-cpu).TotalMilliseconds:F1} ms; whole test process WS {process.WorkingSet64/1048576d:F1} MiB");
+                provider.Dispose();
+                app.Shutdown(0);
+            }
+            catch(Exception ex){Console.WriteLine(ex.GetType().Name+": "+ex.Message);app.Shutdown(4);}
+            finally { if(File.Exists(marker))File.Delete(marker); }
+        };
+        return app.Run();
+    }
+
+    // Detached rendering uses purely synthetic state, not the user's saved data.
+    internal static void UiCheck()
+    {
+        using var provider=new SonyHeadphoneProvider(Dispatcher.CurrentDispatcher);
+        var field=typeof(SonyHeadphoneProvider).GetField("current",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance)!;
+        var app=new System.Windows.Application { ShutdownMode=ShutdownMode.OnExplicitShutdown };
+        app.Resources.MergedDictionaries.Add(new ResourceDictionary { Source=new Uri("/WinNotch;component/Widgets/Oled.xaml",UriKind.Relative) });
+        var quick=new SonyQuick(provider,()=>{});
+        Check(quick.Visibility==Visibility.Collapsed,"quick controls hidden without Sony");
+        var state=new SonyState(Seen:true,Connected:true,Ready:true,Noise:new(NoiseMode.Ambient,10,false,0x17),Eq:new(0xa0,4,new int[10]),
+            Dsee:true,Speak:false,Sensitivity:0,Timeout:1,Power:0x10,Wearing:true,BackgroundMusic:false,Room:0,Cinema:false,
+            Sources:SonyProtocol.SourceList(SourceFixture()),Codec:"AAC",SourceSwitchEnabled:true,MaxConnections:2,Model:"WH-1000XM6",Firmware:"3.1.5");
+        field.SetValue(provider,state);
+        quick.Render();
+        Check(quick.Visibility==Visibility.Visible,"quick controls on confirmed connection");
+        var player=new WinNotch.Widgets.Player();
+        player.BindSony(provider,()=>{});
+        player.ShowSonyCodec("AAC");
+        player.Measure(new System.Windows.Size(392,400));
+        player.Arrange(new Rect(0,0,392,player.DesiredSize.Height));
+        Check(player.Height>254 && player.SonyControl.Content is SonyQuick { Visibility:Visibility.Visible },"expanded player fits Sony controls");
+        using var data=new WinNotch.Integration.LiveData();
+        using var tools=new WinNotch.Widgets.ToolsPanel();
+        var home=new WinNotch.Widgets.Home(data,tools,player,_=>{},()=>{},_=>{},provider,()=>{});
+        home.ShowSonyCodec("AAC");
+        home.Measure(new System.Windows.Size(450,304));
+        home.Arrange(new Rect(0,0,450,304));
+        Check(home.SonyControl.Content is SonyQuick { Visibility:Visibility.Visible } && home.HomeGrid.RowDefinitions[5].ActualHeight>=23,"home retains volume and brightness with Ambient controls");
+        using var page=new SonyPage(provider);
+        for(int i=0;i<3;i++)
+        {
+            page.SelectSection(i);
+            page.InvalidateMeasure();
+            page.Measure(new System.Windows.Size(380,double.PositiveInfinity));
+            page.Arrange(new Rect(new System.Windows.Point(),page.DesiredSize));
+            var bitmap=new RenderTargetBitmap(380,(int)Math.Ceiling(page.ActualHeight),96,96,System.Windows.Media.PixelFormats.Pbgra32);
+            bitmap.Render(page);
+            var png=new PngBitmapEncoder(); png.Frames.Add(BitmapFrame.Create(bitmap));
+            using(var stream=File.Create($"artifacts/sony-page-test-{i}.png"))png.Save(stream);
+        }
+        Check(page.ActualHeight<600,"multipoint screen bounded");
+        field.SetValue(provider,state with{Ready=false,Connected=false});
+        quick.Render();
+        Check(quick.Visibility==Visibility.Collapsed,"quick controls after disconnect");
+        app.Shutdown();
+    }
+}

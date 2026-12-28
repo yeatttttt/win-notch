@@ -229,7 +229,7 @@ public partial class Capsule
             CompactTab.System => new PerformancePage(),
             CompactTab.Codex => usage ??= new UsagePage(data),
             CompactTab.Clipboard => new ClipBoardPage(clips, captureText, clipGroups),
-            CompactTab.Devices => devicesView ??= Oled.Scroll(devices = new Batteries()),
+            CompactTab.Devices => devicesView ??= Oled.Scroll(devices = new Batteries(Sony, OpenSony)),
             CompactTab.Weather => weather ??= new WeatherPage(data, EditCity),
             CompactTab.Tools => tools,
             CompactTab.Files => shelf ??= new FileShelf(shelfStorage),

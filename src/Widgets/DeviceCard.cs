@@ -40,7 +40,7 @@ internal sealed class DeviceCard : Border
         return 0;
     }
 
-    internal DeviceCard(string id, string name, int? level, Dictionary<string,int> types)
+    internal DeviceCard(string id, string name, int? level, Dictionary<string,int> types, Action? open = null, string? connection = null)
     {
         Margin = new(3); Padding = new(3,0,3,7);
         CornerRadius = new(12); Background = Oled.BrushFrom("#15151C");
@@ -49,7 +49,14 @@ internal sealed class DeviceCard : Border
         Child = root;
         root.Children.Add(panel);
         var dial = new Grid { Height = 64, Width = 66, Margin = new(0,12,0,0) };
-        panel.Children.Add(dial);
+        if (open != null)
+        {
+            var launch = SonyUi.Button("",open,true);
+            launch.Content = dial; launch.Padding = new(0); launch.BorderThickness = new(0); launch.Background = Brushes.Transparent;
+            System.Windows.Automation.AutomationProperties.SetName(launch, Ui.Pick("Управление наушниками Sony", "Sony headphone controls"));
+            panel.Children.Add(launch);
+        }
+        else panel.Children.Add(dial);
         var color = level switch { null => Brushes.Silver, <= 20 => Brushes.Orange, _ => Brushes.MediumSpringGreen };
         void Arc(double fraction, Brush brush)
         {
@@ -89,5 +96,10 @@ internal sealed class DeviceCard : Border
         kind.SetResourceReference(Control.TemplateProperty,"DeviceTypeEditor");
         System.Windows.Automation.AutomationProperties.SetName(kind,Ui.Pick("Изменить тип устройства", "Edit device type"));
         root.Children.Add(kind);
+        if (open != null)
+        {
+            panel.Children.Add(SonyUi.Text(connection ?? "", 10));
+            panel.Children.Add(SonyUi.Button(Ui.Pick("Управление", "Controls"), open, true));
+        }
     }
 }

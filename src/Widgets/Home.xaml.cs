@@ -16,15 +16,32 @@ public partial class Home : UserControl
     IReadOnlyList<MonitorBrightness.Entry> monitors = [];
     bool reading, writing, adjusting;
 
-    internal Home(LiveData source, ToolsPanel tools, Player player, Action<Capsule.CompactTab> go, Action settings, Action<float> volume)
+    internal Home(LiveData source, ToolsPanel tools, Player player, Action<Capsule.CompactTab> go, Action settings, Action<float> volume, Headphones.SonyHeadphoneProvider? sony = null, Action? openSony = null)
     {
         InitializeComponent();
         data = source;
+        var pet = new PetView(data.Pets,72);
+        if (sony != null && openSony != null)
+        {
+            var quick = new SonyQuick(sony,openSony);
+            SonyControl.Content = quick;
+            void Space()
+            {
+                bool show = quick.Visibility == Visibility.Visible;
+                HomeGrid.RowDefinitions[0].Height = new(show ? 28 : 32);
+                HomeGrid.RowDefinitions[1].Height = new(show ? 62 : 92);
+                HomeGrid.RowDefinitions[2].Height = new(show ? 61 : 86);
+                HomePlayer.Margin = show ? new(2,2,2,2) : new(2,10,2,10);
+                pet.Width=pet.Height=show?45:72;
+            }
+            quick.IsVisibleChanged += (_,_) => Space();
+            quick.SizeChanged += (_,_) => Space();
+            Space();
+        }
         this.tools = tools;
         this.player = player;
         Ring.Content = quota;
         Settings.Click += (_,_) => settings();
-        var pet = new PetView(data.Pets,72);
         var flip = new ScaleTransform();
         Quota.RenderTransformOrigin = new(.5,.5);
         Quota.RenderTransform = flip;
@@ -83,6 +100,12 @@ public partial class Home : UserControl
     static void Click(Button button)
     {
         if (button.IsEnabled) button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+    }
+
+    internal void ShowSonyCodec(string? codec)
+    {
+        SonyCodec.Text = codec ?? "";
+        SonyCodec.Visibility = codec != null ? Visibility.Visible : Visibility.Collapsed;
     }
 
     internal void UpdateVolume(VolumeState state)

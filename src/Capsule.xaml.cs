@@ -381,7 +381,7 @@ public partial class Capsule : Window
         if (Side && readings != null)
         {
             double previous = readings.SideLength;
-            readings.ArrangeColumn(Playing, LiveVisible, LiveTime.Text, MiniCover);
+            readings.ArrangeColumn(Playing, LiveVisible, LiveTime.Text, MiniCover, Sony.OutputCodec);
             if (previous != readings.SideLength) UpdateShape();
         }
         else if (LiveVisible != (Live.Visibility == Visibility.Visible)) UpdateShape();
@@ -406,7 +406,7 @@ public partial class Capsule : Window
         if (workspace != null) return;
         if (tools == null)
         {
-            tools = new();
+            tools = new() { Sony = Sony, OpenSony = OpenSony };
             tools.CountdownChanged += Countdown;
             tools.Settings += () => SettingsRequested?.Invoke();
             tools.Snipping += Toggle;
@@ -569,6 +569,7 @@ public partial class Capsule : Window
         bool banner = saved && !Expanded;
         SavedClip.Visibility = saved ? Visibility.Visible : Visibility.Collapsed;
         bool column = Side && readings != null && !game;
+        MiniCodec.Visibility = !SystemNotice && Sony.OutputCodec != null ? Visibility.Visible : Visibility.Collapsed;
         bool details = !banner && !column && !game && (StripPlayer && Playing || toast.IsEnabled);
         bool live = !banner && !column && !game && LiveVisible;
         Live.Visibility = live ? Visibility.Visible : Visibility.Collapsed;
@@ -595,7 +596,7 @@ public partial class Capsule : Window
             Live.Margin = new(before + playerWidth, top, after, 0);
             if (column)
             {
-                readings.ArrangeColumn(Playing, LiveVisible, LiveTime.Text, MiniCover);
+                readings.ArrangeColumn(Playing, LiveVisible, LiveTime.Text, MiniCover, Sony.OutputCodec);
                 readings.Width = readings.SideLength;
             }
             stripWidth = Math.Max(72, readings.Width + 30);

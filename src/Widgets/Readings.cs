@@ -50,21 +50,24 @@ internal sealed class Readings : Grid
     ImageBrush? sourceArt;
     readonly ImageBrush uprightArt = new() { Stretch = Stretch.UniformToFill };
     static readonly Brush ArtPlaceholder = Oled.BrushFrom("#282635");
+    readonly TextBlock sideCodec = Label();
     readonly Border sideArt = new() { Width = 22, Height = 22, CornerRadius = new(7) };
     StripWidgets selection;
     internal double SideLength { get; private set; }
-    internal void ArrangeColumn(bool playing, bool timer, string timerValue, ImageBrush cover)
+    internal void ArrangeColumn(bool playing, bool timer, string timerValue, ImageBrush cover, string? codec = null)
     {
         if (!vertical) return;
         sourceArt = cover;
         UpdateArt();
         sideTimer.Text = timerValue;
+        sideCodec.Text = codec ?? "";
+        sideCodec.ToolTip = codec;
         sideWeather.ToolTip = weather.ToolTip;
         double length = 0;
         foreach (FrameworkElement cell in column.Children)
         {
             var flag = (StripWidgets)cell.DataContext;
-            bool show = selection.HasFlag(flag) && (cell != sideArt || playing) && (cell != sideTimer || timer)
+            bool show = selection.HasFlag(flag) && (cell != sideArt || playing) && (cell != sideCodec || playing && codec != null) && (cell != sideTimer || timer)
                 && (cell != sideMouse || pairVisible) && (cell != sideReset || countdownWidth > 0);
             cell.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
             if (show) length += cell.Height + cell.Margin.Top + cell.Margin.Bottom;
@@ -188,6 +191,8 @@ internal sealed class Readings : Grid
         Cell(sideGpu, StripWidgets.Gpu, Capsule.CompactTab.System, 18);
         Cell(sideRam, StripWidgets.Ram, Capsule.CompactTab.System, 18);
         Cell(sideArt, StripWidgets.Player, Capsule.CompactTab.Player, 26, 6);
+        Cell(sideCodec, StripWidgets.Player, Capsule.CompactTab.Player, 18, 1);
+        sideCodec.FontSize = 9;
         Cell(sideTimer, StripWidgets.Timer, Capsule.CompactTab.Tools, 16);
         sideTimer.Foreground = Brushes.Orange;
         Cell(sideCharge, StripWidgets.Devices, Capsule.CompactTab.Devices, 33);
