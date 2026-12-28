@@ -14,7 +14,21 @@ internal static class SonyUi
     static readonly ResourceDictionary styles = new() { Source = new Uri("/WinNotch;component/Widgets/Oled.xaml", UriKind.Relative) };
     static readonly ControlTemplate plain = Template(9);
     static readonly ControlTemplate circle = Template(22);
-    static readonly ControlTemplate modeCircle = Template(22,true);
+    // A real antialiased ellipse avoids rounded-rectangle border artifacts at small sizes.
+    static readonly ControlTemplate modeCircle = (ControlTemplate)System.Windows.Markup.XamlReader.Parse("""
+        <ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" TargetType="Button">
+          <Grid x:Name="Face" RenderOptions.EdgeMode="Unspecified" SnapsToDevicePixels="False">
+            <Ellipse x:Name="Ring" Fill="{TemplateBinding Background}" Stroke="{TemplateBinding BorderBrush}" StrokeThickness="1.5" RenderOptions.EdgeMode="Unspecified" SnapsToDevicePixels="False"/>
+            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+          </Grid>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Face" Property="Opacity" Value=".80"/></Trigger>
+            <Trigger Property="IsPressed" Value="True"><Setter TargetName="Face" Property="Opacity" Value=".55"/></Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Ring" Property="Stroke" Value="#9A9A9A"/></Trigger>
+            <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Face" Property="Opacity" Value=".40"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+        """);
     static readonly ControlTemplate iconOnly = (ControlTemplate)System.Windows.Markup.XamlReader.Parse("""
         <ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" TargetType="Button">
           <Border x:Name="Face" Background="Transparent" Padding="2" CornerRadius="6" BorderThickness="1" BorderBrush="Transparent">
@@ -27,9 +41,9 @@ internal static class SonyUi
           </ControlTemplate.Triggers>
         </ControlTemplate>
         """);
-    static ControlTemplate Template(int radius,bool outlined=false) => (ControlTemplate)System.Windows.Markup.XamlReader.Parse($$"""
+    static ControlTemplate Template(int radius) => (ControlTemplate)System.Windows.Markup.XamlReader.Parse($$"""
         <ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" TargetType="Button">
-          <Border x:Name="Face" Background="{TemplateBinding Background}" CornerRadius="{{radius}}" BorderBrush="{{(outlined ? "{TemplateBinding BorderBrush}" : "Transparent")}}" BorderThickness="1" Padding="{TemplateBinding Padding}">
+          <Border x:Name="Face" Background="{TemplateBinding Background}" CornerRadius="{{radius}}" BorderBrush="Transparent" BorderThickness="1" Padding="{TemplateBinding Padding}">
             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
           </Border>
           <ControlTemplate.Triggers>
@@ -103,7 +117,11 @@ internal static class SonyUi
         if(selected)button.SetResourceReference(Control.BackgroundProperty,"Accent");
         else button.Background=Oled.BrushFrom("#292929");
         button.Foreground = selected ? Brushes.Black : Brushes.White;
-        if(button.Template==modeCircle)button.BorderBrush=selected?Brushes.Transparent:Oled.BrushFrom("#929292");
+        if(button.Template==modeCircle)
+        {
+            button.BorderBrush=selected?Brushes.Transparent:Oled.BrushFrom("#858585");
+            if(!selected)button.Background=Brushes.Transparent;
+        }
     }
 }
 
