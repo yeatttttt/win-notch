@@ -26,38 +26,18 @@ public partial class Player
     internal static LatestWriter<double> Drag(Slider slider, Action<double> preview, Func<double,Task> apply, Action<bool> captured,int interval=40)
     {
         var writer=new LatestWriter<double>(apply,interval);
-        writer.Settled+=()=>{if(!slider.IsMouseCaptured)captured(false);};
+        var gesture=TrackDrag.Attach(slider);
+        writer.Settled+=()=>{if(!gesture.Active)captured(false);};
         double last=double.NaN;
-        void Set(double value)
+        void Submit(double value)
         {
-            slider.Value=Math.Clamp(value,slider.Minimum,slider.Maximum);
-            preview(slider.Value);
-            if(last==slider.Value)return;
-            last=slider.Value;
-            writer.Submit(slider.Value);
+            preview(value);
+            if(last==value)return;
+            last=value;writer.Submit(value);
         }
-        void Update(MouseEventArgs e)
-        {
-            if(slider.ActualWidth<=0)return;
-            Set(slider.Minimum+Math.Clamp(e.GetPosition(slider).X/slider.ActualWidth,0,1)*(slider.Maximum-slider.Minimum));
-        }
-        slider.PreviewMouseLeftButtonDown+=(_,e)=>
-        {
-            e.Handled=true;
-            if(!slider.IsEnabled||!slider.CaptureMouse())return;
-            last=double.NaN;
-            captured(true);
-            Update(e);
-        };
-        slider.PreviewMouseMove+=(_,e)=>{if(slider.IsMouseCaptured)Update(e);};
-        slider.LostMouseCapture+=(_,_)=>{if(!writer.Busy)captured(false);};
-        slider.PreviewMouseLeftButtonUp+=(_,e)=>
-        {
-            if(!slider.IsMouseCaptured)return;
-            Update(e);
-            slider.ReleaseMouseCapture();
-            e.Handled=true;
-        };
+        gesture.Started+=()=>{last=double.NaN;captured(true);};
+        gesture.Input+=Submit;
+        gesture.Finished+=()=>{if(!writer.Busy)captured(false);};
         slider.PreviewKeyDown+=(_,e)=>
         {
             if(!slider.IsEnabled)return;
@@ -66,11 +46,10 @@ public partial class Player
                 Key.Home=>slider.Minimum,Key.End=>slider.Maximum,Key.PageUp=>slider.Value+slider.LargeChange,
                 Key.PageDown=>slider.Value-slider.LargeChange,_=>null };
             if(next==null)return;
-            captured(true);last=double.NaN;Set(next.Value);
+            captured(true);last=double.NaN;slider.Value=Math.Clamp(next.Value,slider.Minimum,slider.Maximum);Submit(slider.Value);
             if(!writer.Busy)captured(false);
             e.Handled=true;
         };
-        slider.Unloaded+=(_,_)=>{if(slider.IsMouseCaptured)slider.ReleaseMouseCapture();};
         return writer;
     }
 

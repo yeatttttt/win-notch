@@ -74,6 +74,9 @@ internal static class SonyCheck
         Check(Math.Abs(SliderRail.FillLength(100,10,0,1,.55)-54.5)<.001 &&
             SliderRail.FillLength(100,10,0,1,0)==0&&SliderRail.FillLength(100,10,0,1,1)==100 &&
             SliderRail.FillLength(100,12,-6,6,0)==50,"visible fill follows real slider value");
+        Check(Math.Abs(TrackDrag.ValueAt(25,110,10,0,1,false)-.2)<.001&&Math.Abs(TrackDrag.ValueAt(85,110,10,0,1,false)-.8)<.001,"rail press and subsequent drag map continuously");
+        Check(TrackDrag.ValueAt(5,110,10,-6,6,true)==6&&TrackDrag.ValueAt(105,110,10,-6,6,true)==-6,"vertical EQ drag direction");
+        Check(TrackDrag.Snap(10.7,1,20,1)==11&&TrackDrag.Snap(20,1,20,1)==20,"pointer drag snaps to hardware steps");
         var seen=new List<int>();
         var release=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var writer=new LatestWriter<int>(async v=>{seen.Add(v);if(v==10)await release.Task;},20);
