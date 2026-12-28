@@ -13,7 +13,7 @@ public partial class Player : UserControl
         void Space()
         {
             var s=provider.State;
-            Height=254+(s.Ready&&s.Connected&&s.Noise!=null?(s.Noise.Mode==Headphones.NoiseMode.Ambient?72:46)+(s.Error=="confirm"||s.Noise.Mode==null?20:0):0);
+            Height=254+(s.Ready&&s.Connected&&s.Noise!=null?(s.Noise.Mode==Headphones.NoiseMode.Ambient?76:50)+(s.Error=="confirm"||s.Noise.Mode==null?20:0):0);
         }
         provider.Changed += Space;
         Space();

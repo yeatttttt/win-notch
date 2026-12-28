@@ -84,7 +84,8 @@ internal static class SonyUi
                 "music"=>"M9,17 L9,5 L20,2 L20,14 M9,7 L20,4 M9,17 A3,2 0 1 1 3,17 A3,2 0 1 1 9,17 M20,14 A3,2 0 1 1 14,14 A3,2 0 1 1 20,14",
                 _=>"M3,6 L21,6 L21,19 L3,19 Z M10,9 L16,12.5 L10,16 Z"
             };
-            var glyph=new System.Windows.Shapes.Path { Data=Geometry.Parse(path), Width=icon=="off"?14:icon is "anc" or "ambient"?22:20,Height=icon=="off"?14:icon is "anc" or "ambient"?22:20,Stretch=Stretch.Uniform,
+            double glyphSize=icon=="off" ? Math.Round(size*14/40) : icon is "anc" or "ambient" ? Math.Round(size*22/40) : 20;
+            var glyph=new System.Windows.Shapes.Path { Data=Geometry.Parse(path), Width=glyphSize,Height=glyphSize,Stretch=Stretch.Uniform,
                 StrokeThickness=1.6,StrokeLineJoin=PenLineJoin.Round,StrokeStartLineCap=PenLineCap.Round,StrokeEndLineCap=PenLineCap.Round };
             glyph.SetBinding(System.Windows.Shapes.Shape.StrokeProperty,new System.Windows.Data.Binding("Foreground"){Source=b});
             b.Content=glyph;
@@ -162,7 +163,7 @@ internal sealed class SonyQuick : Border
                 if(provider.State.Noise is not {} n||n.Mode==mode)return;
                 ambientWriter.CancelPending();
                 await provider.Noise(mode,Math.Max(1,n.Level),n.Focus);
-            },32);
+            },36);
             var column=new StackPanel{Width=98,HorizontalAlignment=HorizontalAlignment.Center};
             b.HorizontalAlignment=HorizontalAlignment.Center;b.Margin=new(0,0,0,1);
             column.Children.Add(b);

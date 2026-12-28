@@ -30,7 +30,7 @@ public partial class Home : UserControl
             {
                 bool show = quick.Visibility == Visibility.Visible;
                 HomeGrid.RowDefinitions[0].Height = new(32);
-                HomeGrid.RowDefinitions[1].Height = new(show ? 72 : 92);
+                HomeGrid.RowDefinitions[1].Height = new(show ? 66 : 92);
                 HomeGrid.RowDefinitions[2].Height = new(show ? 68 : 86);
                 HomePlayer.Margin = show ? new(2,2,2,2) : new(2,10,2,10);
                 pet.Width=pet.Height=show?52:72;

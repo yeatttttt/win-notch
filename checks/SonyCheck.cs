@@ -243,23 +243,25 @@ internal static class SonyCheck
         var center=quick.TransparencyButton.TranslatePoint(new System.Windows.Point(quick.TransparencyButton.ActualWidth/2,0),quick).X;
         Check(Math.Abs(center-quick.ActualWidth/2)<1,"transparency is centered independently of gear");
         // Render the actual unselected circular stroke, including fractional edge coverage.
-        var ringMode=SonyUi.Round("ANC","anc",()=>{},32);
+        var ringMode=SonyUi.Round("ANC","anc",()=>{},36);
         SonyUi.Selected(ringMode,false);
         ringMode.Measure(new System.Windows.Size(36,36));ringMode.Arrange(new Rect(0,0,36,36));ringMode.UpdateLayout();
         var ring=(System.Windows.Shapes.Ellipse)ringMode.Template.FindName("Ring",ringMode);
         Check(ring!=null && System.Windows.Media.RenderOptions.GetEdgeMode(ring)==System.Windows.Media.EdgeMode.Unspecified,"Sony mode ring uses antialiased ellipse");
-        Check(ring!.StrokeThickness==1.25 && ringMode.Content is System.Windows.Shapes.Path { StrokeThickness:1.2,Width:22 },"inactive Sony mode uses thin vector strokes");
+        Check(ring!.StrokeThickness==1.25 && ringMode.Content is System.Windows.Shapes.Path { StrokeThickness:1.2,Width:20 },"inactive Sony mode uses thin vector strokes");
         SonyUi.Selected(ringMode,true);
         Check(ringMode.Content is System.Windows.Shapes.Path { StrokeThickness:1.4 } && ringMode.BorderBrush==System.Windows.Media.Brushes.Transparent,"selected Sony mode remains accented without outline");
         SonyUi.Selected(ringMode,false);
         foreach(double dpi in new[]{96d,120d,144d})
         {
-            int side=(int)Math.Ceiling(32*dpi/96);
+            int side=(int)Math.Ceiling(36*dpi/96);
             var circleBitmap=new RenderTargetBitmap(side,side,dpi,dpi,System.Windows.Media.PixelFormats.Pbgra32);
             circleBitmap.Render(ring);
             byte[] pixels=new byte[side*side*4];circleBitmap.CopyPixels(pixels,side*4,0);
             Check(Enumerable.Range(0,side*side).Count(i=>pixels[i*4+3]>0&&pixels[i*4+3]<255)>12,$"Sony mode ring has antialiased edge coverage at {dpi/96:P0}");
         }
+        var fullMode=SonyUi.Round("ANC","anc",()=>{},40);
+        Check(fullMode.Content is System.Windows.Shapes.Path { Width:22 } && Math.Abs(((System.Windows.Shapes.Path)ringMode.Content).Width/ringMode.Width-22d/40)<.01,"compact mode uses the same icon-to-circle ratio as settings");
         var player=new WinNotch.Widgets.Player();
         player.BindSony(provider,()=>{});
         player.ShowSonyCodec("AAC");
