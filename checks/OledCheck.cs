@@ -1,3 +1,5 @@
+using Point = System.Windows.Point;
+using Size = System.Windows.Size;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
