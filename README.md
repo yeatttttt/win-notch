@@ -14,7 +14,11 @@ WinNotch is a native **Windows 11 x64** app that puts a small, interactive panel
 
 [Get started](#get-started) · [Codex](#codex-limits-and-pets) · [Files](#file-shelf) · [Tools](#tools) · [Screen recording](#screen-recording) · [Build](#build-and-test)
 
-## New in 0.5.1
+## New in 0.5.2
+
+Open the Codex tab to refresh your limits immediately. The tab listens for updates and checks every 10 seconds. The collapsed capsule checks once a minute and keeps a consistent gap between the countdown and nearby widgets.
+
+### Recording shortcut in 0.5.1
 
 Click **Recording complete** to open File Explorer with the MP4 you just recorded selected. The button stays visible for six seconds and remains available while you hover over it.
 

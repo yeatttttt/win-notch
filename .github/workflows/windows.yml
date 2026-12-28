@@ -35,6 +35,7 @@ jobs:
         run: |
           foreach ($image in 'recording-saved', 'pet-page', 'pet-home', 'pet-jump', 'home', 'recording', 'sources', 'clean-link', 'ocr', 'file-tiles', 'sidebar-tools') {
             if (!(Test-Path "docs/screenshots/$image.png" -PathType Leaf)) { throw "Missing screenshot $image" }
+            if ($image -ne 'home' -and !(Test-Path "docs/screenshots/en/$image.png" -PathType Leaf)) { throw "Missing English screenshot $image" }
           }
           $options = @{}
           if ($env:GITHUB_REF_TYPE -eq 'tag') { $options.ReleaseTag = $env:GITHUB_REF_NAME }
@@ -88,6 +89,16 @@ jobs:
           **Windows 11 x64** · Отдельная установка .NET больше не нужна. В оба пакета встроены .NET 10 и WPF.
 
           EOF
+          if [ "$GITHUB_REF_NAME" = v0.5.2 ]; then
+            cat >> notes.md <<EOF
+          ### Новое в 0.5.2
+
+          * Вкладка Codex запрашивает лимиты при открытии, реагирует на события Codex и проверяет данные каждые 10 секунд. Время обновления теперь видно с точностью до секунды.
+          * В свёрнутой капсуле лимиты обновляются раз в минуту. Исправлен зазор между таймером и соседними виджетами.
+          * Появилось [английское руководство](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/README.md) с десятью снимками интерфейса. [Русская версия](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/README.ru.md) тоже доступна.
+
+          EOF
+          fi
           if [ "$GITHUB_REF_NAME" = v0.5.1 ]; then
             cat >> notes.md <<EOF
           ### Новое в 0.5.1
@@ -226,7 +237,7 @@ jobs:
           <img src="$images/forecast.png" width="720" alt="Прогноз погоды в теме Океан">
 
           EOF
-          elif [ "$GITHUB_REF_NAME" != v0.5.1 ] && [ "$GITHUB_REF_NAME" != v0.5.0 ] && [ "$GITHUB_REF_NAME" != v0.3.0 ] && [ "$GITHUB_REF_NAME" != v0.4.0 ]; then
+          elif [ "$GITHUB_REF_NAME" != v0.5.2 ] && [ "$GITHUB_REF_NAME" != v0.5.1 ] && [ "$GITHUB_REF_NAME" != v0.5.0 ] && [ "$GITHUB_REF_NAME" != v0.3.0 ] && [ "$GITHUB_REF_NAME" != v0.4.0 ]; then
             cat >> notes.md <<EOF
           ### Интерфейс
 
