@@ -117,17 +117,17 @@
   </Grid>
   <Border x:Name="Inline" Grid.Row="2" Grid.ColumnSpan="2" Background="{DynamicResource LinearSurface}" CornerRadius="8" Padding="6" Margin="0,8,0,0" Visibility="Collapsed"/>
   <Border Grid.Row="3" Grid.ColumnSpan="2" Height="1" Background="{DynamicResource LinearBorder}" Margin="0,9,0,9"/>
-  <Border x:Name="SonyBlock" Grid.Row="3" Grid.ColumnSpan="2" Margin="0,15,0,4" Visibility="Collapsed">
+  <Border x:Name="SonyBlock" Grid.Row="3" Grid.ColumnSpan="2" BorderBrush="{DynamicResource LinearBorder}" Margin="0,15,0,4" Visibility="Collapsed">
    <ContentControl x:Name="SonyControl" VerticalAlignment="Center"/>
   </Border>
-  <DockPanel Grid.Row="4" x:Name="VolumeRow">
+  <DockPanel Grid.Row="4">
    <Button x:Name="Mixer" Content="&#xE767;" ToolTip="{DynamicResource Ui.SystemVolume}"/>
    <TextBlock x:Name="VolumeCaption" Text="{DynamicResource Ui.VolumeCaption}" Width="94" Foreground="{DynamicResource LinearMuted}" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Visibility="Collapsed"/>
    <Button x:Name="Apps" DockPanel.Dock="Right" Content="&#xE76C;"/>
    <TextBlock x:Name="VolumeLabel" Text="—" DockPanel.Dock="Right" Width="43" TextAlignment="Right" VerticalAlignment="Center" Foreground="{DynamicResource LinearMuted}" FontSize="12"/>
    <Slider x:Name="Volume" Maximum="1" Margin="8,0" IsEnabled="False" VerticalAlignment="Center" ToolTip="{DynamicResource Ui.SystemVolume}"/>
   </DockPanel>
-  <DockPanel Grid.Row="5" x:Name="BrightnessRow">
+  <DockPanel Grid.Row="5">
    <Button x:Name="Light" Content="&#xE706;" ToolTip="{DynamicResource Ui.Brightness}"/>
    <TextBlock x:Name="BrightnessCaption" Text="{DynamicResource Ui.BrightnessCaption}" Width="94" Foreground="{DynamicResource LinearMuted}" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Visibility="Collapsed"/>
    <Button x:Name="Displays" DockPanel.Dock="Right" Content="&#xE76C;"/>

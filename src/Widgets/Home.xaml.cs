@@ -23,21 +23,23 @@ public partial class Home : UserControl
         var pet = new PetView(data.Pets,28);
         if (sony != null && openSony != null)
         {
-            var quick = new SonyQuick(sony,openSony,true,90);
+            var quick = new SonyQuick(sony,openSony,true,96);
             SonyControl.Content = quick;
+            (bool Show, bool Side)? previous = null;
             void Space()
             {
                 bool show = quick.Visibility == Visibility.Visible;
-                bool side = show && HomeGrid.ActualWidth >= 520;
+                bool side = show && HomeGrid.ActualWidth >= 522;
+                if (previous == (show, side)) return;
+                previous = (show, side);
                 SonyBlock.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
                 Grid.SetRow(SonyBlock, side ? 4 : 3);
                 Grid.SetRowSpan(SonyBlock, side ? 2 : 1);
                 Grid.SetColumn(SonyBlock, side ? 1 : 0);
                 Grid.SetColumnSpan(SonyBlock, side ? 1 : 2);
-                SonyBlock.Margin = side ? new(12,2,0,2) : new(0,20,0,4);
+                SonyBlock.Margin = side ? new(6,2,0,2) : new(0,20,0,4);
                 SonyBlock.BorderThickness = side ? new(1,0,0,0) : new(0);
-                SonyBlock.SetResourceReference(Border.BorderBrushProperty, "LinearBorder");
-                HomeGrid.ColumnDefinitions[1].Width = new GridLength(side ? 325 : 0);
+                HomeGrid.ColumnDefinitions[1].Width = new GridLength(side ? 350 : 0);
                 VolumeCaption.Visibility = BrightnessCaption.Visibility = show && !side ? Visibility.Visible : Visibility.Collapsed;
             }
             quick.IsVisibleChanged += (_,_) => Space();
