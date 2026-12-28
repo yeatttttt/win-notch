@@ -38,7 +38,7 @@ internal sealed record Preferences(bool Fullscreen = true, bool Visualizer = tru
             if (File.Exists(FileName)) return JsonSerializer.Deserialize<Preferences>(File.ReadAllText(FileName)) ?? new();
         }
         catch (Exception ex) { Trace.TraceWarning(ex.Message); }
-        return new(Compact: true);
+        return new(Style: CapsuleStyle.Notch, Compact: true, Accent: 1);
     }
 
     internal static bool Startup()

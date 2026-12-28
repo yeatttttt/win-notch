@@ -13,7 +13,7 @@
   <ScrollViewer Style="{DynamicResource OledScroll}" VerticalScrollBarVisibility="Auto">
   <StackPanel>
   <DockPanel Margin="0,0,0,12">
-   <ComboBox x:Name="Locale" Width="140" DockPanel.Dock="Right" AutomationProperties.Name="Language">
+   <ComboBox x:Name="Locale" Style="{DynamicResource LinearSelect}" Width="140" DockPanel.Dock="Right" AutomationProperties.Name="Language">
     <ComboBoxItem Content="Русский"/><ComboBoxItem Content="English"/>
    </ComboBox>
    <TextBlock Text="Язык / Language" VerticalAlignment="Center"/>
@@ -31,6 +31,7 @@
    <Slider x:Name="BatteryThreshold" Minimum="0" Maximum="100" TickFrequency="1" IsSnapToTickEnabled="True"/>
   </DockPanel>
   <TextBlock x:Name="BatteryThresholdHint" Foreground="#A6A6B6" TextWrapping="Wrap" FontSize="11" Margin="0,0,0,12"/>
+  <Border Height="1" Background="{DynamicResource LinearBorder}" Margin="0,3,0,11"/>
   <TextBlock Text="{DynamicResource Ui.Appearance}" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,6"/>
   <CheckBox x:Name="Compact" Content="{DynamicResource Ui.CompactTabs}"/>
   <CheckBox x:Name="AutoClipboard"/>
@@ -39,8 +40,10 @@
   <CheckBox x:Name="Notch" Content="{DynamicResource Ui.AttachToEdge}"/>
   <TextBlock Text="{DynamicResource Ui.AccentColor}" Margin="0,8,0,5"/>
   <StackPanel x:Name="Palette" Orientation="Horizontal" Margin="0,0,0,15"/>
+  <Border Height="1" Background="{DynamicResource LinearBorder}" Margin="0,2,0,11"/>
   <TextBlock x:Name="TabsTitle" FontSize="16" FontWeight="SemiBold"/>
   <WrapPanel x:Name="TabChoices" Margin="0,5,0,12"/>
+  <Border Height="1" Background="{DynamicResource LinearBorder}" Margin="0,1,0,11"/>
   <TextBlock Text="{DynamicResource Ui.GameOverlay}" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,5"/>
   <CheckBox x:Name="GameOverlay" Content="{DynamicResource Ui.ShowInGames}"/>
   <StackPanel Orientation="Horizontal">
@@ -54,6 +57,7 @@
   <TextBox x:Name="Shortcut" MaxLength="32" AutomationProperties.Name="{DynamicResource Ui.GameShortcut}" Margin="0,0,0,3"/>
   <TextBlock Text="{DynamicResource Ui.ShortcutHint}"
     Foreground="#A6A6B6" TextWrapping="Wrap" FontSize="11" Margin="0,0,0,12"/>
+  <Border Height="1" Background="{DynamicResource LinearBorder}" Margin="0,1,0,11"/>
   <TextBlock Text="{DynamicResource Ui.Behavior}" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,5"/>
   <CheckBox x:Name="Fullscreen" Content="{DynamicResource Ui.HideFullscreen}"/>
   <CheckBox x:Name="Hover" Content="{DynamicResource Ui.ExpandOnHover}"/>

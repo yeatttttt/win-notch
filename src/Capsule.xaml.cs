@@ -730,18 +730,21 @@ public partial class Capsule : Window
             return;
         }
         r = Math.Min(r, h / 2);
-        double shoulder = Math.Min(r, 6);
+        double shoulder = Math.Min(Math.Max(0, x), Math.Min(r * (.7 + .95 * reveal.Value), h * .22));
+        double shoulderDepth = Math.Min(h - r, shoulder * 1.45);
         var shape = new StreamGeometry();
         using (var ctx = shape.Open())
         {
             ctx.BeginFigure(new Point(x-shoulder, 0), true, true);
-            ctx.QuadraticBezierTo(new Point(x, 0), new Point(x, shoulder), true, false);
+            ctx.BezierTo(new Point(x-shoulder*.27, 0), new Point(x, shoulderDepth*.5),
+                new Point(x, shoulderDepth), true, false);
             ctx.LineTo(new Point(x, h-r), true, false);
             ctx.QuadraticBezierTo(new Point(x, h), new Point(x+r, h), true, false);
             ctx.LineTo(new Point(x+w-r, h), true, false);
             ctx.QuadraticBezierTo(new Point(x+w, h), new Point(x+w, h-r), true, false);
-            ctx.LineTo(new Point(x+w, shoulder), true, false);
-            ctx.QuadraticBezierTo(new Point(x+w, 0), new Point(x+w+shoulder, 0), true, false);
+            ctx.LineTo(new Point(x+w, shoulderDepth), true, false);
+            ctx.BezierTo(new Point(x+w, shoulderDepth*.5), new Point(x+w+shoulder*.27, 0),
+                new Point(x+w+shoulder, 0), true, false);
         }
         shape.Freeze();
         Body.Clip = shape;

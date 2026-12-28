@@ -155,8 +155,10 @@ public partial class Capsule
         workspace.Width = CompactWidth - 22;
         workspace.Margin = new(0,12,0,0);
         var host = new DockPanel();
-        var header = new Grid { Width = 150, Margin = new(0,0,12,0) };
-        DockPanel.SetDock(header, Dock.Left);
+        var header = new Grid { Width = 42, Margin = new(0,0,2,0) };
+        var rail = new Border { Child = header, BorderThickness = new(0,0,1,0), Margin = new(8,0,7,0) };
+        rail.SetResourceReference(Border.BorderBrushProperty, "LinearBorder");
+        DockPanel.SetDock(rail, Dock.Left);
         var tabs = Enum.GetValues<CompactTab>().OrderBy(Order).ToArray();
         rowHeight = Math.Min(38, workspace.Height / tabs.Count(VisibleTab));
         string[] icons = ["\uE943","\uE8D6","\uE9D9","\uE77F","\uE83F","\uEA8F","\uE787","\uE706","\uE90F","\uE8B7","\uE767","\uE80F","\uE706"];
@@ -168,20 +170,20 @@ public partial class Capsule
         foreach (var tab in tabs)
         {
             int index = (int)tab;
-            var content = new StackPanel { Orientation = Orientation.Horizontal, Width = 124 };
-            content.Children.Add(new TextBlock { Text = icons[index], FontFamily = new FontFamily("Segoe Fluent Icons"),
-                FontSize = 15, Width = 27, VerticalAlignment = VerticalAlignment.Center });
-            content.Children.Add(new TextBlock { Text = TabName(tab), FontSize = 13 });
-            var button = new Button { Content = content, Height = rowHeight, Focusable = false, BorderThickness = new(0),
-                Padding = new(0), Visibility = VisibleTab(tab) ? Visibility.Visible : Visibility.Collapsed };
-            System.Windows.Automation.AutomationProperties.SetName(button, TabName(tab));
+            var label = TabName(tab);
+            var button = new Button { Content = icons[index], Height = rowHeight, Width = 33,
+                Style = (Style)FindResource("LinearNav"), Focusable = false,
+                FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 16,
+                HorizontalAlignment = HorizontalAlignment.Center, ToolTip = label,
+                Visibility = VisibleTab(tab) ? Visibility.Visible : Visibility.Collapsed };
+            System.Windows.Automation.AutomationProperties.SetName(button, label);
             button.Click += (_,_) => { ShowCompactTab(tab); if (tab == CompactTab.Files) shelf?.Activate(); };
             compactButtons[index] = button;
             navigation.Children.Add(button);
         }
         header.Children.Add(navigation);
         header.Children.Add(marker);
-        host.Children.Add(header);
+        host.Children.Add(rail);
         compactContent = new Border { ClipToBounds = true, Padding = new(3,0,6,0) };
         host.Children.Add(compactContent);
         workspace.Children.Add(host);
@@ -211,11 +213,9 @@ public partial class Capsule
         workspace!.Width = CompactWidth - 22;
         foreach (var button in compactButtons)
         {
-            button.Background = Brushes.Transparent;
-            button.Foreground = Brushes.DarkGray;
+            button.ClearValue(Control.ForegroundProperty);
         }
-        compactButtons[(int)tab].Foreground = Brushes.White;
-        compactButtons[(int)tab].Background = Oled.BrushFrom("#27FFFFFF");
+        compactButtons[(int)tab].SetResourceReference(Control.ForegroundProperty, "Accent");
         double from = indicator!.Y;
         indicator.BeginAnimation(TranslateTransform.YProperty, null);
         indicator.Y = MarkerPosition(tab);
