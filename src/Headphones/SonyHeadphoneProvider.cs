@@ -26,7 +26,8 @@ internal sealed class SonyHeadphoneProvider : HeadphoneProvider
     readonly Dictionary<string, DeviceInformation> devices = new();
     readonly Func<string, CancellationToken, Task<IHeadphoneTransport>> connect;
     DeviceWatcher? watcher;
-    CancellationTokenSource? connecting;
+    CancellationTokenSource? connecting, routeRecovery;
+    int deviceRevision;
     SonySession? session;
     string? selected;
     string? adapter;
@@ -83,15 +84,16 @@ internal sealed class SonyHeadphoneProvider : HeadphoneProvider
     void Added(DeviceWatcher _, DeviceInformation value) => Post(() =>
     {
         if (!SonyProtocol.IsXm6(value.Name)) return;
+        deviceRevision++;
         devices[value.Id] = value; Reconcile();
     });
     void Updated(DeviceWatcher _, DeviceInformationUpdate value) => Post(() =>
     {
-        if (devices.TryGetValue(value.Id, out var item)) { item.Update(value); Reconcile(); }
+        if (devices.TryGetValue(value.Id, out var item)) { deviceRevision++; item.Update(value); Reconcile(); }
     });
     void Removed(DeviceWatcher _, DeviceInformationUpdate value) => Post(() =>
     {
-        if (devices.Remove(value.Id)) Reconcile();
+        if (devices.Remove(value.Id)) { deviceRevision++; Reconcile(); }
     });
     static bool Connected(DeviceInformation d) => d.Properties.TryGetValue(ConnectedProperty, out var value) && value is true;
     void Reconcile()
@@ -208,12 +210,82 @@ internal sealed class SonyHeadphoneProvider : HeadphoneProvider
         if (output == name) return;
         output = name;
         Changed?.Invoke();
+        routeRecovery?.Cancel();
+        if (IsXm6Output(name) && !disposed)
+        {
+            var recovery = new CancellationTokenSource();
+            routeRecovery = recovery;
+            _ = RecoverOutput(recovery);
+        }
+    }
+    internal static bool IsXm6Output(string name) => name.Contains("WH-1000XM6",StringComparison.OrdinalIgnoreCase);
+
+    // Windows may announce the default endpoint before the paired AEP changes,
+    // or the first RFCOMM handshake may lose a race with the A2DP connection.
+    // Recover only on an explicit XM6 route transition, with a bounded backoff.
+    internal static async Task RecoverRoute(Func<Task<bool>> attempt,CancellationToken token,params int[] delays)
+    {
+        foreach(int delay in delays)
+        {
+            await Task.Delay(delay,token);
+            token.ThrowIfCancellationRequested();
+            try{if(await attempt())return;}
+            catch(OperationCanceledException)when(token.IsCancellationRequested){throw;}
+            catch(Exception ex){Trace.TraceWarning("Sony route attempt: "+ex.GetType().Name);}
+        }
+    }
+    async Task RecoverOutput(CancellationTokenSource recovery)
+    {
+        var token=recovery.Token;
+        try
+        {
+            await RecoverRoute(async ()=>
+            {
+                if(disposed||!IsXm6Output(output))return true;
+                if(selected==null)
+                {
+                    int revision=deviceRevision;
+                    using var scan=CancellationTokenSource.CreateLinkedTokenSource(token);
+                    scan.CancelAfter(TimeSpan.FromSeconds(5));
+                    var found=await Task.Run(async()=>await DeviceInformation.FindAllAsync(
+                        BluetoothDevice.GetDeviceSelectorFromPairingState(true),new[]{ConnectedProperty},
+                        DeviceInformationKind.AssociationEndpoint).AsTask(scan.Token),scan.Token);
+                    token.ThrowIfCancellationRequested();
+                    if(revision==deviceRevision)
+                    {
+                        foreach(var item in found.Where(d=>SonyProtocol.IsXm6(d.Name)))devices[item.Id]=item;
+                        Reconcile();
+                    }
+                }
+                while(connecting!=null&&!current.Ready)await Task.Delay(250,token);
+                token.ThrowIfCancellationRequested();
+                if(!current.Ready&&selected!=null)
+                {
+                    autoAttempted=true;
+                    await ConnectSelected();
+                }
+                token.ThrowIfCancellationRequested();
+                if(session is not { } active||!current.Ready)return false;
+                // The active multipoint source/negotiation can change after the route.
+                await active.Send(SonyFrame.Peripheral,[0x36,2]);
+                token.ThrowIfCancellationRequested();
+                await active.Send(SonyFrame.Command,[0x12,2]);
+                return session==active&&current.Ready;
+            },token,750,2500,6000);
+        }
+        catch(OperationCanceledException)when(token.IsCancellationRequested){}
+        catch(Exception ex){Trace.TraceWarning("Sony route recovery: "+ex.GetType().Name);}
+        finally
+        {
+            if(routeRecovery==recovery)routeRecovery=null;
+            recovery.Dispose();
+        }
     }
     // A headset capability is not its negotiated codec. Only display the
     // reported current codec when its active multipoint source is this PC
     // and Windows' multimedia endpoint is the actual XM6.
     internal string? OutputCodec => current.Ready && !string.IsNullOrEmpty(adapter) &&
-        output.Contains("WH-1000XM6", StringComparison.OrdinalIgnoreCase) &&
+        IsXm6Output(output) &&
         current.Sources?.Any(d => d.Playing && SonyProtocol.Normalize(d.Address) == adapter) == true
         ? current.Codec : null;
 
@@ -280,6 +352,7 @@ internal sealed class SonyHeadphoneProvider : HeadphoneProvider
     {
         if (disposed) return;
         disposed = true;
+        routeRecovery?.Cancel(); routeRecovery=null;
         CancelSession();
         if (watcher != null)
         {

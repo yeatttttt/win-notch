@@ -87,6 +87,23 @@ internal static class SonyCheck
         var writer2=new LatestWriter<int>(async v=>{seen2.Add(v);await release2.Task;},20);
         writer2.Submit(1);writer2.Submit(2);writer2.CancelPending();var idle2=writer2.WhenIdle;release2.TrySetResult(true);await idle2;
         Check(seen2.SequenceEqual(new[]{1}),"cancel stale slider write on source change");
+        Check(SonyHeadphoneProvider.IsXm6Output("Headphones (WH-1000XM6 Stereo)")&&!SonyHeadphoneProvider.IsXm6Output("Speakers"),"route recovery targets only XM6");
+        int attempts=0;
+        await SonyHeadphoneProvider.RecoverRoute(()=>Task.FromResult(++attempts==2),CancellationToken.None,1,1,1);
+        Check(attempts==2,"route recovery retries once and stops on success");
+        attempts=0;
+        await SonyHeadphoneProvider.RecoverRoute(()=>{attempts++;return Task.FromResult(false);},CancellationToken.None,1,1,1);
+        Check(attempts==3,"route recovery is bounded");
+        attempts=0;
+        await SonyHeadphoneProvider.RecoverRoute(()=>{if(++attempts==1)throw new IOException("Synthetic discovery race");return Task.FromResult(true);},CancellationToken.None,1,1,1);
+        Check(attempts==2,"transient discovery failure does not stop route recovery");
+        using(var cancel=new CancellationTokenSource())
+        {
+            attempts=0;cancel.Cancel();
+            try{await SonyHeadphoneProvider.RecoverRoute(()=>{attempts++;return Task.FromResult(false);},cancel.Token,1,1);}
+            catch(OperationCanceledException){}
+            Check(attempts==0,"route recovery cancelled on route switch");
+        }
         var frame = new SonyFrame(0x0c,0,[0x3c,0x3d,0x3e,0x64]);
         var wire = frame.Encode();
         Check(wire.SequenceEqual(new byte[]{0x3e,0x0c,0,0,0,0,4,0x3d,0x2c,0x3d,0x2d,0x3d,0x2e,0x64,0x2b,0x3c}),"framing known vector");
