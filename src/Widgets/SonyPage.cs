@@ -14,6 +14,7 @@ internal static class SonyUi
     static readonly ResourceDictionary styles = new() { Source = new Uri("/WinNotch;component/Widgets/Oled.xaml", UriKind.Relative) };
     static readonly ControlTemplate plain = Template(9);
     static readonly ControlTemplate circle = Template(22);
+    static readonly ControlTemplate modeCircle = Template(22,true);
     static readonly ControlTemplate iconOnly = (ControlTemplate)System.Windows.Markup.XamlReader.Parse("""
         <ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" TargetType="Button">
           <Border x:Name="Face" Background="Transparent" Padding="2" CornerRadius="6" BorderThickness="1" BorderBrush="Transparent">
@@ -26,9 +27,9 @@ internal static class SonyUi
           </ControlTemplate.Triggers>
         </ControlTemplate>
         """);
-    static ControlTemplate Template(int radius) => (ControlTemplate)System.Windows.Markup.XamlReader.Parse($$"""
+    static ControlTemplate Template(int radius,bool outlined=false) => (ControlTemplate)System.Windows.Markup.XamlReader.Parse($$"""
         <ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" TargetType="Button">
-          <Border x:Name="Face" Background="{TemplateBinding Background}" CornerRadius="{{radius}}" BorderBrush="Transparent" BorderThickness="1" Padding="{TemplateBinding Padding}">
+          <Border x:Name="Face" Background="{TemplateBinding Background}" CornerRadius="{{radius}}" BorderBrush="{{(outlined ? "{TemplateBinding BorderBrush}" : "Transparent")}}" BorderThickness="1" Padding="{TemplateBinding Padding}">
             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
           </Border>
           <ControlTemplate.Triggers>
@@ -53,7 +54,7 @@ internal static class SonyUi
     internal static Button Round(string label,string icon,Action click,double size=37)
     {
         var b=Button(label,click,true);
-        b.Width=b.Height=size; b.MinHeight=0; b.Padding=new(0); b.Template=circle;
+        b.Width=b.Height=size; b.MinHeight=0; b.Padding=new(0); b.Template=icon is "anc" or "ambient" or "off" ? modeCircle : circle;
         b.ToolTip=label;
         System.Windows.Automation.AutomationProperties.SetName(b,label);
         if(icon=="gear"||icon=="refresh")
@@ -62,14 +63,14 @@ internal static class SonyUi
         {
             string path=icon switch
             {
-                "anc"=>"M8,13 C8,8 10,5 12,5 C14,5 16,8 16,13 M8,12 L8,19 L11,19 L11,13 L8,13 M16,13 L13,13 L13,19 L16,19 Z M4,5 Q0,12 4,19 M20,5 Q24,12 20,19",
-                "ambient"=>"M8,11 C6,3 17,1 19,8 C21,14 15,15 14,19 C13,23 8,22 8,18 M11,11 C9,6 16,5 16,10 Q16,12 13,14 L12,17 M4,5 Q1,8 3,12 M5,2 Q0,4 0,9",
-                "off"=>"M4,13 C4,6 7,3 12,3 C17,3 20,6 20,13 M4,12 L4,19 L8,19 L8,13 L4,13 M20,13 L16,13 L16,19 L20,19 Z",
+                "anc"=>"M12,8 A3.1,3.1 0 1 1 11.99,8 Z M5,21 L5,19 Q5,16 12,16 Q19,16 19,19 L19,21 Z M4.3,14.8 A8.2,8.2 0 1 1 19.7,14.8",
+                "ambient"=>"M12,8 A3.1,3.1 0 1 1 11.99,8 Z M5,21 L5,19 Q5,16 12,16 Q19,16 19,19 L19,21 Z M4.3,14.8 L4.35,14.8 M3.8,11.7 L3.85,11.7 M4.5,8.5 L4.55,8.5 M6.3,5.7 L6.35,5.7 M9,3.9 L9.05,3.9 M12,3.2 L12.05,3.2 M15,3.9 L15.05,3.9 M17.7,5.7 L17.75,5.7 M19.5,8.5 L19.55,8.5 M20.2,11.7 L20.25,11.7 M19.7,14.8 L19.75,14.8",
+                "off"=>"M12,5 A7,7 0 1 1 11.99,5 Z",
                 "standard"=>"M3,12 L6,12 L8,7 L11,17 L14,5 L17,17 L19,12 L21,12",
                 "music"=>"M9,17 L9,5 L20,2 L20,14 M9,7 L20,4 M9,17 A3,2 0 1 1 3,17 A3,2 0 1 1 9,17 M20,14 A3,2 0 1 1 14,14 A3,2 0 1 1 20,14",
                 _=>"M3,6 L21,6 L21,19 L3,19 Z M10,9 L16,12.5 L10,16 Z"
             };
-            var glyph=new System.Windows.Shapes.Path { Data=Geometry.Parse(path), Width=20,Height=20,Stretch=Stretch.Uniform,
+            var glyph=new System.Windows.Shapes.Path { Data=Geometry.Parse(path), Width=icon=="off"?12:20,Height=icon=="off"?12:20,Stretch=Stretch.Uniform,
                 StrokeThickness=1.6,StrokeLineJoin=PenLineJoin.Round,StrokeStartLineCap=PenLineCap.Round,StrokeEndLineCap=PenLineCap.Round };
             glyph.SetBinding(System.Windows.Shapes.Shape.StrokeProperty,new System.Windows.Data.Binding("Foreground"){Source=b});
             b.Content=glyph;
@@ -102,6 +103,7 @@ internal static class SonyUi
         if(selected)button.SetResourceReference(Control.BackgroundProperty,"Accent");
         else button.Background=Oled.BrushFrom("#292929");
         button.Foreground = selected ? Brushes.Black : Brushes.White;
+        if(button.Template==modeCircle)button.BorderBrush=selected?Brushes.Transparent:Oled.BrushFrom("#929292");
     }
 }
 
@@ -142,12 +144,12 @@ internal sealed class SonyQuick : Border
                 ambientWriter.CancelPending();
                 await provider.Noise(mode,Math.Max(1,n.Level),n.Focus);
             },30);
-            var column=new StackPanel{Width=82,HorizontalAlignment=HorizontalAlignment.Center};
+            var column=new StackPanel{Width=98,HorizontalAlignment=HorizontalAlignment.Center};
             b.HorizontalAlignment=HorizontalAlignment.Center;b.Margin=new(0,0,0,1);
             column.Children.Add(b);
             var caption=SonyUi.Text(mode switch
             {
-                NoiseMode.Anc=>Ui.Pick("Шумодав","Noise cancel"),
+                NoiseMode.Anc=>Ui.Pick("Шумоподавление","Noise canceling"),
                 NoiseMode.Ambient=>Ui.Pick("Прозрачность","Ambient sound"),
                 _=>Ui.Pick("Выкл.","Off")
             },11,"#D0D0D0");
@@ -157,7 +159,7 @@ internal sealed class SonyQuick : Border
             modeButtons[(int)mode]=b;modes.Children.Add(column);
         }
         var gear=SonyUi.Gear(Ui.Pick("Настройки наушников","Headphone settings"),open);
-        gear.HorizontalAlignment=HorizontalAlignment.Left;Grid.SetColumn(gear,2);bar.Children.Add(gear);
+        gear.Width=gear.Height=27;gear.Margin=new(0,3,2,3);gear.HorizontalAlignment=HorizontalAlignment.Right;Grid.SetColumn(gear,2);bar.Children.Add(gear);
         panel.Children.Add(bar);
         status=SonyUi.Text("",12,"#D6B0A1");status.TextAlignment=TextAlignment.Center;
         status.Visibility=Visibility.Collapsed;panel.Children.Add(status);
