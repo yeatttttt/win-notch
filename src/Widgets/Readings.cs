@@ -44,7 +44,7 @@ internal sealed class Readings : Grid
     readonly PetView pet;
     readonly Gauge quota = new(17, "#BB9BFF", true), cpu = new(16, "#C6A0FF"), gpu = new(16, "#55DAFA"), ram = new(16, "#68E7AE");
     readonly TextBlock time=Label(),weather=Label(),countdown=Label();
-    readonly StackPanel batteries=new(){Orientation=Orientation.Horizontal,Visibility=Visibility.Collapsed};
+    readonly StackPanel batteries=new(){Orientation=Orientation.Horizontal,VerticalAlignment=VerticalAlignment.Center,Visibility=Visibility.Collapsed};
     readonly StackPanel sideBatteries=new(){Visibility=Visibility.Collapsed};
     PeripheralCharge.Reading[] renderedAlerts=[];
     internal int VisibleBatteryAlerts => batteries.Visibility==Visibility.Visible?batteries.Children.Count:0;
@@ -263,21 +263,23 @@ internal sealed class Readings : Grid
             batteries.Children.Clear();sideBatteries.Children.Clear();
             const int max=3;
             var red=Oled.BrushFrom("#FF6969");
-            TextBlock Badge(string glyph,string value,string hint,bool side)
+            FrameworkElement Badge(string glyph,string value,string hint,bool side)
             {
-                var t=Label();
-                t.Foreground=red;t.Cursor=System.Windows.Input.Cursors.Hand;t.Tag=Capsule.CompactTab.Devices;t.ToolTip=hint;
-                t.TextAlignment=TextAlignment.Center;
-                if(side){t.Height=33;t.FontSize=11;}
+                var cell=new StackPanel{Orientation=side?Orientation.Vertical:Orientation.Horizontal,
+                    VerticalAlignment=VerticalAlignment.Center,HorizontalAlignment=HorizontalAlignment.Center,
+                    Cursor=System.Windows.Input.Cursors.Hand,Tag=Capsule.CompactTab.Devices,ToolTip=hint};
+                if(side)cell.Height=33;
                 if(glyph.Length>0)
                 {
-                    t.Inlines.Add(new System.Windows.Documents.Run(glyph){FontFamily=new("Segoe Fluent Icons"),FontSize=side?16:13});
-                    if(side)t.Inlines.Add(new System.Windows.Documents.LineBreak());
-                    else t.Inlines.Add(" ");
+                    var icon=new TextBlock{Text=glyph,FontFamily=new("Segoe Fluent Icons"),FontSize=side?16:13,Foreground=red,
+                        VerticalAlignment=VerticalAlignment.Center,HorizontalAlignment=HorizontalAlignment.Center,
+                        Margin=side?new(0):new(0,0,4,0)};
+                    cell.Children.Add(icon);
                 }
-                t.Inlines.Add(value);
-                ToolTipService.SetInitialShowDelay(t,90);
-                return t;
+                var number=Label();number.Text=value;number.Foreground=red;number.FontSize=side?11:12;
+                number.TextAlignment=TextAlignment.Center;number.HorizontalAlignment=HorizontalAlignment.Center;
+                cell.Children.Add(number);ToolTipService.SetInitialShowDelay(cell,90);
+                return cell;
             }
             foreach(var d in alerts.Take(max))
             {

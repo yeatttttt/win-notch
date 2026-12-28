@@ -288,6 +288,13 @@ internal static class SonyCheck
         var readings=new Readings(data);
         readings.Configure(WinNotch.Settings.StripWidgets.Devices);
         Check(readings.VisibleBatteryAlerts==4,"low battery strip shows three devices and overflow count");
+        readings.Measure(new System.Windows.Size(450,30));readings.Arrange(new Rect(0,0,450,30));readings.UpdateLayout();
+        var batteryPanel=(StackPanel)((StackPanel)readings.Children[1]).Children[0];
+        var batteryBadge=(StackPanel)batteryPanel.Children[0];
+        var batteryGlyph=(TextBlock)batteryBadge.Children[0];var batteryNumber=(TextBlock)batteryBadge.Children[1];
+        var glyphY=batteryGlyph.TranslatePoint(new System.Windows.Point(0,batteryGlyph.ActualHeight/2),readings).Y;
+        var numberY=batteryNumber.TranslatePoint(new System.Windows.Point(0,batteryNumber.ActualHeight/2),readings).Y;
+        Check(Math.Abs(glyphY-numberY)<.1&&Math.Abs(numberY-15)<.1,"low battery icon and percentage share strip vertical centre");
         data.SetBatteryThreshold(10);readings.UpdateBatteries();
         Check(data.LowBattery.Length==3&&readings.VisibleBatteryAlerts==3,"global threshold updates the strip immediately");
         data.SetBatteryThreshold(0);readings.UpdateBatteries();
