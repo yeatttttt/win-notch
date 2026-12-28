@@ -53,7 +53,7 @@
   <Setter Property="Height" Value="23"/><Setter Property="IsMoveToPointEnabled" Value="False"/><Setter Property="widgets:TrackDrag.Enabled" Value="True"/>
   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Slider">
    <Grid Background="Transparent">
-    <widgets:SliderRail x:Name="ValueRail" Minimum="{TemplateBinding Minimum}" Maximum="{TemplateBinding Maximum}" Value="{TemplateBinding Value}" ThumbSize="12" RailBrush="#363636" FillBrush="{DynamicResource Accent}" IsHitTestVisible="False"/>
+    <widgets:SliderRail x:Name="ValueRail" Minimum="{TemplateBinding Minimum}" Maximum="{TemplateBinding Maximum}" Value="{TemplateBinding Value}" ThumbSize="12" ThumbCenteredEnds="True" RailBrush="#363636" FillBrush="{DynamicResource Accent}" IsHitTestVisible="False"/>
     <Track x:Name="PART_Track">
      <Track.DecreaseRepeatButton><RepeatButton Command="{x:Static Slider.DecreaseLarge}" Focusable="False"><RepeatButton.Template><ControlTemplate><Border Background="Transparent"/></ControlTemplate></RepeatButton.Template></RepeatButton></Track.DecreaseRepeatButton>
      <Track.IncreaseRepeatButton><RepeatButton Command="{x:Static Slider.IncreaseLarge}" Focusable="False"><RepeatButton.Template><ControlTemplate><Border Background="Transparent"/></ControlTemplate></RepeatButton.Template></RepeatButton></Track.IncreaseRepeatButton>

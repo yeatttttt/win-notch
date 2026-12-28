@@ -262,6 +262,12 @@ internal static class SonyCheck
         }
         var fullMode=SonyUi.Round("ANC","anc",()=>{},40);
         Check(fullMode.Content is System.Windows.Shapes.Path { Width:22 } && Math.Abs(((System.Windows.Shapes.Path)ringMode.Content).Width/ringMode.Width-22d/40)<.01,"compact mode uses the same icon-to-circle ratio as settings");
+        var endRail=new SliderRail{Width=100,Height=24,ThumbSize=12,Minimum=1,Maximum=20,Value=20,ThumbCenteredEnds=true};
+        endRail.Measure(new System.Windows.Size(100,24));endRail.Arrange(new Rect(0,0,100,24));endRail.UpdateLayout();
+        var endBitmap=new RenderTargetBitmap(100,24,96,96,System.Windows.Media.PixelFormats.Pbgra32);
+        endBitmap.Render(endRail);
+        byte[] endPixel=new byte[4];endBitmap.CopyPixels(new Int32Rect(99,12,1,1),endPixel,4,0);
+        Check(endPixel[3]==0,"slider at maximum cannot protrude past thumb centre");
         var player=new WinNotch.Widgets.Player();
         player.BindSony(provider,()=>{});
         player.ShowSonyCodec("AAC");
