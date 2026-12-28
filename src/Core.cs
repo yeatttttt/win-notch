@@ -17,6 +17,7 @@ internal sealed partial class Core : IDisposable
     VolumeState lastVolume;
     readonly AudioService audio = new(Dispatcher.CurrentDispatcher);
     Meter mini = null!, full = null!;
+    System.Windows.Controls.ContentControl? fullMeterHost;
     bool connected, listening;
     Preferences preferences = new();
     Tray tray = null!;
@@ -65,7 +66,8 @@ internal sealed partial class Core : IDisposable
         window.SettingsRequested += Settings;
         window.Player.Bind(media);
         window.Player.BindAudio(audio);
-        window.Player.Meter.Content = full = new Meter(audio);
+        fullMeterHost = window.Player.Meter;
+        fullMeterHost.Content = full = new Meter(audio);
         window.MouseRightButtonUp += (_,_) => Settings();
         window.MiniMeter.Content = mini = new Meter(audio) { Margin = new(8,0,0,0) };
         audio.Changed += state =>
@@ -142,11 +144,18 @@ internal sealed partial class Core : IDisposable
     void Update()
     {
         bool enabled = preferences.Visualizer && window.IsVisible && track.Playing &&
-            !window.SystemNotice && !window.GameVisible && (window.Expanded ? window.PlayerVisible : window.StripPlayer);
+            !window.SystemNotice && !window.GameVisible && (window.Expanded ? window.PlayerVisible || window.HomeVisible : window.StripPlayer);
         if (enabled != listening) audio.Listen(listening = enabled);
         mini.Run(enabled && !window.Expanded);
+        var meterHost = window.HomeVisible && window.HomeSignal is { } homeSignal ? homeSignal : window.Player.Meter;
+        if (meterHost != fullMeterHost)
+        {
+            if (fullMeterHost != null) fullMeterHost.Content = null;
+            fullMeterHost = meterHost;
+            fullMeterHost.Content = full;
+        }
         full.Run(enabled && window.Expanded);
-        window.Player.RunProgress(window.Expanded && window.PlayerVisible && window.IsVisible);
+        window.Player.RunProgress(window.Expanded && (window.PlayerVisible || window.HomeVisible) && window.IsVisible);
         if (!window.SystemNotice)
         {
             window.MiniIcon.Text = "\uE8D6";

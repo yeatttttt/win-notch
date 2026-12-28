@@ -8,8 +8,8 @@ public partial class Player
 {
     Track track = new();
     readonly DispatcherTimer progress = new() { Interval = TimeSpan.FromMilliseconds(250) };
-    bool scrubbing;
-    LatestWriter<double>? seekWriter;
+    Slider? scrubInput;
+    LatestWriter<(int SessionId, double Value)>? seekWriter;
 
     internal void Bind(MediaService media)
     {
@@ -17,9 +17,63 @@ public partial class Player
         Toggle.Click += async (_,_) => await media.Send(Command.Toggle, track.SessionId);
         Next.Click += async (_,_) => await media.Send(Command.Next, track.SessionId);
         progress.Tick += (_,_) => ShowTime();
-        seekWriter = Drag(Seek, v => Elapsed.Text = Format(v * track.Length),
-            async v => await media.Send(Command.Seek, track.SessionId, v), b => scrubbing = b,100);
+        seekWriter = new(async request =>
+        {
+            if (request.SessionId == track.SessionId)
+                await media.Send(Command.Seek, request.SessionId, request.Value);
+        }, 100);
+        seekWriter.Settled += EndSeek;
+        AttachSeek(Seek);
         media.CommandFailed += () => SourceName.Text = Ui.Pick("Плеер отклонил команду", "Player rejected the command");
+    }
+
+    // Home and the detailed player share the same session-specific seek queue.
+    internal void AttachSeek(Slider slider)
+    {
+        var gesture = TrackDrag.Attach(slider);
+        gesture.Started += () => scrubInput = slider;
+        gesture.Input += SubmitSeek;
+        gesture.Finished += EndSeek;
+        slider.PreviewKeyDown += (_, e) =>
+        {
+            if (!KeyboardValue(slider, e, out double value)) return;
+            scrubInput = slider;
+            SubmitSeek(value);
+            EndSeek();
+        };
+    }
+
+    void SubmitSeek(double value)
+    {
+        if (track.SessionId == 0 || !track.Seek) return;
+        Seek.SetCurrentValue(Slider.ValueProperty, value);
+        Elapsed.Text = Format(value * track.Length);
+        seekWriter?.Submit((track.SessionId, value));
+    }
+
+    void EndSeek()
+    {
+        if (scrubInput != null && !TrackDrag.Attach(scrubInput).Active && seekWriter?.Busy != true)
+            scrubInput = null;
+    }
+
+    static bool KeyboardValue(Slider slider, KeyEventArgs e, out double value)
+    {
+        value = slider.Value;
+        if (!slider.IsEnabled) return false;
+        double? next = e.Key switch
+        {
+            Key.Left or Key.Down => value - slider.SmallChange,
+            Key.Right or Key.Up => value + slider.SmallChange,
+            Key.Home => slider.Minimum, Key.End => slider.Maximum,
+            Key.PageUp => value + slider.LargeChange, Key.PageDown => value - slider.LargeChange,
+            _ => null
+        };
+        if (next == null) return false;
+        value = Math.Clamp(next.Value, slider.Minimum, slider.Maximum);
+        slider.SetCurrentValue(Slider.ValueProperty, value);
+        e.Handled = true;
+        return true;
     }
 
     // Update immediately, pace writes, preserve the last drag value.
@@ -40,15 +94,9 @@ public partial class Player
         gesture.Finished+=()=>{if(!writer.Busy)captured(false);};
         slider.PreviewKeyDown+=(_,e)=>
         {
-            if(!slider.IsEnabled)return;
-            double change=slider.SmallChange;
-            double? next=e.Key switch { Key.Left or Key.Down=>slider.Value-change, Key.Right or Key.Up=>slider.Value+change,
-                Key.Home=>slider.Minimum,Key.End=>slider.Maximum,Key.PageUp=>slider.Value+slider.LargeChange,
-                Key.PageDown=>slider.Value-slider.LargeChange,_=>null };
-            if(next==null)return;
-            captured(true);last=double.NaN;slider.Value=Math.Clamp(next.Value,slider.Minimum,slider.Maximum);Submit(slider.Value);
+            if (!KeyboardValue(slider, e, out double value)) return;
+            captured(true);last=double.NaN;Submit(value);
             if(!writer.Busy)captured(false);
-            e.Handled=true;
         };
         return writer;
     }
@@ -63,8 +111,8 @@ public partial class Player
         if (track.SessionId != value.SessionId)
         {
             seekWriter?.CancelPending();
-            if(Seek.IsMouseCaptured)Seek.ReleaseMouseCapture();
-            scrubbing=false;
+            if (scrubInput?.IsMouseCaptured == true) scrubInput.ReleaseMouseCapture();
+            scrubInput = null;
         }
         bool changed = track.SessionId != value.SessionId || track.Title != value.Title;
         track = value;
@@ -93,7 +141,7 @@ public partial class Player
 
     void ShowTime()
     {
-        if (scrubbing) return;
+        if (scrubInput != null) return;
         var current = track.Current;
         Seek.Value = track.Length > 0 ? current / track.Length : 0;
         Elapsed.Text = track.Length > 0 ? Format(current) : "–:––";

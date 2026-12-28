@@ -27,6 +27,8 @@ public partial class Capsule
     Settings.StripWidgets AvailableStrip => data.CodexInstalled == true ? strip : strip & ~Settings.StripWidgets.Codex;
     ClipListener? clipboard;
     Home? home;
+    internal bool HomeVisible => !PageOpen && !dragging && compactMode && compactTab == CompactTab.Home;
+    internal ContentControl? HomeSignal => home?.Signal;
     Readings? readings;
     VolumeState volume;
     internal event Action<float>? SetMaster;

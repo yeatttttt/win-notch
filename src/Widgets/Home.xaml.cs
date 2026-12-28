@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using System.Windows.Controls;
+using System.Windows.Data;
 using WinNotch.Integration;
 using WinNotch.Audio;
 
@@ -11,7 +12,6 @@ public partial class Home : UserControl
     readonly LiveData data;
     readonly ToolsPanel tools;
     readonly Player player;
-    readonly Gauge quota = new(23, "#BC9AFF", true);
     IReadOnlyList<MonitorBrightness.Entry> monitors = [];
     bool reading, writing, adjusting, adjustingLight;
     LatestWriter<double>? lightWriter;
@@ -20,29 +20,38 @@ public partial class Home : UserControl
     {
         InitializeComponent();
         data = source;
-        var pet = new PetView(data.Pets,72);
+        var pet = new PetView(data.Pets,28);
         if (sony != null && openSony != null)
         {
-            var quick = new SonyQuick(sony,openSony,true);
+            var quick = new SonyQuick(sony,openSony,true,90);
             SonyControl.Content = quick;
             void Space()
             {
                 bool show = quick.Visibility == Visibility.Visible;
-                HomeGrid.RowDefinitions[0].Height = new(32);
-                HomeGrid.RowDefinitions[1].Height = new(show ? 66 : 92);
-                HomeGrid.RowDefinitions[2].Height = new(show ? 68 : 86);
-                HomePlayer.Margin = show ? new(2,2,2,2) : new(2,10,2,10);
-                pet.Width=pet.Height=show?52:72;
-                Mixer.Height=Apps.Height=Light.Height=Displays.Height=show?26:32;
-                VolumeCaption.Visibility=BrightnessCaption.Visibility=show?Visibility.Visible:Visibility.Collapsed;
+                bool side = show && HomeGrid.ActualWidth >= 520;
+                SonyBlock.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+                Grid.SetRow(SonyBlock, side ? 4 : 3);
+                Grid.SetRowSpan(SonyBlock, side ? 2 : 1);
+                Grid.SetColumn(SonyBlock, side ? 1 : 0);
+                Grid.SetColumnSpan(SonyBlock, side ? 1 : 2);
+                SonyBlock.Margin = side ? new(12,2,0,2) : new(0,20,0,4);
+                SonyBlock.BorderThickness = side ? new(1,0,0,0) : new(0);
+                SonyBlock.SetResourceReference(Border.BorderBrushProperty, "LinearBorder");
+                HomeGrid.ColumnDefinitions[1].Width = new GridLength(side ? 325 : 0);
+                VolumeCaption.Visibility = BrightnessCaption.Visibility = show && !side ? Visibility.Visible : Visibility.Collapsed;
             }
             quick.IsVisibleChanged += (_,_) => Space();
             quick.SizeChanged += (_,_) => Space();
+            HomeGrid.SizeChanged += (_,_) => Space();
             Space();
         }
         this.tools = tools;
         this.player = player;
-        Ring.Content = quota;
+        Seek.SetBinding(Slider.ValueProperty, new Binding(nameof(Slider.Value)) { Source = player.Seek, Mode = BindingMode.OneWay });
+        Seek.SetBinding(IsEnabledProperty, new Binding(nameof(IsEnabled)) { Source = player.Seek });
+        Elapsed.SetBinding(TextBlock.TextProperty, new Binding(nameof(TextBlock.Text)) { Source = player.Elapsed });
+        Duration.SetBinding(TextBlock.TextProperty, new Binding(nameof(TextBlock.Text)) { Source = player.Duration });
+        player.AttachSeek(Seek);
         Settings.Click += (_,_) => settings();
         void UpdateQuotaHint() => Quota.ToolTip = data.QuotaHint + (Quota.Content == pet ? Ui.Pick(" · Показать лимиты", " · Show usage") : Ui.Pick(" · Показать питомца", " · Show pet"));
         Quota.Click += (_,_) =>
@@ -109,18 +118,20 @@ public partial class Home : UserControl
 
     internal void Render()
     {
-        Date.Text = DateTime.Now.ToString(Ui.Pick("HH:mm   ·   d MMMM, dddd", "HH:mm   ·   dddd, MMMM d"),
-            System.Globalization.CultureInfo.GetCultureInfo(Ui.English ? "en-US" : "ru-RU"));
         Quota.Visibility = data.CodexInstalled == true ? Visibility.Visible : Visibility.Collapsed;
         var entry = data.DisplayLimit;
         Remaining.Text = entry == null ? "—" : $"{entry.Remaining}%";
-        quota.Set(entry?.Remaining);
+        if (entry?.Reset is { } reset && reset > DateTimeOffset.Now)
+        {
+            var delta = reset - DateTimeOffset.Now;
+            Reset.Text = delta.TotalHours >= 24 ? $"· {Math.Ceiling(delta.TotalDays):0}{Ui.Pick("д", "d")}" : $"· {(int)delta.TotalHours:00}:{delta.Minutes:00}";
+        }
+        else Reset.Text = "";
         Quota.ToolTip = data.QuotaHint + (Quota.Content == LimitFace ? Ui.Pick(" · Показать питомца", " · Show pet") : Ui.Pick(" · Показать лимиты", " · Show usage"));
-        Time.Text = tools.TimeLabel.Text;
-        TimerLabel.Text = string.IsNullOrEmpty(tools.TimerTitle.Text) ? Ui.Pick("Таймер", "Timer") : tools.TimerTitle.Text;
-        if (tools.Active && !tools.Running) TimerLabel.Text = Ui.Pick("Пауза", "Paused");
-        City.Text = data.Weather?.Place ?? (data.City.Length == 0 ? Ui.Pick("Город", "City") : data.City);
-        Temperature.Text = data.Weather is { } w ? $"{WeatherPage.Icon(w.Code)}  {w.Temperature:0}°" : data.City.Length == 0 ? "+" : "—";
+        Time.Text = string.IsNullOrEmpty(tools.TimeLabel.Text) ? "–:––" : tools.TimeLabel.Text;
+        Timer.ToolTip = tools.Active && !tools.Running ? Ui.Pick("Таймер на паузе", "Timer paused") : Ui.Pick("Таймер", "Timer");
+        Forecast.ToolTip = data.Weather?.Place ?? (data.City.Length == 0 ? Ui.Pick("Выбрать город", "Choose city") : data.City);
+        Temperature.Text = data.Weather is { } w ? $"{w.Temperature:0}°" : data.City.Length == 0 ? "+" : "—";
         Art.ImageSource = player.Cover.ImageSource;
         Track.Text = string.IsNullOrEmpty(player.Title.Text) ? Ui.Pick("Нет воспроизведения", "Nothing playing") : player.Title.Text;
         Artist.Text = !player.Toggle.IsEnabled && string.IsNullOrEmpty(player.Artist.Text) ? Ui.Pick("Включите музыку или видео", "Play music or a video") : player.Artist.Text;

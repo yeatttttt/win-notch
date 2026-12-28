@@ -137,7 +137,7 @@ internal sealed class SonyQuick : Border
     readonly TextBlock status, level;
     readonly LatestWriter<int> ambientWriter;
     bool updating, subscribed;
-    internal SonyQuick(SonyHeadphoneProvider source, Action open,bool separateSystem=false)
+    internal SonyQuick(SonyHeadphoneProvider source, Action open,bool separateSystem=false,double modeColumn=98)
     {
         provider=source;
         ambientWriter=new(async next=>
@@ -164,7 +164,7 @@ internal sealed class SonyQuick : Border
                 ambientWriter.CancelPending();
                 await provider.Noise(mode,Math.Max(1,n.Level),n.Focus);
             },36);
-            var column=new StackPanel{Width=98,HorizontalAlignment=HorizontalAlignment.Center};
+            var column=new StackPanel{Width=modeColumn,HorizontalAlignment=HorizontalAlignment.Center};
             b.HorizontalAlignment=HorizontalAlignment.Center;b.Margin=new(0,0,0,1);
             column.Children.Add(b);
             var caption=SonyUi.Text(mode switch
