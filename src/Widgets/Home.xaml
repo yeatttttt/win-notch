@@ -57,7 +57,7 @@
   <DockPanel x:Name="HomePlayer" Grid.Row="2" Margin="2,10">
    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
     <Button x:Name="Prev" Content="&#xE892;" ToolTip="{DynamicResource Ui.PreviousTrack}"/>
-    <Button x:Name="Play" Background="White" Foreground="Black" Margin="6,0"/>
+    <Button x:Name="Play" Background="{DynamicResource Accent}" Foreground="Black" Margin="6,0"/>
     <Button x:Name="Next" Content="&#xE893;" ToolTip="{DynamicResource Ui.NextTrack}"/>
    </StackPanel>
    <Button x:Name="Album" Style="{StaticResource Bare}" DockPanel.Dock="Left" Width="54" Height="54" Background="#222228">

@@ -414,11 +414,11 @@ internal sealed class SonyPage : StackPanel, IDisposable
     static ControlTemplate VerticalFader() => (ControlTemplate)System.Windows.Markup.XamlReader.Parse("""
         <ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:widgets="clr-namespace:WinNotch.Widgets;assembly=WinNotch" TargetType="Slider">
           <Grid Background="Transparent">
-            <widgets:SliderRail Orientation="Vertical" Minimum="{TemplateBinding Minimum}" Maximum="{TemplateBinding Maximum}" Value="{TemplateBinding Value}" ThumbSize="12" RailBrush="#3A3A3A" FillBrush="#E6E6E6" IsHitTestVisible="False"/>
+            <widgets:SliderRail Orientation="Vertical" Minimum="{TemplateBinding Minimum}" Maximum="{TemplateBinding Maximum}" Value="{TemplateBinding Value}" ThumbSize="12" RailBrush="#3A3A3A" FillBrush="{DynamicResource Accent}" IsHitTestVisible="False"/>
             <Track x:Name="PART_Track" Orientation="Vertical" IsDirectionReversed="False">
               <Track.DecreaseRepeatButton><RepeatButton Command="{x:Static Slider.DecreaseLarge}" Focusable="False"><RepeatButton.Template><ControlTemplate><Border Background="Transparent"/></ControlTemplate></RepeatButton.Template></RepeatButton></Track.DecreaseRepeatButton>
               <Track.IncreaseRepeatButton><RepeatButton Command="{x:Static Slider.IncreaseLarge}" Focusable="False"><RepeatButton.Template><ControlTemplate><Border Background="Transparent"/></ControlTemplate></RepeatButton.Template></RepeatButton></Track.IncreaseRepeatButton>
-              <Track.Thumb><Thumb Height="12" Width="12"><Thumb.Template><ControlTemplate><Ellipse Fill="#FFFFFF" Stroke="#222222" StrokeThickness="1"/></ControlTemplate></Thumb.Template></Thumb></Track.Thumb>
+              <Track.Thumb><Thumb Height="12" Width="12"><Thumb.Template><ControlTemplate><Ellipse Fill="{DynamicResource Accent}" Stroke="#222222" StrokeThickness="1"/></ControlTemplate></Thumb.Template></Thumb></Track.Thumb>
             </Track>
           </Grid>
         </ControlTemplate>

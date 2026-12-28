@@ -266,6 +266,7 @@ internal static class SonyCheck
         }
         player.ShowVolume(new WinNotch.Audio.VolumeState(.55f,false,true));
         home.UpdateVolume(new WinNotch.Audio.VolumeState(.55f,false,true));
+        Check(player.Toggle.Background is System.Windows.Media.SolidColorBrush playAccent&&home.Play.Background is System.Windows.Media.SolidColorBrush homeAccent&&playAccent.Color==homeAccent.Color&&playAccent.Color==((System.Windows.Media.SolidColorBrush)app.FindResource("Accent")).Color,"both players use the selected accent");
         foreach(var slider in new[]{player.Volume,home.Volume})
         {
             slider.ApplyTemplate();slider.UpdateLayout();
