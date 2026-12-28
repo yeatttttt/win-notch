@@ -134,7 +134,7 @@ internal sealed class Readings : Grid
         right.SizeChanged += (_, e) =>
         {
             if (vertical || !e.WidthChanged) return;
-            TrailingWidth = Math.Ceiling(e.NewSize.Width);
+            TrailingWidth = e.NewSize.Width;
             WidthChanged?.Invoke();
         };
         right.Children.Add(batteryIcon);
@@ -240,7 +240,7 @@ internal sealed class Readings : Grid
         sideReset.Text = text.Replace(' ', '\n');
         countdown.Text = text;
         if (show) countdown.Measure(new Size(double.PositiveInfinity,30));
-        countdownWidth = !show ? 0 : vertical ? 33 : Math.Ceiling(countdown.DesiredSize.Width);
+        countdownWidth = !show ? 0 : vertical ? 33 : countdown.DesiredSize.Width;
     }
 
     void UpdateGaps()
