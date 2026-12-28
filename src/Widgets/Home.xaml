@@ -29,7 +29,14 @@
      <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Face" Property="Background" Value="{DynamicResource LinearHover}"/></Trigger>
      <Trigger Property="IsPressed" Value="True">
       <Setter TargetName="Face" Property="Opacity" Value=".64"/>
-      <Setter TargetName="Face" Property="RenderTransform"><Setter.Value><ScaleTransform ScaleX=".955" ScaleY=".955"/></Setter.Value></Setter>
+      <Trigger.EnterActions><BeginStoryboard><Storyboard>
+       <DoubleAnimation Storyboard.TargetName="Face" Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleX)" To=".955" Duration="0:0:.08"/>
+       <DoubleAnimation Storyboard.TargetName="Face" Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleY)" To=".955" Duration="0:0:.08"/>
+      </Storyboard></BeginStoryboard></Trigger.EnterActions>
+      <Trigger.ExitActions><BeginStoryboard><Storyboard>
+       <DoubleAnimation Storyboard.TargetName="Face" Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleX)" To="1" Duration="0:0:.13"/>
+       <DoubleAnimation Storyboard.TargetName="Face" Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleY)" To="1" Duration="0:0:.13"/>
+      </Storyboard></BeginStoryboard></Trigger.ExitActions>
      </Trigger>
      <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Face" Property="Opacity" Value=".4"/></Trigger>
     </ControlTemplate.Triggers>
