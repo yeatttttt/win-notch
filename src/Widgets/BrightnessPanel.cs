@@ -74,8 +74,7 @@ internal sealed class BrightnessPanel : StackPanel
                     level.Text = $"{percent}%";
                     pending[display] = percent;
                     refresh.IsEnabled = false;
-                    debounce.Stop();
-                    debounce.Start();
+                    if(!debounce.IsEnabled)debounce.Start();
                 };
                 card.Children.Add(slider);
             }

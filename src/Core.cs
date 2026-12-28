@@ -12,6 +12,9 @@ internal sealed partial class Core : IDisposable
     readonly Capsule window = new();
     readonly MediaService media = new(Dispatcher.CurrentDispatcher);
     Track track = new();
+    Track? transientMissing;
+    readonly DispatcherTimer trackGrace = new() { Interval=TimeSpan.FromMilliseconds(650) };
+    VolumeState lastVolume;
     readonly AudioService audio = new(Dispatcher.CurrentDispatcher);
     Meter mini = null!, full = null!;
     bool connected, listening;
@@ -69,17 +72,20 @@ internal sealed partial class Core : IDisposable
         {
             window.Player.ShowVolume(state);
             window.UpdateVolume(state);
-            if (preferences.Alerts && connected && state.Available)
-                window.Notify(state.Muted ? Ui.Pick("Звук выключен", "Muted") : Ui.Pick($"Громкость  {state.Level:P0}", $"Volume  {state.Level:P0}"),
-                    state.Muted ? "\uE74F" : "\uE767", true);
+            bool changed = state.Available && (Math.Abs(lastVolume.Level-state.Level)>.004f || lastVolume.Muted!=state.Muted);
+            if (preferences.Alerts && connected && changed && !window.Expanded)
+                AudioNotice(state.Muted ? Ui.Pick("Звук выключен", "Muted") : Ui.Pick($"Громкость  {state.Level:P0}", $"Volume  {state.Level:P0}"),
+                    state.Muted ? "\uE74F" : "\uE767");
+            lastVolume=state;
             connected = state.Available;
         };
         audio.OutputRouteChanged += window.Sony.SetOutput;
-        audio.OutputChanged += name => { if (preferences.Alerts) window.Notify(name, "\uE7F6", true); };
+        audio.OutputChanged += name => { if (preferences.Alerts) AudioNotice(name, "\uE7F6"); };
         audio.Start();
         window.ModeChanged += Update;
         window.IsVisibleChanged += (_,_) => Update();
         media.Changed += OnTrack;
+        trackGrace.Tick += (_,_)=>{trackGrace.Stop();if(transientMissing is { } missing){transientMissing=null;ApplyTrack(missing);}};
         Apply();
         window.StartFeeds();
         _ = MonitorBrightness.Get();
@@ -91,14 +97,31 @@ internal sealed partial class Core : IDisposable
         _ = window.Inbox.Start(false);
     }
 
+    void AudioNotice(string text,string icon)
+    {
+        // The visible player already occupies a fixed slot. Audio changes should not
+        // replace it with a wider transient toast; retain the notification in the feed.
+        if(window.StripPlayer&&window.Playing)window.Inbox.Add(text);
+        else window.Notify(text,icon,true);
+    }
     void OnTrack(Track value)
     {
-        bool changed = value.Title != track.Title && value.Title.Length > 0 && value.Playing;
-        track = value;
-        window.Playing = value.Playing || value.SessionId != 0 && value.Toggle;
+        // GSMTC can briefly have no session while a track/output is changing.
+        if(value.SessionId==0&&window.Playing)
+        {
+            transientMissing=value;
+            if(!trackGrace.IsEnabled)trackGrace.Start();
+            return;
+        }
+        trackGrace.Stop();transientMissing=null;ApplyTrack(value);
+    }
+    void ApplyTrack(Track value)
+    {
+        track=value;
+        window.Playing=value.Playing||value.SessionId!=0&&value.Toggle;
         window.Player.Display(value);
-        if (changed && window.StripPlayer && !window.Expanded && window.IsVisible) window.Notify(value.Title, "\uE8D6");
-        else window.UpdateShape();
+        // Keep the normal collapsed width instead of expanding a title toast.
+        window.UpdateShape();
     }
 
     Task dockWrite = Task.CompletedTask;
@@ -134,6 +157,7 @@ internal sealed partial class Core : IDisposable
 
     public void Dispose()
     {
+        trackGrace.Stop();
         window.RecordRequested -= ToggleRecording;
         recordHotkey.Pressed -= StopRecording;
         recordHotkey.Dispose();

@@ -53,7 +53,7 @@ Enable **Attach to the screen edge** for a flush notch, or leave it off for a fl
 | Click the countdown | Open the timer controls |
 | Press **Esc** on a tool page | Go back to the panel |
 | Right-click the capsule or click the gear | Open Settings |
-| Click or drag the playback or volume slider | Seek or change the volume on release |
+| Click or drag the playback or volume slider | Seek or change the volume while dragging |
 | Click the speaker | Mute or unmute system audio |
 | Click the tray icon | Hide or restore WinNotch |
 | Right-click the tray icon | Open the tray menu, including Settings and Exit |

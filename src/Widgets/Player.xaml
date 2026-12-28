@@ -1,6 +1,6 @@
 <UserControl x:Class="WinNotch.Widgets.Player"
  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
- xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:widgets="clr-namespace:WinNotch.Widgets"
  FontFamily="Segoe UI Variable Text, Segoe UI" Foreground="White" Width="392" Height="254">
  <UserControl.Resources>
   <Style TargetType="TextBlock">
@@ -45,15 +45,10 @@
     <Setter.Value>
      <ControlTemplate TargetType="Slider">
       <Grid Background="Transparent">
-       <Border Height="4" Background="#454547" CornerRadius="2" x:Name="Rail"/>
+       <widgets:SliderRail x:Name="ValueRail" Minimum="{TemplateBinding Minimum}" Maximum="{TemplateBinding Maximum}" Value="{TemplateBinding Value}" ThumbSize="10" RailBrush="#454547" FillBrush="#EEEEF0" IsHitTestVisible="False"/>
        <Track x:Name="PART_Track">
-        <Track.DecreaseRepeatButton>
-         <RepeatButton x:Name="FillBar" Focusable="False">
-          <RepeatButton.Template>
-           <ControlTemplate><Border Background="#EEEEF0" Height="4" CornerRadius="2" Margin="0,0,-6,0"/></ControlTemplate>
-          </RepeatButton.Template>
-         </RepeatButton>
-        </Track.DecreaseRepeatButton>
+        <Track.DecreaseRepeatButton><RepeatButton Command="{x:Static Slider.DecreaseLarge}" Focusable="False"><RepeatButton.Template><ControlTemplate><Border Background="Transparent"/></ControlTemplate></RepeatButton.Template></RepeatButton></Track.DecreaseRepeatButton>
+        <Track.IncreaseRepeatButton><RepeatButton Command="{x:Static Slider.IncreaseLarge}" Focusable="False"><RepeatButton.Template><ControlTemplate><Border Background="Transparent"/></ControlTemplate></RepeatButton.Template></RepeatButton></Track.IncreaseRepeatButton>
         <Track.Thumb>
          <Thumb Width="10" Focusable="False">
           <Thumb.Template>
@@ -71,8 +66,7 @@
        </Track>
       </Grid>
       <ControlTemplate.Triggers>
-       <Trigger Property="Value" Value="0"><Setter TargetName="FillBar" Property="Opacity" Value="0"/></Trigger>
-       <Trigger Property="Value" Value="1"><Setter TargetName="Rail" Property="Background" Value="#EEEEF0"/></Trigger>
+
        <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".45"/></Trigger>
       </ControlTemplate.Triggers>
      </ControlTemplate>
@@ -118,7 +112,10 @@
    <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,6,0">
     <TextBlock x:Name="Title" FontSize="19" FontWeight="SemiBold" Text="{DynamicResource Ui.NothingPlaying}"/>
     <TextBlock x:Name="Artist" Margin="0,4,0,0" FontSize="14" Foreground="#B4B4BC" Text="{DynamicResource Ui.PlayHint}"/>
-    <TextBlock x:Name="SonyCodec" FontSize="11" Foreground="#CBB6FF" Visibility="Collapsed"/><TextBlock x:Name="SourceName" Margin="0,6,0,0" FontSize="11" Foreground="#96969F"/>
+    <DockPanel>
+     <TextBlock x:Name="SonyCodec" DockPanel.Dock="Right" FontSize="11" Foreground="#C4C4CC" Margin="6,6,0,0" Visibility="Collapsed"/>
+     <TextBlock x:Name="SourceName" Margin="0,6,0,0" FontSize="11" Foreground="#96969F"/>
+    </DockPanel>
    </StackPanel>
 
   </Grid>

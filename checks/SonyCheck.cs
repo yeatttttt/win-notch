@@ -71,6 +71,22 @@ internal static class SonyCheck
     }
     internal static async Task Run()
     {
+        Check(Math.Abs(SliderRail.FillLength(100,10,0,1,.55)-54.5)<.001 &&
+            SliderRail.FillLength(100,10,0,1,0)==0&&SliderRail.FillLength(100,10,0,1,1)==100 &&
+            SliderRail.FillLength(100,12,-6,6,0)==50,"visible fill follows real slider value");
+        var seen=new List<int>();
+        var release=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var writer=new LatestWriter<int>(async v=>{seen.Add(v);if(v==10)await release.Task;},20);
+        writer.Submit(10);
+        Check(seen.SequenceEqual(new[]{10}),"slider first write is immediate");
+        writer.Submit(20);writer.Submit(30);writer.Submit(40);
+        var idle=writer.WhenIdle;release.TrySetResult(true);await idle;
+        Check(seen.SequenceEqual(new[]{10,40}),"slider coalesces intermediate values and keeps final value");
+        var seen2=new List<int>();
+        var release2=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var writer2=new LatestWriter<int>(async v=>{seen2.Add(v);await release2.Task;},20);
+        writer2.Submit(1);writer2.Submit(2);writer2.CancelPending();var idle2=writer2.WhenIdle;release2.TrySetResult(true);await idle2;
+        Check(seen2.SequenceEqual(new[]{1}),"cancel stale slider write on source change");
         var frame = new SonyFrame(0x0c,0,[0x3c,0x3d,0x3e,0x64]);
         var wire = frame.Encode();
         Check(wire.SequenceEqual(new byte[]{0x3e,0x0c,0,0,0,0,4,0x3d,0x2c,0x3d,0x2d,0x3d,0x2e,0x64,0x2b,0x3c}),"framing known vector");
@@ -213,6 +229,33 @@ internal static class SonyCheck
         home.Measure(new System.Windows.Size(450,304));
         home.Arrange(new Rect(0,0,450,304));
         Check(home.SonyControl.Content is SonyQuick { Visibility:Visibility.Visible } && home.HomeGrid.RowDefinitions[5].ActualHeight>=23,"home retains volume and brightness with Ambient controls");
+        // Screenshot the actual compact/player entry points with synthetic data,
+        // along with the detached settings sections.
+        void Capture(FrameworkElement element,string filename,int width,int height)
+        {
+            element.Measure(new System.Windows.Size(width,height));
+            element.Arrange(new Rect(0,0,width,height));
+            element.UpdateLayout();
+            var bitmap=new RenderTargetBitmap(width,height,96,96,System.Windows.Media.PixelFormats.Pbgra32);
+            bitmap.Render(element);var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(bitmap));
+            using var stream=File.Create("artifacts/"+filename);png.Save(stream);
+        }
+        player.ShowVolume(new WinNotch.Audio.VolumeState(.55f,false,true));
+        home.UpdateVolume(new WinNotch.Audio.VolumeState(.55f,false,true));
+        foreach(var slider in new[]{player.Volume,home.Volume})
+        {
+            slider.ApplyTemplate();slider.UpdateLayout();
+            var rail=(SliderRail)slider.Template.FindName("ValueRail",slider);
+            Check(Math.Abs(rail.Value-.55)<.001,"actual slider template tracks 55 percent");
+            var bitmap=new RenderTargetBitmap((int)Math.Ceiling(rail.ActualWidth),(int)Math.Ceiling(rail.ActualHeight),96,96,System.Windows.Media.PixelFormats.Pbgra32);
+            bitmap.Render(rail);
+            byte[] left=new byte[4],right=new byte[4];int y=bitmap.PixelHeight/2;
+            bitmap.CopyPixels(new Int32Rect(bitmap.PixelWidth*4/10,y,1,1),left,4,0);
+            bitmap.CopyPixels(new Int32Rect(bitmap.PixelWidth*7/10,y,1,1),right,4,0);
+            Check(left[0]+left[1]+left[2]>right[0]+right[1]+right[2]+80,"rendered slider fill matches value");
+        }
+        Capture(player,"sony-player-polish.png",392,(int)player.Height);
+        Capture(home,"sony-home-polish.png",450,304);
         using var page=new SonyPage(provider);
         for(int i=0;i<3;i++)
         {

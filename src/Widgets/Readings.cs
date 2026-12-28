@@ -126,7 +126,7 @@ internal sealed class Readings : Grid
         pet = new PetView(data.Pets,24) { Margin = new(0,0,6,0) };
         left.Children.Add(pet);
         left.Children.Add(quota);
-        countdown.Foreground = Oled.BrushFrom("#D2B9FF");
+        countdown.Foreground = Oled.BrushFrom("#E6E6E9");
         countdown.TextAlignment = TextAlignment.Center;
         countdown.Margin = new(6,0,0,0);
         countdown.FontSize = 13;

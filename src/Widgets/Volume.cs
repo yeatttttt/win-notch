@@ -8,7 +8,7 @@ public partial class Player
 
     internal void BindAudio(AudioService audio)
     {
-        Drag(Volume, v => Percent.Text = $"{v:P0}", v => audio.SetLevel((float)v), active => adjusting = active);
+        Drag(Volume, v => Percent.Text = $"{v:P0}", v => { audio.SetLevel((float)v);return Task.CompletedTask; }, active => adjusting = active);
         Mute.Click += (_,_) => audio.ToggleMute();
     }
 
