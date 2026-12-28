@@ -271,6 +271,9 @@ internal static class SonyCheck
         var player=new WinNotch.Widgets.Player();
         player.BindSony(provider,()=>{});
         player.ShowSonyCodec("AAC");
+        var cursorSlider=SonyUi.Slider(1,20,"Cursor check");
+        foreach(var slider in new[]{cursorSlider,player.Seek,player.Volume})
+            Check(slider.Cursor==System.Windows.Input.Cursors.Hand&&slider.ForceCursor,"slider uses hand cursor over its entire interactive area");
         player.Measure(new System.Windows.Size(392,400));
         player.Arrange(new Rect(0,0,392,player.DesiredSize.Height));
         Check(player.Height>254 && player.SonyControl.Content is SonyQuick { Visibility:Visibility.Visible },"expanded player fits Sony controls");
@@ -278,6 +281,8 @@ internal static class SonyCheck
         using var tools=new WinNotch.Widgets.ToolsPanel();
         var home=new WinNotch.Widgets.Home(data,tools,player,_=>{},()=>{},_=>{},provider,()=>{});
         home.ShowSonyCodec("AAC");
+        foreach(var slider in new[]{home.Volume,home.Brightness})
+            Check(slider.Cursor==System.Windows.Input.Cursors.Hand&&slider.ForceCursor,"home slider uses hand cursor");
         foreach(var card in new[]{home.Quota,home.Timer,home.Forecast})
         {
             card.ApplyTemplate();

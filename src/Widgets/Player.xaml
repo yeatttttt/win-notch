@@ -38,7 +38,7 @@
   <Style TargetType="Slider">
    <Setter Property="IsMoveToPointEnabled" Value="False"/><Setter Property="widgets:TrackDrag.Enabled" Value="True"/>
    <Setter Property="Focusable" Value="False"/>
-   <Setter Property="Cursor" Value="Hand"/>
+   <Setter Property="Cursor" Value="Hand"/><Setter Property="ForceCursor" Value="True"/>
    <Setter Property="Height" Value="26"/>
    <Setter Property="Maximum" Value="1"/>
    <Setter Property="Template">
