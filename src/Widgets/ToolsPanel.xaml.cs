@@ -63,6 +63,11 @@ public partial class ToolsPanel : System.Windows.Controls.UserControl, IDisposab
         };
     }
 
+    internal void ConfigureSectionFirst(bool enabled)
+    {
+        DevicesButton.Visibility=DisplayButton.Visibility=SettingsButton.Visibility=enabled?Visibility.Collapsed:Visibility.Visible;
+    }
+
     internal void RefreshLanguage()
     {
         Status.Text = "";

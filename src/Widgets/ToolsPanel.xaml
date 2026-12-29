@@ -48,7 +48,7 @@
   <DockPanel Margin="0,0,0,7">
    <Button x:Name="DevicesButton" DockPanel.Dock="Right" FontFamily="Segoe Fluent Icons" Content="&#xE83F;" ToolTip="{DynamicResource Ui.Battery}" Click="BatteryClick"/>
    <Button x:Name="DisplayButton" DockPanel.Dock="Right" FontFamily="Segoe Fluent Icons" Content="&#xE706;" ToolTip="{DynamicResource Ui.Brightness}" Click="BrightnessClick"/>
-   <Button DockPanel.Dock="Right" FontFamily="Segoe Fluent Icons" Content="&#xE713;" ToolTip="{DynamicResource Ui.Settings}" Click="SettingsClick"/>
+   <Button x:Name="SettingsButton" DockPanel.Dock="Right" FontFamily="Segoe Fluent Icons" Content="&#xE713;" ToolTip="{DynamicResource Ui.Settings}" Click="SettingsClick"/>
    <StackPanel x:Name="Presets" Orientation="Horizontal" DockPanel.Dock="Left">
     <Button Content="{DynamicResource Ui.5min}" Background="{DynamicResource LinearSurface}" CommandParameter="5" Click="Preset"/>
     <Button Content="{DynamicResource Ui.15min}" Background="{DynamicResource LinearSurface}" CommandParameter="15" Click="Preset"/>

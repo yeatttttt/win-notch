@@ -168,10 +168,14 @@ internal static class PagesCheck
                 });
                 feed.RaiseEvent(new RoutedEventArgs(FrameworkElement.UnloadedEvent));
                 using var tools=new ToolsPanel();
+                tools.ConfigureSectionFirst(true);
                 Capture("utilities",tools,root=>
                 {
                     var shortcut=Find<Button>(root).Where(b=>b.Tag is string).ToArray();
                     Check(shortcut.Length==8,"all eight utility actions remain");
+                    Check(tools.DevicesButton.Visibility==Visibility.Collapsed&&tools.DisplayButton.Visibility==Visibility.Collapsed&&
+                        tools.SettingsButton.Visibility==Visibility.Collapsed&&tools.SwitchMode.Visibility==Visibility.Visible&&tools.ResetButton.Visibility==Visibility.Visible,
+                        "section-first timer has focused controls and no duplicate global shortcuts");
                     foreach(var b in shortcut)
                     {
                         var glyph=(TextBlock)b.Template.FindName("Glyph",b)!;
@@ -179,6 +183,9 @@ internal static class PagesCheck
                         Check(glyph.ActualHeight>=24&&p.Y>=0&&p.Y+glyph.ActualHeight<=b.ActualHeight+1,"utility glyph bounds: "+b.Content);
                     }
                 });
+                tools.ConfigureSectionFirst(false);
+                Check(tools.DevicesButton.Visibility==Visibility.Visible&&tools.DisplayButton.Visibility==Visibility.Visible&&tools.SettingsButton.Visibility==Visibility.Visible,
+                    "legacy utility shortcuts can be restored without data changes");
 
                 void Capture(string name,FrameworkElement page,Action<Border> validate)
                 {
