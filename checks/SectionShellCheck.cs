@@ -1115,6 +1115,18 @@ internal static class SectionShellCheck
         finally {System.Threading.SynchronizationContext.SetSynchronizationContext(prior);}
     }
 
+    internal static void RunToolsPin()
+    {
+        var folder=Directory.CreateTempSubdirectory("WinNotch-tools-pin-shell-");
+        try{foreach(bool en in new[]{false,true})
+        {
+            var shell=new Capsule(folder.FullName,dismissOnOutsideClick:false);
+            try{var p=new Preferences(SectionFirst:true,SectionHiddenTabs:0,AutoClipboard:false,English:en,Accent:6);
+                shell.CapsuleMode=CapsuleStyle.Notch;shell.Configure(p);shell.Toggle();shell.ShowCompactTab(CompactTab.Tools,false);CheckParallelToolsShell(shell,en?"en":"ru",p,folder.FullName);}
+            finally{shell.Close();}
+        }}finally{folder.Delete(true);}
+    }
+
     static void CheckParallelToolsShell(Capsule shell,string lang,Preferences preferences,string folder)
     {
         var priorContext=System.Threading.SynchronizationContext.Current;
@@ -1134,6 +1146,11 @@ internal static class SectionShellCheck
             await Preferences.QueueFileUpdate(file,current=>Preferences.PatchPinnedUtility(current,pin));return true;
         };
         var tools=shell.Tools;
+        var session=new WinNotch.Voice.DictationSession();
+        WinNotch.Voice.VoiceNote? pinnedVoice=null;
+        tools.PinnedViewFactory=pin=>{if(pin!=PinnedUtility.Dictation)throw new InvalidOperationException("unexpected fixture pin");
+            var view=new WinNotch.Voice.VoiceNote(session,true);typeof(WinNotch.Voice.VoiceNote).GetField("ready",Hidden)!.SetValue(view,true);
+            view.PresentStage(WinNotch.Voice.VoiceNote.DictationVisualStage.Ready);pinnedVoice=view;return view;};
         Check(tools.CurrentPin==PinnedUtility.Timer,"real default pinned Timer");
         void Matrix(string state)
         {
@@ -1143,7 +1160,7 @@ internal static class SectionShellCheck
                 foreach(bool portrait in new[]{false,true})foreach(double dpi in new[]{1d,1.25,1.5})
                 {
                     Capture(shell,$"{lang}-{Layout(portrait)}-{edge.ToString().ToLowerInvariant()}-parallel-tools-{state}-{dpi*100:0}",portrait,dpi);
-                    CheckPlayerNav(shell,portrait,dpi,CompactTab.Tools);
+                    if(Field<Button>(shell,"compactOverflow").Visibility==Visibility.Visible)CheckPlayerNav(shell,portrait,dpi,CompactTab.Tools);else CheckNav(shell,portrait,dpi,all:true);
                     var shortcuts=Find<Button>(tools).Where(b=>b.Tag is PinnedUtility&&b.Visibility==Visibility.Visible).ToArray();
                     Check(shortcuts.Length==8&&shortcuts.Select(b=>(PinnedUtility)b.Tag).Distinct().Count()==8&&shortcuts.All(b=>b.IsEnabled&&b.Focusable),
                         "actual Tools retains eight explicit utility routes");
@@ -1151,7 +1168,7 @@ internal static class SectionShellCheck
                     Inside(shell,Field<Button>(tools,"pinChange"),"actual persisted pin chooser");
                     var scroll=Field<ScrollViewer>(tools,"parallelScroll");
                     Check(scroll.ScrollableHeight<1,"no phantom Tools scroll when real content fits");
-                    if(!portrait)Check(Math.Abs(shell.Body.Clip.Bounds.Width-620)<.2,"actual nominal Tools width");
+                    if(!portrait)Check(Math.Abs(shell.Body.Clip.Bounds.Width-tools.PreferredParallelWidth)<.2,"actual nominal Tools width");
                 }
             }
         }
@@ -1162,6 +1179,27 @@ internal static class SectionShellCheck
         Check(request.Result&&tools.CurrentPin==PinnedUtility.Dictation&&tools.Active&&!tools.Running&&writes==1&&Preferences.LoadFile(file).PinnedUtility==PinnedUtility.Dictation&&!shell.PageOpen,
             "confirmed pin persists exact utility without launching it or interrupting active timer");
         Matrix("dictation-pinned-timer-paused");
+        Check(ReferenceEquals(shell.ActiveUtilityView,pinnedVoice)&&pinnedVoice!=null,"actual mounted pinned dictation, no placeholder route");
+        var voice=pinnedVoice!;void Set(string field,object value)=>typeof(WinNotch.Voice.VoiceNote).GetField(field,Hidden)!.SetValue(voice,value);
+        var token=session.Begin()!.Value;Set("recordingToken",token);Set("busy",true);session.Recording(token);
+        voice.PresentStage(WinNotch.Voice.VoiceNote.DictationVisualStage.Recording);voice.PresentTranscript("Pinned provisional fixture");
+        shell.Toggle();Check(shell.Expanded&&voice.CloseConfirmationOpen&&shell.DictationBlocksImplicitClose,"pinned owned recording blocks general collapse");
+        shell.CloseFromOutside();Check(!voice.CloseConfirmationOpen&&voice.Result.Text=="Pinned provisional fixture","outside defaults Stay for actual pinned view");
+        shell.ShowCompactTab(CompactTab.Player,false);Check(voice.CloseConfirmationOpen&&shell.SelectedTab==CompactTab.Tools,"pinned recording blocks direct route");voice.CancelCloseConfirmation();
+        shell.Configure(preferences with{SectionFirst=false});shell.Configure(preferences with{PinnedUtility=PinnedUtility.Dictation});shell.SetGameActive(true);shell.SetGameActive(false);shell.SetDesktopVisibility(false,false);
+        Check(shell.SectionFirstMode&&shell.Expanded&&shell.ActiveDictationView==voice&&!voice.CloseConfirmationOpen,"automatic transitions retain active pinned capture");
+        // Detached visual fixture: do not execute actual desktop Show/Hide.
+        typeof(Capsule).GetField("deferredDictationVisibility",Hidden)!.SetValue(shell,null);
+        var timerButton=Find<Button>(tools).Single(b=>b.Tag is PinnedUtility.Timer);timerButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(voice.CloseConfirmationOpen&&!shell.PageOpen,"timer detail navigation offers pinned recording choice");voice.CancelCloseConfirmation();
+        Check(Field<FrameworkElement>(tools,"parallelTimer").Parent is not ToolsPanel.TimerDetail,"Stay restores sole timer host after refused detail");
+        shell.ShowCompactTab(CompactTab.Player,false);var barrier=new TaskCompletionSource<WinNotch.Voice.ObsidianNotes.Destination>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Set("preparingDestination",barrier.Task);var cancel=voice.ConfirmCloseCancellationAsync();
+        Check(shell.DictationBlocksImplicitClose&&shell.ActiveDictationView==voice,"pinned discard waits for authoritative cleanup");
+        shell.ShowCompactTab(CompactTab.System,false);barrier.SetResult(default);AwaitFixture(cancel);
+        Check(shell.SelectedTab==CompactTab.Player&&tools.ActivePinnedView==null&&session.Current.State==WinNotch.Voice.DictationSession.Phase.Idle,"authorized discard resumes first route once and retires pin");
+        shell.ShowCompactTab(CompactTab.Tools,false);
+        Check(shell.ActiveDictationView!=null&&!ReferenceEquals(shell.ActiveDictationView,voice),"reenter Tools mounts fresh actual pinned content");
         var loaded=Preferences.LoadFile(file);
         AwaitFixture(Preferences.QueueFileUpdate(file,current=>Preferences.MergeOptions(current,preferences,preferences with{Accent=2})));
         Check(Preferences.LoadFile(file).PinnedUtility==PinnedUtility.Dictation,"stale unrelated Settings save cannot overwrite pinned utility");
@@ -1173,7 +1211,21 @@ internal static class SectionShellCheck
         shell.Tools.ResetButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         shell.Configure(preferences);shell.PersistUtilityPin=null;shell.SetDock(new DockPosition("Synthetic",DockEdge.Top,true));
         shell.ShowCompactTab(CompactTab.Tools,false,remember:false);
-        Check(shell.Tools.CurrentPin==PinnedUtility.Timer&&!shell.Tools.Active,"fixture restores default tools without touching actual user preferences");
+        Check(shell.Tools.CurrentPin==PinnedUtility.Timer&&!shell.Tools.Active&&shell.Tools.ActivePinnedView==null,"fixture restores default tools without touching actual user preferences");
+        shell.Tools.PinnedViewFactory=null;
+        shell.PersistUtilityPin=_=>Task.FromResult(true);
+        int recordingMounts=0,stops=0;bool recordingActive=false;
+        shell.PinnedRecordingFactory=()=>{recordingMounts++;return Core.BuildPinnedRecording(recordingActive,()=>new RecordingSetup(preferences,true,new RecordingSourceOperations(_=>Task.FromResult<IReadOnlyList<CaptureSource>>([]),_=>throw new InvalidOperationException("fixture must not open capture"),false)),()=>stops++);};
+        var recordingPin=tools.RequestPinAsync(PinnedUtility.Recording);AwaitFixture(recordingPin);
+        Capture(shell,$"{lang}-wide-top-parallel-tools-recording-pin-100",false,1);
+        Check(recordingPin.Result&&shell.ActiveUtilityView is RecordingSetup&&recordingMounts==1,"actual pinned recording uses injected source setup factory without starting capture");
+        Check(Math.Abs(shell.Body.Clip.Bounds.Width-860)<.2,"actual large recording pin fits real panel width");
+        recordingActive=true;shell.ShowRecording(true,false);shell.SetDock(new DockPosition("Synthetic",DockEdge.Right,true));Capture(shell,$"{lang}-portrait-right-parallel-tools-recording-pin-150",true,1.5);
+        Check(recordingMounts>=2&&shell.ActiveUtilityView is StackPanel,"recording status refresh reprojects actual in-flight Stop view");
+        var stop=Find<Button>(shell.ActiveUtilityView!).Single(b=>Equals(b.Tag,"pinned-recording-stop"));Inside(shell,stop,"actual pinned Stop action");stop.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Check(stops==1,"actual pinned Stop dispatches one explicit callback");
+        recordingActive=false;shell.ShowRecording(false,false);shell.ShowCompactTab(CompactTab.Player,false);
+        Check(tools.ActivePinnedView==null,"hidden recording setup is retired without source action");
+        shell.Configure(preferences);shell.PersistUtilityPin=null;shell.PinnedRecordingFactory=null;
         }
         finally{System.Threading.SynchronizationContext.SetSynchronizationContext(priorContext);}
     }

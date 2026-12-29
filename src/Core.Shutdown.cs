@@ -30,7 +30,7 @@ internal sealed partial class Core
     async Task<bool> FlushFinalNotesForShutdownAsync()
     {
         if(window.PageScroll.Content is Settings.Options{AutoApplyEnabled:true,ReadyForShutdown:false})return WarnSettingsNotSaved();
-        return await Widgets.NoteBook.Flush(window.PageScroll.Content as FrameworkElement)||WarnNotesNotSaved();
+        return await Widgets.NoteBook.Flush(window.ActiveUtilityView)||WarnNotesNotSaved();
     }
 
     bool ConfirmNotesReadyToHandoff()

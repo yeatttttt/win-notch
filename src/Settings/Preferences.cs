@@ -71,7 +71,7 @@ internal sealed record Preferences(bool Fullscreen = true, bool Visualizer = tru
         LastSection=LastSection is Capsule.CompactTab last && SectionNavigation.IsRoute(last)? last : null,
         Density=Enum.IsDefined(Density)?Density:CollapsedDensity.Standard,
         Palette=Enum.IsDefined(Palette)?Palette:VisualPalette.Classic,
-        PinnedUtility=Enum.IsDefined(PinnedUtility)?PinnedUtility:Widgets.PinnedUtility.Timer
+        PinnedUtility=Widgets.ToolsPanel.IsPinnable(PinnedUtility)?PinnedUtility:Widgets.PinnedUtility.Timer
     };
 
     internal static bool Startup()
@@ -128,7 +128,7 @@ internal sealed record Preferences(bool Fullscreen = true, bool Visualizer = tru
     internal static Task<Preferences> SavePinnedUtilityAsync(Widgets.PinnedUtility pin)=>
         QueueUpdate(p=>PatchPinnedUtility(p,pin));
     internal static Preferences PatchPinnedUtility(Preferences p,Widgets.PinnedUtility pin)=>
-        Enum.IsDefined(pin)?p with{PinnedUtility=pin}:p;
+        Widgets.ToolsPanel.IsPinnable(pin)?p with{PinnedUtility=pin}:p;
     internal static Task<Preferences> SaveHomePinsAsync(HomeWidgets pins)=>
         QueueUpdate(p=>p with{PinnedHome=pins & HomeWidgets.All});
     internal static Task<Preferences> SaveCityAsync(string city)=>QueueUpdate(p=>p with{City=city});

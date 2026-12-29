@@ -100,7 +100,7 @@ internal sealed partial class Core
     async Task<bool> SettleRecordingForShutdownAsync()
     {
         StopRecording();
-        var notes=Widgets.NoteBook.Flush(window.PageScroll.Content as FrameworkElement);
+        var notes=Widgets.NoteBook.Flush(window.ActiveUtilityView);
         await Task.WhenAll(recordingTask,notes);
         if(!await notes)return WarnNotesNotSaved();
         var draft = Voice.VoiceNote.Session.Current;
@@ -118,7 +118,7 @@ internal sealed partial class Core
             if(!confirmed)return false;
             if(current.State==Voice.DictationSession.Phase.Idle)return true;
             if(current.Id!=draft.Id || current.State is not (Voice.DictationSession.Phase.Preparing or Voice.DictationSession.Phase.Recording)
-                || window.PageScroll.Content is not Voice.VoiceNote voice)return false;
+                || window.ActiveDictationView is not {} voice)return false;
             await voice.CancelRecordingAsync();
             return Voice.VoiceNote.Session.Current.State==Voice.DictationSession.Phase.Idle;
         }
@@ -131,6 +131,22 @@ internal sealed partial class Core
         return true;
     }
 
+    FrameworkElement CreatePinnedRecording()=>BuildPinnedRecording(recorder!=null,CreateRecordingSetup,StopRecording);
+
+    internal static FrameworkElement BuildPinnedRecording(bool active,Func<FrameworkElement> setup,Action stopAction)
+    {
+        if(!active)return setup();
+        var panel=new System.Windows.Controls.StackPanel { Margin=new Thickness(0,8,0,0) };
+        panel.Children.Add(Widgets.Parallel.Text(Ui.Pick("Запись экрана выполняется","Screen recording in progress"),13,Widgets.Parallel.Ink));
+        var stop=new System.Windows.Controls.Button { Content=Ui.Pick("Стоп","Stop"), Height=32, Margin=new Thickness(0,12,0,0) };
+        stop.Tag="pinned-recording-stop";stop.Click+=(_,_)=>stopAction();panel.Children.Add(stop);return panel;
+    }
+
+    Widgets.RecordingSetup CreateRecordingSetup()
+    {
+        var setup=new Widgets.RecordingSetup(preferences,parallel:window.SectionFirstMode);setup.Start+=ChooseSource;return setup;
+    }
+
     void ToggleRecording()
     {
         if (picking || quitting) return;
@@ -138,8 +154,7 @@ internal sealed partial class Core
         if (tray.Hidden) tray.Toggle();
         window.SetDesktopVisibility(true, false);
         window.EnsureWorkspace();
-        var setup = new Widgets.RecordingSetup(preferences,parallel:window.SectionFirstMode);
-        setup.Start += ChooseSource;
+        var setup=CreateRecordingSetup();
         window.OpenRecordingSetup(setup);
     }
 

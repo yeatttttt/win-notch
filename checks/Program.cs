@@ -104,6 +104,7 @@ class Checks
         if(args.Contains("--settings-auto-ui")){SectionShellCheck.RunSettingsAuto();return 0;}
         if(args.Contains("--settings-shell")){SectionShellCheck.RunSettings();return 0;}
         if(args.Contains("--controls-ui")){ParallelControlCheck.Run();return 0;}
+        if(args.Contains("--tools-pin-shell")){SectionShellCheck.RunToolsPin();return 0;}
         if(args.Contains("--recording-shell")){SectionShellCheck.RunRecording();return 0;}
         if(args.Contains("--display-shell")){SectionShellCheck.RunDisplays();return 0;}
         if (args.Contains("--brightness-target")) { BrightnessTargetCheck.Run(); return 0; }

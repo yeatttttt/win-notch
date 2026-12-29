@@ -9,7 +9,9 @@ public partial class Capsule
     bool? deferredDictationGame;
     (bool Visible,bool Animate)? deferredDictationVisibility;
     bool dictationTransitionsQueued;
-    internal bool DictationBlocksImplicitClose=>PageOpen&&PageScroll.Content is Voice.VoiceNote{BlocksImplicitClose:true};
+    internal FrameworkElement? ActiveUtilityView=>PageOpen?PageScroll.Content as FrameworkElement:Expanded&&SelectedTab==CompactTab.Tools?tools?.ActivePinnedView:null;
+    internal Voice.VoiceNote? ActiveDictationView=>ActiveUtilityView as Voice.VoiceNote;
+    internal bool DictationBlocksImplicitClose=>ActiveDictationView?.BlocksImplicitClose==true;
 
     internal bool MonitorBlocksNavigation=>PageOpen&&PageScroll.Content is Widgets.ParallelMonitorLayout{BlocksNavigation:true};
     bool ProtectedPageBlocksImplicitClose=>DictationBlocksImplicitClose||MonitorBlocksNavigation||PageScroll.Content is Options{BlocksNavigation:true};
@@ -18,7 +20,7 @@ public partial class Capsule
         // A monitor preview transaction must retain the actual recovery controls
         // until its authoritative terminal result. Navigation never means Keep.
         if(MonitorBlocksNavigation){abandon?.Invoke();return false;}
-        return PageScroll.Content is not Voice.VoiceNote voice||voice.TryLeaveForNavigation(resume,abandon);
+        return ActiveDictationView is not {} voice||voice.TryLeaveForNavigation(resume,abandon);
     }
 
     // Automatic policy, refresh and full-screen changes never solicit a destructive

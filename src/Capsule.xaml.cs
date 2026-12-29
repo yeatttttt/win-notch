@@ -102,6 +102,7 @@ public partial class Capsule : Window
                 tools.ScreenRecord.ClearValue(Control.BackgroundProperty);
             }
             tools.ScreenRecord.Tag = active ? "\uE71A" : "\uE714";
+            tools.RefreshPinnedRecording();
         }
         UpdateShape();
     }
@@ -162,11 +163,11 @@ public partial class Capsule : Window
                 else if(!transfer.Clipboard.IsClearConfirmationSource(e.OriginalSource as DependencyObject)){e.Handled=true;if(e.Key==Key.Enter)transfer.Clipboard.CancelClear();}
                 return;
             }
-            if(e.Key==Key.Escape&&PageScroll.Content is Widgets.NoteBook{DeleteConfirmationOpen:true} noteBook)
+            if(e.Key==Key.Escape&&ActiveUtilityView is Widgets.NoteBook{DeleteConfirmationOpen:true} noteBook)
             {e.Handled=true;noteBook.CancelDeleteConfirmation();return;}
-            if(e.Key==Key.Escape&&PageScroll.Content is Voice.VoiceNote{CloseConfirmationOpen:true} activeDictation)
+            if(e.Key==Key.Escape&&ActiveDictationView is Voice.VoiceNote{CloseConfirmationOpen:true} activeDictation)
             {e.Handled=true;activeDictation.CancelCloseConfirmation();return;}
-            if(e.Key==Key.Escape&&PageScroll.Content is Voice.VoiceNote{DiscardConfirmationOpen:true} dictation)
+            if(e.Key==Key.Escape&&ActiveDictationView is Voice.VoiceNote{DiscardConfirmationOpen:true} dictation)
             {e.Handled=true;dictation.CancelDiscardButton?.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));return;}
             if (e.Key != Key.Escape || !PageOpen || HasPopup(Page)) return;
             e.Handled = true;
@@ -285,7 +286,7 @@ public partial class Capsule : Window
         if(Expanded&&(CurrentWidget is Widgets.AgendaPage{IsDialogOpen:true}||PageScroll.Content is Options{BlocksNavigation:true}))return;
         if(Expanded&&!AllowDictationNavigation(()=>ToggleCore(explicitTab)))return;
         if (Expanded && PageOpen) ClosePage();
-        if (Expanded){shelf?.CancelDeletion();transfer?.Clipboard.CancelClear();}
+        if (Expanded){shelf?.CancelDeletion();transfer?.Clipboard.CancelClear();tools?.SuspendPinnedView();}
         toast.Stop();
         dwell.Stop();
         leave.Stop();
@@ -310,7 +311,7 @@ public partial class Capsule : Window
     bool InlineNotes=>inlineTool&&PageScroll.Content is Widgets.NoteBook{ParallelPresentation:true};
     bool InlineMonitor=>inlineTool&&PageScroll.Content is Widgets.ParallelMonitorLayout;
     bool InlineSectionDetail=>InlineSony||InlineSettings||InlineNotes||InlineMonitor;
-    bool ParallelUtility(object? content)=>sectionFirst&&content is Widgets.ParallelQrPage or Widgets.ParallelImageReader or Widgets.PickerPreview or Widgets.SonyPage{ParallelPresentation:true} or Options{ParallelPresentation:true} or Voice.VoiceNote{ParallelPresentation:true} or Widgets.NoteBook{ParallelPresentation:true} or Widgets.ParallelCleanLinkPage or Widgets.ParallelMonitorLayout or Widgets.RecordingSetup{ParallelPresentation:true};
+    bool ParallelUtility(object? content)=>sectionFirst&&content is Widgets.ParallelQrPage or Widgets.ParallelImageReader or Widgets.PickerPreview or Widgets.SonyPage{ParallelPresentation:true} or Options{ParallelPresentation:true} or Voice.VoiceNote{ParallelPresentation:true} or Widgets.NoteBook{ParallelPresentation:true} or Widgets.ParallelCleanLinkPage or Widgets.ParallelMonitorLayout or Widgets.RecordingSetup{ParallelPresentation:true} or Widgets.ToolsPanel.TimerDetail;
     bool SizeInlineUtility(object? content) =>
         content is Widgets.NoteBook or Widgets.Toolbox.QrContent or Voice.VoiceNote || ParallelUtility(content);
     Style? oldPageButtonStyle;
@@ -349,6 +350,7 @@ public partial class Capsule : Window
         if(!AllowDictationNavigation(()=>OpenContent(title,content,utility),Abandon))return;
         if (PageOpen) ClosePage();
         if (!Expanded) Toggle();
+        tools?.SuspendPinnedView();
         preview = false;
         leave.Stop();
         if(IsVisible)outside.Start();
@@ -573,10 +575,10 @@ public partial class Capsule : Window
         if(CurrentWidget is Widgets.AgendaPage{IsDialogOpen:true} calendar){calendar.TryCloseDialog();return;}
         if(shelf?.DialogOpen==true){shelf.CancelDeletion();return;}
         if(transfer?.Clipboard.ClearDialogOpen==true){transfer.Clipboard.CancelClear();return;}
-        if(PageScroll.Content is Widgets.NoteBook{DeleteConfirmationOpen:true} noteBook){noteBook.CancelDeleteConfirmation();return;}
-        if(PageScroll.Content is Voice.VoiceNote{CloseConfirmationOpen:true} activeDictation){activeDictation.CancelCloseConfirmation();return;}
-        if(PageScroll.Content is Voice.VoiceNote{DiscardConfirmationOpen:true} dictation){dictation.CancelDiscardButton?.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));return;}
-        if (PageScroll.Content is Widgets.ImageReader or Widgets.ParallelImageReader or Widgets.PickerPreview or Widgets.ParallelQrPage{IsBusy:true} || HasPopup(Panel)) return;
+        if(ActiveUtilityView is Widgets.NoteBook{DeleteConfirmationOpen:true} noteBook){noteBook.CancelDeleteConfirmation();return;}
+        if(ActiveDictationView is Voice.VoiceNote{CloseConfirmationOpen:true} activeDictation){activeDictation.CancelCloseConfirmation();return;}
+        if(ActiveDictationView is Voice.VoiceNote{DiscardConfirmationOpen:true} dictation){dictation.CancelDiscardButton?.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));return;}
+        if (ActiveUtilityView is Widgets.ImageReader or Widgets.ParallelImageReader or Widgets.PickerPreview or Widgets.ParallelQrPage{IsBusy:true} || HasPopup(Panel)) return;
         if (Expanded && dockStart == null && !dragging && !preview && !HasPopup(Page)) Toggle();
     }
 
@@ -593,9 +595,10 @@ public partial class Capsule : Window
         if (workspace != null) return;
         if (tools == null)
         {
-            tools = new() { Sony = Sony, OpenSony = OpenSony };
+            tools = new() { Sony = Sony, OpenSony = OpenSony, PinnedRecordingFactory = pinnedRecordingFactory };
             tools.CountdownChanged += Countdown;
-            tools.SectionHeightChanged+=()=>{if(Expanded&&!PageOpen&&SectionFirstMode&&SelectedTab==CompactTab.Tools)UpdateShape();};
+            tools.SectionHeightChanged+=QueueToolsRefit;
+            tools.PinnedViewChanged+=()=>{QueueToolsRefit();QueueDeferredDictationTransitions();};
             tools.Settings += () => SettingsRequested?.Invoke();
             tools.Snipping += Toggle;
             tools.ScreenRecord.Click += (_,_) => RecordRequested?.Invoke();

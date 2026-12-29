@@ -404,10 +404,10 @@ public partial class Capsule
     }
 
     internal static (double Width, double Height, bool SplitHeader) CompactDimensions(CompactTab tab, double availableWidth,
-        int tabs, double availableHeight,bool parallel=false,bool side=false)
+        int tabs, double availableHeight,bool parallel=false,bool side=false,double maxParallelWidth=760)
     {
         // Width and the choice of one- or two-row header are per display, not per page.
-        var width = parallel?Math.Min(side?760:736,Math.Max(260,availableWidth)):Math.Min(CompactWidth, Math.Max(338, availableWidth));
+        var width = parallel?Math.Min(maxParallelWidth-(side?0:24),Math.Max(260,availableWidth)):Math.Min(CompactWidth, Math.Max(338, availableWidth));
         double inset=parallel&&side&&width>=700?24:PanelInset;
         bool split = tabs * (TabSize + TabGap) + 4 > (width - (parallel?0:24) - 2 * inset - 60) / 2;
         double height = tab switch
@@ -438,7 +438,8 @@ public partial class Capsule
         if(sectionFirst&&!InlineSettings&&compactTab==CompactTab.Player)availableWidth=Math.Min(availableWidth,Side?440:416);
         if(sectionFirst&&!InlineSettings&&compactTab==CompactTab.Notifications)availableWidth=Math.Min(availableWidth,Side?620:596);
         if(sectionFirst&&!PageOpen&&compactTab==CompactTab.Brightness)availableWidth=Math.Min(availableWidth,Side?460:436);
-        if(sectionFirst&&!PageOpen&&compactTab==CompactTab.Tools)availableWidth=Math.Min(availableWidth,Side?620:596);
+        double pinWidth=sectionFirst&&!PageOpen&&compactTab==CompactTab.Tools?tools?.PreferredParallelWidth??620:760;
+        if(sectionFirst&&!PageOpen&&compactTab==CompactTab.Tools)availableWidth=Math.Min(availableWidth,pinWidth-(Side?0:24));
         if(sectionFirst&&compactTab==CompactTab.Devices&&devices!=null&&!InlineSectionDetail)
         {double nativeWidth=!devices.HasSnapshot?620:devices.DisplayCount==0?460:devices.DisplayCount<5?620:760;availableWidth=Math.Min(availableWidth,nativeWidth-(Side?0:24));}
         if(sectionFirst&&compactTab==CompactTab.Mixer&&compactContent?.Child is SoundAndDisplay soundWidth)
@@ -448,7 +449,7 @@ public partial class Capsule
         int count=NavigationOrder.Count(HeaderTab);
         bool parallel=sectionFirst;
         double headerHeight=parallel?36:HeaderHeight;
-        var (w,h,split) = CompactDimensions(compactTab,availableWidth,count,availableHeight,parallel,Side);
+        var (w,h,split) = CompactDimensions(compactTab,availableWidth,count,availableHeight,parallel,Side,Math.Max(760,pinWidth));
         double inset=parallel&&Side&&(w>=700||compactTab==CompactTab.Player&&w>=440||compactTab==CompactTab.Notifications&&w>=620||compactTab==CompactTab.Mixer&&w>=460||compactTab==CompactTab.Tools&&w>=620||compactTab==CompactTab.Brightness&&w>=460||compactTab==CompactTab.Devices&&w>=460||inlineTool&&PageOpen&&ParallelUtility(PageScroll.Content)&&w>=460)?24:PanelInset;
         double contentWidth=w-(parallel?0:24)-2*inset;
         if(InlineSettings&&PageScroll.Content is Options draft)draft.PrepareLayout(contentWidth);
@@ -569,6 +570,7 @@ public partial class Capsule
         if (playerHost != null) playerHost.Child = null;
         if (calendar?.Parent is Border calendarHost) calendarHost.Child = null;
         if(compactTab==CompactTab.Files)transfer?.Files.ResetSelectionOnLeave();
+        if(compactTab==CompactTab.Tools)tools?.SuspendPinnedView();
         compactContent!.Child = null;
         int direction = Math.Sign(Order(tab) - Order(compactTab));
         compactTab = tab;
@@ -645,6 +647,18 @@ public partial class Capsule
         page.AmbientGeometryChanged+=UpdateParallelAmbientInk;
         return page;
     }
+    Func<FrameworkElement?>? pinnedRecordingFactory;
+    internal Func<FrameworkElement?>? PinnedRecordingFactory
+    {
+        get=>pinnedRecordingFactory;
+        set{pinnedRecordingFactory=value;if(tools!=null)tools.PinnedRecordingFactory=value;}
+    }
+    bool toolsRefitQueued;
+    void QueueToolsRefit()
+    {
+        if(toolsRefitQueued||!Expanded||PageOpen||!SectionFirstMode||SelectedTab!=CompactTab.Tools)return;
+        toolsRefitQueued=true;Dispatcher.BeginInvoke(()=>{toolsRefitQueued=false;if(Expanded&&!PageOpen&&SectionFirstMode&&SelectedTab==CompactTab.Tools)UpdateShape();});
+    }
     Func<PinnedUtility,Task<bool>>? persistUtilityPin;
     internal Func<PinnedUtility,Task<bool>>? PersistUtilityPin
     {
@@ -658,7 +672,7 @@ public partial class Capsule
     }
     async Task<bool> CommitUtilityPin(PinnedUtility pin)
     {
-        if(!Enum.IsDefined(pin)||persistUtilityPin==null||!await persistUtilityPin(pin))return false;
+        if(!ToolsPanel.IsPinnable(pin)||persistUtilityPin==null||!await persistUtilityPin(pin))return false;
         sectionPreferences=Preferences.PatchPinnedUtility(sectionPreferences,pin);return true;
     }
     void ConfigureToolsSection()

@@ -103,9 +103,10 @@ internal sealed partial class Core : IDisposable
             preferences=preferences with { LastSection=tab };
             ObserveSave(Preferences.SaveLastSectionAsync(tab));
         };
+        window.PinnedRecordingFactory=CreatePinnedRecording;
         window.PersistUtilityPin=async pin=>
         {
-            if(!Enum.IsDefined(pin))return false;
+            if(!Widgets.ToolsPanel.IsPinnable(pin))return false;
             try{await Preferences.SavePinnedUtilityAsync(pin);preferences=Preferences.PatchPinnedUtility(preferences,pin);return true;}
             catch(Exception ex){Trace.TraceWarning(ex.Message);return false;}
         };
