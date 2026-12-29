@@ -28,7 +28,7 @@ public partial class Capsule
         more.ContextMenu=menu;
         more.Click+=(_,_)=>{if(Expanded&&preview){preview=false;leave.Stop();SyncInput();}menu.PlacementTarget=more;menu.IsOpen=true;};
         menu.Opened+=(_,_)=>menu.Items.OfType<MenuItem>().FirstOrDefault()?.Focus();
-        menu.Closed+=(_,_)=>{if(more.IsVisible&&compactTab==CompactTab.Player)more.Focus();};
+        menu.Closed+=(_,_)=>{if(more.IsVisible)more.Focus();};
         compactOverflow=more;compactTabs.Children.Add(more);
     }
 

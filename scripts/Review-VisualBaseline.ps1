@@ -86,6 +86,10 @@ function Get-SectionEvidence {
         foreach ($state in "work","confirm","favorites-confirm") { "section-shell-$locale-wide-parallel-clipboard-$state-100.png" }
         "section-shell-$locale-wide-parallel-files-selected-100.png"
         "section-shell-$locale-wide-parallel-transfer-empty-100.png"
+        foreach ($scale in 100,125,150) { foreach ($edge in "top","left","right") { foreach ($layout in "wide","portrait") { foreach ($state in "local","detail") {
+            "section-shell-$locale-$layout-$edge-parallel-inbox-$state-$scale.png"
+        } } } }
+        "section-shell-$locale-wide-parallel-inbox-empty-100.png"
         foreach ($scale in 100,150) {
             foreach ($layout in 'wide','portrait') {
                 "section-shell-$locale-$layout-impulse-clipboard-$scale.png"

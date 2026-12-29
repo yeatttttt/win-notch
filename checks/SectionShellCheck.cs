@@ -296,6 +296,7 @@ internal static class SectionShellCheck
                     Capture(shell,$"{lang}-wide-1080-process-100",false,1,1080);
                     CheckProcessColumns(system);
                     CheckImpulsePalette(shell,p,lang,folder.FullName);
+                    CheckParallelInbox(shell,lang);
                     Fold(shell);
                     // The compact screenshots use the real reading graph and only synthetic sources.
                     var readings=new Readings(shell.Feeds){Height=30,VerticalAlignment=VerticalAlignment.Top};
@@ -363,23 +364,57 @@ internal static class SectionShellCheck
         var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(bitmap));
         using var output=File.Create("artifacts/section-player-"+lang+"-overflow-menu-100.png");png.Save(output);
     }
-    static Point[] CheckPlayerNav(Capsule shell,bool portrait,double dpi)
+
+    static void CheckParallelInbox(Capsule shell,string lang)
+    {
+        shell.ShowCompactTab(CompactTab.Notifications,false,remember:false);
+        var page=(InboxPage)shell.CurrentWidget!;
+        var now=DateTimeOffset.Now;var first=new NotificationInbox.Entry("WinNotch", "Synthetic timer event","",now.AddMinutes(-2));
+        var second=new NotificationInbox.Entry("WinNotch","Synthetic battery event","",now.AddMinutes(-12));
+        var third=new NotificationInbox.Entry("Fixture source","Synthetic event with details", "A real supplied test body; no Windows notification feed was accessed.",now.AddMinutes(-1));
+        foreach(var edge in new[]{DockEdge.Top,DockEdge.Left,DockEdge.Right})
+        {
+            shell.SetDock(new DockPosition("Synthetic",edge,true));
+            foreach(bool portrait in new[]{false,true})foreach(double dpi in new[]{1d,1.25,1.5})
+            {
+                page.RenderSnapshot([first,second],false,false,"fixture-unavailable",now);
+                Capture(shell,$"{lang}-{Layout(portrait)}-{edge.ToString().ToLowerInvariant()}-parallel-inbox-local-{dpi*100:0}",portrait,dpi);
+                CheckPlayerNav(shell,portrait,dpi,CompactTab.Notifications);
+                var list=Find<System.Windows.Controls.ListBox>(page).Single();
+                Check(list.Items.Count==2&&list.ActualWidth>=page.ActualWidth-24&&page.SelectedEntry!=null,
+                    "actual local-only inbox uses full feed width, without fake permission actions");
+                if(!portrait)Check(Math.Abs(shell.Body.Clip.Bounds.Width-620)<.2&&Math.Abs(shell.Body.Clip.Bounds.Height-(edge==DockEdge.Top?250:274))<.2,"actual roomy Inbox uses 620x250 Parallel shape");
+                page.RenderSnapshot([third,first,second],true,true,"fixture-connected",now);
+                list.SelectedItem=list.Items.OfType<System.Windows.Controls.ListBoxItem>().Single(i=>Equals(i.Tag,third));
+                Capture(shell,$"{lang}-{Layout(portrait)}-{edge.ToString().ToLowerInvariant()}-parallel-inbox-detail-{dpi*100:0}",portrait,dpi);
+                Check(page.SelectedEntry==third&&Find<TextBlock>(page).Any(t=>t.Text==third.Body),"actual selected event shows only supplied detail");
+                if(portrait&&dpi==1.5)Check(Field<ScrollViewer>(page,"detailScroll").ScrollableHeight<=1,"roomy narrow display fits actual detail without unnecessary clipping");
+            }
+        }
+        shell.SetDock(new DockPosition("Synthetic",DockEdge.Top,true));
+        page.RenderSnapshot([],false,false,"fixture-unavailable",now);
+        Capture(shell,$"{lang}-wide-parallel-inbox-empty-100",false,1);
+        Check(page.SelectedEntry==null,"actual empty inbox has no synthetic event or selection");
+        shell.ShowCompactTab(CompactTab.System,false,remember:false);
+    }
+
+    static Point[] CheckPlayerNav(Capsule shell,bool portrait,double dpi,CompactTab expectedTab=CompactTab.Player)
     {
         var actual=CheckNav(shell,portrait,dpi,all:false);
         var buttons=Field<Button[]>(shell,"compactButtons");var more=Field<Button>(shell,"compactOverflow");
         var primary=Enumerable.Range(0,buttons.Length).Where(i=>buttons[i]?.Visibility==Visibility.Visible).Select(i=>(CompactTab)i).ToArray();
         var secondary=more.ContextMenu!.Items.OfType<MenuItem>().Select(i=>(CompactTab)i.Tag).ToArray();
-        Check(primary.Contains(CompactTab.Player)&&primary.Concat(secondary).Distinct().Count()==11&&
+        Check(primary.Contains(expectedTab)&&primary.Concat(secondary).Distinct().Count()==11&&
             SectionNavigation.Order.All(t=>primary.Contains(t)||secondary.Contains(t))&&secondary.Length>0&&
             more.ContextMenu.Items.OfType<MenuItem>().All(i=>i.IsEnabled&&i.Focusable),
-            "all eleven configured routes reachable; active Player visible, overflow menu real keyboard items");
+            "all eleven configured routes reachable; active compact route visible, overflow menu real keyboard items");
         var bound=Inside(shell,more,"actual overflow target");
         var clock=Field<TextBlock>(shell,"compactClock");
         Check(!bound.IntersectsWith(Inside(shell,clock,"fixed Player clock"))&&
             buttons.Where(b=>b?.Visibility==Visibility.Visible).All(b=>!bound.IntersectsWith(Inside(shell,b,"primary Player target"))),
             "overflow target not occluding primary nav or clock");
         var context=Field<TextBlock>(shell,"compactContextLabel");
-        if(!shell.Player.NoSession&&shell.Player.HeaderSource.Length>0)
+        if(expectedTab==CompactTab.Player&&!shell.Player.NoSession&&shell.Player.HeaderSource.Length>0)
         {
             Inside(shell,context,"actual source header label");
             Check(context.Text==shell.Player.HeaderSource&&Equals(context.ToolTip,shell.Player.HeaderSource),"actual provider source, no unsupported chooser");

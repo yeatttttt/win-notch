@@ -18,6 +18,8 @@ Parallel System uses the 760x240 DIP roomy shell (+24 DIP side shoulders), a fla
 
 Parallel Clipboard/File Shelf uses the 760x240 DIP roomy shell, a measured 60/40 split with flat inline filters and compact actual file rows. C defaults do not override stored group colors or the explicit optional vivid Impulse Clipboard palette. Narrow displays use a real subpage switch and accessible group overflow. Capture timestamps are added only when an item is actually recorded; existing unknown timestamps remain absent. Clipboard clear is a captured in-app confirmation; it removes only eligible unstarred history entries, or only stars in Favorites. File removal still deletes only captured shelf copies, never the originals.
 
+Parallel Notifications uses a 620x250 DIP roomy shell and accessible bounded header overflow. Local-only feed consumes the available width rather than showing empty detail. Selected real supplied body opens detail, narrow layout grows only when necessary and retains scroll when capped. Permission status is factual with only supported explicit Windows actions; no inferred event routes or fake notifications.
+
 ## Native review and release gate
 - Actual WPF captures RU/EN, wide and narrow, 100/125/150%, top and side when implemented, synthetic fixtures only. Verify fixed sizing and hit targets, overflow accessibility, keyboard focus, motion, route transitions, unavailable/empty/long data, independent settings and rollback. Preserve all prior automated functional gates.
 - Do not use live clipboard, files, account tokens, microphone, monitors, or user preferences for fixtures. Do not claim physical hardware validation from a fixture.

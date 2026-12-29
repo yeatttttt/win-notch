@@ -417,18 +417,19 @@ public partial class Capsule
         double availableHeight = dockScreen is { } screen ? screen.WorkArea.Height / dpi.DpiScaleY - 64 : 540;
         if(sectionFirst&&Side)availableHeight=Math.Max(136,availableHeight-24);
         if(sectionFirst&&compactTab==CompactTab.Player)availableWidth=Math.Min(availableWidth,Side?440:416);
+        if(sectionFirst&&compactTab==CompactTab.Notifications)availableWidth=Math.Min(availableWidth,Side?620:596);
         if(sectionFirst&&compactTab==CompactTab.Weather&&weather is { HasForecast:false })
             availableWidth=Math.Min(availableWidth,Side?620:596);
         int count=NavigationOrder.Count(HeaderTab);
         bool parallel=sectionFirst;
         double headerHeight=parallel?36:HeaderHeight;
         var (w,h,split) = CompactDimensions(compactTab,availableWidth,count,availableHeight,parallel,Side);
-        double inset=parallel&&Side&&(w>=700||compactTab==CompactTab.Player&&w>=440)?24:PanelInset;
+        double inset=parallel&&Side&&(w>=700||compactTab==CompactTab.Player&&w>=440||compactTab==CompactTab.Notifications&&w>=620)?24:PanelInset;
         double contentWidth=w-(parallel?0:24)-2*inset;
         if(compactHeader!=null)compactHeader.Margin=new(inset,0,inset,0);
         if(compactContent!=null)compactContent.Padding=new(inset,0,inset,0);
-        bool playerHeader=parallel&&compactTab==CompactTab.Player;
-        if(playerHeader){count=FitPlayerOverflow(contentWidth);split=false;}else RestorePlayerOverflow();
+        bool compactSingleHeader=parallel&&compactTab is CompactTab.Player or CompactTab.Notifications;
+        if(compactSingleHeader){count=FitPlayerOverflow(contentWidth);split=false;}else RestorePlayerOverflow();
         double headerWidth=contentWidth;
         // Keep 24-DIP hit targets. On the smallest display a 2-DIP gap is
         // enough to fit all current tabs on one nav row; wrap if even that fails.
@@ -462,6 +463,7 @@ public partial class Capsule
             h=Math.Min(availableHeight,(PerformancePage.NeedsStack(contentWidth)?390:240)+extraHeader);
         if(sectionFirst&&compactTab==CompactTab.Files)
             h=Math.Min(availableHeight,240+extraHeader+(contentWidth<620&&VisibleTab(CompactTab.Clipboard)?30:0));
+        if(sectionFirst&&compactTab==CompactTab.Notifications)h=Math.Min(availableHeight,contentWidth<430&&compactContent?.Child is InboxPage notifications?notifications.HasDetailBody?400:notifications.HasVisibleDetail?300:250:250);
         if(sectionFirst&&compactTab==CompactTab.Calendar&&compactContent?.Child is AgendaPage planner)
         {
             double chrome=headerHeight+extraHeader+12;
@@ -550,13 +552,19 @@ public partial class Capsule
             CompactTab.Files => transfer ??= new TransferPage(new ClipBoardPage(clips, captureText, clipGroups,ImpulsePaletteActive,parallel:sectionFirst),
                 shelf ??= new FileShelf(shelfStorage), VisibleTab(CompactTab.Clipboard),ImpulsePaletteActive,parallel:sectionFirst),
             CompactTab.Mixer => new SoundAndDisplay(),
-            _ => new InboxPage(inbox,sectionFirst)
+            _ => CreateInboxPage()
         };
         if(tab==CompactTab.Home && compactCustomize!=null) compactCustomize.ContextMenu=home?.WidgetMenu;
         if (tab == CompactTab.Files) transfer!.SelectFiles(focusFiles);
         if(remember)RememberSection(tab);
         if (animate && compactContent.Child is FrameworkElement view) Transition(view, direction * 24);
         UpdateShape();
+    }
+    InboxPage CreateInboxPage()
+    {
+        var page=new InboxPage(inbox,sectionFirst);
+        page.SectionHeightChanged+=()=>{if(Expanded&&!PageOpen&&SelectedTab==CompactTab.Notifications)UpdateShape();};
+        return page;
     }
     AgendaPage CreateAgendaPage()
     {

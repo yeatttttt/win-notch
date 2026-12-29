@@ -34,6 +34,11 @@ internal sealed class InboxPage : DockPanel
     TextBlock? detailTime;
     readonly DispatcherTimer ageTimer=new() { Interval=TimeSpan.FromMinutes(1) };
     internal NotificationInbox.Entry? SelectedEntry => selected;
+    internal bool HasDetailBody=>!string.IsNullOrWhiteSpace(selected?.Body);
+    internal bool HasVisibleDetail=>selected!=null&&(permissionSupported||HasDetailBody);
+    internal event Action? SectionHeightChanged;
+    int lastSizeState;
+    void CheckSectionSize(){int state=HasDetailBody?2:HasVisibleDetail?1:0;if(state==lastSizeState)return;lastSizeState=state;SectionHeightChanged?.Invoke();}
 
     internal InboxPage(NotificationInbox inbox,bool sectionFirst=false)
     {
@@ -128,7 +133,7 @@ internal sealed class InboxPage : DockPanel
         {
             if(rebuilding)return;
             selected=(eventList.SelectedItem as ListBoxItem)?.Tag as NotificationInbox.Entry;
-            RenderDetails();
+            RenderDetails();CheckSectionSize();
         };
         Fit(572);
     }
@@ -236,7 +241,7 @@ internal sealed class InboxPage : DockPanel
         panes.Visibility=next.Length==0?Visibility.Collapsed:Visibility.Visible;
         empty.Visibility=next.Length==0?Visibility.Visible:Visibility.Collapsed;
         RenderDetails();
-        UpdateAges();
+        UpdateAges();CheckSectionSize();
     }
 
     void UpdateAges()
