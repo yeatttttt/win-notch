@@ -494,7 +494,7 @@ public partial class Capsule
         }
         if(sectionFirst&&!PageOpen&&compactTab==CompactTab.Brightness&&compactContent?.Child is ScrollViewer{Content:BrightnessPanel brightness})
             h=Math.Min(availableHeight,Math.Max(186,brightness.HeightAt(contentWidth)+headerHeight+extraHeader+10));
-        if(sectionFirst&&!PageOpen&&compactTab==CompactTab.Tools&&tools!=null)
+        if(Expanded&&sectionFirst&&!PageOpen&&compactTab==CompactTab.Tools&&tools!=null)
             h=Math.Min(availableHeight,Math.Max(240,tools.HeightAt(contentWidth)+headerHeight+extraHeader+10));
         if (sectionFirst&&compactTab==CompactTab.System)
             h=Math.Min(availableHeight,(PerformancePage.NeedsStack(contentWidth)?390:240)+extraHeader);
