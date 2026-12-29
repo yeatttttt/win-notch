@@ -77,6 +77,17 @@ internal static class TransferCheck
             ClipClassification.Identify("{\"title\":\"Release\"}",false) == ClipKind.Code &&
             ClipClassification.Identify("Use class labels in the report",false) == ClipKind.Text,
             "code recognition is conservative around prose");
+        string[] samples = [
+            "int count = 42;", "public async Task RunAsync() {", "using System.Text;", "$root = 'C:/Fixture'",
+            "Get-ChildItem -Path . | Select-Object Name", "docker compose up -d", "git status", "kubectl get pods",
+            "x = 42", "items.Where(x => x.Enabled).ToArray();", "if (opened) {", "if enabled:\n    print('yes')",
+            "apiVersion: v1\nkind: Pod\nmetadata:\n  name: demo", "[package]\nname = \"demo\"", "PORT=8080",
+            "SELECT name FROM inventory", "{\"status\":true}", "fn main() {", "echo 'hi'"
+        ];
+        foreach (var sample in samples) Check(ClipClassification.Identify(sample,false) == ClipKind.Code,"code fixture: " + sample);
+        foreach (var sample in new[] { "Read the report today", "Import data from the new project", "git is useful for teams",
+            "if this works, let me know", "Hello (there)", "Name: Alice\nTopic: Meeting", "3 + 4 = 7", "Meeting at 12:00" })
+            Check(ClipClassification.Identify(sample,false) == ClipKind.Text,"prose fixture: " + sample);
         var clips = new List<ClipBoardPage.Snippet> { code,link,color,prose,bitmap };
         for (int i = 1; i <= 16; i++) clips.Add(new($"Release checklist item {i}",0,false));
         var page = new ClipBoardPage(clips,true,["Project"]);
