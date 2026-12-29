@@ -12,7 +12,7 @@ internal sealed class NoteBook : Grid, IDisposable
     readonly List<string> notes = [];
     readonly ListBox index = new() { Background = Brushes.Transparent, BorderThickness = new(0), Foreground = Brushes.White };
     readonly TextBox editor = new() { AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, MaxLength = 100000 };
-    readonly TextBlock state = Oled.Text("", 11);
+    readonly TextBlock state = Oled.Label("", "LinearCaption");
     readonly DispatcherTimer debounce = new() { Interval = TimeSpan.FromMilliseconds(450) };
     readonly string file;
     static readonly object gate = new();
@@ -23,22 +23,28 @@ internal sealed class NoteBook : Grid, IDisposable
     internal NoteBook(string? storage = null)
     {
         file = storage ?? Path.Combine(Voice.ObsidianNotes.DataFolder, "notes.json");
-        Height = 228;
-        ColumnDefinitions.Add(new ColumnDefinition { Width = new(128) });
-        ColumnDefinitions.Add(new ColumnDefinition());
-        var left = new DockPanel { Margin = new(0,0,9,0) };
+        MinHeight = 216;
+        ColumnDefinitions.Add(new ColumnDefinition { Width = new(1,GridUnitType.Star) });
+        ColumnDefinitions.Add(new ColumnDefinition { Width = new(2,GridUnitType.Star) });
+        var left = new DockPanel { Margin = new(0,0,8,0) };
+        var heading = Oled.Label(Ui.Pick("Заметки", "Notes"), "LinearTitle");
+        DockPanel.SetDock(heading, Dock.Top); left.Children.Add(heading);
         var remove = new Button { Content = Ui.Pick("Удалить","Delete"), Margin = new(0,5,0,0) };
         DockPanel.SetDock(remove,Dock.Bottom); left.Children.Add(remove);
-        var add = new Button { Content = Ui.Pick("＋ Заметка","＋ Note"), Margin = new(0,0,0,6) };
+        var add = new Button { Content = Ui.Pick("＋ Заметка","＋ Note"), Margin = new(0,6,0,6) };
         DockPanel.SetDock(add,Dock.Top);
         left.Children.Add(add);
         ScrollViewer.SetHorizontalScrollBarVisibility(index,ScrollBarVisibility.Disabled);
         left.Children.Add(index);
         Children.Add(left);
         var right = new DockPanel();
-        SetColumn(right,1);
-        Children.Add(right);
-        state.Foreground = Brushes.Silver;
+        var divider = new Border { Child = right, BorderThickness = new(1,0,0,0), Padding = new(8,0,0,0) };
+        divider.SetResourceReference(Border.BorderBrushProperty, "LinearBorder");
+        SetColumn(divider,1);
+        Children.Add(divider);
+        var editing = Oled.Label(Ui.Pick("Редактор", "Editor"), "LinearTitle");
+        editing.Margin = new(0,0,0,6);
+        DockPanel.SetDock(editing, Dock.Top); right.Children.Add(editing);
         state.Margin = new(2,4,0,0);
         DockPanel.SetDock(state,Dock.Bottom);
         right.Children.Add(state);
@@ -57,8 +63,8 @@ internal sealed class NoteBook : Grid, IDisposable
         void Append(string text)
         {
             notes.Add(text);
-            index.Items.Add(new TextBlock { Text = Title(text), Width = 104, TextTrimming = TextTrimming.CharacterEllipsis,
-                Padding = new(3,5,0,5), Foreground = Brushes.White });
+            index.Items.Add(new TextBlock { Text = Title(text), TextTrimming = TextTrimming.CharacterEllipsis,
+                Padding = new(4), Foreground = Brushes.White });
         }
         remove.Click += (_,_) =>
         {
