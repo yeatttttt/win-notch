@@ -667,7 +667,8 @@ public partial class Capsule : Window
         SavedClip.Visibility = saved ? Visibility.Visible : Visibility.Collapsed;
         bool column = Side && readings != null && !game;
         bool adaptive=CollapsedLayout.Adaptive(sectionPreferences);
-        var density=CollapsedLayout.For(sectionPreferences.Density);
+        bool parallel=SectionFirstMode;
+        var density=CollapsedLayout.For(sectionPreferences.Density,parallel);
         bool showRecording=recording&&!Expanded;
         // The game/slide HWND intentionally passes input through. A stop
         // button cannot work there; show a passive, explicitly labelled route.
@@ -690,12 +691,21 @@ public partial class Capsule : Window
         }
         Mini.Tag=SectionFirstMode?(toast.IsEnabled?CompactTab.Notifications:CompactTab.Player):null;
         Live.Tag=SectionFirstMode?CompactTab.Tools:null;
-        Caption.Visibility=!adaptive || toast.IsEnabled || sectionPreferences.CollapsedMediaTitle ? Visibility.Visible:Visibility.Collapsed;
+        Caption.Visibility=!adaptive || toast.IsEnabled || sectionPreferences.CollapsedMediaTitle&&(!parallel||sectionPreferences.Density!=CollapsedDensity.Compact) ? Visibility.Visible:Visibility.Collapsed;
+        Caption.FontFamily=parallel?Widgets.Parallel.Font:new FontFamily("Segoe UI Variable Text, Segoe UI");
+        Caption.FontSize=parallel?11.5:12;
+        MiniArt.Width=MiniArt.Height=parallel?20:22;
+        MiniArt.CornerRadius=new CornerRadius(parallel?4:7);
+        LiveTime.FontFamily=Caption.FontFamily;LiveTime.FontSize=parallel?11.5:17;
+        LiveTime.Foreground=parallel?Widgets.Parallel.Ink:Oled.BrushFrom("#FFAE42");
+        if(Live.Children[0] is Grid timerGlyph){timerGlyph.Width=timerGlyph.Height=parallel?16:24;}
+        Ring.StrokeThickness=parallel?2:3;Ring.Stroke=parallel?Widgets.Parallel.Warning:Oled.BrushFrom("#FFAE42");
+        LiveIcon.Foreground=parallel?Widgets.Parallel.Warning:Oled.BrushFrom("#FFAE42");
         Caption.MaxWidth=adaptive&&!toast.IsEnabled?density.Title:double.PositiveInfinity;
         Mini.ToolTip=Caption.Text;
         System.Windows.Automation.AutomationProperties.SetName(Mini,Caption.Text);
         MiniCodec.Text = CollapsedCodec ?? "";
-        MiniCodec.Visibility = !SystemNotice && CollapsedCodec != null ? Visibility.Visible : Visibility.Collapsed;
+        MiniCodec.Visibility = !SystemNotice && CollapsedCodec != null && (!parallel||sectionPreferences.Density!=CollapsedDensity.Compact) ? Visibility.Visible : Visibility.Collapsed;
         bool details = !banner && !column && !game && (StripPlayer && Playing || toast.IsEnabled);
         bool live = !banner && !column && !game && LiveVisible;
         Live.Visibility = live ? Visibility.Visible : Visibility.Collapsed;
@@ -708,7 +718,8 @@ public partial class Capsule : Window
         if (readings != null)
         {
             readings.Visibility = banner || game || Expanded ? Visibility.Collapsed : Visibility.Visible;
-            double top = notch ? (toast.IsEnabled ? 9 : 1) : (style == CapsuleStyle.Notch ? 6 : 14) - (Side ? 2 : 0);
+            double top = parallel&&!toast.IsEnabled?(style==CapsuleStyle.Notch?0:8):notch ? (toast.IsEnabled ? 9 : 1) : (style == CapsuleStyle.Notch ? 6 : 14) - (Side ? 2 : 0);
+            readings.Height=parallel?(column?CollapsedLayout.SideDepth(sectionPreferences.Density):32):30;
             double leading = readings.LeadingWidth;
             double trailing = readings.TrailingWidth;
             double gap=adaptive?density.Group:12;
@@ -720,14 +731,14 @@ public partial class Capsule : Window
                 double caption=Caption.Visibility==Visibility.Visible?Caption.DesiredSize.Width:0;
                 double codec=MiniCodec.Visibility==Visibility.Visible?MiniCodec.DesiredSize.Width:0;
                 double meter=MiniMeter.DesiredSize.Width;
-                MiniArt.Margin=new(0,0,caption+codec+meter>0?density.Inner+1:0,0);
+                MiniArt.Margin=new(0,0,caption+codec+meter>0?parallel?8:density.Inner+1:0,0);
                 Mini.Width=Math.Max(MiniArt.Width,MiniArt.Width+MiniArt.Margin.Right+caption+codec+meter+2);
             }
             else { Mini.Width=toast.IsEnabled?228:180; MiniArt.Margin=new(0,0,8,0); }
             double playerWidth = details ? Mini.Width : 0;
             LiveTime.Margin=new(adaptive?density.Inner+2:9,0,0,0);
             LiveTime.Measure(new Size(double.PositiveInfinity,30));
-            double timerWidth = live ? (adaptive?24+LiveTime.DesiredSize.Width+2:104) : 0;
+            double timerWidth = live ? (adaptive?(parallel?16:24)+LiveTime.DesiredSize.Width+2:104) : 0;
             if(adaptive && !column)
             {
                 var dpi=VisualTreeHelper.GetDpi(this);
@@ -744,21 +755,22 @@ public partial class Capsule : Window
                     playerWidth=Mini.Width; excess=Math.Max(0,excess-reduction);
                 }
                 int groups=new[]{leading,playerWidth,timerWidth,trailing}.Count(v=>v>0);
-                if(excess>0&&groups>1)gap=Math.Max(2,gap-excess/(groups-1));
+                if(excess>0&&groups>1&&!parallel)gap=Math.Max(2,gap-excess/(groups-1));
             }
             double before = leading > 0 && (details || live || trailing > 0) ? leading + gap : leading;
             double after = trailing > 0 && (details || live) ? trailing + gap : trailing;
             double between=adaptive&&details&&live?gap:0;
             readings.Width = before + playerWidth + between + timerWidth + after;
             readings.Margin = new(0, top, 0, 0);
-            Mini.Margin = new(before, top, after + timerWidth + between, 0);
+            readings.MediaLeading(parallel&&!column&&details&&leading>0?playerWidth+gap:0);
+            Mini.Margin = parallel&&!column?new(0,top,readings.Width-playerWidth,0):new(before, top, after + timerWidth + between, 0);
             Live.Margin = new(before + playerWidth + between, top, after, 0);
             if (column)
             {
                 readings.ArrangeColumn(Playing, LiveVisible, LiveTime.Text, MiniCover, CollapsedCodec,Caption.Text);
                 readings.Width = readings.SideLength;
             }
-            stripWidth = Math.Max(adaptive?density.Outer+24:72, readings.Width + (adaptive?density.Outer:30));
+            stripWidth = Math.Max(parallel?64:adaptive?density.Outer+24:72, readings.Width + (parallel&&column?16:adaptive?density.Outer:30));
         }
         var extra = hovering && !Expanded;
         var panelSize = compactMode ? FitCompact() : (Width: 942d, Height: 298d);
@@ -770,7 +782,7 @@ public partial class Capsule : Window
             width.Target=Page.Width+44;
             height.Target=Page.Height+18;
         }
-        if (bar && Side && !Expanded) height.Target = extra ? 40 : 38;
+        if (bar && Side && !Expanded) height.Target = parallel?CollapsedLayout.SideDepth(sectionPreferences.Density):extra ? 40 : 38;
         if(SectionFirstMode&&Expanded&&!PageOpen&&!dragging)
         {
             // The Parallel C silhouette includes upright content; the side
@@ -782,8 +794,9 @@ public partial class Capsule : Window
         if (notch)
         {
             width.Target = Math.Max(adaptive?density.Minimum:200, width.Target);
-            height.Target = toast.IsEnabled ? 48 : 32;
+            height.Target = parallel&&Side?CollapsedLayout.SideDepth(sectionPreferences.Density):toast.IsEnabled ? 48 : 32;
         }
+        if(parallel&&!Expanded&&!game&&!banner&&!column&&!toast.IsEnabled)height.Target=32;
         if (banner)
         {
             width.Target = 228;
@@ -841,7 +854,7 @@ public partial class Capsule : Window
         if (!Morphing) DrawMask();
         if (DockAnimating) moving |= AdvanceDockMotion();
         AlignDock();
-        double restingHeight = style == CapsuleStyle.Notch ? (toast.IsEnabled ? 48 : 32) : Side && readings != null ? 38 : 42;
+        double restingHeight = SectionFirstMode&&!toast.IsEnabled?Side?CollapsedLayout.SideDepth(sectionPreferences.Density):32:style == CapsuleStyle.Notch ? (toast.IsEnabled ? 48 : 32) : Side && readings != null ? 38 : 42;
         ((TranslateTransform)Mini.RenderTransform).Y = (Math.Min(height.Value, restingHeight + 10) - restingHeight) / 2;
         UpdateReveal();
         if (!moving)

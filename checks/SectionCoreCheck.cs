@@ -236,10 +236,15 @@ internal static class SectionCoreCheck
             shell.Configure(all with{Density=CollapsedDensity.Compact});shell.UpdateShape();
             double compact=Width(shell);
             Check(compact<detailed&&readings.VisibleBatteryAlerts==3,"compact reduces actual width without losing enabled alerts");
-            shell.Configure(all with{Density=CollapsedDensity.Compact,CollapsedMediaTitle=false,CollapsedQuotaReset=false,
+            shell.Configure(all with{Density=CollapsedDensity.Standard});shell.UpdateShape();
+            double standard=Width(shell);
+            Check(standard>compact&&standard<detailed,"S/M/L use information detail, not larger spacing");
+            var presets=Enum.GetValues<CollapsedDensity>().Select(d=>CollapsedLayout.For(d,true)).ToArray();
+            Check(presets.All(d=>d.Outer==44&&d.Group==8&&d.Inner==4),"all Parallel presets share fixed outer/group/inner spacing");
+            shell.Configure(all with{Density=CollapsedDensity.Standard,CollapsedMediaTitle=false,CollapsedQuotaReset=false,
                 CollapsedBatteryPercent=false,CollapsedWeatherTemperature=false});
             shell.UpdateShape();double labelsOff=Width(shell);
-            Check(labelsOff<compact&&readings.LeadingWidth<resetLead&&shell.Caption.Visibility==Visibility.Collapsed,
+            Check(labelsOff<standard&&readings.LeadingWidth<resetLead&&shell.Caption.Visibility==Visibility.Collapsed,
                 "disabled details release measured space instead of leaving blank slots");
             var badges=Field<StackPanel>(readings,"batteries");
             Check(Find<TextBlock>(badges).Any(t=>t.Text=="4%")&&!Find<TextBlock>(badges).Any(t=>t.Text=="12%")&&

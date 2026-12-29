@@ -29,6 +29,7 @@ internal sealed class Gauge : Grid
         }
         Set(null);
     }
+    internal void SetInk(Brush brush)=>arc.Stroke=brush;
     internal void Set(double? value)
     {
         int? next = value is double d ? (int)Math.Round(d) : null;
@@ -41,7 +42,10 @@ internal sealed class Gauge : Grid
 
 internal sealed class Readings : Grid
 {
-    readonly PetView pet;
+    readonly PetView pet, sidePet;
+    readonly StackPanel leadingPanel;
+    readonly QuotaPair pair = new(false), sidePair = new(true);
+    bool parallel;
     readonly Gauge quota = new(17, "#BB9BFF", true), cpu = new(16, "#C6A0FF"), gpu = new(16, "#55DAFA"), ram = new(16, "#68E7AE");
     readonly TextBlock time=Label(),weather=Label(),countdown=Label();
     readonly StackPanel batteries=new(){Orientation=Orientation.Horizontal,VerticalAlignment=VerticalAlignment.Center,Visibility=Visibility.Collapsed};
@@ -71,6 +75,7 @@ internal sealed class Readings : Grid
         UpdateArt();
         sideTimer.Text = timerValue;
         sideCodec.Text = codec ?? "";
+        sideClock.Text=parallel&&stripPreferences.Density!=CollapsedDensity.Detailed?DateTime.Now.ToString("HH\nmm"):DateTime.Now.ToString("HH:mm");
         sideCodec.ToolTip = codec;
         sideArt.ToolTip=string.IsNullOrWhiteSpace(mediaTitle)?Ui.Pick("Плеер","Player"):mediaTitle;
         System.Windows.Automation.AutomationProperties.SetName(sideArt,(string)sideArt.ToolTip);
@@ -81,6 +86,10 @@ internal sealed class Readings : Grid
             var flag = (StripWidgets)cell.DataContext;
             bool show = selection.HasFlag(flag) && (cell != sideArt || playing) && (cell != sideCodec || playing && codec != null) && (cell != sideTimer || timer)
                 && (cell != sideBatteries || renderedAlerts.Length>0) && (cell != sideReset || countdownWidth > 0);
+            if(parallel){
+                if(cell==sidePet||cell==sideQuota)show=false;
+                if(cell==sideCodec&&stripPreferences.Density==CollapsedDensity.Compact)show=false;
+            }else if(cell==sidePair)show=false;
             cell.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
             if (show) length += cell.Height + cell.Margin.Top + cell.Margin.Bottom;
         }
@@ -105,17 +114,37 @@ internal sealed class Readings : Grid
         bool repaint=preferences!=null&&(stripPreferences.CollapsedBatteryPercent!=preferences.CollapsedBatteryPercent || stripPreferences.Density!=preferences.Density || stripPreferences.SectionFirst!=preferences.SectionFirst);
         if(preferences!=null)stripPreferences=preferences;
         adaptive=CollapsedLayout.Adaptive(stripPreferences);
-        density=CollapsedLayout.For(stripPreferences.Density);
+        parallel=stripPreferences.SectionFirst;
+        density=CollapsedLayout.For(stripPreferences.Density,parallel);
+        cpu.SetInk(parallel?Parallel.Cpu:Oled.BrushFrom("#C6A0FF"));gpu.SetInk(parallel?Parallel.Gpu:Oled.BrushFrom("#55DAFA"));ram.SetInk(parallel?Parallel.Ram:Oled.BrushFrom("#68E7AE"));
+        sideCpu.SetInk(parallel?Parallel.Cpu:Oled.BrushFrom("#C6A0FF"));sideGpu.SetInk(parallel?Parallel.Gpu:Oled.BrushFrom("#55DAFA"));sideRam.SetInk(parallel?Parallel.Ram:Oled.BrushFrom("#68E7AE"));
+        column.Width=parallel?CollapsedLayout.SideDepth(stripPreferences.Density):30;
+        sideClock.Width=parallel?column.Width-4:32;
+        sideClock.Height=parallel&&stripPreferences.Density!=CollapsedDensity.Detailed?30:16;
+        sideArt.Width=sideArt.Height=parallel?20:22;
+        leadingPanel.Margin=new(0);
+        time.FontFamily=weather.FontFamily=sideClock.FontFamily=sideWeather.FontFamily=parallel?Parallel.Font:new FontFamily("Segoe UI Variable Text, Segoe UI");
+        time.FontSize=parallel?11.5:12;time.Foreground=parallel?Parallel.Ink:Brushes.White;
         pet.Margin=new(0,0,adaptive?density.Inner+1:6,0);
         countdown.Margin=new(adaptive?density.Inner+1:6,0,0,0);
         time.Tag=sideClock.Tag=stripPreferences.SectionFirst?Capsule.CompactTab.Calendar:Capsule.CompactTab.Home;
         foreach(var (cell,gap) in sideGaps)
         {
-            double adjusted=adaptive?Math.Max(1,gap+(density.Inner-5)/2):gap;
+            double adjusted=parallel?4:adaptive?Math.Max(1,gap+(density.Inner-5)/2):gap;
             cell.Margin=new(0,adjusted,0,adjusted);
         }
         Visibility Show(StripWidgets item) => widgets.HasFlag(item) ? Visibility.Visible : Visibility.Collapsed;
-        pet.Visibility = quota.Visibility = Show(StripWidgets.Codex);
+        pet.Visibility = quota.Visibility = parallel?Visibility.Collapsed:Show(StripWidgets.Codex);
+        pair.Visibility=parallel?Show(StripWidgets.Codex):Visibility.Collapsed;
+        pair.Density=sidePair.Density=stripPreferences.Density;
+        if(parallel){
+            column.Children.Remove(sideArt);column.Children.Insert(0,sideArt);
+            column.Children.Remove(sideCodec);column.Children.Insert(1,sideCodec);
+            sidePair.Height=stripPreferences.Density switch{CollapsedDensity.Compact=>16,CollapsedDensity.Detailed=>42,_=>29};
+        }else{
+            column.Children.Remove(sideArt);column.Children.Insert(7,sideArt);
+            column.Children.Remove(sideCodec);column.Children.Insert(8,sideCodec);
+        }
         UpdateCountdown();
         cpu.Visibility = Show(StripWidgets.Cpu);
         gpu.Visibility = Show(StripWidgets.Gpu);
@@ -124,20 +153,27 @@ internal sealed class Readings : Grid
         UpdateBatteries(repaint);
         time.Visibility = Show(StripWidgets.Clock);
         weather.Visibility = Show(StripWidgets.Weather);
-        leadingWidth = widgets.HasFlag(StripWidgets.Codex) ? pet.Width + pet.Margin.Right + quota.Width : 0;
-        bool first = true;
-        foreach (var gauge in new[] { cpu, gpu, ram })
-        {
-            if (gauge.Visibility != Visibility.Visible) continue;
-            double gap = first ? (leadingWidth > 0 ? (adaptive?density.Group:12) : 0) : (adaptive?density.Inner:5);
-            gauge.Margin = new(gap,0,0,0);
-            leadingWidth += gauge.Width + gap;
-            first = false;
-        }
+        RecalculateLeading();
         UpdateGaps();
         Update();
         WidthChanged?.Invoke();
     }
+
+    void RecalculateLeading()
+    {
+        pair.Measure(new Size(double.PositiveInfinity,30));
+        leadingWidth=selection.HasFlag(StripWidgets.Codex)?parallel?pair.DesiredSize.Width:pet.Width+pet.Margin.Right+quota.Width:0;
+        bool first = true;
+        foreach (var gauge in new[] { cpu, gpu, ram })
+        {
+            if (gauge.Visibility != Visibility.Visible) continue;
+            double gap = first ? (leadingWidth > 0 ? (adaptive?density.Group:12) : 0) : (parallel?density.Group:adaptive?density.Inner:5);
+            gauge.Margin = new(gap,0,0,0);
+            leadingWidth += gauge.Width + gap;
+            first = false;
+        }
+    }
+    internal void MediaLeading(double space){leadingPanel.Margin=new(parallel?space:0,0,0,0);}
     internal event Action? WidthChanged;
     readonly LiveData data;
     static TextBlock Label() => new() { FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, FontSize = 12 };
@@ -145,10 +181,11 @@ internal sealed class Readings : Grid
     internal Readings(LiveData source)
     {
         data = source;
-        var left = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Left };
+        var left = leadingPanel = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Left };
         pet = new PetView(data.Pets,24) { Margin = new(0,0,6,0) };
         left.Children.Add(pet);
         left.Children.Add(quota);
+        pair.Visibility=Visibility.Collapsed;left.Children.Add(pair);
         countdown.Foreground = Oled.BrushFrom("#E6E6E9");
         countdown.TextAlignment = TextAlignment.Center;
         countdown.Margin = new(6,0,0,0);
@@ -176,6 +213,7 @@ internal sealed class Readings : Grid
         }
         Link(pet, Capsule.CompactTab.Codex);
         Link(quota, Capsule.CompactTab.Codex);
+        Link(pair,Capsule.CompactTab.Codex);
         Link(countdown, Capsule.CompactTab.Codex);
         Link(cpu, Capsule.CompactTab.System);
         Link(gpu, Capsule.CompactTab.System);
@@ -199,8 +237,9 @@ internal sealed class Readings : Grid
             column.Children.Add(cell);
         }
         sideArt.Child = new TextBlock { Text = "♫", FontSize = 17, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-        Cell(new PetView(data.Pets,24), StripWidgets.Codex, Capsule.CompactTab.Codex, 24, 2);
+        Cell(sidePet=new PetView(data.Pets,24), StripWidgets.Codex, Capsule.CompactTab.Codex, 24, 2);
         Cell(sideQuota, StripWidgets.Codex, Capsule.CompactTab.Codex, 18, 2);
+        Cell(sidePair, StripWidgets.Codex, Capsule.CompactTab.Codex, 16, 2);
         Cell(sideReset, StripWidgets.Codex, Capsule.CompactTab.Codex, 30, 1);
         sideReset.Foreground = countdown.Foreground;
         sideReset.VerticalAlignment = VerticalAlignment.Center;
@@ -238,7 +277,7 @@ internal sealed class Readings : Grid
         column.Visibility = vertical ? Visibility.Visible : Visibility.Collapsed;
         Children[0].Visibility = Children[1].Visibility = vertical ? Visibility.Collapsed : Visibility.Visible;
         UpdateCountdown();
-        foreach (var item in new FrameworkElement[] { pet, quota, countdown, cpu, gpu, ram, batteries, time, weather })
+        foreach (var item in new FrameworkElement[] { pet, quota, pair, countdown, cpu, gpu, ram, batteries, time, weather })
         {
             item.RenderTransformOrigin = new(.5, .5);
             item.RenderTransform = counterRotation;
@@ -246,7 +285,7 @@ internal sealed class Readings : Grid
         foreach (var label in new[] { time, weather })
         {
             label.Width = angle == 0 ? double.NaN : 36;
-            label.FontSize = angle == 0 ? 12 : 9.5;
+            label.FontSize = angle == 0 ? parallel?11.5:12 : 9.5;
             label.TextAlignment = TextAlignment.Center;
         }
         UpdateTrailing();
@@ -255,11 +294,14 @@ internal sealed class Readings : Grid
 
     void UpdateCountdown()
     {
-        string text = stripPreferences.CollapsedQuotaReset && quota.Visibility == Visibility.Visible
-            ? CodexLimits.Countdown(data.DisplayLimit?.Reset, DateTimeOffset.Now) : "";
+        var limit=parallel?data.Limits.OrderBy(w=>w.Remaining).FirstOrDefault():data.DisplayLimit;
+        bool detail=stripPreferences.CollapsedQuotaReset&&(!parallel||stripPreferences.Density!=CollapsedDensity.Compact||limit?.Remaining<=15);
+        string text = detail && selection.HasFlag(StripWidgets.Codex)
+            ? CodexLimits.Countdown(limit?.Reset, DateTimeOffset.Now) : "";
         bool show = text.Length > 0;
         countdown.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
         sideReset.Text = text.Replace(' ', '\n');
+        if(parallel){sideReset.FontSize=10;sideReset.Height=25;countdown.FontSize=10.5;countdown.Foreground=Parallel.Muted;}
         countdown.Text = text;
         if (show) countdown.Measure(new Size(double.PositiveInfinity,30));
         countdownWidth = !show ? 0 : vertical ? 33 : countdown.DesiredSize.Width;
@@ -296,7 +338,7 @@ internal sealed class Readings : Grid
             renderedAlerts=alerts;
             batteries.Children.Clear();sideBatteries.Children.Clear();
             const int max=3;
-            var red=Oled.BrushFrom("#FF6969");
+            var red=parallel?Parallel.Danger:Oled.BrushFrom("#FF6969");
             FrameworkElement Badge(string glyph,string value,string hint,bool side,bool numberVisible=true)
             {
                 var cell=new StackPanel{Orientation=side?Orientation.Vertical:Orientation.Horizontal,
@@ -321,7 +363,7 @@ internal sealed class Readings : Grid
             {
                 string hint=d.Name+" · "+d.Level+"%";
                 string glyph=DeviceCard.Icons[Math.Clamp(d.Kind,0,DeviceCard.Icons.Length-1)];
-                bool show=CollapsedLayout.BatteryText(stripPreferences.CollapsedBatteryPercent,d.Level);
+                bool show=CollapsedLayout.BatteryText(stripPreferences.CollapsedBatteryPercent&&(!parallel||stripPreferences.Density!=CollapsedDensity.Compact),d.Level);
                 var row=Badge(glyph,$"{d.Level}%",hint,false,show);
                 row.Margin=new(batteries.Children.Count==0?0:adaptive?density.Inner+2:8,0,0,0);
                 batteries.Children.Add(row);
@@ -346,6 +388,8 @@ internal sealed class Readings : Grid
         double previous = countdownWidth;
         UpdateCountdown();
         if (previous != countdownWidth) WidthChanged?.Invoke();
+        pair.Update(data.Limits,data.LimitsFailed);sidePair.Update(data.Limits,data.LimitsFailed);
+        if(parallel){double old=leadingWidth;RecalculateLeading();if(Math.Abs(old-leadingWidth)>.01)WidthChanged?.Invoke();}
         sideQuota.Set(data.DisplayLimit?.Remaining);
         sideReset.ToolTip = sideQuota.ToolTip = data.QuotaHint;
         quota.Set(data.DisplayLimit?.Remaining);
@@ -359,7 +403,8 @@ internal sealed class Readings : Grid
         Paint(gpu, "GPU", data.Load.Gpu);
         Paint(ram, "RAM", data.Load.Ram);
         UpdateBatteries();
-        weather.Text = data.Weather is { } w ? WeatherPage.Icon(w.Code)+(stripPreferences.CollapsedWeatherTemperature?$" {w.Temperature:0}°":"") : stripPreferences.CollapsedWeatherTemperature?"☁ —":"☁";
+        bool showTemp=stripPreferences.CollapsedWeatherTemperature&&(!parallel||stripPreferences.Density!=CollapsedDensity.Compact);
+        weather.Text = data.Weather is { } w ? WeatherPage.Icon(w.Code)+(showTemp?$" {w.Temperature:0}°":"") : stripPreferences.CollapsedWeatherTemperature?"☁ —":"☁";
         weather.ToolTip = data.Weather is { } known?$"{known.Place} · {known.Temperature:0}°":Ui.Pick("Выберите город во вкладке «Погода»", "Set a city in Weather");
         System.Windows.Automation.AutomationProperties.SetName(weather,(string)weather.ToolTip);
         sideCpu.Set(data.Load.Cpu); sideGpu.Set(data.Load.Gpu); sideRam.Set(data.Load.Ram);
@@ -373,10 +418,11 @@ internal sealed class Readings : Grid
             label.Inlines.Add(new System.Windows.Documents.Run(glyph) { FontFamily = label == sideWeather ? new("Segoe UI Symbol, Segoe UI Emoji") : new("Segoe Fluent Icons"), FontSize = 16 });
             if(value.Length>0){label.Inlines.Add(new System.Windows.Documents.LineBreak());label.Inlines.Add(value);}
         }
-        sideWeather.Height=stripPreferences.CollapsedWeatherTemperature?34:22;
-        Value(sideWeather, data.Weather is { } forecast ? WeatherPage.Icon(forecast.Code) : "☁", stripPreferences.CollapsedWeatherTemperature?(data.Weather is { } temp ? $"{temp.Temperature:0}°" : "—"):"");
+        sideWeather.Height=showTemp?34:22;
+        Value(sideWeather, data.Weather is { } forecast ? WeatherPage.Icon(forecast.Code) : "☁", showTemp?(data.Weather is { } temp ? $"{temp.Temperature:0}°" : "—"):"");
         sideWeather.ToolTip = weather.ToolTip;
-        sideClock.Text = time.Text = DateTime.Now.ToString("HH:mm");
+        time.Text=DateTime.Now.ToString("HH:mm");
+        sideClock.Text=parallel&&stripPreferences.Density!=CollapsedDensity.Detailed?DateTime.Now.ToString("HH\nmm"):time.Text;
         UpdateTrailing();
     }
 }

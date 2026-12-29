@@ -29,19 +29,18 @@ public partial class Options
         SectionFirstMode.Content=Ui.Pick("Открывать вкладки напрямую, без главной","Open sections directly, without Home");
         SectionFirstMode.IsChecked=previous.SectionFirst;
         DensityTitle.Text=Ui.Pick("Размер капсулы","Capsule size");
-        DensityHint.Text=Ui.Pick("S — компактнее, M — стандарт, L — свободнее. Состав и дополнительные значения выбираются отдельно.",
-            "S is compact, M is standard, L is roomier. Choose widgets and extra details independently.");
+        DensityHint.Visibility=Visibility.Collapsed;
         WidgetChoiceTitle.Text=Ui.Pick("Виджеты в свёрнутой капсуле","Widgets in the collapsed capsule");
         DetailTitle.Text=Ui.Pick("Дополнительные значения","Extra details");
         DetailHint.Text=Ui.Pick("Скрытие вкладки не меняет виджеты; настройки сохраняются, даже если источник сейчас недоступен.",
             "Hidden tabs do not hide widgets; details are kept even when the source is unavailable.");
         foreach(var (density,label,description) in new[]{
-            (CollapsedDensity.Compact,Ui.Pick("S · Плотно","S · Compact"),Ui.Pick("Компактный размер","Compact size")),
-            (CollapsedDensity.Standard,Ui.Pick("M · Обычно","M · Standard"),Ui.Pick("Стандартный размер","Standard size")),
-            (CollapsedDensity.Detailed,Ui.Pick("L · Свободно","L · Roomier"),Ui.Pick("Свободный размер","Roomier size"))})
+            (CollapsedDensity.Compact,"S",Ui.Pick("Только индикаторы","Indicators only")),
+            (CollapsedDensity.Standard,"M",Ui.Pick("Индикаторы и значения","Indicators and values")),
+            (CollapsedDensity.Detailed,"L",Ui.Pick("Названия и значения","Labels and values"))})
         {
             var choice=new RadioButton { GroupName="CapsuleDensity", Content=label, Tag=density, Style=(Style)FindResource("DensityRadio"),
-                IsChecked=(Enum.IsDefined(previous.Density)?previous.Density:CollapsedDensity.Standard)==density };
+                IsChecked=(Enum.IsDefined(previous.Density)?previous.Density:CollapsedDensity.Standard)==density,ToolTip=description };
             AutomationProperties.SetName(choice,description);
             DensityChoices.Children.Add(choice);
         }
