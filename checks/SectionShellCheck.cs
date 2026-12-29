@@ -141,7 +141,7 @@ internal static class SectionShellCheck
         System.Threading.SynchronizationContext.SetSynchronizationContext(new System.Windows.Threading.DispatcherSynchronizationContext());
         string file=Path.Combine(folder,$"settings-auto-{lang}.json");
         var memory=preferences with{Theme=2,AutoClipboard=false,Accent=6};AwaitFixture(Preferences.QueueFileUpdate(file,_=>memory));
-        int writes=0,applied=0,startupWrites=0;bool registered=false,fail=false;
+        int writes=0,applied=0,startupWrites=0;bool registered=false,fail=false,failRuntime=false;
         TaskCompletionSource? barrier=null;
         Options view=null!;
         async Task<Preferences> Persist(Preferences next,Preferences baseline)
@@ -156,7 +156,7 @@ internal static class SectionShellCheck
             view=options;
             options.Applied+=(before,desired)=>
             {
-                applied++;var carry=options.CaptureReopenState();memory=Preferences.MergeOptions(memory,before,desired);shell.Configure(memory);
+                applied++;if(failRuntime)throw new IOException("Synthetic runtime apply failure");var carry=options.CaptureReopenState();memory=Preferences.MergeOptions(memory,before,desired);shell.Configure(memory);
                 if(!ReferenceEquals(shell.PageScroll.Content,options))Open(carry);
             };
             options.ReloadRequested+=state=>
@@ -207,11 +207,21 @@ internal static class SectionShellCheck
                 "synthetic IO failure retains ordinary draft and old committed runtime, Retry visible");
             shell.SetDock(new DockPosition("Synthetic",DockEdge.Right,true));Capture(shell,$"{lang}-portrait-right-parallel-settings-auto-failed-150",true,1.5);
             fail=false;Check(Flush()&&memory.Accent==2&&view.ReadyForShutdown,"actual retry commits same intended draft once");
-            AwaitFixture(Preferences.QueueFileUpdate(file,p=>p with{Accent=3}));var bytes=File.ReadAllBytes(file);
+            AwaitFixture(Preferences.QueueFileUpdate(file,p=>p with{Accent=3}));
+            // Commit a different ordinary field while the visible accent is stale.
+            view.SelectCategory(Options.Category.Behavior);view.Visualizer.IsChecked=view.Visualizer.IsChecked!=true;
+            Check(Flush()&&Preferences.LoadFile(file).Accent==3&&view.CapturePreferences().Accent==2&&memory.Accent==2,
+                "unrelated successful ordinary write preserves external accent but does not advance unseen editor baseline");
+            view.SelectCategory(Options.Category.Appearance);var bytes=File.ReadAllBytes(file);
             Accent(5);Check(!Flush()&&memory.Accent==2&&File.ReadAllBytes(file).SequenceEqual(bytes)&&view.HasOrdinaryChanges,
                 "conflicting durable ordinary field is preserved; no runtime optimistic update");
             view.CancelChanges.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Check(view.CurrentCategory==Options.Category.Appearance&&memory.Accent==3&&view.CapturePreferences().Accent==3&&!view.HasChanges,"Discard reloads latest confirmed conflicting value");
+            failRuntime=true;Accent(4);int beforeRuntime=writes;
+            Check(!Flush()&&Preferences.LoadFile(file).Accent==4&&memory.Accent==3&&!view.HasOrdinaryChanges&&view.Save.IsEnabled&&view.Error.Text.Length>0,
+                "durable success plus runtime failure reports saved-not-applied separately and offers retry");
+            failRuntime=false;var retryApply=view.SaveDraftAsync();AwaitFixture(retryApply);
+            Check(retryApply.Result&&memory.Accent==4&&writes==beforeRuntime+1&&view.Error.Text.Length==0,"retry application only, no second file write");
             view.SelectCategory(Options.Category.Behavior);view.Startup.IsChecked=true;int beforeWrites=writes;bytes=File.ReadAllBytes(file);
             Check(!view.HasOrdinaryChanges&&view.HasExplicitChanges&&startupWrites==0,"startup remains explicit opt-in");
             var startup=view.SaveDraftAsync();AwaitFixture(startup);
@@ -1784,9 +1794,11 @@ internal static class SectionShellCheck
         Check(Math.Abs(play.Left+play.Width/2-(b.Left+b.Width/2))<.75,"Play/Pause remains centered regardless of state or edge");
         foreach(var element in new FrameworkElement[]{shell.Player.Title,shell.Player.Seek,shell.Player.Previous,shell.Player.Next})
             Inside(shell,element,"visible complete Player control "+element.Name);
-        Check(shell.Player.VolumeStrip.Visibility==Visibility.Collapsed&&shell.Player.SonyControl.Visibility==Visibility.Collapsed&&
+        Check(shell.Player.VolumeStrip.Visibility==Visibility.Visible&&shell.Player.SonyControl.Visibility==Visibility.Collapsed&&
+            !shell.Player.Volume.IsEnabled&&!shell.Player.Mute.IsEnabled&&shell.Player.Percent.Text=="—"&&
             shell.Player.Toggle.IsEnabled==active&&shell.Player.Seek.IsEnabled==active&&shell.Player.Previous.IsEnabled==active&&shell.Player.Next.IsEnabled==active,
-            "only actual media commands, idle controls visible but disabled");
+            "actual media commands disabled when idle; distinct system volume visible but disabled without reported audio route");
+        Inside(shell,shell.Player.VolumeStrip,"complete distinct volume strip");
     }
 
     static bool ExactBrush(Brush? brush,string hex)=>brush is SolidColorBrush solid&&solid.Color==(Color)ColorConverter.ConvertFromString(hex);

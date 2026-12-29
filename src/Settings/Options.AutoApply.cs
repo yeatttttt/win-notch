@@ -14,11 +14,12 @@ public partial class Options
     Task<bool>? activeSave;
     bool ordinaryFailed,explicitFailed,discarding,restoring,applyingCommitted;
     bool? restoreStartup;
+    (Preferences Before,Preferences Desired)? runtimePending;
     internal bool AutoApplyEnabled=>autoApply&&ParallelPresentation;
     internal bool HasOrdinaryChanges=>AutoApplyEnabled&&initialDraft!=null&&Preferences.OrdinaryOptionsDraft(initialDraft,CapturePreferences())!=initialDraft;
     internal bool HasExplicitChanges=>initialDraft!=null&&(CapturePreferences()!=Preferences.OrdinaryOptionsDraft(initialDraft,CapturePreferences())||
         startupBaseline is bool prior&&Startup.IsChecked!=prior);
-    internal bool BlocksNavigation=>IsSaving||AutoApplyEnabled&&!discarding&&!applyingCommitted&&(HasOrdinaryChanges||ordinaryFailed||HasExplicitChanges||HasDestinationDraft);
+    internal bool BlocksNavigation=>IsSaving||AutoApplyEnabled&&!discarding&&!applyingCommitted&&(HasOrdinaryChanges||ordinaryFailed||explicitFailed||runtimePending!=null||HasExplicitChanges||HasDestinationDraft);
     internal bool ReadyForShutdown=>!IsSaving&&!HasChanges&&!ordinaryFailed&&!explicitFailed&&!HasDestinationDraft;
     internal event Action<Preferences,Preferences>? Applied;
     internal event Action<ReopenState>? ReloadRequested;
@@ -72,6 +73,7 @@ public partial class Options
         Unloaded+=(_,_)=>autoTimer.Stop();
     }
     string LiveFooterText=>IsSaving?Ui.Pick("Сохранение…","Saving…"):
+        runtimePending!=null?Ui.Pick("Сохранено, применение не завершено","Saved; application incomplete"):
         ordinaryFailed||explicitFailed?Ui.Pick("Не сохранено","Not saved"):
         HasOrdinaryChanges?Ui.Pick("Применяем изменения…","Applying changes…"):
         HasExplicitChanges?Ui.Pick("Подтвердите изменения","Confirm changes"):
@@ -82,14 +84,14 @@ public partial class Options
         if(!AutoApplyEnabled)return;
         if(ordinaryFailed&&!HasOrdinaryChanges){ordinaryFailed=false;if(!explicitFailed)Error.Text="";}
         if(explicitFailed&&!HasExplicitChanges){explicitFailed=false;if(!ordinaryFailed)Error.Text="";}
-        if(!restoring&&!discarding&&!IsSaving&&!ordinaryFailed&&HasOrdinaryChanges)
+        if(!restoring&&!discarding&&!IsSaving&&!ordinaryFailed&&runtimePending==null&&HasOrdinaryChanges)
         {autoTimer?.Stop();autoTimer?.Start();}
         else autoTimer?.Stop();
-        bool explicitActions=HasExplicitChanges||ordinaryFailed||explicitFailed;
+        bool explicitActions=HasExplicitChanges||ordinaryFailed||explicitFailed||runtimePending!=null;
         Save.Visibility=CancelChanges.Visibility=explicitActions?Visibility.Visible:Visibility.Collapsed;
-        Save.Content=ordinaryFailed||explicitFailed?Ui.Pick("Повторить","Retry"):Ui.Pick("Применить","Apply");
-        CancelChanges.Content=Ui.Pick("Отменить","Discard");
-        Save.IsEnabled=!IsSaving&&(ordinaryFailed||explicitFailed||HasExplicitChanges&&!HasOrdinaryChanges);
+        Save.Content=runtimePending!=null?Ui.Pick("Повторить применение","Retry apply"):ordinaryFailed||explicitFailed?Ui.Pick("Повторить","Retry"):Ui.Pick("Применить","Apply");
+        CancelChanges.Content=runtimePending!=null&&!HasChanges&&!HasDestinationDraft?Ui.Pick("Закрыть","Close"):Ui.Pick("Отменить","Discard");
+        Save.IsEnabled=!IsSaving&&(runtimePending!=null||ordinaryFailed||explicitFailed||HasExplicitChanges&&!HasOrdinaryChanges);
         CancelChanges.IsEnabled=!IsSaving;
     }
     internal Task<bool> FlushAutosaveAsync()
@@ -97,6 +99,7 @@ public partial class Options
         autoTimer?.Stop();
         if(!AutoApplyEnabled)return Task.FromResult(!IsSaving);
         if(activeSave is {IsCompleted:false})return activeSave;
+        if(runtimePending!=null)return Task.FromResult(false);
         if(!HasOrdinaryChanges)return Task.FromResult(!IsSaving&&!ordinaryFailed);
         if(IsSaving)return Task.FromResult(false);
         return activeSave=SaveOrdinaryAsync();
@@ -113,9 +116,11 @@ public partial class Options
         try
         {
             Saving?.Invoke();
-            durableBaseline=await checkedPersist(desired,before);
-            // CapturePreferences's runtime-owned values come from the original
-            // editor. Advance only the actual committed editor projection.
+            await checkedPersist(desired,before);
+            // Do not advance an UNSEEN field to the merged disk value. Only
+            // this edited projection became visible/committed in this editor;
+            // otherwise the next stale click could overwrite an external edit.
+            durableBaseline=desired;
             initialDraft=editorAfter;
         }
         catch(Exception ex)
@@ -129,10 +134,10 @@ public partial class Options
     bool NotifyApplied(Preferences before,Preferences desired)
     {
         applyingCommitted=true;
-        try{Applied?.Invoke(before,desired);return true;}
+        try{runtimePending=null;Error.Text="";Applied?.Invoke(before,desired);return true;}
         catch(Exception ex)
         {
-            Trace.TraceWarning(ex.Message);Error.Text=Ui.Pick("Настройки сохранены, но не всё удалось применить. Откройте настройки заново.","Settings were saved, but could not fully apply. Reopen settings.");Error.ToolTip=ex.Message;DraftChanged?.Invoke();return false;
+            runtimePending=(before,desired);Trace.TraceWarning(ex.Message);Error.Text=Ui.Pick("Настройки сохранены. Повторите применение без повторной записи.","Settings saved. Retry application without writing again.");Error.ToolTip=ex.Message;RefreshDirty();return false;
         }
         finally{applyingCommitted=false;}
     }
@@ -146,6 +151,7 @@ public partial class Options
     async Task<bool> ApplyLiveExplicitAsync()
     {
         if(IsSaving)return false;
+        if(runtimePending is {} saved){bool ok=NotifyApplied(saved.Before,saved.Desired);RefreshDirty();return ok;}
         if(HasOrdinaryChanges)return await FlushAutosaveAsync();
         if(initialDraft==null||!HasExplicitChanges)return false;
         var editorBefore=initialDraft;var editorAfter=CapturePreferences();
@@ -155,7 +161,7 @@ public partial class Options
             {Error.Text=Ui.Pick("Введите Alt или Ctrl с клавишей.","Use Alt or Ctrl with a key.");SelectCategory(Category.Game);Shortcut.Focus();RefreshDirty();return false;}
             var before=durableBaseline;var desired=Preferences.MergeOptions(before,editorBefore,editorAfter);
             Error.Text="";explicitFailed=false;IsSaving=true;IsEnabled=false;RefreshDirty();
-            try{Saving?.Invoke();durableBaseline=await checkedPersist(desired,before);initialDraft=editorAfter;}
+            try{Saving?.Invoke();await checkedPersist(desired,before);durableBaseline=desired;initialDraft=editorAfter;}
             catch(Exception ex){explicitFailed=true;ShowApplyError(ex);IsSaving=false;IsEnabled=true;RefreshDirty();return false;}
             IsSaving=false;IsEnabled=true;RefreshDirty();
             // The independently staged Run-key edit, if any, remains visible
@@ -178,6 +184,7 @@ public partial class Options
     {
         if(IsSaving)return;
         discarding=true;autoTimer?.Stop();
+        if(runtimePending!=null&&!HasChanges&&!HasDestinationDraft){Cancelled?.Invoke();return;}
         var state=CaptureReopenState(false);
         if(ReloadRequested!=null)ReloadRequested(state);else Cancelled?.Invoke();
     }
