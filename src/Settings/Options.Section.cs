@@ -15,9 +15,9 @@ public partial class Options
     bool updatingStartup;
     bool SectionUi => SectionFirstMode.IsChecked==true;
     static int Bit(Capsule.CompactTab tab)=>1<<(int)tab;
-    int SectionMask => sectionHiddenDraft??(legacyHiddenDraft&~(Bit(Capsule.CompactTab.Player)|Bit(Capsule.CompactTab.Codex)));
+    int SectionMask => SectionNavigation.Hidden(previous with { SectionHiddenTabs=sectionHiddenDraft,HiddenTabs=legacyHiddenDraft });
     static string SectionLabel(Capsule.CompactTab tab)=>tab==Capsule.CompactTab.Files
-        ?Ui.Pick("Буфер и файлы","Clipboard & files"):Capsule.TabName(tab);
+        ?Ui.Pick("Буфер и файлы","Clipboard & files"):Capsule.SectionTabName(tab);
 
     void InitializeSectionOptions()
     {
@@ -124,7 +124,7 @@ public partial class Options
             { item.Visibility=active||installed==true?Visibility.Visible:Visibility.Collapsed;item.IsEnabled=!active||installed==true; }
         foreach(CheckBox item in TabChoices.Children)
             if((int)item.Tag==Bit(Capsule.CompactTab.Codex))
-            { item.Visibility=active||installed==true?Visibility.Visible:Visibility.Collapsed;item.IsEnabled=!active||installed==true; }
+            { item.Visibility=active||installed==true?Visibility.Visible:Visibility.Collapsed;item.IsEnabled=active||installed==true; }
         detailReset.IsEnabled=installed==true;
         RefreshStartupChoices();
     }

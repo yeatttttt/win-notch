@@ -36,11 +36,14 @@ internal static class SectionOptionsCheck
             Check(view.SectionFirstMode.IsChecked==true&&!view.Compact.IsEnabled&&view.Compact.IsChecked==false,
                 "section mode keeps old compact flag without exposing contradictory toggle");
             Check(Tab(Capsule.CompactTab.Player).IsChecked==true&&Tab(Capsule.CompactTab.Codex).IsChecked==true &&
-                Tab(Capsule.CompactTab.Calendar).IsChecked==false&&!view.TabChoices.Children.OfType<CheckBox>().Any(b=>(int)b.Tag==Bit(Capsule.CompactTab.Home)),
+                Tab(Capsule.CompactTab.Calendar).IsChecked==false&&Tab(Capsule.CompactTab.Notifications).IsChecked==false&&!view.TabChoices.Children.OfType<CheckBox>().Any(b=>(int)b.Tag==Bit(Capsule.CompactTab.Home)),
                 "new independent mask seeds Player/Codex visible and preserves other legacy choices");
             Check(Tab(Capsule.CompactTab.Tools).IsChecked==true&&!Tab(Capsule.CompactTab.Tools).IsEnabled&&
                 Tab(Capsule.CompactTab.Files).IsChecked==true&&!Tab(Capsule.CompactTab.Files).IsEnabled,"mandatory routes honest");
             Check(view.CapturePreferences().SectionHiddenTabs==null,"viewing settings does not migrate stored mask");
+            Tab(Capsule.CompactTab.Notifications).IsChecked=true;
+            Check((view.CapturePreferences().SectionHiddenTabs!.Value&Bit(Capsule.CompactTab.Notifications))==0,"optional notification section can be explicitly enabled");
+            Tab(Capsule.CompactTab.Notifications).IsChecked=false;
             Tab(Capsule.CompactTab.Player).IsChecked=false;
             Check(Strip(StripWidgets.Player).IsChecked==true,"hiding expanded Player leaves collapsed media enabled");
             Strip(StripWidgets.Player).IsChecked=false;
@@ -54,8 +57,8 @@ internal static class SectionOptionsCheck
                 !draft.Strip.HasFlag(StripWidgets.Player) && (draft.SectionHiddenTabs!.Value&Bit(Capsule.CompactTab.Player))!=0,
                 "density, details, collapsed widget and tab choices independent");
             Check(draft.StartupSection==Capsule.CompactTab.Codex&&draft.LastSection==original.LastSection&&
-                !Tab(Capsule.CompactTab.Codex).IsEnabled && view.StartupSectionChoice.SelectedItem is ComboBoxItem { IsEnabled:false },
-                "temporarily absent provider retains fixed startup selection with fallback hint");
+                Tab(Capsule.CompactTab.Codex).IsEnabled && view.StartupSectionChoice.SelectedItem is ComboBoxItem { IsEnabled:true },
+                "generic Usage remains selectable without Codex; automatic opening still uses runtime fallback");
             view.ShowCodexOptions(true);
             Check(view.StartupSectionChoice.SelectedItem is ComboBoxItem { IsEnabled:true,Tag:Capsule.CompactTab.Codex },
                 "returning provider restores chosen startup without migration");
