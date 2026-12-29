@@ -43,6 +43,7 @@ public partial class Home : UserControl
                 SonyBlock.BorderThickness = side ? new(1,0,0,0) : new(0);
                 HomeGrid.ColumnDefinitions[1].Width = new GridLength(side ? 248 : 0);
                 SoundRow.Margin = LightRow.Margin = side ? new(0,0,10,0) : new(0);
+                VolumeCaption.Visibility = BrightnessCaption.Visibility = side ? Visibility.Collapsed : Visibility.Visible;
             }
             HomeGrid.SizeChanged += (_,_) => Space();
             Space();

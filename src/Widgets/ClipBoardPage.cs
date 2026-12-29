@@ -213,6 +213,8 @@ internal sealed class ClipBoardPage : DockPanel
             row.Children.Add(star);
             var groupButton = new ComboBox { Width = 82, Margin = new(3,0,0,0), VerticalAlignment = VerticalAlignment.Center,
                 ToolTip = Ui.Pick("Переместить в группу","Move to group") };
+            groupButton.SetResourceReference(StyleProperty,"LinearSelect");
+            groupButton.MinHeight = 24;
             for (int i = 0; i < labels.Count; i++)
             {
                 if (i is 1 or 4) continue;
@@ -231,7 +233,8 @@ internal sealed class ClipBoardPage : DockPanel
             row.Children.Add(groupButton);
             var copy = new Button { Content = Preview(clip), HorizontalContentAlignment = HorizontalAlignment.Stretch,
                 Padding = new(5,2,3,2), ToolTip = Ui.Pick("Копировать", "Copy") };
-            copy.SetResourceReference(Control.BackgroundProperty,"LinearSurface");
+            copy.Background = Brushes.Transparent;
+            copy.BorderThickness = new(0);
             copy.Click += async (_,_) =>
             {
                 try { status.Text = await OnSta(() => { if (clip.Image != null) Clipboard.SetImage(clip.Image); else Clipboard.SetText(clip.Text); return Ui.Pick("Скопировано", "Copied"); }); }
@@ -265,6 +268,7 @@ internal sealed class ClipBoardPage : DockPanel
         string first = raw[..Math.Min(120,raw.Length)].ReplaceLineEndings(" ");
         var text = Oled.Text(first,12);
         text.TextTrimming = TextTrimming.CharacterEllipsis;
+        text.TextWrapping = TextWrapping.NoWrap;
         if (raw.Length <= 2048 && Uri.TryCreate(raw,UriKind.Absolute,out var url) &&
             (url.Scheme is "http" or "https") && !string.IsNullOrEmpty(url.Host) && !raw.Any(char.IsWhiteSpace))
         {

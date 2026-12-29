@@ -122,6 +122,8 @@ internal sealed class FileShelf : DockPanel
     internal void SetCompactList(bool value)
     {
         Margin = value ? new(0) : new(12,5,12,12);
+        if (value) list.Background = Brushes.Transparent;
+        else list.ClearValue(Control.BackgroundProperty);
         message.Margin = value ? new(0,0,0,4) : new(0,0,0,8);
         if (!value)
         {
