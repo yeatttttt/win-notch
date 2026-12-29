@@ -28,6 +28,7 @@ internal static class OledCheck
         var shell = new Capsule(local.FullName, dismissOnOutsideClick: false);
         try
         {
+            TransferCheck.Scrollbars();
             var state = typeof(SonyHeadphoneProvider).GetField("current",
                 System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
             var connected = new SonyState(Seen: true, Connected: true, Ready: true, Noise: new(NoiseMode.Anc, 10, false, 0x17));

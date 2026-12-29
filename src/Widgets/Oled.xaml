@@ -137,30 +137,59 @@
   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ScrollViewer">
    <Grid>
     <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-    <ScrollContentPresenter x:Name="PART_ScrollContentPresenter" CanContentScroll="{TemplateBinding CanContentScroll}" Margin="0,0,3,0"/>
-    <ScrollBar x:Name="PART_VerticalScrollBar" Grid.Column="1" Orientation="Vertical" Width="6" MinWidth="0"
+    <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+    <ScrollContentPresenter x:Name="PART_ScrollContentPresenter" CanContentScroll="{TemplateBinding CanContentScroll}"
+     Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}" Margin="{TemplateBinding Padding}"/>
+    <ScrollBar x:Name="PART_VerticalScrollBar" Grid.Column="1" Orientation="Vertical"
      Value="{TemplateBinding VerticalOffset}" Maximum="{TemplateBinding ScrollableHeight}"
      ViewportSize="{TemplateBinding ViewportHeight}" Visibility="{TemplateBinding ComputedVerticalScrollBarVisibility}"/>
+    <ScrollBar x:Name="PART_HorizontalScrollBar" Grid.Row="1" Orientation="Horizontal"
+     Value="{TemplateBinding HorizontalOffset}" Maximum="{TemplateBinding ScrollableWidth}"
+     ViewportSize="{TemplateBinding ViewportWidth}" Visibility="{TemplateBinding ComputedHorizontalScrollBarVisibility}"/>
    </Grid>
   </ControlTemplate></Setter.Value></Setter>
  </Style>
+ <ControlTemplate x:Key="OledScrollPage" TargetType="RepeatButton"><Border Background="Transparent"/></ControlTemplate>
  <Style TargetType="ScrollBar">
-  <Setter Property="Width" Value="8"/>
+  <Setter Property="Width" Value="12"/>
+  <Setter Property="MinWidth" Value="0"/><Setter Property="MinHeight" Value="0"/>
+  <Setter Property="Focusable" Value="False"/>
   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ScrollBar">
-   <Grid Background="Transparent" Margin="1,0">
-    <Track x:Name="PART_Track" IsDirectionReversed="True">
-     <Track.DecreaseRepeatButton><RepeatButton Command="{x:Static ScrollBar.PageUpCommand}"><RepeatButton.Template>
-      <ControlTemplate><Border Background="Transparent"/></ControlTemplate>
-     </RepeatButton.Template></RepeatButton></Track.DecreaseRepeatButton>
-     <Track.IncreaseRepeatButton><RepeatButton Command="{x:Static ScrollBar.PageDownCommand}"><RepeatButton.Template>
-      <ControlTemplate><Border Background="Transparent"/></ControlTemplate>
-     </RepeatButton.Template></RepeatButton></Track.IncreaseRepeatButton>
-     <Track.Thumb><Thumb MinWidth="0"><Thumb.Template><ControlTemplate TargetType="Thumb">
-      <Border Background="#525257" CornerRadius="3"/>
+   <Grid Background="Transparent">
+    <Track x:Name="PART_Track" Orientation="{TemplateBinding Orientation}" IsDirectionReversed="True">
+     <Track.DecreaseRepeatButton><RepeatButton x:Name="PageBack" Focusable="False"
+       Command="{x:Static ScrollBar.PageUpCommand}" Template="{StaticResource OledScrollPage}"/></Track.DecreaseRepeatButton>
+     <Track.IncreaseRepeatButton><RepeatButton x:Name="PageForward" Focusable="False"
+       Command="{x:Static ScrollBar.PageDownCommand}" Template="{StaticResource OledScrollPage}"/></Track.IncreaseRepeatButton>
+     <Track.Thumb><Thumb x:Name="ScrollThumb" MinHeight="18" MinWidth="0"><Thumb.Template><ControlTemplate TargetType="Thumb">
+      <Border Background="Transparent">
+       <Border x:Name="Ink" Width="4" HorizontalAlignment="Center" CornerRadius="2" Background="{DynamicResource LinearMuted}"
+        Opacity=".52" IsHitTestVisible="False"/>
+      </Border>
+      <ControlTemplate.Triggers>
+       <DataTrigger Binding="{Binding Orientation, RelativeSource={RelativeSource AncestorType=ScrollBar}}" Value="Horizontal">
+        <Setter TargetName="Ink" Property="Width" Value="Auto"/><Setter TargetName="Ink" Property="Height" Value="4"/>
+        <Setter TargetName="Ink" Property="HorizontalAlignment" Value="Stretch"/><Setter TargetName="Ink" Property="VerticalAlignment" Value="Center"/>
+       </DataTrigger>
+       <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Ink" Property="Opacity" Value=".83"/></Trigger>
+       <Trigger Property="IsDragging" Value="True"><Setter TargetName="Ink" Property="Opacity" Value="1"/></Trigger>
+      </ControlTemplate.Triggers>
      </ControlTemplate></Thumb.Template></Thumb></Track.Thumb>
     </Track>
    </Grid>
+   <ControlTemplate.Triggers>
+    <Trigger Property="Orientation" Value="Horizontal">
+     <Setter TargetName="PART_Track" Property="IsDirectionReversed" Value="False"/>
+     <Setter TargetName="PageBack" Property="Command" Value="{x:Static ScrollBar.PageLeftCommand}"/>
+     <Setter TargetName="PageForward" Property="Command" Value="{x:Static ScrollBar.PageRightCommand}"/>
+     <Setter TargetName="ScrollThumb" Property="MinWidth" Value="18"/><Setter TargetName="ScrollThumb" Property="MinHeight" Value="0"/>
+    </Trigger>
+    <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0"/></Trigger>
+   </ControlTemplate.Triggers>
   </ControlTemplate></Setter.Value></Setter>
+  <Style.Triggers>
+   <Trigger Property="Orientation" Value="Horizontal"><Setter Property="Width" Value="Auto"/><Setter Property="Height" Value="12"/></Trigger>
+  </Style.Triggers>
  </Style>
  <Style x:Key="DeviceTypeChoice" TargetType="ComboBoxItem">
   <Setter Property="Foreground" Value="White"/>
@@ -214,6 +243,16 @@
  </DataTemplate>
  <Style TargetType="ListBox">
   <Setter Property="Background" Value="#0A0A0C"/><Setter Property="Foreground" Value="White"/><Setter Property="BorderThickness" Value="0"/>
+  <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBox">
+   <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}">
+    <ScrollViewer Style="{StaticResource OledScroll}" Padding="{TemplateBinding Padding}"
+     CanContentScroll="{TemplateBinding ScrollViewer.CanContentScroll}"
+     VerticalScrollBarVisibility="{TemplateBinding ScrollViewer.VerticalScrollBarVisibility}"
+     HorizontalScrollBarVisibility="{TemplateBinding ScrollViewer.HorizontalScrollBarVisibility}">
+     <ItemsPresenter/>
+    </ScrollViewer>
+   </Border>
+  </ControlTemplate></Setter.Value></Setter>
   <Setter Property="ItemContainerStyle"><Setter.Value><Style TargetType="ListBoxItem">
    <Setter Property="Padding" Value="10,7"/>
    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem">
