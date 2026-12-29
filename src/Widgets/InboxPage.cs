@@ -6,15 +6,17 @@ namespace WinNotch.Widgets;
 internal sealed class InboxPage : DockPanel
 {
     readonly NotificationInbox inbox;
+    readonly bool sectionFirst;
     readonly StackPanel items = new();
     readonly TextBlock status = Oled.Label("", "LinearCaption");
     readonly Button connect = new() { Content = Ui.Pick("Подключить Windows", "Connect Windows"), Margin = new(0,2,6,0), MinHeight=24 };
 
     readonly Button settings = new() { Content = Ui.Pick("Настройки Windows ↗", "Windows settings ↗"), Margin = new(0,2,0,0), MinHeight=24 };
 
-    internal InboxPage(NotificationInbox inbox)
+    internal InboxPage(NotificationInbox inbox,bool sectionFirst=false)
     {
         this.inbox = inbox;
+        this.sectionFirst=sectionFirst;
         Margin = new(8,5,8,4);
         var controls = new StackPanel();
         SetDock(controls, Dock.Top);
@@ -33,6 +35,7 @@ internal sealed class InboxPage : DockPanel
         var test = new Button { Content = Ui.Pick("Тест WinNotch", "Test WinNotch"), Margin = new(0,2,6,0), MinHeight=24 };
         test.Click += (_,_) => inbox.Add(Ui.Pick("Лента WinNotch работает", "WinNotch feed is working"));
         actions.Children.Add(test);
+        if(sectionFirst)test.Visibility=Visibility.Collapsed;
         settings.Click += async (_,_) =>
         {
             try
@@ -58,6 +61,10 @@ internal sealed class InboxPage : DockPanel
             ? Ui.Pick("Эта сборка не подключает уведомления Windows. Доступны уведомления WinNotch.",
                 "Windows notifications are unavailable in this build. WinNotch alerts still work.")
             : inbox.Status;
+        // Availability is a one-line fact in the optional section. Keep detailed
+        // platform diagnostics in the tooltip and preserve actual WinNotch alerts.
+        if(sectionFirst)status.Text=inbox.Connected?Ui.Pick("Windows и WinNotch","Windows + WinNotch"):
+            Ui.Pick("Только уведомления WinNotch","WinNotch alerts only");
         status.ToolTip = inbox.Status;
         status.Foreground = Oled.BrushFrom(inbox.Connected ? "#65D99A" : "#B6B6BA");
         connect.Visibility = inbox.Connected || !inbox.Supported ? Visibility.Collapsed : Visibility.Visible;

@@ -167,6 +167,17 @@ internal static class PagesCheck
                     Check(inbox.Entries.Any(e=>e.Title=="WinNotch feed is working"),"local test creates a notification via its actual button");
                 });
                 feed.RaiseEvent(new RoutedEventArgs(FrameworkElement.UnloadedEvent));
+                var sectionFeed=new InboxPage(inbox,true);
+                sectionFeed.RaiseEvent(new RoutedEventArgs(FrameworkElement.LoadedEvent));
+                Capture("section-notifications",sectionFeed,root=>
+                {
+                    var viewport=Find<ScrollViewer>(root).Single();
+                    Check(viewport.ViewportHeight>height*.80&&Find<TextBlock>(viewport).Any(t=>t.Text=="Synthetic battery alert"),
+                        "optional section notification feed uses space for actual alerts");
+                    Check(Find<TextBlock>(root).Any(t=>t.Text=="WinNotch alerts only")&&!Find<Button>(root).Any(b=>b.Visibility==Visibility.Visible),
+                        "unsupported section listener uses concise honest availability without fake alerts or permission prompts");
+                });
+                sectionFeed.RaiseEvent(new RoutedEventArgs(FrameworkElement.UnloadedEvent));
                 using var tools=new ToolsPanel();
                 tools.ConfigureSectionFirst(true);
                 Capture("utilities",tools,root=>
