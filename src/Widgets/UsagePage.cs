@@ -201,7 +201,7 @@ internal sealed class UsagePage : DockPanel
         int known=remaining.Value;
         var gauge=new Grid{Height=4,Margin=new(0,3,0,3)};
         gauge.ColumnDefinitions.Add(new ColumnDefinition{Width=new(Math.Clamp(known,0,100),GridUnitType.Star)});
-        gauge.ColumnDefinitions.Add(new ColumnDefinition{Width=new(100-Math.Clamp(remaining,0,100),GridUnitType.Star)});
+        gauge.ColumnDefinitions.Add(new ColumnDefinition{Width=new(100-Math.Clamp(known,0,100),GridUnitType.Star)});
         var track=new Border{CornerRadius=new(2),Background=Parallel.Track};Grid.SetColumnSpan(track,2);gauge.Children.Add(track);
         if(known>0)gauge.Children.Add(new Border{CornerRadius=new(2),Background=remaining<=15?Parallel.Warning:Parallel.Provider(id)});
         info.Children.Add(gauge);
