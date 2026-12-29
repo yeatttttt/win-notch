@@ -48,6 +48,47 @@ internal static class SettingsInputCheck
         VisualTreeHelper.SetRootDpi((Visual)shell.Content,new DpiScale(1,1));
     }
 
+    static void CheckPopupRows(ComboBox selector)
+    {
+        // Use the selector's actual item template in a detached popup-content
+        // root. No HWND is shown, so no mouse capture or foreground activation.
+        foreach(double zoom in new[]{1d,1.25,1.5})
+        {
+            var root=new Grid { Width=140,Height=60 };
+            root.Resources.MergedDictionaries.Add(new ResourceDictionary { Source=new Uri("/WinNotch;component/Widgets/Oled.xaml",UriKind.Relative) });
+            root.Background=(System.Windows.Media.Brush)root.FindResource("LinearSurface");
+            root.RowDefinitions.Add(new RowDefinition());root.RowDefinitions.Add(new RowDefinition());
+            var selected=new ComboBoxItem { Content="Русский",Style=selector.ItemContainerStyle,IsSelected=true };
+            var hovered=new ComboBoxItem { Content="English",Style=selector.ItemContainerStyle };
+            root.Children.Add(selected);Grid.SetRow(hovered,1);root.Children.Add(hovered);
+            var setHighlighted=typeof(ComboBoxItem).GetProperty("IsHighlighted")!.GetSetMethod(true)!;
+            setHighlighted.Invoke(hovered,[true]);
+            VisualTreeHelper.SetRootDpi(root,new DpiScale(zoom,zoom));
+            root.Measure(new Size(140,60));root.Arrange(new Rect(0,0,140,60));root.UpdateLayout();
+            selected.ApplyTemplate();hovered.ApplyTemplate();
+            var selectedMark=(TextBlock)selected.Template.FindName("SelectedMark",selected);
+            var hoveredMark=(TextBlock)hovered.Template.FindName("SelectedMark",hovered);
+            var selectedRow=(Border)selected.Template.FindName("Row",selected);
+            var hoveredRow=(Border)hovered.Template.FindName("Row",hovered);
+            Check(selectedMark.Visibility==Visibility.Visible && hoveredMark.Visibility==Visibility.Hidden &&
+                selectedRow.Background is SolidColorBrush selectedBg && selectedBg.Color==Colors.Transparent &&
+                hoveredRow.Background is SolidColorBrush hoveredBg && hoveredBg.Color!=Colors.Transparent,
+                "selected locale uses check only; hovered unselected item uses single subtle fill");
+            int w=(int)Math.Ceiling(140*zoom),h=(int)Math.Ceiling(60*zoom);
+            var bitmap=new System.Windows.Media.Imaging.RenderTargetBitmap(w,h,96*zoom,96*zoom,PixelFormats.Pbgra32);
+            bitmap.Render(root);var pixels=new byte[w*h*4];bitmap.CopyPixels(pixels,w*4,0);
+            int selectedBright=0,hoveredBright=0;
+            for(int y=3;y<h-3;y++)for(int x=5;x<(int)(100*zoom);x++)
+            {
+                int i=(y*w+x)*4;if(Math.Min(pixels[i],Math.Min(pixels[i+1],pixels[i+2]))<150)continue;
+                if(y<30*zoom)selectedBright++;else hoveredBright++;
+            }
+            Check(selectedBright>10 && hoveredBright>10,$"selected and hovered dropdown rows retain readable text at {zoom:P0}");
+            var png=new System.Windows.Media.Imaging.PngBitmapEncoder();png.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bitmap));
+            using var stream=System.IO.File.Create($"artifacts/locale-popup-{zoom*100:0}.png");png.Save(stream);
+        }
+    }
+
     internal static void Run(Capsule shell)
     {
         var oldExpanded=shell.Expanded;
@@ -81,6 +122,8 @@ internal static class SettingsInputCheck
             var locale=settings.Locale;
             locale.ApplyTemplate(); locale.UpdateLayout();
             var toggle=(ToggleButton)locale.Template.FindName("LocaleToggle",locale);
+            Check(locale.FocusVisualStyle!=null && toggle.FocusVisualStyle==null && locale.Template.FindName("KeyboardFocus",locale)==null && !toggle.Template.Triggers.OfType<Trigger>().Any(t=>t.Property==ToggleButton.IsCheckedProperty),"language selector has one keyboard-only focus cue, no duplicate checked outline");
+            CheckPopupRows(locale);
             // A never-shown Window has IsVisible=false, so InputHitTest returns
             // null by design. Traverse actual rendered visual geometry with the
             // same visibility/hit-test filtering WPF uses for interactive input.

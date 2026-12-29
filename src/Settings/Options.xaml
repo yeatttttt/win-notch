@@ -12,7 +12,7 @@
    <Setter Property="FocusVisualStyle" Value="{StaticResource LocaleFocusCue}"/>
    <Setter Property="Foreground" Value="{DynamicResource LinearText}"/><Setter Property="Cursor" Value="Hand"/><Setter Property="MinHeight" Value="30"/>
    <Setter Property="ItemContainerStyle"><Setter.Value><Style TargetType="ComboBoxItem">
-    <Setter Property="Foreground" Value="{DynamicResource LinearText}"/>
+    <Setter Property="Foreground" Value="{DynamicResource LinearText}"/><Setter Property="FocusVisualStyle" Value="{StaticResource LocaleFocusCue}"/>
     <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ComboBoxItem">
           <Border x:Name="Row" Background="Transparent" CornerRadius="5" Padding="8,5">
       <DockPanel>
