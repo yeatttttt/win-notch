@@ -7,6 +7,7 @@ internal static class VoiceCheck
 {
     internal static void TestNotes()
     {
+        VaultSettingCheck.Run();
         var vault = Directory.CreateTempSubdirectory("WinNotch-vault-");
         try
         {
