@@ -58,7 +58,7 @@ internal static class OledCheck
             Draw(shell, "home");
             CheckFont(home);
             CheckFactHover(home);
-            CheckOpticalPlay(home,1);
+            CheckOpticalPlay(home,shell,1);
             var initialTransport=TransportCenters(home,shell);
             Check(home.Seek.IsEnabled && Math.Abs(home.Seek.Value - 84d / 236) < .001 && home.Elapsed.Text == "1:24",
                 "Home displays live Player position from the same media state");
@@ -95,7 +95,7 @@ internal static class OledCheck
                     var withSignal=TransportCenters(home,shell);
                     meter.Visibility=Visibility.Collapsed; shell.Player.Display(song with {Playing=false}); home.RenderMedia();
                     Draw(shell, $"paused-{screen}-{scale}", screen, screen * 9 / 16, scale / 100d);
-                    CheckOpticalPlay(home,scale/100d);
+                    CheckOpticalPlay(home,shell,scale/100d);
                     Check(TransportCenters(home,shell).Zip(withSignal).All(p=>(p.First-p.Second).Length*scale/100d<=1), "transport stable within one physical pixel across signal availability");
                     meter.Visibility=Visibility.Visible; shell.Player.Display(song with {Playing=true,Stamp=System.Diagnostics.Stopwatch.GetTimestamp()});home.RenderMedia();
                 }
@@ -402,26 +402,30 @@ internal static class OledCheck
         }
     }
 
-    static void CheckOpticalPlay(Home home,double zoom)
+    static void CheckOpticalPlay(Home home,Capsule shell,double zoom)
     {
         home.Play.ApplyTemplate();
-        int n=(int)Math.Round(home.Play.ActualWidth*zoom);
-        var bitmap=new RenderTargetBitmap(n,n,96*zoom,96*zoom,PixelFormats.Pbgra32);
-        bitmap.Render(home.Play);
-        var pixels=new byte[n*n*4];bitmap.CopyPixels(pixels,n*4,0);
-        double total=0,xsum=0,ysum=0;
-        for(int y=3;y<n-3;y++) for(int x=3;x<n-3;x++)
+        // Render the actual settled capsule, then sample the button's physical
+        // position. Rendering its transformed descendant as a new root produces
+        // a blank bitmap (the arranged offset is outside a 36px bitmap).
+        int width=(int)Math.Ceiling(shell.Body.ActualWidth*zoom),height=(int)Math.Ceiling(shell.Body.ActualHeight*zoom);
+        var bitmap=new RenderTargetBitmap(width,height,96*zoom,96*zoom,PixelFormats.Pbgra32);
+        bitmap.Render(shell.Body);
+        var pixels=new byte[width*height*4];bitmap.CopyPixels(pixels,width*4,0);
+        var origin=home.Play.TranslatePoint(new Point(),shell.Body);
+        double cx=(origin.X+home.Play.ActualWidth/2)*zoom,cy=(origin.Y+home.Play.ActualHeight/2)*zoom;
+        double radius=home.Play.ActualWidth*zoom*.35,total=0,xsum=0,ysum=0;
+        for(int y=Math.Max(0,(int)Math.Floor(cy-radius));y<Math.Min(height,Math.Ceiling(cy+radius));y++)
+        for(int x=Math.Max(0,(int)Math.Floor(cx-radius));x<Math.Min(width,Math.Ceiling(cx+radius));x++)
         {
-            int i=(y*n+x)*4;
+            if(Math.Sqrt(Math.Pow(x+.5-cx,2)+Math.Pow(y+.5-cy,2))>radius)continue;
+            int i=(y*width+x)*4;
             if(pixels[i+3]<240 || pixels[i]>80 || pixels[i+1]>80 || pixels[i+2]>80)continue;
-            double radius=Math.Sqrt(Math.Pow(x+.5-n/2d,2)+Math.Pow(y+.5-n/2d,2));
-            if(radius>n*.35)continue;
             total++;xsum+=x+.5;ysum+=y+.5;
         }
-        Check(total>8 && Math.Abs(xsum/total-n/2d)<=1.1 && Math.Abs(ysum/total-n/2d)<=1.1,
-            "rendered playback glyph optical centroid within one physical pixel "+zoom.ToString("P0"));
+        Check(total>8 && Math.Abs(xsum/total-cx)<=1.1 && Math.Abs(ysum/total-cy)<=1.1,
+            $"rendered playback glyph optical centroid within one physical pixel {zoom:P0}: samples={total}, dx={xsum/total-cx:F2}, dy={ysum/total-cy:F2}");
     }
-
     static Point[] TransportCenters(Home home,Capsule shell) => new[]{home.Prev,home.Play,home.Next}.Select(b=>b.TranslatePoint(new Point(b.ActualWidth/2,b.ActualHeight/2),shell.Body)).ToArray();
 
     static void CheckFont(Home home)
