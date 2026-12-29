@@ -291,10 +291,10 @@ public partial class Capsule
             CompactTab.Player => 266,
             CompactTab.System => 332,
             CompactTab.Tools => 278,
-            CompactTab.Devices => 220,
+            CompactTab.Devices => 178,
             CompactTab.Notifications => 242,
             CompactTab.Brightness or CompactTab.Mixer => 258,
-            CompactTab.Weather => 274,
+            CompactTab.Weather => 322,
             _ => 254
         };
         return (width, Math.Min(height + (split ? HeaderHeight : 0), Math.Max(160, availableHeight)), split);
@@ -361,7 +361,7 @@ public partial class Capsule
             CompactTab.Files => transfer ??= new TransferPage(new ClipBoardPage(clips, captureText, clipGroups),
                 shelf ??= new FileShelf(shelfStorage), VisibleTab(CompactTab.Clipboard)),
             CompactTab.Mixer => new SoundAndDisplay(),
-            _ => Oled.Scroll(new InboxPage(inbox))
+            _ => new InboxPage(inbox)
         };
         if (tab == CompactTab.Files) transfer!.SelectFiles(focusFiles);
         if (animate && compactContent.Child is FrameworkElement view) Transition(view, direction * 24);
