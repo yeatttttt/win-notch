@@ -42,6 +42,8 @@ public partial class Capsule
     bool showPlayerTab, showCodexTab, sectionFirst;
     Preferences sectionPreferences=new(SectionFirst:false);
     internal bool SectionFirstMode => sectionFirst && compactMode;
+    internal bool ImpulsePaletteActive=>SectionFirstMode&&sectionPreferences.Palette==VisualPalette.Impulse&&compactTab is CompactTab.System or CompactTab.Files;
+    void RefreshScopedPalette(){if(workspace!=null)Oled.ApplyImpulse(workspace.Resources,ImpulsePaletteActive);}
     internal event Action<CompactTab>? SectionChanged;
     internal static bool SectionTabVisible(Preferences p,CompactTab tab,bool? installed) => SectionNavigation.Visible(p,tab,installed);
     internal static CompactTab[] SectionStartupTabs(Preferences p,bool? installed) => SectionNavigation.StartupTabs(p,installed);
@@ -102,7 +104,7 @@ public partial class Capsule
             2 => new LinearGradientBrush(Color.FromRgb(11,39,51), Color.FromRgb(6,13,22), 65),
             _ => Brushes.Black
         };
-        bool rebuild = previousMode!=sectionFirst || previousSection.SectionHiddenTabs!=sectionPreferences.SectionHiddenTabs || showPlayerTab != preferences.ShowPlayerTab || showCodexTab != preferences.ShowCodexTab || captureText != preferences.AutoClipboard || hiddenTabs != preferences.HiddenTabs || city != preferences.City;
+        bool rebuild = previousMode!=sectionFirst || previousSection.Palette!=sectionPreferences.Palette || previousSection.SectionHiddenTabs!=sectionPreferences.SectionHiddenTabs || showPlayerTab != preferences.ShowPlayerTab || showCodexTab != preferences.ShowCodexTab || captureText != preferences.AutoClipboard || hiddenTabs != preferences.HiddenTabs || city != preferences.City;
         hiddenTabs = preferences.HiddenTabs;
         showPlayerTab = preferences.ShowPlayerTab; showCodexTab = preferences.ShowCodexTab;
         pinnedHome = preferences.PinnedHome & HomeWidgets.All;
@@ -151,6 +153,7 @@ public partial class Capsule
         }
         Player.ConfigureSectionFirst(SectionFirstMode);
         ConfigureToolsSection();
+        RefreshScopedPalette();
         UpdateShape();
     }
 
@@ -482,6 +485,7 @@ public partial class Capsule
         compactContent!.Child = null;
         int direction = Math.Sign(Order(tab) - Order(compactTab));
         compactTab = tab;
+        RefreshScopedPalette();
         filesSelected = focusFiles;
         RefreshCompactNavigation();
 
@@ -491,7 +495,7 @@ public partial class Capsule
             CompactTab.Brightness => Oled.Scroll(new BrightnessPanel()),
             CompactTab.Player => playerHost = new Viewbox { Child = Player, StretchDirection = StretchDirection.DownOnly },
             CompactTab.Calendar => CreateAgendaPage(),
-            CompactTab.System => new PerformancePage(data,sectionFirst),
+            CompactTab.System => new PerformancePage(data,sectionFirst,ImpulsePaletteActive),
             CompactTab.Codex => usage ??= CreateUsagePage(),
             CompactTab.Devices => devicesView ??= Oled.Scroll(devices = new Batteries(Sony, OpenSony, () =>
             {

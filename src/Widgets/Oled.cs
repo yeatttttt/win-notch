@@ -20,6 +20,26 @@ internal static class Oled
     internal static void Apply(ResourceDictionary target, int accent)
     {
         target["Accent"] = Accent(accent);
+        target["LinearFocus"] = Accent(accent);
+    }
+
+    // Palette pilot overrides are local to the two approved section hosts.
+    // Never replace the saved Accent resource or the rest of the app's styles.
+    static readonly (string Key,string Hex)[] ImpulseTokens=[
+        ("LinearText","#FFFFFF"),("LinearMuted","#B9BEC8"),("LinearBorder","#2B2C32"),
+        ("LinearSurface","#101014"),("LinearHover","#1B1B22"),("LinearPressed","#202029"),
+        ("LinearCpu","#189FFF"),("LinearRam","#19D8DE"),("LinearGpu","#FF63B0"),
+        ("LinearPositive","#3BDF72"),("LinearError","#FF4E60"),("LinearRail","#282C32"),
+        ("LinearMetricSurface","#101014"),("LinearStorage","#A8B1BD"),
+        ("LinearFocus","#AC60FF"),("LinearNavFocus","#AC60FF")
+    ];
+    internal static void ApplyImpulse(ResourceDictionary target,bool enabled)
+    {
+        foreach(var (key,hex) in ImpulseTokens)
+        {
+            if(enabled)target[key]=BrushFrom(hex);
+            else target.Remove(key);
+        }
     }
 
     internal static TextBlock Text(string value, double size = 13) => new()

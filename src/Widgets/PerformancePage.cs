@@ -11,8 +11,8 @@ namespace WinNotch.Widgets;
 internal sealed class PerformancePage : Grid
 {
     static readonly string[] Names=["CPU","GPU","RAM"];
-    static readonly string[] Colors=["#75BCFF","#E9B878","#C7A4FF"];
-    static readonly Brush FreshInk=Oled.BrushFrom("#72D9A9");
+    static readonly string[] ColorKeys=["LinearCpu","LinearGpu","LinearRam"];
+    readonly bool impulse;
     static readonly ControlTemplate ProcessRowTemplate=(ControlTemplate)System.Windows.Markup.XamlReader.Parse("""
         <ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
           xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" TargetType="RadioButton">
@@ -23,7 +23,7 @@ internal sealed class PerformancePage : Grid
           <ControlTemplate.Triggers>
             <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Row" Property="Background" Value="{DynamicResource LinearHover}"/></Trigger>
             <Trigger Property="IsPressed" Value="True"><Setter TargetName="Row" Property="Background" Value="{DynamicResource LinearPressed}"/></Trigger>
-            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Row" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Row" Property="BorderBrush" Value="{DynamicResource LinearFocus}"/></Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
         """);
@@ -89,7 +89,7 @@ internal sealed class PerformancePage : Grid
         freshness.ToolTip=Ui.Pick("CPU/GPU/RAM: ","CPU/GPU/RAM: ")+freshness.Text+Environment.NewLine+Ui.Pick("Ядра, сеть и память: ","Cores, network and memory: ")+DescribeFreshness(data.MonitorUpdatedAt,now,6,subscribed);
         if(data.MetricsUpdatedAt is {} metric && (now-metric).TotalSeconds<=4 &&
             (data.Load.Cpu.HasValue||data.Load.Gpu.HasValue||data.Load.Ram.HasValue))
-            freshness.Foreground=FreshInk;
+            freshness.SetResourceReference(TextBlock.ForegroundProperty,"LinearPositive");
         if(data.MetricsUpdatedAt!=null && !data.Load.Cpu.HasValue&&!data.Load.Gpu.HasValue&&!data.Load.Ram.HasValue)
             freshness.Text=Ui.Pick("Нет данных датчиков","Sensors unavailable");
         processFreshness.Text=DescribeFreshness(detail?.ProcessesAt,now,6,subscribed);
@@ -104,9 +104,10 @@ internal sealed class PerformancePage : Grid
     internal int NetworkPointCount=>data.MonitorHistory.Count;
     internal int CoreCount=>detail?.Cores.Length??0;
 
-    internal PerformancePage(LiveData source,bool responsive=false)
+    internal PerformancePage(LiveData source,bool responsive=false,bool impulse=false)
     {
         data=source;
+        this.impulse=impulse;
         Margin=new(4,4,4,4);
         // Keep the accepted side-by-side layout, including its legacy scrolls.
         // Section-first alone may use one outer viewport on a narrow display.
@@ -129,15 +130,16 @@ internal sealed class PerformancePage : Grid
             var group=new StackPanel{Margin=new(i==0?0:4,0,i==1?0:4,0)};
             var line=new DockPanel();
             var value=totals[i]=Oled.Label("—","LinearValue");
-            value.Foreground=Oled.BrushFrom(Colors[i]);
+            value.SetResourceReference(TextBlock.ForegroundProperty,ColorKeys[i]);
             DockPanel.SetDock(value,Dock.Right);line.Children.Add(value);
             var label=Oled.Label(Names[i],"LinearCaption");label.VerticalAlignment=VerticalAlignment.Center;line.Children.Add(label);
             group.Children.Add(line);
             var chart=charts[i]=new Grid{Height=34,ClipToBounds=true,Margin=new(0,2,0,0)};
+            chart.SetResourceReference(Panel.BackgroundProperty,"LinearMetricSurface");
             for(int j=0;j<2;j++)chart.RowDefinitions.Add(new());
             for(int j=0;j<2;j++){var rule=new Border{BorderThickness=new(0,0,0,1)};rule.SetResourceReference(Border.BorderBrushProperty,"LinearBorder");SetRow(rule,j);chart.Children.Add(rule);}
-            var fill=fills[i]=new Polygon{Opacity=.12,Fill=Oled.BrushFrom(Colors[i])};
-            var trace=traces[i]=new Polyline{StrokeThickness=1.35,StrokeLineJoin=PenLineJoin.Round,Stroke=Oled.BrushFrom(Colors[i])};
+            var fill=fills[i]=new Polygon{Opacity=.12};fill.SetResourceReference(Shape.FillProperty,ColorKeys[i]);
+            var trace=traces[i]=new Polyline{StrokeThickness=1.35,StrokeLineJoin=PenLineJoin.Round};trace.SetResourceReference(Shape.StrokeProperty,ColorKeys[i]);
             SetRowSpan(fill,2);SetRowSpan(trace,2);chart.Children.Add(fill);chart.Children.Add(trace);
             chart.SizeChanged+=(_,_)=>Render();group.Children.Add(chart);
             metrics.Children.Add(group);
@@ -254,13 +256,13 @@ internal sealed class PerformancePage : Grid
         vram.Text=FormatVram(snapshot.Vram,snapshot.VramTotal);
         bool knownVram=snapshot.Vram is ulong usedVideo && snapshot.VramTotal is ulong totalVideo && totalVideo>0 && usedVideo<=totalVideo;
         vramBar.Visibility=knownVram?Visibility.Visible:Visibility.Collapsed;
-        Bar(vramBar,knownVram?(double?)snapshot.Vram/snapshot.VramTotal:null,Colors[1]);
+        Bar(vramBar,knownVram?(double?)snapshot.Vram/snapshot.VramTotal:null,ColorKeys[1]);
         var rx=data.MonitorHistory.Select(v=>v.Download).ToArray();
         var tx=data.MonitorHistory.Select(v=>v.Upload).ToArray();
         double max=Math.Max(rx.Concat(tx).DefaultIfEmpty().Max(v=>v??0),1024);
-        Traffic(netRx,rx,max,"#75BCFF");Traffic(netTx,tx,max,"#72D9A9");
-        Bar(memoryBar,snapshot.TotalRam>0?(double?)snapshot.UsedRam/snapshot.TotalRam:null,Colors[2]);
-        Bar(diskBar,snapshot.DiskTotal>0?(double?)snapshot.DiskUsed/snapshot.DiskTotal:null,"#A6B4BF");
+        Traffic(netRx,rx,max,"LinearCpu");Traffic(netTx,tx,max,"LinearPositive");
+        Bar(memoryBar,snapshot.TotalRam>0?(double?)snapshot.UsedRam/snapshot.TotalRam:null,ColorKeys[2]);
+        Bar(diskBar,snapshot.DiskTotal>0?(double?)snapshot.DiskUsed/snapshot.DiskTotal:null,"LinearStorage");
         cores.Children.Clear();
         var values=snapshot.Cores;
         if(values.Length==0){cores.Children.Add(Oled.Label(Ui.Pick("Нет данных","Unavailable"),"LinearCaption"));}
@@ -271,7 +273,11 @@ internal sealed class PerformancePage : Grid
             {
                 double? v=values[i];
                 var slot=new Grid{Margin=new(1,0,1,0),ToolTip=v is double pct?$"CPU {i+1}: {pct:0}%":$"CPU {i+1}: —"};
-                if(v is > 0)slot.Children.Add(new Border{Background=Oled.BrushFrom(Colors[0]),CornerRadius=new(2),VerticalAlignment=VerticalAlignment.Bottom,Height=Math.Max(1,Math.Clamp(v.Value,0,100)*(values.Length>24?21:25)/100)});
+                if(v is > 0)
+                {
+                    var core=new Border{CornerRadius=new(2),VerticalAlignment=VerticalAlignment.Bottom,Height=Math.Max(1,Math.Clamp(v.Value,0,100)*(values.Length>24?21:25)/100)};
+                    core.SetResourceReference(Border.BackgroundProperty,ColorKeys[0]);slot.Children.Add(core);
+                }
                 grid.Children.Add(slot);
             }
             cores.Children.Add(grid);
@@ -292,8 +298,8 @@ internal sealed class PerformancePage : Grid
             var column=new Grid{Margin=new(0,0,1,0)};
             if(sample.HasValue)
             {
-                column.Children.Add(new Border{Background=Oled.BrushFrom("#34343A"),VerticalAlignment=VerticalAlignment.Bottom,Height=1});
-                if(sample>0)column.Children.Add(new Border{Background=Oled.BrushFrom(color),Height=Math.Max(1,11*sample.Value/scale),VerticalAlignment=VerticalAlignment.Bottom});
+                var rail=new Border{VerticalAlignment=VerticalAlignment.Bottom,Height=1};rail.SetResourceReference(Border.BackgroundProperty,"LinearRail");column.Children.Add(rail);
+                if(sample>0){var bar=new Border{Height=Math.Max(1,11*sample.Value/scale),VerticalAlignment=VerticalAlignment.Bottom};bar.SetResourceReference(Border.BackgroundProperty,color);column.Children.Add(bar);}
             }
             grid.Children.Add(column);
         }
@@ -303,11 +309,11 @@ internal sealed class PerformancePage : Grid
     static void Bar(Grid grid,double? fraction,string hex)
     {
         grid.Children.Clear();grid.ColumnDefinitions.Clear();
-        var bg=new Border{Background=Oled.BrushFrom("#34343A"),CornerRadius=new(2.5)};SetColumnSpan(bg,2);grid.Children.Add(bg);
+        var bg=new Border{CornerRadius=new(2.5)};bg.SetResourceReference(Border.BackgroundProperty,"LinearRail");SetColumnSpan(bg,2);grid.Children.Add(bg);
         if(fraction is not double f)return;
         f=Math.Clamp(f,0,1);
         grid.ColumnDefinitions.Add(new(){Width=new(f,GridUnitType.Star)});grid.ColumnDefinitions.Add(new(){Width=new(1-f,GridUnitType.Star)});
-        if(f>0)grid.Children.Add(new Border{Background=Oled.BrushFrom(hex),CornerRadius=new(2.5)});
+        if(f>0){var bar=new Border{CornerRadius=new(2.5)};bar.SetResourceReference(Border.BackgroundProperty,hex);grid.Children.Add(bar);}
     }
     internal void SelectSort(bool memory)
     {
@@ -315,7 +321,7 @@ internal sealed class PerformancePage : Grid
         foreach(var button in new[]{cpuSort,ramSort})
         {
             bool active=(button==ramSort)==sortMemory;
-            button.SetResourceReference(Control.ForegroundProperty,active?"Accent":"LinearMuted");
+            button.SetResourceReference(Control.ForegroundProperty,active?(impulse?"LinearText":"Accent"):"LinearMuted");
             button.SetResourceReference(Control.BackgroundProperty,active?"LinearPressed":"LinearSurface");
             System.Windows.Automation.AutomationProperties.SetItemStatus(button,active?Ui.Pick("Выбрано","Selected"):"");
         }

@@ -10,6 +10,13 @@
  <SolidColorBrush x:Key="LinearCpu" Color="#75BCFF"/>
  <SolidColorBrush x:Key="LinearRam" Color="#C7A4FF"/>
  <SolidColorBrush x:Key="LinearGpu" Color="#E9B878"/>
+ <SolidColorBrush x:Key="LinearPositive" Color="#72D9A9"/>
+ <SolidColorBrush x:Key="LinearError" Color="#FF8994"/>
+ <SolidColorBrush x:Key="LinearRail" Color="#34343A"/>
+ <SolidColorBrush x:Key="LinearMetricSurface" Color="Transparent"/>
+ <SolidColorBrush x:Key="LinearStorage" Color="#A6B4BF"/>
+ <SolidColorBrush x:Key="LinearFocus" Color="#AD7BFF"/>
+ <SolidColorBrush x:Key="LinearNavFocus" Color="#B6B6BA"/>
  <Style x:Key="LinearBody" TargetType="TextBlock">
   <Setter Property="FontFamily" Value="Segoe UI"/><Setter Property="FontSize" Value="13"/>
   <Setter Property="Foreground" Value="{DynamicResource LinearText}"/>
@@ -32,7 +39,7 @@
    <Border x:Name="Input" Background="{TemplateBinding Background}" BorderBrush="{DynamicResource LinearBorder}" BorderThickness="{TemplateBinding BorderThickness}" Padding="{TemplateBinding Padding}" CornerRadius="6">
     <ScrollViewer x:Name="PART_ContentHost" VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
    </Border>
-   <ControlTemplate.Triggers><Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="Input" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger></ControlTemplate.Triggers>
+   <ControlTemplate.Triggers><Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="Input" Property="BorderBrush" Value="{DynamicResource LinearFocus}"/></Trigger></ControlTemplate.Triggers>
   </ControlTemplate></Setter.Value></Setter>
   <Style.Triggers>
    <Trigger Property="AcceptsReturn" Value="False"><Setter Property="Height" Value="29"/></Trigger>
@@ -45,7 +52,7 @@
   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
    <Grid><Border x:Name="Face" Background="{TemplateBinding Background}" CornerRadius="6" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" Padding="{TemplateBinding Padding}">
     <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-   </Border><Border x:Name="KeyFocus" BorderBrush="{DynamicResource Accent}" CornerRadius="6" BorderThickness="1" Visibility="Hidden" IsHitTestVisible="False"/></Grid>
+   </Border><Border x:Name="KeyFocus" BorderBrush="{DynamicResource LinearFocus}" CornerRadius="6" BorderThickness="1" Visibility="Hidden" IsHitTestVisible="False"/></Grid>
    <ControlTemplate.Triggers>
     <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Face" Property="Background" Value="{DynamicResource LinearHover}"/></Trigger>
     <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="KeyFocus" Property="Visibility" Value="Visible"/></Trigger>
@@ -62,7 +69,7 @@
       not by a mouse click. Section selection itself is the one underline. -->
  <Style x:Key="SectionNavFocus" TargetType="Control">
   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Control">
-   <Rectangle Margin="1" RadiusX="5" RadiusY="5" Stroke="{DynamicResource LinearMuted}" StrokeThickness="1" StrokeDashArray="2,2" IsHitTestVisible="False"/>
+   <Rectangle Margin="1" RadiusX="5" RadiusY="5" Stroke="{DynamicResource LinearNavFocus}" StrokeThickness="1" StrokeDashArray="2,2" IsHitTestVisible="False"/>
   </ControlTemplate></Setter.Value></Setter>
  </Style>
  <Style x:Key="SectionNav" TargetType="Button" BasedOn="{StaticResource LinearNav}">
