@@ -150,7 +150,7 @@ public partial class Options
         AddRow(appearance,Ui.Pick("Форма капсулы","Capsule shape"),shape);
         AddRow(appearance,ThemeTitle,Themes);
         AddRow(appearance,Ui.Pick("Цвет акцента","Accent color"),Palette);
-        AddRow(appearance,VisualPaletteTitle,VisualPaletteChoices);
+        if(!canonicalUserMode)AddRow(appearance,VisualPaletteTitle,VisualPaletteChoices);
         appearance.Children.Add(Caption(Ui.Pick("Анимации учитывают настройки Windows","Animations respect Windows reduced motion")));
         if(!canonicalUserMode)
         {

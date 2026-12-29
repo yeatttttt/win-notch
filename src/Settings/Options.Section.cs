@@ -69,7 +69,7 @@ public partial class Options
     void RefreshSectionOptions()
     {
         var active=SectionUi;
-        VisualPaletteTitle.Visibility=VisualPaletteChoices.Visibility=active?Visibility.Visible:Visibility.Collapsed;
+        VisualPaletteTitle.Visibility=VisualPaletteChoices.Visibility=active&&!canonicalUserMode?Visibility.Visible:Visibility.Collapsed;
         // Section-first already uses the tab workspace. Preserve the old toggle
         // untouched for an explicit opt-out to the previous shell.
         Compact.IsEnabled=!active;

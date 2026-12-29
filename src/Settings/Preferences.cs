@@ -46,7 +46,7 @@ internal sealed record Preferences(bool Fullscreen = true, bool Visualizer = tru
     // legacy settings bytes or weakening strict read/merge failure checks.
     internal static Preferences Load()=>LoadRuntimeFile(FileName);
     internal static Preferences LoadRuntimeFile(string file)=>LoadFile(file).RuntimeProjection();
-    internal Preferences RuntimeProjection()=>this with{SectionFirst=true,Compact=true};
+    internal Preferences RuntimeProjection()=>this with{SectionFirst=true,Compact=true,Palette=VisualPalette.Classic};
     internal static Task<Preferences> ReadCurrentStrictAsync()=>Task.Run(()=>{lock(SaveLock)return ReadForMerge(FileName);});
 
     static Preferences Defaults()=>new(Style:CapsuleStyle.Notch,Compact:true,Accent:6);

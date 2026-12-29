@@ -196,6 +196,7 @@ public partial class Options : System.Windows.Controls.UserControl
     {
         visualPalette=Enum.IsDefined(value)?value:VisualPalette.Classic;
         VisualPaletteChoices.Children.Clear();
+        if(canonicalUserMode){visualPalette=VisualPalette.Classic;return;}
         foreach(var choice in Enum.GetValues<VisualPalette>())
         {
             string label=choice==VisualPalette.Impulse?Ui.Pick("Импульс","Impulse"):Ui.Pick("Текущая","Classic");
@@ -294,7 +295,7 @@ public partial class Options : System.Windows.Controls.UserControl
             Fullscreen=Fullscreen.IsChecked==true,Visualizer=Visualizer.IsChecked==true,Alerts=Alerts.IsChecked==true,HoverToOpen=Hover.IsChecked==true,
             Style=Notch.IsChecked==true?CapsuleStyle.Notch:CapsuleStyle.Island,Compact=canonicalUserMode||Compact.IsChecked==true,Accent=accent,
             GameOverlay=GameOverlay.IsChecked==true,Metrics=metrics,Games=legacyGames,GameShortcut=Shortcut.Text.Trim(),GameAnchor=SelectedGameAnchor,
-            English=Locale.SelectedIndex==1,Theme=theme,Palette=visualPalette,City=city,HiddenTabs=legacyHiddenDraft,AutoClipboard=AutoClipboard.IsChecked==true,
+            English=Locale.SelectedIndex==1,Theme=theme,Palette=canonicalUserMode?VisualPalette.Classic:visualPalette,City=city,HiddenTabs=legacyHiddenDraft,AutoClipboard=AutoClipboard.IsChecked==true,
             Position=(position??new()) with { Locked=LockPosition.IsChecked==true },Strip=SelectedStrip,ShowCollapsedCodec=CollapsedCodec.IsChecked==true,
             LowBatteryThreshold=(int)BatteryThreshold.Value,ShowPlayerTab=legacyPlayerDraft,ShowCodexTab=legacyCodexDraft,
             SectionFirst=canonicalUserMode||SectionFirstMode.IsChecked==true,SectionHiddenTabs=sectionHiddenDraft,StartupSection=startupDraft,Density=DraftDensity,

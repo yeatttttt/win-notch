@@ -140,12 +140,13 @@ internal static class SectionShellCheck
             {
                 var old=new Preferences(SectionFirst:section,Compact:compact,English:en,AutoClipboard:false,Accent:2,
                     City:"Fixture city",Position:new DockPosition("Synthetic",DockEdge.Right,true),PinnedUtility:PinnedUtility.Timer,
-                    SectionHiddenTabs:0,StartupSection:CompactTab.System,LastSection:CompactTab.Player,Density:CollapsedDensity.Detailed);
+                    SectionHiddenTabs:0,StartupSection:CompactTab.System,LastSection:CompactTab.Player,Density:CollapsedDensity.Detailed,
+                    Palette:compact?VisualPalette.Classic:VisualPalette.Impulse);
                 var path=Path.Combine(folder.FullName,$"legacy-{section}-{compact}.json");
                 string json=System.Text.Json.JsonSerializer.Serialize(old);json=json[..^1]+",\"unknownFutureField\":{\"v\":42}}";
                 File.WriteAllText(path,json);byte[] bytes=File.ReadAllBytes(path);
                 var runtime=Preferences.LoadRuntimeFile(path);var stored=Preferences.LoadFile(path);
-                Check(!stored.SectionFirst==!section&&stored.Compact==compact&&runtime==(stored with{SectionFirst=true,Compact=true}),
+                Check(!stored.SectionFirst==!section&&stored.Compact==compact&&runtime==(stored with{SectionFirst=true,Compact=true,Palette=VisualPalette.Classic}),
                     "old capsule combinations project only supported Parallel mode, preserve every other preference");
                 Check(File.ReadAllBytes(path).SequenceEqual(bytes),"normal migration is read-only and preserves unknown legacy bytes");
                 var shell=new Capsule(folder.FullName,dismissOnOutsideClick:false);
@@ -166,12 +167,18 @@ internal static class SectionShellCheck
                     Check(options.ParallelPresentation&&options.SectionFirstMode.Visibility==Visibility.Collapsed&&options.Compact.Visibility==Visibility.Collapsed&&
                         !Find<System.Windows.Controls.CheckBox>(options).Contains(options.SectionFirstMode)&&!Find<System.Windows.Controls.CheckBox>(options).Contains(options.Compact),
                         "actual user Settings has neither legacy mode toggle in its accessible visual tree");
+                    Check(!shell.ImpulsePaletteActive&&options.VisualPaletteChoices.Visibility==Visibility.Collapsed&&
+                        !Find<WrapPanel>(options).Contains(options.VisualPaletteChoices)&&options.VisualPaletteChoices.Children.Count==0&&options.CapturePreferences().Palette==VisualPalette.Classic,
+                        "both saved clipboard palettes project one canonical appearance without retired user choice");
                     options.SectionFirstMode.IsChecked=false;options.Compact.IsChecked=false;
                     var captured=options.CapturePreferences();
                     Check(captured.SectionFirst&&captured.Compact&&!options.HasChanges,"even stale hidden controls cannot restore legacy mode or create a write");
                     shell.ClosePage();shell.ShowCompactTab(CompactTab.Codex,false,explicitRoute:true);
                     Check(shell.SectionFirstMode&&!shell.PageOpen&&shell.SelectedTab==CompactTab.Codex,"actual migrated UI navigates directly to AI Usage without old header");
                     Check(File.ReadAllBytes(path).SequenceEqual(bytes),"actual navigation/migration never writes existing settings");
+                    var patched=Preferences.QueueFileUpdate(path,p=>Preferences.MergeOptions(p,runtime,runtime with{Accent=4},rejectConflicts:true)).GetAwaiter().GetResult();
+                    Check(patched.Palette==stored.Palette&&Preferences.LoadFile(path).Palette==stored.Palette&&patched.Accent==4,
+                        "unrelated checked settings patch retains raw retired palette for rollback");
                 }
                 finally{shell.Tools?.Dispose();shell.StopFeeds();shell.Close();}
             }
@@ -2458,8 +2465,8 @@ internal static class SectionShellCheck
         Check(shell.FitCompact()==impulseFilesSize,"Clipboard palette and rollback preserve exact geometry at 1080/100");
         Check(!shell.ImpulsePaletteActive&&rolledBack.Files==transfer.Files&&clips.Count==5&&
             IsColor(rolledBack.TryFindResource("LinearSurface") as System.Windows.Media.Brush,"#121212")&&
-            Find<System.Windows.Shapes.Ellipse>(rolledBack.Clipboard).Count(b=>Equals(b.Tag,"category-marker"))==5,
-            "Classic opt-out restores approved Parallel dots and colors without replacing shelf or losing clipboard records");
+            Find<System.Windows.Controls.Border>(rolledBack.Clipboard).Count(b=>Equals(b.Tag,"category-marker"))==5,
+            "Classic rollback restores approved Parallel rails and colors without replacing shelf or losing clipboard records");
         shell.Configure(original with{Palette=VisualPalette.Classic});shell.ShowCompactTab(CompactTab.Clipboard,false);
         CheckParallelTransfer(shell,(TransferPage)shell.CurrentWidget!,clips,tiles,lang);
         shell.Configure(impulse with{SectionFirst=false,Compact=true});shell.ShowCompactTab(CompactTab.System,false);
@@ -2493,10 +2500,10 @@ internal static class SectionShellCheck
                 CheckNav(shell,portrait,dpi,all:true);
                 bool split=page.ActualWidth>=620;
                 Check(page.SplitColumns==split&&page.Clipboard.ActualWidth>0,"Parallel transfer uses real width and responsive single/split layout");
-                var marker=Find<System.Windows.Shapes.Ellipse>(page.Clipboard).Where(b=>Equals(b.Tag,"category-marker")).ToArray();
+                var marker=Find<System.Windows.Controls.Border>(page.Clipboard).Where(b=>Equals(b.Tag,"category-marker")).ToArray();
                 var workDot=Find<System.Windows.Shapes.Ellipse>(Tab(ClipboardGroupCatalog.Work)).Single(b=>Equals(b.Tag,"filter-category-marker"));
-                Check(marker.Length==clips.Count&&marker.Count(b=>ColorIs(b.Fill,"#98DBB0"))==2&&ColorIs(workDot.Fill,"#98DBB0")&&
-                    marker.All(b=>System.Windows.Automation.AutomationProperties.GetName(b).Length>0),"actual All category dots equal explicit assigned group and saved color");
+                Check(marker.Length==clips.Count&&marker.Count(b=>ColorIs(b.Background,"#98DBB0"))==2&&ColorIs(workDot.Fill,"#98DBB0")&&
+                    marker.All(b=>System.Windows.Automation.AutomationProperties.GetName(b).Length>0),"actual All category rails equal explicit assigned group and saved color");
                 Check(Find<TextBlock>(page.Clipboard).Count(t=>Equals(t.Tag,"clip-age"))==clips.Count&&Find<TextBlock>(page.Clipboard).Any(t=>Equals(t.Tag,"clip-age")&&t.Text.Contains("2")),
                     "actual capture ages reflect seeded timestamps, not fabricated metadata");
                 var selected=Tab(ClipboardGroupCatalog.All);selected.ApplyTemplate();
