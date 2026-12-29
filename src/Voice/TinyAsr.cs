@@ -95,19 +95,28 @@ internal static class TinyAsr
         {
             try
             {
-                if(staging!=null)
-                {
-                    // Only the three files created by this invocation.
-                    File.Delete(Path.Combine(staging.FullName,"asr.tzf"));
-                    File.Delete(Path.Combine(staging.FullName,"vad.onnx"));
-                    File.Delete(Path.Combine(staging.FullName,"lid.bin"));
-                    staging.Delete();
-                }
+                if(staging!=null)CleanupStaging(staging);
             }
             finally {WorkerGate.Release();}
         }
     }
 
+    // Model staging contains no audio/transcript. Cleanup must not mask
+    // either a successful terminal recognition or its original failure.
+    internal static void CleanupStaging(DirectoryInfo staging,Action<string>? removeFile=null,Action? removeDirectory=null)
+    {
+        removeFile??=File.Delete;
+        removeDirectory??=()=>staging.Delete();
+        static void BestEffort(Action remove)
+        {
+            try {remove();}
+            catch(IOException) {Debug.WriteLine("Dictation model staging cleanup was incomplete.");}
+            catch(UnauthorizedAccessException) {Debug.WriteLine("Dictation model staging cleanup was incomplete.");}
+        }
+        foreach(var name in new[]{"asr.tzf","vad.onnx","lid.bin"})
+            BestEffort(()=>removeFile(Path.Combine(staging.FullName,name)));
+        BestEffort(removeDirectory);
+    }
     static async Task Unpack(string input,string output,CancellationToken token)
     {
         using var gzip=new GZipStream(File.OpenRead(input),CompressionMode.Decompress);

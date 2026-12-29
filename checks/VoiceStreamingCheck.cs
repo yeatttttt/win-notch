@@ -39,6 +39,27 @@ internal static class VoiceStreamingCheck
         preview.Report(new(4,true,"final","",""));
         Check(displays.Count==1 && queued.Count==0,"closing discards pending updates; final not animated");
 
+        var staging=Directory.CreateTempSubdirectory("WinNotch-voice-cleanup-test-");
+        try
+        {
+            foreach(var file in new[]{"asr.tzf","vad.onnx","lid.bin","untouched"})
+                File.WriteAllText(Path.Combine(staging.FullName,file),"synthetic");
+            string Outcome()
+            {
+                try {return "terminal recognition";}
+                finally
+                {
+                    TinyAsr.CleanupStaging(staging,path=>
+                    {
+                        if(Path.GetFileName(path)=="asr.tzf")throw new IOException("fixture lock");
+                        File.Delete(path);
+                    },()=>throw new UnauthorizedAccessException("fixture denied"));
+                }
+            }
+            Check(Outcome()=="terminal recognition" && staging.GetFiles().Select(f=>f.Name).Order().SequenceEqual(new[]{"asr.tzf","untouched"}),
+                "staging cleanup failure cannot mask final and only owned model files are attempted");
+        }
+        finally {staging.Delete(true);}
         var session=new DictationSession();
         var id=session.Begin()!.Value;
         Check(session.Current.State==DictationSession.Phase.Preparing && session.Begin()==null,
