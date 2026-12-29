@@ -57,6 +57,7 @@ public partial class Capsule
         readings.WidthChanged += UpdateShape;
         Body.Children.Insert(0, readings);
         data.NeedMetrics = () => !gameActive;
+        data.NeedCharge = () => BatterySnapshotCache.BackgroundDemand(IsVisible,gameActive,strip,data.BatteryThreshold,sectionFirst,pinnedHome);
         IsVisibleChanged += FeedVisibilityChanged;
         data.SetActive(IsVisible);
         Player.BindSony(Sony, OpenSony);

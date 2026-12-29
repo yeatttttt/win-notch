@@ -128,12 +128,27 @@ internal sealed class Batteries : StackPanel, IDisposable
         return height;
     }
 
-    internal static async Task<Dictionary<string,(string Name, int? Level)>> Collect(ISet<string>? charging = null)
+    static readonly Integration.BatterySnapshotCache SharedScan = new(CollectCore);
+
+    // Every existing caller retains its own mutable dictionary and charging
+    // set. The physical WinRT/GATT/HID scan is shared across them.
+    internal static async Task<Dictionary<string,(string Name, int? Level)>> Collect(
+        ISet<string>? charging = null, Integration.BatterySnapshotCache? source = null)
     {
+        var snapshot = await (source ?? SharedScan).ReadAsync().ConfigureAwait(false);
+        charging?.UnionWith(snapshot.Charging);
+        return new Dictionary<string,(string Name,int? Level)>(snapshot.Devices,StringComparer.Ordinal);
+    }
+
+    internal static void InvalidateCache() => SharedScan.Invalidate();
+
+    static async Task<Integration.BatterySnapshot> CollectCore()
+    {
+        var charging = new HashSet<string>();
         var result = new Dictionary<string,(string, int?)>();
         if (GetSystemPowerStatus(out var power) && power.Percent <= 100 && (power.Flags & 128) == 0)
             result["pc"] = (power.Ac == 1 ? Ui.Pick("Компьютер · от сети", "PC · plugged in") : Ui.Pick("Компьютер", "PC"), power.Percent);
-        if (result.ContainsKey("pc") && power.Flags != 255 && (power.Flags & 8) != 0) charging?.Add("pc");
+        if (result.ContainsKey("pc") && power.Flags != 255 && (power.Flags & 8) != 0) charging.Add("pc");
         foreach (bool le in new[] { false, true })
         {
             try
@@ -161,7 +176,7 @@ internal sealed class Batteries : StackPanel, IDisposable
             catch (Exception ex) { Trace.TraceWarning(ex.Message); }
         }
         await Integration.RadioBattery.Collect(result);
-        return result;
+        return new Integration.BatterySnapshot(result,charging);
     }
 
     static async Task<int?> ReadGatt(string id)

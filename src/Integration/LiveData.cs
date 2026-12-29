@@ -53,7 +53,7 @@ internal sealed class LiveData : IDisposable
         }
     }
     long nextPet, nextLimits, nextWeather, nextCharge, nextSample;
-    bool active, limitsVisible, forecasting, sampling, collecting, disposed;
+    bool active, limitsVisible, forecasting, sampling, collecting, chargeDemand, disposed;
     CancellationTokenSource? limitsRequest;
     readonly AiUsageProviderRegistry aiUsage;
     internal IReadOnlyList<AiUsageProviderState> AiUsage=>aiUsage.Snapshots;
@@ -103,7 +103,7 @@ internal sealed class LiveData : IDisposable
     }
     public string Details { get; private set; } = "";
     internal event Action? Changed, ForecastChanged, LimitsChanged;
-    internal Func<bool>? NeedMetrics;
+    internal Func<bool>? NeedMetrics, NeedCharge;
     internal LiveData()
     {
         aiUsage=AiUsageProviders.Create(this);
@@ -175,7 +175,7 @@ internal sealed class LiveData : IDisposable
             if(!sampling && now>=nextSample)_=Sample();
             if(!detailSampling && now>=nextDetail)_=SampleMonitor();
         }
-        if(!active)return;
+        if(!active){chargeDemand=false;return;}
         if (CodexInstalled == true && now >= nextPet)
         {
             nextPet = now + 30000;
@@ -183,7 +183,10 @@ internal sealed class LiveData : IDisposable
         }
         if (limitsRequest == null && now >= nextLimits) _ = FetchLimits();
         if (!forecasting && City.Length > 0 && now >= nextWeather) _ = FetchWeather();
-        if (!collecting && now >= nextCharge) _ = FetchCharge();
+        bool needCharge = NeedCharge?.Invoke() == true;
+        if(needCharge && !chargeDemand)nextCharge=0;
+        chargeDemand=needCharge;
+        if (needCharge && !collecting && now >= nextCharge) _ = FetchCharge();
         Changed?.Invoke();
     }
 

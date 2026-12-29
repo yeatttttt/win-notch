@@ -177,6 +177,7 @@ class Checks
         RedesignCheck.Storage();
         Check(WinNotch.Integration.RadioBattery.ParseVoltage([0,2,7,0,6,0x85,0,0xf0,0x0f]) == 4080 &&
               WinNotch.Integration.RadioBattery.ParseVoltage([0,2,7,0,6,0x81,0,0xf0,0x0f]) == null, "G435 battery reply");
+        BatteryCacheCheck.Run().GetAwaiter().GetResult();
         var clips = new List<WinNotch.Widgets.ClipBoardPage.Snippet>();
         clips.Add(new("star", 2, true));
         for (int i = 0; i < 53; i++) WinNotch.Widgets.ClipBoardPage.Remember(clips, $"item{i}");
