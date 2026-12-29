@@ -14,7 +14,8 @@ internal sealed class UsagePage : DockPanel
     readonly LiveData source;
     readonly bool sectionFirst;
     readonly StackPanel providerHeader=new();
-    readonly UniformGrid providerCards=new() { Columns=4 };
+    readonly Grid providerCards=new();
+    int providerColumns;
     readonly Dictionary<string,AiUsageProviderState> states=new(StringComparer.Ordinal);
     internal event Action? SectionHeightChanged;
 
@@ -93,7 +94,21 @@ internal sealed class UsagePage : DockPanel
         foreach(var snapshot in source.AiUsage)states[snapshot.Provider.Id]=snapshot;
         RebuildProviders();
     }
-    void FitProviderColumns(double width)=>providerCards.Columns=width>=640?4:width>=278?2:1;
+    void FitProviderColumns(double width)
+    {
+        int count=width>=640?4:width>=278?2:1;
+        int rows=(providerCards.Children.Count+count-1)/count;
+        if(providerColumns==count&&providerCards.RowDefinitions.Count==rows)return;
+        providerColumns=count;providerCards.ColumnDefinitions.Clear();providerCards.RowDefinitions.Clear();
+        for(int i=0;i<count;i++)providerCards.ColumnDefinitions.Add(new ColumnDefinition());
+        for(int i=0;i<rows;i++)providerCards.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
+        for(int i=0;i<providerCards.Children.Count;i++)
+        {
+            Grid.SetRow(providerCards.Children[i],i/count);Grid.SetColumn(providerCards.Children[i],i%count);
+            if(providerCards.Children[i] is Border card)
+            {card.Padding=new(i%count==0?0:10,2,10,6);card.BorderThickness=new(0,0,i%count==count-1?0:1,0);}
+        }
+    }
     internal double HeightAt(double width)
     {
         double room=Math.Max(1,width-Margin.Left-Margin.Right);FitProviderColumns(room);
@@ -111,8 +126,7 @@ internal sealed class UsagePage : DockPanel
     {
         providerCards.Children.Clear();
         foreach(var value in states.Values)providerCards.Children.Add(ProviderColumn(value));
-        if(providerCards.Children.Count>0&&providerCards.Children[0] is Border first)first.Padding=new(0,2,10,2);
-        if(providerCards.Children.Count>1&&providerCards.Children[providerCards.Children.Count-1] is Border last)last.BorderThickness=new(0);
+        providerColumns=0;
         FitProviderColumns(ActualWidth);
         SectionHeightChanged?.Invoke();
     }

@@ -422,12 +422,15 @@ public partial class Capsule
         // enough to fit all current tabs on one nav row; wrap if even that fails.
         double navGap=!parallel&&sectionFirst&&count*(TabSize+TabGap)>headerWidth&&count*(TabSize+2)<=headerWidth?2:TabGap;
         int columns=Math.Max(1,(int)Math.Floor(headerWidth/(TabSize+navGap)));
+        // Balanced wrapped rows avoid an isolated final icon at 510px/150%.
+        if(parallel&&split&&count>columns)columns=(count+(count+columns-1)/columns-1)/((count+columns-1)/columns);
         int extraRows=sectionFirst&&split?Math.Max(0,(count+columns-1)/columns-1):0;
         double extraHeader=(split?headerHeight:0)+extraRows*headerHeight;
         if(extraRows>0) h=Math.Min(Math.Max(160,availableHeight),h+extraRows*headerHeight);
         if(sectionFirst&&compactTabs is WrapPanel wrap)
         {
             wrap.Width=Math.Min(count,columns)*(TabSize+navGap);
+            wrap.HorizontalAlignment=split?HorizontalAlignment.Center:HorizontalAlignment.Left;
             double vertical=(headerHeight-TabSize)/2;
             foreach(Button button in wrap.Children)button.Margin=new(0,vertical,navGap,vertical);
         }
