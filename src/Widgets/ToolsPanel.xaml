@@ -9,14 +9,14 @@
    <Setter Property="Background" Value="Transparent"/>
    <Setter Property="Cursor" Value="Hand"/>
    <Setter Property="Margin" Value="3"/>
-   <Setter Property="Padding" Value="5,4"/>
+   <Setter Property="Padding" Value="2,4"/>
    <Setter Property="Template">
     <Setter.Value>
      <ControlTemplate TargetType="Button">
       <Border x:Name="Face" Background="{TemplateBinding Background}" BorderBrush="Transparent" BorderThickness="1" CornerRadius="6" Padding="{TemplateBinding Padding}">
        <StackPanel VerticalAlignment="Center">
-        <TextBlock Text="{TemplateBinding Tag}" FontFamily="Segoe Fluent Icons" FontSize="17" HorizontalAlignment="Center" Foreground="{TemplateBinding Foreground}" Margin="0,0,0,3" x:Name="Glyph"/>
-        <ContentPresenter HorizontalAlignment="Center"/>
+        <TextBlock Text="{TemplateBinding Tag}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="19" MinHeight="24" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{TemplateBinding Foreground}" Margin="0,0,0,2" x:Name="Glyph"/>
+        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
        </StackPanel>
       </Border>
       <ControlTemplate.Triggers>
@@ -31,6 +31,7 @@
    </Setter>
   </Style>
  </UserControl.Resources>
+ <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Style="{DynamicResource OledScroll}">
  <StackPanel Margin="8,4,8,4">
   <Border Background="Transparent" Margin="3,0,3,0" Padding="2,2">
    <DockPanel>
@@ -57,17 +58,18 @@
    <TextBlock x:Name="Status" TextTrimming="CharacterEllipsis"  VerticalAlignment="Center" HorizontalAlignment="Center" Foreground="#FFAE42"/>
   </DockPanel>
   <Border Height="1" Background="{DynamicResource LinearBorder}" Margin="5,0,5,4"/>
-  <UniformGrid Columns="4" Height="96">
-   <Button Tag="&#xE70F;" Content="{DynamicResource Ui.Note}" Click="NotesClick"/>
-   <Button Tag="&#xE8C6;" Content="{DynamicResource Ui.Screenshot}" Click="SnipClick"/>
-   <Button x:Name="ScreenRecord" Tag="&#xE714;" Content="{DynamicResource Ui.VideoCapture}" ToolTip="{DynamicResource Ui.CaptureHint}"/>
-   <Button Tag="&#xE8A5;" Content="{DynamicResource Ui.ReadText}" Click="OcrClick"/>
-   <Button Tag="&#xEF3C;" Content="{DynamicResource Ui.PickColor}" Click="ColorClick"/>
-   <Button Tag="&#xED14;" Content="{DynamicResource Ui.QrCode}" Click="QrClick"/>
-   <Button Tag="&#xE71B;" Content="{DynamicResource Ui.CleanLink}" Click="LinkClick"/>
-   <Button Tag="&#xE720;" Content="{DynamicResource Ui.Dictate}" Click="VoiceClick" ToolTip="{DynamicResource Ui.VoiceHint}"/>
+  <UniformGrid Columns="4" MinHeight="128" Margin="0,0,0,3">
+   <Button MinHeight="60" Tag="&#xE70F;" Content="{DynamicResource Ui.Note}" Click="NotesClick"/>
+   <Button MinHeight="60" Tag="&#xE8C6;" Content="{DynamicResource Ui.Screenshot}" Click="SnipClick"/>
+   <Button x:Name="ScreenRecord" MinHeight="60" Tag="&#xE714;" Content="{DynamicResource Ui.VideoCapture}" ToolTip="{DynamicResource Ui.CaptureHint}"/>
+   <Button MinHeight="60" Tag="&#xE8A5;" Content="{DynamicResource Ui.ReadText}" Click="OcrClick"/>
+   <Button MinHeight="60" Tag="&#xEF3C;" Content="{DynamicResource Ui.PickColor}" Click="ColorClick"/>
+   <Button MinHeight="60" Tag="&#xED14;" Content="{DynamicResource Ui.QrCode}" Click="QrClick"/>
+   <Button MinHeight="60" Tag="&#xE71B;" Content="{DynamicResource Ui.CleanLink}" Click="LinkClick"/>
+   <Button MinHeight="60" Tag="&#xE720;" Content="{DynamicResource Ui.Dictate}" Click="VoiceClick" ToolTip="{DynamicResource Ui.VoiceHint}"/>
 
   </UniformGrid>
 
  </StackPanel>
+</ScrollViewer>
 </UserControl>
