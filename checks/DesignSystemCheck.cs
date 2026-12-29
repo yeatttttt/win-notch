@@ -22,17 +22,34 @@ internal static class DesignSystemCheck
         app.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("/WinNotch;component/Widgets/Oled.xaml", UriKind.Relative) });
         Ui.Apply(app.Resources, false);
         Oled.Apply(app.Resources, 1);
+        // One explicit live sensor smoke test: no process names or user details
+        // are persisted in the fixture screenshots.
+        var sampler = new MonitorDetails();
+        using (var current = System.Diagnostics.Process.GetCurrentProcess())
+        {
+            var startCpu = current.TotalProcessorTime;
+            var start = System.Diagnostics.Stopwatch.StartNew();
+            var first = sampler.Read();
+            System.Threading.Thread.Sleep(1200);
+            var second = sampler.Read();
+            current.Refresh();
+            if(second.TotalRam is not > 0 || second.UsedRam > second.TotalRam)
+                throw new Exception("Invalid physical RAM total");
+            if(second.Apps.Length==0 || !second.Apps.Any(p=>p.Cpu.HasValue)) throw new Exception("No sampled processes");
+            if(second.Cores.Any(v=>v is < 0 or > 100)) throw new Exception("Core utilization out of range");
+            Console.WriteLine($"OK live detail sample: {second.Apps.Length} executable groups, {second.Cores.Count(v=>v.HasValue)} measured logical processors, VRAM sensor {(second.Vram.HasValue?"available":"unavailable")}, CPU {(current.TotalProcessorTime-startCpu).TotalMilliseconds:F0} ms over {start.ElapsedMilliseconds} ms; private working set not isolated");
+        }
         var folder = Path.Combine("artifacts", "design-review");
         Directory.CreateDirectory(folder);
         foreach (var scale in new[] { 1.0, 1.25, 1.5 })
         {
             using var source = new LiveData();
             var monitor = new PerformancePage(source);
-            Capture("monitor-empty", monitor, 680, 280);
+            Capture("monitor-empty", monitor, 680, 292);
             for(int i=0;i<60;i++) source.RecordMetrics(new(24+((i*11)%23),32+((i*7)%27),46+(i%5),4400));
-            monitor.RenderDetails(new MonitorDetails.Snapshot(8UL<<30,16UL<<30,3.8*1048576,240000,210L<<30,480L<<30,Enumerable.Range(0,20).Select(i=>(double?)((i+1)*17%100)).ToArray(),Enumerable.Range(0,9).Select(i=>new MonitorDetails.App($"Example app {i+1}",9.5-i,610000000-i*42000000)).ToArray()));
+            for(int j=0;j<16;j++)monitor.RenderDetails(new MonitorDetails.Snapshot(8UL<<30,16UL<<30,(1+j%7*.5)*1048576,100000+j%4*130000,210L<<30,480L<<30,Enumerable.Range(0,20).Select(i=>(double?)((i+1)*17%100)).ToArray(),Enumerable.Range(0,9).Select(i=>new MonitorDetails.App($"Example app {i+1}",9.5-i,610000000-i*42000000)).ToArray(), 3UL<<30));
             monitor.Render();
-            Capture("monitor", monitor, 680, 280);
+            Capture("monitor", monitor, 680, 292);
             var usage = new UsagePage(source);
             usage.RenderLimits([new(82,300,new DateTimeOffset(2026,12,29,14,30,0,TimeSpan.Zero)),new(54,10080,new DateTimeOffset(2026,12,31,14,30,0,TimeSpan.Zero))],DateTime.Now,false);
             Capture("usage", usage, 508, 208);
