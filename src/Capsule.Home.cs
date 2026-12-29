@@ -73,15 +73,7 @@ public partial class Capsule
         if (compactMode && compactContent != null)
         {
             if (!VisibleTab(compactTab)) ShowCompactTab(CompactTab.Home, false);
-            var tabs = Enum.GetValues<CompactTab>();
-            foreach (var tab in tabs)
-            {
-                var button = compactButtons[(int)tab];
-                button.Visibility = VisibleTab(tab) ? Visibility.Visible : Visibility.Collapsed;
-                button.Height = rowHeight;
-            }
-            indicator!.BeginAnimation(TranslateTransform.YProperty, null);
-            indicator.Y = MarkerPosition(compactTab);
+            RefreshCompactNavigation();
         }
         UpdateShape();
     }

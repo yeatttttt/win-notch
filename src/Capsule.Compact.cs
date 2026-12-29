@@ -1,7 +1,9 @@
 using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Documents;
 using System.Collections.Generic;
 using System.Linq;
-using System.Windows.Media.Animation;
+
 using WinNotch.Integration;
 using WinNotch.Settings;
 using WinNotch.Widgets;
@@ -41,18 +43,21 @@ public partial class Capsule
     WeatherPage? weather;
     Batteries? devices;
     ScrollViewer? devicesView;
-    const double rowHeight = 38;
-    Grid? moreTabs;
-    Button? moreButton;
-    static readonly CompactTab[] Primary = [CompactTab.Home, CompactTab.System, CompactTab.Files,
-        CompactTab.Clipboard, CompactTab.Devices, CompactTab.Calendar];
+    const double TabSize = 23, HeaderHeight = 32, PanelInset = 12;
+    static readonly CompactTab[] Primary = [CompactTab.Home, CompactTab.Player, CompactTab.System,
+        CompactTab.Clipboard, CompactTab.Files, CompactTab.Devices, CompactTab.Calendar, CompactTab.Weather, CompactTab.Notifications,
+        CompactTab.Codex, CompactTab.Tools, CompactTab.Mixer, CompactTab.Brightness];
+    Grid? compactHeader;
+    StackPanel? compactTabs;
+    TextBlock? compactClock;
+    DispatcherTimer? clockTimer;
 
     readonly NotificationInbox inbox = new();
     readonly GameStrip gameStrip = new();
     readonly Button[] compactButtons = new Button[Enum.GetValues<CompactTab>().Length];
     Viewbox? playerHost;
     Border? compactContent;
-    TranslateTransform? indicator;
+
     MonthWidget? calendar;
     CompactTab compactTab = CompactTab.Home;
     bool compactMode, gameActive;
@@ -65,7 +70,7 @@ public partial class Capsule
     internal bool CompactMode => compactMode;
     internal CompactTab SelectedTab => compactTab;
     internal bool GameVisible => gameActive && !Expanded && IsVisible;
-    internal const double CompactWidth = 820, CompactHeight = 332, NotchRadius = 50;
+    internal const double CompactWidth = 686, CompactHeight = 272, NotchRadius = 24;
 
     internal void Configure(Preferences preferences)
     {
@@ -155,109 +160,145 @@ public partial class Capsule
 
     void BuildCompact()
     {
-        workspace!.Height = 304;
-        workspace.Width = CompactWidth - 22;
-        workspace.Margin = new(0,6,0,0);
-        var host = new DockPanel();
-        var header = new Grid { Width = 58, Margin = new(0,0,16,0) };
-        var rail = new Border { Child = header, BorderThickness = new(0,0,1,0), Margin = new(18,0,13,0) };
-        rail.SetResourceReference(Border.BorderBrushProperty, "LinearBorder");
-        DockPanel.SetDock(rail, Dock.Left);
-        var tabs = Enum.GetValues<CompactTab>().OrderBy(Order).ToArray();
-        moreTabs = new Grid { Background = Brushes.Black, Visibility = Visibility.Collapsed };
-        var choices = new System.Windows.Controls.Primitives.UniformGrid { Columns = 2, Margin = new(18) };
-        moreTabs.Children.Add(choices);
+        workspace!.Margin = new(0,0,0,0);
+        workspace.RowDefinitions.Add(new() { Height = GridLength.Auto });
+        workspace.RowDefinitions.Add(new());
+        compactHeader = new Grid { Margin = new(PanelInset,0,PanelInset,4) };
+        compactHeader.RowDefinitions.Add(new() { Height = new GridLength(HeaderHeight) });
+        compactHeader.RowDefinitions.Add(new() { Height = GridLength.Auto });
+        var separator = new Border { BorderThickness = new(0,0,0,1), VerticalAlignment = VerticalAlignment.Bottom,
+            IsHitTestVisible = false };
+        separator.SetResourceReference(Border.BorderBrushProperty, "LinearBorder");
+        Grid.SetRowSpan(separator,2);
+        compactHeader.Children.Add(separator);
+
+        compactClock = Oled.Text("", 12);
+        compactClock.HorizontalAlignment = HorizontalAlignment.Center;
+        compactClock.VerticalAlignment = VerticalAlignment.Center;
+        compactClock.SetResourceReference(TextBlock.ForegroundProperty, "LinearMuted");
+        Typography.SetNumeralAlignment(compactClock, FontNumeralAlignment.Tabular);
+        compactHeader.Children.Add(compactClock);
+        clockTimer ??= new DispatcherTimer { Interval = TimeSpan.FromSeconds(15) };
+        clockTimer.Tick -= TickCompactClock;
+        clockTimer.Tick += TickCompactClock;
+        compactHeader.IsVisibleChanged += (_,_) => SyncCompactClock();
+
+        compactTabs = new StackPanel { Orientation = Orientation.Horizontal, Height = HeaderHeight,
+            HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center };
+        KeyboardNavigation.SetTabNavigation(compactTabs, KeyboardNavigationMode.Once);
+        KeyboardNavigation.SetDirectionalNavigation(compactTabs, KeyboardNavigationMode.Cycle);
         string[] icons = ["\uE943","\uE8D6","\uE9D9","\uE77F","\uE83F","\uEA8F","\uE787","\uE706","\uE90F","\uE8B7","\uE767","\uE80F","\uE706"];
-        var navigation = new StackPanel();
-        indicator = new TranslateTransform();
-        var marker = new Border { Width = 3, Height = 27, CornerRadius = new(2), RenderTransform = indicator,
-            HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, IsHitTestVisible = false };
-        marker.SetResourceReference(Border.BackgroundProperty, "Accent");
-        foreach (var tab in tabs)
+        foreach (var tab in Primary)
         {
-            int index = (int)tab;
             var label = TabName(tab);
-            var button = new Button { Content = icons[index], Height = rowHeight, Width = 54,
-                Style = (Style)FindResource("LinearNav"), Focusable = false,
-                FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 22,
-                HorizontalAlignment = HorizontalAlignment.Center, ToolTip = label,
-                Visibility = VisibleTab(tab) ? Visibility.Visible : Visibility.Collapsed };
-            System.Windows.Automation.AutomationProperties.SetName(button, label);
-            button.Click += (_,_) => { ShowCompactTab(tab); if (tab == CompactTab.Files) shelf?.Activate(); };
-            compactButtons[index] = button;
-            if (Primary.Contains(tab))
-            {
-                string? path = tab switch
-                {
-                    CompactTab.System => "M4,4 H20 V20 H4 Z M9,9 H15 V15 H9 Z M7,1 V4 M12,1 V4 M17,1 V4 M7,20 V23 M12,20 V23 M17,20 V23 M1,7 H4 M1,12 H4 M1,17 H4 M20,7 H23 M20,12 H23 M20,17 H23",
-                    CompactTab.Devices => "M14,16 H2 V3 H21 V7 M8,16 V20 M5,20 H11 M16,10 H23 V22 H16 Z",
-                    _ => null
-                };
-                if (path != null)
-                {
-                    var glyph = new System.Windows.Shapes.Path { Data = Geometry.Parse(path), Width = 22, Height = 22,
-                        Stretch = Stretch.Uniform, StrokeThickness = 1.65, StrokeLineJoin = PenLineJoin.Round };
-                    glyph.SetBinding(System.Windows.Shapes.Shape.StrokeProperty, new System.Windows.Data.Binding("Foreground") { Source = button });
-                    button.Content = glyph;
-                }
-                navigation.Children.Add(button);
-            }
-            else
-            {
-                button.Content = label;
-                button.FontFamily = FontFamily;
-                button.FontSize = 17;
-                button.Width = 235;
-                choices.Children.Add(button);
-            }
+            var button = CompactNavButton(icons[(int)tab], label);
+            button.Click += (_,_) => ShowCompactTab(tab);
+            compactButtons[(int)tab] = button;
+            compactTabs.Children.Add(button);
         }
-        Button ActionButton(string icon, string label, Action click)
-        {
-            var button = new Button { Content = icon, ToolTip = label, Height = rowHeight, Width = 54,
-                Style = (Style)FindResource("LinearNav"), FontSize = 22, Focusable = false,
-                FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets") };
-            System.Windows.Automation.AutomationProperties.SetName(button, label);
-            button.Click += (_,_) => click();
-            navigation.Children.Add(button);
-            return button;
-        }
-        moreButton = ActionButton("\uE712", Ui.Pick("Другие вкладки", "More tabs"), () =>
-            moreTabs.Visibility = moreTabs.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible);
-        ActionButton("\uE713", Ui.Pick("Настройки","Settings"), () =>
-        {
-            moreTabs.Visibility = Visibility.Collapsed;
-            SettingsRequested?.Invoke();
-        });
-        header.Children.Add(navigation);
-        header.Children.Add(marker);
-        host.Children.Add(rail);
-        compactContent = new Border { ClipToBounds = true, Padding = new(3,0,6,0) };
-        var pages = new Grid();
-        pages.Children.Add(compactContent);
-        pages.Children.Add(moreTabs);
-        host.Children.Add(pages);
-        workspace.Children.Add(host);
+        compactHeader.Children.Add(compactTabs);
+        var settings = CompactNavButton("\uE713", Ui.Pick("Настройки", "Settings"));
+        settings.HorizontalAlignment = HorizontalAlignment.Right;
+        settings.Click += (_,_) => SettingsRequested?.Invoke();
+        compactHeader.Children.Add(settings);
+        workspace.Children.Add(compactHeader);
+
+        compactContent = new Border { ClipToBounds = true, Padding = new(PanelInset,0,PanelInset,0) };
+        Grid.SetRow(compactContent,1);
+        workspace.Children.Add(compactContent);
         Panel.Children.Add(workspace);
+        RefreshCompactNavigation();
         ShowCompactTab(filesSelected ? CompactTab.Files : VisibleTab(compactTab) ? compactTab : CompactTab.Home, false);
     }
 
-    static int Order(CompactTab tab)
+    Button CompactNavButton(string icon, string label)
     {
-        int index = Array.IndexOf(Primary, tab);
-        return index >= 0 ? index : Primary.Length + (int)tab;
+        var button = new Button { Content = icon, Height = 27, Width = TabSize, Padding = new(0),
+            Style = (Style)FindResource("LinearNav"), VerticalAlignment = VerticalAlignment.Center,
+            FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 16, ToolTip = label };
+        System.Windows.Automation.AutomationProperties.SetName(button, label);
+        return button;
     }
+
+    void TickCompactClock(object? sender, EventArgs e)
+    {
+        if (compactClock != null) compactClock.Text = DateTime.Now.ToString("HH:mm");
+    }
+
+    void SyncCompactClock()
+    {
+        if (clockTimer == null) return;
+        if (compactMode && Expanded && compactHeader?.IsVisible == true && !PageOpen)
+        {
+            if (!clockTimer.IsEnabled) { TickCompactClock(null, EventArgs.Empty); clockTimer.Start(); }
+        }
+        else clockTimer.Stop();
+    }
+
+    static int Order(CompactTab tab) => Array.IndexOf(Primary, tab);
+
     bool VisibleTab(CompactTab tab) => (tab != CompactTab.Codex || data.CodexInstalled == true)
         && (!Optional(tab) || (hiddenTabs & (1 << (int)tab)) == 0);
 
-    double MarkerPosition(CompactTab tab) =>
-        (Primary.Count(t => VisibleTab(t) && Order(t) < Order(tab)) + .5) * rowHeight - 13.5;
+    void RefreshCompactNavigation()
+    {
+        foreach (var tab in Primary)
+        {
+            var button = compactButtons[(int)tab];
+            var active = compactTab == tab;
+            button.Visibility = VisibleTab(tab) ? Visibility.Visible : Visibility.Collapsed;
+            button.SetResourceReference(Control.ForegroundProperty, active ? "Accent" : "LinearMuted");
+            button.SetResourceReference(Control.BackgroundProperty, active ? "LinearPressed" : "LinearSurface");
+            System.Windows.Automation.AutomationProperties.SetItemStatus(button, active ? Ui.Pick("Выбрано","Selected") : "");
+        }
+    }
+
+    internal static (double Width, double Height, bool SplitHeader) CompactDimensions(CompactTab tab, double availableWidth,
+        int tabs, double availableHeight)
+    {
+        var preferredWidth = tab switch
+        {
+            CompactTab.Clipboard or CompactTab.Files or CompactTab.System => 720,
+            CompactTab.Devices or CompactTab.Notifications or CompactTab.Codex or CompactTab.Tools => 664,
+            _ => CompactWidth
+        };
+        var width = Math.Min(preferredWidth, Math.Max(338, availableWidth));
+        bool split = tabs * TabSize + 4 > (width - 24 - 2 * PanelInset - 60) / 2;
+        double height = tab switch
+        {
+            CompactTab.Home => CompactHeight,
+            CompactTab.Clipboard or CompactTab.Files or CompactTab.Calendar => 302,
+            CompactTab.Player or CompactTab.System => 300,
+            CompactTab.Tools => 278,
+            CompactTab.Devices => 220,
+            CompactTab.Notifications => 242,
+            CompactTab.Brightness or CompactTab.Mixer => 258,
+            CompactTab.Weather => 274,
+            _ => 254
+        };
+        return (width, Math.Min(height + (split ? HeaderHeight : 0), Math.Max(160, availableHeight)), split);
+    }
+
+    (double Width, double Height) FitCompact()
+    {
+        var dpi = VisualTreeHelper.GetDpi(this);
+        double availableWidth = dockScreen is { } display ? display.WorkArea.Width / dpi.DpiScaleX - 18 : 952;
+        double availableHeight = dockScreen is { } screen ? screen.WorkArea.Height / dpi.DpiScaleY - 64 : 540;
+        var (w,h,split) = CompactDimensions(compactTab,availableWidth,Primary.Count(VisibleTab),availableHeight);
+        if (compactTabs != null) Grid.SetRow(compactTabs, split ? 1 : 0);
+        if (workspace != null && compactMode)
+        {
+            workspace.Width = w - 24;
+            workspace.Height = h - 4;
+        }
+        return (w,h);
+    }
 
     internal void ShowCompactTab(CompactTab tab, bool animate = true)
     {
         if (!compactMode || !VisibleTab(tab)) return;
         if (inlineTool) ClosePage();
         EnsureWorkspace();
-        moreTabs!.Visibility = Visibility.Collapsed;
         if (tab == compactTab && compactContent!.Child != null) return;
         if (playerHost != null) playerHost.Child = null;
         if (calendar?.Parent is Border calendarHost) calendarHost.Child = null;
@@ -265,20 +306,8 @@ public partial class Capsule
         int direction = Math.Sign(Order(tab) - Order(compactTab));
         compactTab = tab;
         filesSelected = tab == CompactTab.Files;
-        workspace!.Width = CompactWidth - 22;
-        foreach (var button in compactButtons)
-        {
-            button.ClearValue(Control.ForegroundProperty);
-        }
-        moreButton!.ClearValue(Control.ForegroundProperty);
-        if (!Primary.Contains(tab)) moreButton.SetResourceReference(Control.ForegroundProperty, "Accent");
-        compactButtons[(int)tab].SetResourceReference(Control.ForegroundProperty, "Accent");
-        double from = indicator!.Y;
-        indicator.BeginAnimation(TranslateTransform.YProperty, null);
-        indicator.Y = MarkerPosition(tab);
-        if (animate && SystemParameters.ClientAreaAnimation)
-            indicator.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(from, indicator.Y, TimeSpan.FromMilliseconds(240))
-                { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }, FillBehavior = FillBehavior.Stop });
+        RefreshCompactNavigation();
+
         compactContent.Child = tab switch
         {
             CompactTab.Home => home ??= CreateHome(),
