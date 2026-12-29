@@ -1,0 +1,246 @@
+using System.IO;
+using System.Linq;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using Rectangle=System.Drawing.Rectangle;
+using Border=System.Windows.Controls.Border;
+using Button=System.Windows.Controls.Button;
+using Size=System.Windows.Size;
+using Point=System.Windows.Point;
+using Rect=System.Windows.Rect;
+using Brushes=System.Windows.Media.Brushes;
+using WinNotch;
+using WinNotch.Widgets;
+using WinNotch.Windowing;
+
+internal static class ParallelMonitorLayoutCheck
+{
+    static int checks;
+    static void Check(bool value,string label){if(!value)throw new InvalidOperationException("Parallel Displays: "+label);checks++;Console.WriteLine("OK Parallel Displays "+label);}
+    static IEnumerable<T> Find<T>(DependencyObject root) where T:DependencyObject
+    {
+        if(root is T hit)yield return hit;
+        for(int i=0;i<VisualTreeHelper.GetChildrenCount(root);i++)
+            foreach(var child in Find<T>(VisualTreeHelper.GetChild(root,i)))yield return child;
+    }
+    static bool Shown(DependencyObject node)
+    {
+        for(DependencyObject? n=node;n!=null;n=VisualTreeHelper.GetParent(n))
+            if(n is UIElement element&&element.Visibility!=Visibility.Visible)return false;
+        return true;
+    }
+    static bool Within(FrameworkElement item,FrameworkElement root)
+    {
+        if(item.ActualHeight<=0||item.ActualWidth<=0)return false;
+        var r=item.TransformToAncestor(root).TransformBounds(new Rect(new Point(),item.RenderSize));
+        return r.Left>=-1&&r.Top>=-1&&r.Right<=root.ActualWidth+1&&r.Bottom<=root.ActualHeight+1;
+    }
+    static void Pump()
+    {
+        var frame=new DispatcherFrame();Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.Background,new Action(()=>frame.Continue=false));Dispatcher.PushFrame(frame);
+    }
+    static void Until(Func<bool> done,string reason,int ms=10000)
+    {
+        var clock=System.Diagnostics.Stopwatch.StartNew();
+        while(!done()&&clock.ElapsedMilliseconds<ms){Pump();Thread.Sleep(1);}
+        if(!done())throw new TimeoutException(reason);
+    }
+    static void Wait(Task task){Until(()=>task.IsCompleted,"fixture task timeout");task.GetAwaiter().GetResult();}
+    static void Snap(FrameworkElement view,string name,double dpi)
+    {
+        Directory.CreateDirectory("artifacts");
+        var frame=new RenderTargetBitmap((int)Math.Ceiling(view.ActualWidth*dpi),(int)Math.Ceiling(view.ActualHeight*dpi),dpi*96,dpi*96,PixelFormats.Pbgra32);
+        frame.Render(view);var enc=new PngBitmapEncoder();enc.Frames.Add(BitmapFrame.Create(frame));
+        using var output=File.Create(Path.Combine("artifacts","parallel-displays-"+name+".png"));enc.Save(output);
+    }
+    static void Click(Button b)
+    {
+        if(!b.IsEnabled||!Shown(b))throw new InvalidOperationException("Disabled fixture action "+AutomationProperties.GetName(b));
+        b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent,b));
+    }
+    static MonitorTile Tile(int index,Rectangle bounds,MonitorRotation rotation,bool primary,double? inches=null)=>
+        new(new(1,(uint)index,1,(uint)index,"synthetic-monitor-"+index),"Synthetic display "+index,bounds,rotation,primary,"fixed-signal-"+index,inches);
+    static MonitorTopology Original()=>new([Tile(1,new(0,0,2560,1440),MonitorRotation.Landscape,true),Tile(2,new(-1080,-240,1080,1920),MonitorRotation.Portrait,false,24.5)]);
+    sealed class Adapter:IMonitorLayoutAdapter
+    {
+        readonly object gate=new();
+        readonly MonitorTopology initial; MonitorTopology current;
+        internal Adapter(MonitorTopology initial){this.initial=initial;current=initial;}
+        internal int Reads,Validates,Writes,Persists;
+        internal bool FailRead,FailRestore;
+        internal ManualResetEventSlim? BlockRead;
+        internal MonitorTopology Current {get{lock(gate)return current;}set{lock(gate)current=value;}}
+        public MonitorTopology Read()
+        {
+            Interlocked.Increment(ref Reads);var snapshot=Current;
+            var block=BlockRead;if(block!=null){BlockRead=null;block.Wait(TimeSpan.FromSeconds(5));}
+            if(FailRead)throw new IOException("Synthetic read failure");
+            return snapshot;
+        }
+        public void Validate(MonitorTopology expected,MonitorTopology desired)
+        {
+            Interlocked.Increment(ref Validates);
+            if(!expected.SameLayout(Current))throw new MonitorTopologyChangedException("Synthetic topology changed");
+        }
+        public void Apply(MonitorTopology expected,MonitorTopology desired,bool persist)
+        {
+            Interlocked.Increment(ref Writes);if(persist)Interlocked.Increment(ref Persists);
+            if(FailRestore&&!persist&&initial.SameLayout(desired))throw new IOException("Synthetic rollback unavailable");
+            lock(gate){if(!expected.SameLayout(current))throw new MonitorTopologyChangedException("Synthetic topology changed");current=desired;}
+        }
+    }
+    sealed class TimeoutClock
+    {
+        readonly object gate=new();
+        TaskCompletionSource<bool>? next;
+        internal Task Wait(TimeSpan _,CancellationToken token)
+        {
+            TaskCompletionSource<bool> source=new(TaskCreationOptions.RunContinuationsAsynchronously);
+            lock(gate)next=source;
+            return source.Task.WaitAsync(token);
+        }
+        internal void Expire(){TaskCompletionSource<bool>? value;lock(gate)value=next;if(value==null)throw new InvalidOperationException("No synthetic timeout");value.TrySetResult(true);}
+    }
+
+    static Border Host(bool english)
+    {
+        var root=new Border{Background=Brushes.Black,Padding=new Thickness(10),UseLayoutRounding=true};
+        root.Resources.MergedDictionaries.Add(new ResourceDictionary{Source=new Uri("/WinNotch;component/Widgets/Oled.xaml",UriKind.Relative)});
+        Ui.Apply(root.Resources,english);Oled.Apply(root.Resources,6);return root;
+    }
+
+    static void Layout(Border root,ParallelMonitorLayout page,double width,double dpi,string? snap=null)
+    {
+        var h=page.HeightAt(width);if(!double.IsFinite(h)||h<=0)throw new InvalidOperationException("Invalid monitor page desired height.");
+        root.InvalidateMeasure();root.Measure(new Size(width+20,h+20));root.Arrange(new Rect(0,0,width+20,h+20));root.UpdateLayout();Pump();root.UpdateLayout();
+        if(snap!=null){ var viewer=Find<ScrollViewer>(root).First(Shown); Check(viewer.ScrollableHeight<=.5,snap+" no redundant scroll "+viewer.ExtentHeight+"/"+viewer.ViewportHeight); Snap(root,snap,dpi); }
+    }
+    static MonitorTile Selected(ParallelMonitorLayout page)=>page.Draft!.Tiles.Single(t=>t.Id==page.SelectedId);
+    static void Settled(ParallelMonitorLayout page)=>Until(()=>!page.IsBusy&&page.Draft!=null,"actual topology reload did not settle");
+
+    internal static void Run()
+    {
+        checks=0;var saved=System.Threading.SynchronizationContext.Current;
+        System.Threading.SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
+        try
+        {
+            foreach(bool en in new[]{false,true})foreach(bool narrow in new[]{false,true})foreach(double dpi in new[]{1d,1.25,1.5})
+            {
+                string prefix=(en?"en":"ru")+"-"+(narrow?"portrait":"wide"),suffix="-"+((int)Math.Round(dpi*100));
+                double width=narrow?302:572;
+                var original=Original();var adapter=new Adapter(original);var clock=new TimeoutClock();
+                var controller=new MonitorLayoutController(adapter,TimeSpan.FromSeconds(15),clock.Wait);
+                var root=Host(en);using var page=new ParallelMonitorLayout(controller);root.Child=page;
+                Wait(page.InitializeAsync());Settled(page);
+                void Frame(string? state=null)=>Layout(root,page,width,dpi,state==null?null:prefix+"-"+state+suffix);
+                void VerifyBezel(MonitorBezel edge)
+                {
+                    var tile=Selected(page);var visual=page.TileViews[tile.Id];
+                    var bezel=Find<Border>(visual).Single(b=>b.Tag is MonitorBezel);
+                    Check(tile.Bezel==edge&&(MonitorBezel)bezel.Tag==edge,prefix+" physical bezel "+edge);
+                    Check(edge switch{MonitorBezel.Top=>bezel.VerticalAlignment==VerticalAlignment.Top,MonitorBezel.Bottom=>bezel.VerticalAlignment==VerticalAlignment.Bottom,
+                        MonitorBezel.Left=>bezel.HorizontalAlignment==System.Windows.HorizontalAlignment.Left,_=>bezel.HorizontalAlignment==System.Windows.HorizontalAlignment.Right},prefix+" actual bezel painted on physical edge "+edge);
+                }
+                Frame();
+                Check(original.Editable&&page.Draft!.Editable&&!page.Draft.Dirty&&adapter.Writes==0&&adapter.Validates==0&&adapter.Reads>=1,prefix+" discovery is read-only");
+                page.DisplayPicker.SelectedItem=page.DisplayPicker.Items.OfType<ComboBoxItem>().Single(x=>x.Tag is MonitorId id&&id==original.Tiles[1].Id);
+                Frame("orientation-90");
+                Check(page.Split==!narrow&&page.TileViews.Count==2&&page.SelectedId==original.Tiles[1].Id,prefix+" responsive geometry and stable opaque selected identity");
+                var a=page.TileViews[original.Tiles[0].Id];var b=page.TileViews[original.Tiles[1].Id];
+                Check(Math.Abs(a.Width/original.Tiles[0].Bounds.Width-b.Width/original.Tiles[1].Bounds.Width)<1e-9&&b.TranslatePoint(new Point(),root).X<a.TranslatePoint(new Point(),root).X,prefix+" uniform projected pixels and negative relative coordinates");
+                Check(Find<Button>(b).Any(x=>x.Focusable&&AutomationProperties.GetName(x).Contains("Synthetic display 2"))&&Within(page.RotationPicker,root)&&Within(page.ApplyButton,root),prefix+" keyboard-selectable tile identity and visible controls");
+                VerifyBezel(MonitorBezel.Left);
+                Check(!page.ApplyButton.IsEnabled&&!page.ResetButton.IsEnabled&&page.RotationPicker.IsEnabled,prefix+" clean draft cannot apply");
+                root.InvalidateMeasure();root.Measure(new Size(width+20,110));root.Arrange(new Rect(0,0,width+20,110));root.UpdateLayout();Check(Find<ScrollViewer>(root).First(Shown).ScrollableHeight>1,prefix+" truly short viewport keeps real scroll");Frame();
+                b=page.TileViews[original.Tiles[1].Id];var rotate=Find<Button>(b).Single(x=>AutomationProperties.GetName(x)==(en?"Rotate 90° clockwise":"Повернуть на 90°"));
+                Click(rotate);Frame("orientation-180");VerifyBezel(MonitorBezel.Top);
+                Check(Selected(page).Bounds.Size==new System.Drawing.Size(1920,1080)&&page.Draft!.Dirty&&adapter.Writes==0&&page.ApplyButton.IsEnabled,prefix+" direct 90° pure rotate preview, no writes");
+                page.RotationPicker.SelectedItem=page.RotationPicker.Items.OfType<ComboBoxItem>().Single(x=>x.Tag is MonitorRotation.InvertedPortrait);
+                Frame("orientation-270");VerifyBezel(MonitorBezel.Right);
+                page.RotationPicker.SelectedItem=page.RotationPicker.Items.OfType<ComboBoxItem>().Single(x=>x.Tag is MonitorRotation.Landscape);
+                Frame("orientation-0");VerifyBezel(MonitorBezel.Bottom);
+                Check(page.MovePreview(Selected(page).Id,2700,70)&&page.Draft!.Dirty&&adapter.Writes==0,prefix+" drag/keyboard coordinate route is pure preview");
+                Click(page.ResetButton);Frame();
+                Check(!page.Draft!.Dirty&&original.SameLayout(page.Draft.Preview)&&adapter.Writes==0,prefix+" reset pure original geometry");
+                Check(page.RotateNext(),prefix+" choose actual change");
+                Wait(page.ApplyPreviewAsync());Frame("keep-revert");
+                var token=controller.LastResult.Token;
+                Check(page.PendingVisible&&token.HasValue&&page.KeepButton.IsEnabled&&page.RevertButton.IsEnabled&&!page.ApplyButton.IsEnabled&&Within(page.KeepButton,root)&&Within(page.RevertButton,root)&&adapter.Writes==1&&adapter.Persists==0,prefix+" exact preview applied only by explicit Apply; confirm actions visible");
+                Wait(page.RevertAsync());Settled(page);Frame();
+                Check(controller.LastResult.Status==MonitorApplyStatus.Reverted&&!page.Draft!.Dirty&&original.SameLayout(adapter.Current)&&adapter.Writes==2&&adapter.Persists==0,prefix+" revert restores original via controller");
+                page.SelectDisplay(original.Tiles[1].Id);page.RotateNext();Wait(page.ApplyPreviewAsync());Wait(page.KeepAsync());Settled(page);Frame("confirmed");
+                Check(controller.LastResult.Status==MonitorApplyStatus.Confirmed&&adapter.Persists==1&&!page.Draft!.Dirty&&page.Draft.Preview.SameLayout(adapter.Current),prefix+" Keep verified persistence then actual reload");
+                var confirmed=adapter.Current;
+                page.SelectDisplay(original.Tiles[1].Id);page.RotateNext();Wait(page.ApplyPreviewAsync());
+                clock.Expire();Until(()=>controller.LastResult.Status==MonitorApplyStatus.TimedOutReverted,"synthetic timeout did not revert");
+                Until(()=>page.DisplayedResult?.Status==MonitorApplyStatus.TimedOutReverted&&!page.IsBusy&&page.Draft!=null,"timeout UI did not refresh");Frame("timeout");
+                Check(!page.PendingVisible&&confirmed.SameLayout(adapter.Current)&&!page.Draft!.Dirty,prefix+" timeout belongs to controller, restores without UI write");
+            }
+
+            // Rollback pending, topology conflict, read-only and stale-read
+            // protections are exercised without the Windows adapter or hardware.
+            foreach(bool en in new[]{false,true})
+            {
+                string lang=en?"en":"ru";var original=Original();var adapter=new Adapter(original);var clock=new TimeoutClock();
+                var controller=new MonitorLayoutController(adapter,TimeSpan.FromSeconds(15),clock.Wait);
+                var root=Host(en);using var page=new ParallelMonitorLayout(controller);root.Child=page;Wait(page.InitializeAsync());Settled(page);
+                page.SelectDisplay(original.Tiles[1].Id);page.RotateNext();Wait(page.ApplyPreviewAsync());adapter.FailRestore=true;
+                var token=controller.LastResult.Token;Wait(page.RevertAsync());Layout(root,page,302,1.5,lang+"-portrait-rollback-pending-150");
+                Check(controller.LastResult.Status==MonitorApplyStatus.RollbackPending&&controller.LastResult.Token==token&&page.PendingVisible&&page.KeepButton.Visibility==Visibility.Collapsed&&page.RevertButton.IsEnabled&&Within(page.RevertButton,root),lang+" rollback-only error retains exact token, Retry Revert only");
+                adapter.FailRestore=false;Wait(page.RevertAsync());Settled(page);Check(original.SameLayout(adapter.Current),lang+" explicit retry restores");
+                page.SelectDisplay(original.Tiles[1].Id);page.RotateNext();Wait(page.ApplyPreviewAsync());adapter.FailRestore=true;
+                var timedToken=controller.LastResult.Token;clock.Expire();Until(()=>controller.LastResult.Status==MonitorApplyStatus.RollbackFailed,"synthetic rollback retry limit",12000);
+                Until(()=>page.DisplayedResult?.Status==MonitorApplyStatus.RollbackFailed,"rollback failure UI missing");
+                Layout(root,page,302,1.5,lang+"-portrait-rollback-failed-150");
+                Check(page.PendingVisible&&controller.LastResult.Token==timedToken&&page.KeepButton.Visibility==Visibility.Collapsed&&page.RevertButton.IsEnabled,lang+" bounded timeout rollback failure keeps explicit retry token");
+                adapter.FailRestore=false;Wait(page.RevertAsync());Settled(page);Check(original.SameLayout(adapter.Current),lang+" retry after automatic rollback failure restores");
+                page.SelectDisplay(original.Tiles[1].Id);page.RotateNext();var staleExternal=Original().WithTiles([original.Tiles[0],Tile(3,new(2560,0,1920,1080),MonitorRotation.Landscape,false)]);
+                adapter.Current=staleExternal;int staleWrites=adapter.Writes;Wait(page.ApplyPreviewAsync());Settled(page);
+                Check(controller.LastResult.Status==MonitorApplyStatus.Stale&&adapter.Writes==staleWrites&&page.Draft!.Preview.SameLayout(staleExternal),lang+" stale draft never writes and fresh topology reloads");
+                adapter.Current=original;Wait(page.RefreshAsync());Settled(page);
+                page.SelectDisplay(original.Tiles[1].Id);page.RotateNext();Wait(page.ApplyPreviewAsync());
+                var external=Original().WithTiles([original.Tiles[0],Tile(3,new(2560,0,1920,1080),MonitorRotation.Landscape,false)]);
+                adapter.Current=external;int before=adapter.Writes;Wait(page.RevertAsync());Settled(page);Layout(root,page,572,1,lang+"-wide-topology-conflict-100");
+                Check(controller.LastResult.Status==MonitorApplyStatus.ExternalChange&&adapter.Writes==before&&external.SameLayout(adapter.Current),lang+" topology change no blind rollback");
+                var close=Find<Button>(root).Single(b=>Shown(b)&&AutomationProperties.GetName(b)==(en?"Close":"Закрыть"));
+                Check(Within(close,root),lang+" topology error visible and close reachable");Click(close);
+                adapter.FailRead=true;Wait(page.RefreshAsync());Layout(root,page,302,1.5,lang+"-portrait-read-error-150");
+                Check(page.Draft==null&&!page.ApplyButton.IsEnabled&&page.StatusText.Text.Contains(en?"Could not read":"Не удалось прочитать"),lang+" read error not fabricated layout");
+                adapter.FailRead=false;adapter.Current=new MonitorTopology([original.Tiles[0],original.Tiles[1] with {Rotation=null}],false,"Synthetic unsupported orientation");
+                Wait(page.RefreshAsync());Layout(root,page,302,1.5,lang+"-portrait-readonly-150");
+                Check(page.Draft is {Editable:false}&&!page.ApplyButton.IsEnabled&&!page.RotateNext()&&adapter.Writes==before,lang+" unsupported orientation read-only, no native write");
+            }
+
+            // Force a background read to finish before UI delivery, then a
+            // newer authoritative result; the stale snapshot must be ignored.
+            var fixture=Original();var blocked=new Adapter(fixture);var manual=new TimeoutClock();
+            var shared=new MonitorLayoutController(blocked,TimeSpan.FromSeconds(15),manual.Wait);
+            using var block=new ManualResetEventSlim(false);blocked.BlockRead=block;
+            var firstRoot=Host(true);using var first=new ParallelMonitorLayout(shared);firstRoot.Child=first;
+            var initialize=first.InitializeAsync();Until(()=>blocked.Reads>0,"blocked read never started");
+            block.Set();
+            var desired=new MonitorLayoutDraft(fixture).Rotate(fixture.Tiles[1].Id);
+            var applied=shared.ApplyAsync(desired).GetAwaiter().GetResult(); // no dispatcher pump before newer result
+            Check(applied.CanConfirm,"background authoritative newer pending transaction");
+            Wait(initialize);Until(()=>first.PendingVisible&&!first.IsBusy&&first.Draft!=null,"stale read was not replaced");
+            Check(first.Draft!.Preview.SameLayout(blocked.Current)&&first.Draft.Preview.SameLayout(desired.Preview),"late original read never overwrites newer applied state");
+            first.Dispose();
+            var reopenedRoot=Host(false);using var reopened=new ParallelMonitorLayout(shared);reopenedRoot.Child=reopened;Wait(reopened.InitializeAsync());Settled(reopened);
+            Layout(reopenedRoot,reopened,302,1.5,"ru-portrait-reopen-pending-150");
+            Check(reopened.PendingVisible&&reopened.DisplayedResult?.Token==applied.Token&&reopened.KeepButton.IsEnabled,"reopen rehydrates controller-owned token; disposal did not stop transaction");
+            Wait(reopened.RevertAsync());Settled(reopened);Check(fixture.SameLayout(blocked.Current),"reopened page can safely revert");
+            var shutdown=shared.BeginShutdownAsync();Wait(shutdown);using(shutdown.Result.Lease)
+            {
+                int writes=blocked.Writes;reopened.SelectDisplay(fixture.Tiles[1].Id);
+                Check(!reopened.RotateNext(),"shutdown blocks new edits");Wait(reopened.ApplyPreviewAsync());Wait(reopened.KeepAsync());
+                Check(blocked.Writes==writes,"shutdown admission blocks Apply/Keep writes");
+            }
+        }
+        finally{System.Threading.SynchronizationContext.SetSynchronizationContext(saved);}
+        Console.WriteLine("Parallel Displays passed: "+checks+" (synthetic only)");
+    }
+}
