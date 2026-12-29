@@ -14,7 +14,7 @@ $localeSnapshots = @(foreach ($scale in 100,125,150) { "locale-popup-$scale.png"
 $sonySnapshots = @('sony-home-polish.png','sony-player-polish.png','sony-page-test-0.png','sony-page-test-1.png','sony-page-test-2.png','sony-page-wide.png')
 function Get-Snapshots([string]$root) {
     $files = @(Get-ChildItem -LiteralPath $root -File -Filter 'oled-*.png') + @(Get-ChildItem -LiteralPath $root -File -Filter 'notch-*.png')
-    foreach ($pattern in 'section-shell-*.png','section-settings-*.png','section-player-*.png') {
+    foreach ($pattern in 'section-shell-*.png','section-settings-*.png','section-player-*.png','clipboard-group-*.png') {
         $files += @(Get-ChildItem -LiteralPath $root -File -Filter $pattern)
     }
     foreach ($name in ($localeSnapshots + $sonySnapshots)) {
@@ -68,6 +68,10 @@ function Get-InteractionEvidence {
 
 function Get-SectionEvidence {
     # Detached actual WPF fixtures from --section-ui; no approved images invented.
+    'clipboard-group-inline-new.png'
+    'clipboard-group-color-rails.png'
+    'clipboard-group-favorites-confirm.png'
+    foreach ($layout in 'narrow','wide') { foreach($scale in 100,125,150) { "clipboard-group-long-name-$layout-$scale.png" } }
     foreach ($locale in 'en','ru') {
         "section-shell-$locale-wide-1080-process-100.png"
         "section-shell-$locale-wide-impulse-rollback-100.png"
@@ -110,6 +114,7 @@ function Get-ReviewHint([string]$key) {
         '^section-shell-' { return 'Actual section-first shell: all enabled navigation stays reachable on the display, real direct routes do not show Home, and the media state adjusts the capsule height. Synthetic data only.' }
         '^section-settings-' { return 'Independent capsule size, details, widget visibility, expanded tabs and startup preference. Inspect wrapped labels and fixed footer.' }
         '^section-player-' { return 'Actual media controls and concise idle state. No duplicate system volume or headphone settings.' }
+        '^clipboard-group-' { return 'Actual clipboard group controls with synthetic data: inline editor, consistent semantic rails, bounded names and unstar-only confirmation.' }
         '^oled-hover-' { return 'Hover after transition: tint only the fact label/icon (Codex lavender, timer orange, weather blue). Reading and reset stay neutral; no background flash. Motion is checked by WPF tests, not certified by this still.' }
         '^oled-facts-' { return 'Resting facts or narrow/long text: equal spacing, centered timer, readable reset time and no clipped readings.' }
         '^locale-popup-' { return 'Selected locale shows one check; hovered alternative shows one subtle fill. Synthetic item-template state, not a native popup window.' }

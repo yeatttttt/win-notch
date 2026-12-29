@@ -51,8 +51,18 @@ internal sealed class ClipBoardPage : DockPanel
     readonly StackPanel rows = new();
     readonly StackPanel filters = new() { Orientation = Orientation.Horizontal };
     readonly TextBlock status = Oled.Text("", 12);
-    readonly List<string> labels = [Ui.Pick("Все","All"), Ui.Pick("Избранное","Favorites"), Ui.Pick("Работа","Work"), Ui.Pick("Код","Code"), Ui.Pick("Картинки","Images")];
-    internal const int Links = -1, Colors = -2, PlainText = -3;
+    readonly ClipboardGroupCatalog groups;
+    readonly Dictionary<int,Button> groupTabs=new();
+    readonly ScrollViewer categories;
+    StackPanel? inlineEditor;
+    TextBox? nameEditor;
+    Button? hiddenTab;
+    int? editedId;
+    internal Task GroupSaveCompletion {get;private set;}=Task.CompletedTask;
+    string? metadataError;
+    Capsule? groupInputOwner;
+    int openGroupMenus;
+    internal const int Links=ClipboardGroupCatalog.Links,Colors=ClipboardGroupCatalog.Colors,PlainText=ClipboardGroupCatalog.PlainText;
     int group;
     readonly Button clearCategory = new() { Height = 22, FontSize = 11, Padding = new(7,0,7,0), Tag = "clear-category" };
     readonly Button cancelClear = new() { Height = 22, FontSize = 11, Padding = new(7,0,7,0), Tag = "cancel-clear",
@@ -60,7 +70,7 @@ internal sealed class ClipBoardPage : DockPanel
     HashSet<Snippet>? pendingClear;
 
     internal static Snippet[] ClearCandidates(IEnumerable<Snippet> clips, int filter) =>
-        filter == 1 ? [] : clips.Where(c => !c.Favorite && MatchesFilter(c,filter)).ToArray();
+        filter == ClipboardGroupCatalog.Favorites ? clips.Where(c=>c.Favorite).ToArray() : clips.Where(c => !c.Favorite && MatchesFilter(c,filter)).ToArray();
 
     void RefreshClear()
     {
@@ -68,27 +78,43 @@ internal sealed class ClipBoardPage : DockPanel
         if (pendingClear != null && !current.Any(pendingClear.Contains)) pendingClear = null;
         clearCategory.IsEnabled = current.Length > 0;
         cancelClear.Visibility = pendingClear == null ? Visibility.Collapsed : Visibility.Visible;
+        bool favorites=group==ClipboardGroupCatalog.Favorites;
         if (pendingClear != null)
         {
             int count = current.Count(pendingClear.Contains);
-            clearCategory.Content = Ui.Pick($"Удалить {count}",$"Delete {count}");
-            status.Text = Ui.Pick("Избранное останется.","Favorites stay.");
+            clearCategory.Content=favorites?Ui.Pick($"Снять {count} ★",$"Unstar {count}"):Ui.Pick($"Удалить {count}",$"Delete {count}");
+            status.Text=favorites?Ui.Pick("Снимутся только звёздочки. История сохранится.","Only removes stars. History stays."):Ui.Pick("Избранное останется.","Favorites stay.");
         }
-        else clearCategory.Content = Ui.Pick("Очистить","Clear");
+        else clearCategory.Content=favorites?Ui.Pick("Очистить избранное","Clear favorites"):Ui.Pick("Очистить","Clear");
         if(impulse)clearCategory.SetResourceReference(Control.ForegroundProperty,pendingClear!=null?"LinearError":"LinearText");
-        clearCategory.ToolTip = Ui.Pick($"Очистить «{FilterLabel(group)}», кроме избранного",
-            $"Clear {FilterLabel(group)}, except favorites");
+        clearCategory.ToolTip=favorites?Ui.Pick("Снять отметки избранного, не удаляя историю","Unstar favorites without deleting history"):
+            Ui.Pick($"Очистить «{FilterLabel(group)}», кроме избранных",$"Clear {FilterLabel(group)}, except favorites");
         System.Windows.Automation.AutomationProperties.SetName(clearCategory,(string)clearCategory.ToolTip);
+    }
+    void BeginClear(int id)
+    {
+        if(group!=id)SetGroup(id);
+        CancelGroupEdit();
+        var candidates=ClearCandidates(clips,group);
+        if(candidates.Length==0)return;
+        pendingClear=new HashSet<Snippet>(candidates,ReferenceEqualityComparer.Instance);Render();
+        if(IsVisible)cancelClear.Focus();
+    }
+    void ConfirmClear()
+    {
+        if(pendingClear is not { } captured)return;
+        if(group==ClipboardGroupCatalog.Favorites)
+        {
+            for(int i=0;i<clips.Count;i++)if(clips[i].Favorite&&captured.Contains(clips[i]))clips[i]=clips[i] with{Favorite=false};
+        }
+        else clips.RemoveAll(c=>!c.Favorite&&MatchesFilter(c,group)&&captured.Contains(c));
+        pendingClear=null;Render();
     }
     static readonly ResourceDictionary MenuStyles = new()
         { Source = new Uri("/WinNotch;component/Widgets/ClipboardMenu.xaml",UriKind.Relative) };
-    string FilterLabel(int filter) => filter switch
-    {
-        Links => Ui.Pick("Ссылки","Links"),
-        Colors => Ui.Pick("Цвета","Colors"),
-        PlainText => Ui.Pick("Текст","Text"),
-        _ => labels[filter]
-    };
+    string FilterLabel(int filter)=>groups.Label(filter);
+    Brush GroupInk(int id)=>Oled.BrushFrom(groups.Color(id,impulse));
+    int EffectiveCategory(Snippet clip)=>groups.Contains(PrimaryCategory(clip))?PrimaryCategory(clip):AutomaticCategory(clip);
 
     // Manual grouping remains independent of automatic type detection. The row marker
     // favors an explicit group, while the tooltip/accessible name exposes both identities.
@@ -97,22 +123,7 @@ internal sealed class ClipBoardPage : DockPanel
         ClipKind.Code=>3, ClipKind.Link=>Links, ClipKind.Color=>Colors, ClipKind.Image=>4, _=>PlainText
     };
     internal static int PrimaryCategory(Snippet clip) => clip.Group>1?clip.Group:AutomaticCategory(clip);
-    internal static Brush CategoryColor(int category, string label,bool impulse=false)
-    {
-        var slot=(int)(label.ToUpperInvariant().Aggregate(0u,(h,c)=>unchecked(h*31+c))%5);
-        string color=impulse?category switch
-        {
-            0=>"#FFFFFF",1=>"#FFB32A",2=>"#FFB32A",3=>"#AC60FF",4=>"#19D8DE",
-            Links=>"#189FFF",Colors=>"#FF63B0",PlainText=>"#B9BEC8",
-            _=>new[]{"#FF63B0","#19D8DE","#FFB32A","#AC60FF","#3BDF72"}[slot]
-        }:category switch
-        {
-            0=>"#B9BBC1",1=>"#F6D17B",2=>"#E4C16C",3=>"#C5ADFF",4=>"#82D6B0",
-            Links=>"#85C6FF",Colors=>"#F4A8A0",PlainText=>"#ADB2BE",
-            _=>new[]{"#E7A8CF","#8DD7DB","#F5B189","#B9C9F0","#A8D69B"}[slot]
-        };
-        return Oled.BrushFrom(color);
-    }
+    internal static Brush CategoryColor(int category,string label,bool impulse=false)=>Oled.BrushFrom(ClipboardGroupCatalog.DefaultColor(category,impulse));
     internal static bool MatchesFilter(Snippet clip, int filter) => filter switch
     {
         0 => true,
@@ -124,22 +135,7 @@ internal sealed class ClipBoardPage : DockPanel
         PlainText => clip.Kind == ClipKind.Text,
         _ => clip.Group == filter
     };
-    static string GroupsPath => System.IO.Path.Combine(Voice.ObsidianNotes.DataFolder,"clipboard-groups.json");
-    internal static string[] LoadGroups()
-    {
-        try
-        {
-            var names = System.Text.Json.JsonSerializer.Deserialize<string[]>(System.IO.File.ReadAllText(GroupsPath)) ?? [];
-            return names.Where(s => !string.IsNullOrWhiteSpace(s)).Distinct(StringComparer.CurrentCultureIgnoreCase).ToArray();
-        }
-        catch { return []; }
-    }
-    static void SaveGroups(string[] names)
-    {
-        System.IO.Directory.CreateDirectory(Voice.ObsidianNotes.DataFolder);
-        System.IO.File.WriteAllText(GroupsPath + ".tmp",System.Text.Json.JsonSerializer.Serialize(names));
-        System.IO.File.Move(GroupsPath + ".tmp",GroupsPath,true);
-    }
+    internal static ClipboardGroupCatalog LoadGroups()=>ClipboardGroupCatalog.LoadDefault();
 
     readonly bool automatic,impulse;
     internal static bool Remember(List<Snippet> clips, string text) => Remember(clips, new Snippet(text,0,false));
@@ -161,11 +157,15 @@ internal sealed class ClipBoardPage : DockPanel
         return true;
     }
 
-    internal ClipBoardPage(List<Snippet> storage, bool automatic, List<string> custom,bool impulse=false)
+    // Old fixture construction remains isolated in-memory. The running app
+    // passes the single catalog loaded from its authorized metadata location.
+    internal ClipBoardPage(List<Snippet> storage,bool automatic,List<string> custom,bool impulse=false)
+        :this(storage,automatic,ClipboardGroupCatalog.Memory(custom),impulse){}
+    internal ClipBoardPage(List<Snippet> storage,bool automatic,ClipboardGroupCatalog catalog,bool impulse=false)
     {
         clips = storage;
+        groups=catalog;
         this.automatic = automatic;this.impulse=impulse;
-        labels.AddRange(custom);
         Margin = new(0);
         var top = new DockPanel { Margin = new(0,0,0,4) };
         SetDock(top,Dock.Top);
@@ -177,10 +177,10 @@ internal sealed class ClipBoardPage : DockPanel
             System.Windows.Automation.AutomationProperties.SetName(button,label);
             return button;
         }
-        var create = Action("\uE710",Ui.Pick("Новая группа","New group"));
+        var create = Action("\uE710",Ui.Pick("Новая группа","New group"));create.Tag="new-group";
         var add = Action("\uE77F",Ui.Pick("Добавить из буфера","Add from clipboard"));
         foreach (var b in new[] { add,create }) { SetDock(b,Dock.Right); top.Children.Add(b); }
-        var categories = Oled.Scroll(filters);
+        categories = Oled.Scroll(filters);
         categories.VerticalScrollBarVisibility = ScrollBarVisibility.Disabled;
         categories.HorizontalScrollBarVisibility = ScrollBarVisibility.Auto;
         categories.PreviewMouseWheel += (_,e) =>
@@ -190,106 +190,13 @@ internal sealed class ClipBoardPage : DockPanel
             e.Handled = true;
         };
         top.Children.Add(categories);
-        void SetGroup(int index)
-        {
-            pendingClear = null;
-            group = index;
-            for (int i = 0; i < filters.Children.Count; i++)
-            {
-                var tab = (Button)filters.Children[i];
-                bool selected = (int)tab.Tag == group;
-                // Preserve visible category identity in both selection states. Selection uses
-                // a separate fill, and the localized name is always visible.
-                if(impulse)
-                {
-                    tab.SetResourceReference(Control.ForegroundProperty,selected?"LinearText":"LinearMuted");
-                    if(selected)tab.SetResourceReference(Control.BackgroundProperty,"LinearPressed");else tab.Background=Brushes.Transparent;
-                }
-                else
-                {
-                    tab.Foreground=CategoryColor((int)tab.Tag,FilterLabel((int)tab.Tag));
-                    tab.SetResourceReference(Control.BackgroundProperty,selected ? "LinearPressed" : "LinearSurface");
-                }
-                System.Windows.Automation.AutomationProperties.SetItemStatus(tab,selected ? Ui.Pick("Выбрано","Selected") : "");
-            }
-            Render();
-        }
-        void AddFilter(int index)
-        {
-            string label = FilterLabel(index);
-            var tab = new Button { Tag = index, Content = label, ToolTip = label, FontSize = 11, Height = 24,
-                Padding = new(4,0,4,0), Margin = new(0,0,2,0), MaxWidth = 125 };
-            if(impulse)
-            {
-                tab.BorderThickness=new(0);
-                if(index!=0)
-                {
-                    var face=new StackPanel{Orientation=Orientation.Horizontal,VerticalAlignment=VerticalAlignment.Center};
-                    FrameworkElement marker=index==1?new TextBlock{Text="★",FontSize=10,Foreground=CategoryColor(index,label,true),VerticalAlignment=VerticalAlignment.Center}:
-                        new System.Windows.Shapes.Ellipse{Width=5,Height=5,Fill=CategoryColor(index,label,true),VerticalAlignment=VerticalAlignment.Center,Tag="filter-category-marker"};
-                    marker.Margin=new(0,0,4,0);face.Children.Add(marker);
-                    face.Children.Add(new TextBlock{Text=label,VerticalAlignment=VerticalAlignment.Center});tab.Content=face;
-                }
-                System.Windows.Automation.AutomationProperties.SetName(tab,label);
-            }
-            tab.Click += (_,_) => SetGroup(index);
-            filters.Children.Add(tab);
-        }
-        var form = new DockPanel { Visibility = Visibility.Collapsed, Margin = new(0,0,0,6) };
-        var name = new TextBox { MaxLength = 28 };
-        var ok = new Button { Content = Ui.Pick("Создать","Create"), Margin = new(5,0,0,0) };
-        SetDock(ok,Dock.Right); form.Children.Add(ok); form.Children.Add(name);
-        SetDock(form,Dock.Top); Children.Add(form);
-        void Edit(bool active)
-        {
-            form.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
-            if (Window.GetWindow(this) is { } w) Windowing.Host.Input(w,active);
-            if (active) name.Focus();
-        }
-        create.Click += (_,_) => Edit(!form.IsVisible);
-        Unloaded += (_,_) => { pendingClear = null; if (form.Visibility == Visibility.Visible) Edit(false); };
-        async void Submit()
-        {
-            string label = name.Text.Trim();
-            if (!ok.IsEnabled || label.Length == 0) return;
-            if (filters.Children.OfType<Button>().Any(b => StringComparer.CurrentCultureIgnoreCase.Equals(FilterLabel((int)b.Tag),label)))
-            {
-                status.Text = Ui.Pick("Группа уже существует","Group already exists");
-                return;
-            }
-            custom.Add(label); labels.Add(label); AddFilter(labels.Count - 1);
-            SetGroup(labels.Count - 1);
-            name.Clear(); Edit(false);
-            ok.IsEnabled = false;
-            var names = custom.ToArray();
-            try { await Task.Run(() => SaveGroups(names)); }
-            catch { status.Text = Ui.Pick("Группа доступна только до выхода","Group available until exit only"); }
-            finally { ok.IsEnabled = true; }
-        }
-        name.KeyDown += (_,e) => { if (e.Key == Key.Enter) Submit(); if (e.Key == Key.Escape) Edit(false); };
-        ok.Click += (_,_) => Submit();
-        foreach (int id in new[] { 0,1,3,Links,Colors,4,PlainText,2 }) AddFilter(id);
-        for (int id = 5; id < labels.Count; id++) AddFilter(id);
-        SetGroup(0);
+        create.Click+=(_,_)=>{if(inlineEditor!=null&&editedId==null)CancelGroupEdit(true);else BeginGroupEdit(null);};
+        Unloaded+=(_,_)=>{pendingClear=null;foreach(var tab in groupTabs.Values)if(tab.ContextMenu?.IsOpen==true)tab.ContextMenu.IsOpen=false;CancelGroupEdit();openGroupMenus=0;ReleaseGroupInput();};
+        foreach(int id in groups.FilterIds)AddFilter(id);
+        SetGroup(ClipboardGroupCatalog.All);
         status.SetResourceReference(TextBlock.ForegroundProperty,"LinearMuted");
         var footer = new DockPanel { LastChildFill = true, Margin = new(0,4,0,0) };
-        clearCategory.Click += (_,_) =>
-        {
-            if (pendingClear == null)
-            {
-                var candidates = ClearCandidates(clips,group);
-                if (candidates.Length == 0) return;
-                pendingClear = new HashSet<Snippet>(candidates,ReferenceEqualityComparer.Instance);
-            }
-            else
-            {
-                // Remove only the confirmed snapshot; newer items and newly starred
-                // items survive independently of automatic capture/reordering.
-                clips.RemoveAll(c => !c.Favorite && MatchesFilter(c,group) && pendingClear.Contains(c));
-                pendingClear = null;
-            }
-            Render();
-        };
+        clearCategory.Click+=(_,_)=>{if(pendingClear==null)BeginClear(group);else ConfirmClear();};
         cancelClear.Content = Ui.Pick("Отмена","Cancel");
         cancelClear.Click += (_,_) => { pendingClear = null; Render(); };
         status.FontSize = 11;
@@ -321,6 +228,197 @@ internal sealed class ClipBoardPage : DockPanel
         Render();
     }
 
+    void SetGroup(int id)
+    {
+        if(!groups.Contains(id))return;
+        CancelGroupEdit();pendingClear=null;group=id;RefreshSelection();Render();
+        if(groupTabs.TryGetValue(id,out var tab))tab.BringIntoView();
+    }
+    void RefreshSelection()
+    {
+        foreach(var (id,tab) in groupTabs)
+        {
+            bool selected=id==group;
+            if(impulse)
+            {
+                tab.SetResourceReference(Control.ForegroundProperty,selected?"LinearText":"LinearMuted");
+                if(selected)tab.SetResourceReference(Control.BackgroundProperty,"LinearPressed");else tab.Background=Brushes.Transparent;
+            }
+            else
+            {
+                tab.Foreground=GroupInk(id);tab.SetResourceReference(Control.BackgroundProperty,selected?"LinearPressed":"LinearSurface");
+            }
+            System.Windows.Automation.AutomationProperties.SetItemStatus(tab,selected?Ui.Pick("Выбрано","Selected"):"");
+        }
+    }
+    void AddFilter(int id)
+    {
+        var tab=new Button{Tag=id,Height=24,Padding=new(4,0,4,0),Margin=new(0,0,2,0),MaxWidth=125,FontSize=11};
+        if(impulse)tab.BorderThickness=new(0);
+        tab.Click+=(_,_)=>SetGroup(id);groupTabs.Add(id,tab);filters.Children.Add(tab);UpdateTab(id);
+    }
+    void UpdateTab(int id)
+    {
+        var tab=groupTabs[id];string label=FilterLabel(id);
+        tab.ToolTip=label;System.Windows.Automation.AutomationProperties.SetName(tab,label);
+        if(id==ClipboardGroupCatalog.All)tab.Content=label;
+        else
+        {
+            var face=new StackPanel{Orientation=Orientation.Horizontal,VerticalAlignment=VerticalAlignment.Center};
+            FrameworkElement marker=id==ClipboardGroupCatalog.Favorites?new TextBlock{Text="★",FontSize=10,Foreground=GroupInk(id),VerticalAlignment=VerticalAlignment.Center,Tag="favorite-group-marker"}:
+                new System.Windows.Shapes.Ellipse{Width=6,Height=6,Fill=GroupInk(id),VerticalAlignment=VerticalAlignment.Center,Tag="filter-category-marker"};
+            marker.Margin=new(0,0,4,0);marker.Cursor=Cursors.Hand;marker.ToolTip=Ui.Pick("Изменить цвет группы","Change group color");
+            System.Windows.Automation.AutomationProperties.SetName(marker,(string)marker.ToolTip);
+            // Commit the dot action on release (not on press). Capturing only this
+            // marker prevents the containing filter button from also selecting a tab.
+            marker.PreviewMouseLeftButtonDown+=(_,e)=>{e.Handled=true;marker.CaptureMouse();};
+            marker.PreviewMouseLeftButtonUp+=(_,e)=>
+            {
+                if(!marker.IsMouseCaptured)return;
+                bool inside=marker.IsMouseOver;marker.ReleaseMouseCapture();e.Handled=true;
+                if(inside)OpenColorPicker(id,tab);
+            };
+            face.Children.Add(marker);
+            face.Children.Add(new TextBlock{Text=label,MaxWidth=96,TextTrimming=TextTrimming.CharacterEllipsis,TextWrapping=TextWrapping.NoWrap,VerticalAlignment=VerticalAlignment.Center});
+            tab.Content=face;
+        }
+        tab.ContextMenu=GroupMenu(id,tab);RefreshSelection();
+    }
+    void BeginGroupEdit(int? id)
+    {
+        if(id is int chosen&&!groups.CanEdit(chosen))return;
+        CancelGroupEdit();pendingClear=null;editedId=id;
+        var editor=new StackPanel{Orientation=Orientation.Horizontal,VerticalAlignment=VerticalAlignment.Center,Margin=new(0,0,2,0),Tag="inline-group-editor"};
+        var name=new TextBox{Tag="group-name-editor",MaxLength=28,Width=114,Height=24,MinHeight=0,Padding=new(5,1,5,1),FontSize=12,
+            Text=id is int existing?FilterLabel(existing):""};
+        System.Windows.Automation.AutomationProperties.SetName(name,Ui.Pick("Название группы","Group name"));
+        editor.Children.Add(name);nameEditor=name;inlineEditor=editor;
+        Button Cmd(string glyph,string label,string tag,Action action)
+        {
+            var button=new Button{Content=glyph,ToolTip=label,Tag=tag,Width=24,Height=24,Padding=new(0),Margin=new(2,0,0,0)};
+            button.SetResourceReference(StyleProperty,"LinearNav");System.Windows.Automation.AutomationProperties.SetName(button,label);
+            button.Click+=(_,_)=>action();return button;
+        }
+        editor.Children.Add(Cmd("✓",id==null?Ui.Pick("Создать группу","Create group"):Ui.Pick("Сохранить имя","Save name"),"commit-group",CommitGroupEdit));
+        editor.Children.Add(Cmd("×",Ui.Pick("Отмена","Cancel"),"cancel-group-edit",()=>CancelGroupEdit(true)));
+        if(id is int rename)
+        {
+            hiddenTab=groupTabs[rename];int position=filters.Children.IndexOf(hiddenTab);hiddenTab.Visibility=Visibility.Collapsed;
+            filters.Children.Insert(position,editor);
+        }
+        else filters.Children.Add(editor);
+        name.PreviewKeyDown+=(_,e)=>
+        {if(e.Key==Key.Enter){e.Handled=true;CommitGroupEdit();}else if(e.Key==Key.Escape){e.Handled=true;CancelGroupEdit(true);}};
+        AcquireGroupInput();
+        editor.BringIntoView();name.Focus();name.SelectAll();
+        Dispatcher.BeginInvoke(()=>{if(ReferenceEquals(nameEditor,name)){name.BringIntoView();name.Focus();}},DispatcherPriority.Input);
+    }
+    void CancelGroupEdit(bool focus=false)
+    {
+        if(inlineEditor==null)return;
+        filters.Children.Remove(inlineEditor);inlineEditor=null;nameEditor=null;editedId=null;
+        var tab=hiddenTab;hiddenTab=null;if(tab!=null){tab.Visibility=Visibility.Visible;if(focus)tab.Focus();}
+        ReleaseGroupInput();
+    }
+    void AcquireGroupInput()
+    {
+        if(groupInputOwner==null&&Window.GetWindow(this) is Capsule {IsVisible:true,IsActive:false} owner)
+        {groupInputOwner=owner;Windowing.Host.Input(owner,true);}
+    }
+    void ReleaseGroupInput()
+    {
+        if(inlineEditor!=null||openGroupMenus>0)return;
+        var owner=groupInputOwner;groupInputOwner=null;
+        if(owner is {IsVisible:true,PageOpen:false})Windowing.Host.Input(owner,false);
+    }
+    void CommitGroupEdit()
+    {
+        if(nameEditor==null)return;
+        string name=nameEditor.Text;int? id=editedId;
+        bool changed;
+        try
+        {
+            if(id is int existing){changed=groups.Rename(existing,name);CancelGroupEdit();UpdateTab(existing);Render();}
+            else
+            {
+                int created=groups.Add(name,impulse);changed=true;CancelGroupEdit();AddFilter(created);SetGroup(created);groupTabs[created].BringIntoView();
+            }
+        }
+        catch(InvalidOperationException){status.Text=Ui.Pick("Группа уже существует","Group already exists");return;}
+        catch(ArgumentException){status.Text=Ui.Pick("Введите название до 28 символов","Enter a name up to 28 characters");return;}
+        catch(OverflowException){status.Text=Ui.Pick("Невозможно создать ещё одну группу","Cannot create another group");return;}
+        if(changed)PersistMetadata();
+    }
+    void ApplyGroupColor(int id,string? color)
+    {
+        if(!groups.SetColor(id,color))return;UpdateTab(id);Render();PersistMetadata();
+    }
+    void PersistMetadata()
+    {
+        var save=groups.SaveAsync();GroupSaveCompletion=save;
+        async void Report()
+        {
+            try{await save;if(ReferenceEquals(GroupSaveCompletion,save)&&metadataError!=null){metadataError=null;Render();}}
+            catch{if(ReferenceEquals(GroupSaveCompletion,save)){metadataError=Ui.Pick("Изменения только до выхода: существующие данные не перезаписаны.","Changes until exit only; existing data preserved.");status.Text=metadataError;}}
+        }
+        Report();
+    }
+    ContextMenu StyledGroupMenu(bool trackGroupInput=false)
+    {
+        var menu=new ContextMenu{Style=(Style)MenuStyles["ClipboardMenu"]};
+        foreach(var (key,hex) in impulse?new[]{("ClipMenuSurface","#15151A"),("ClipMenuInk","#FFFFFF"),("ClipMenuBorder","#2B2C32"),("ClipMenuHighlight","#1B1B22"),("ClipMenuMuted","#B9BEC8")}:
+            new[]{("ClipMenuSurface","#17171A"),("ClipMenuInk","#F2F2F3"),("ClipMenuBorder","#343437"),("ClipMenuHighlight","#2A2A30"),("ClipMenuMuted","#ABACB4")})menu.Resources[key]=Oled.BrushFrom(hex);
+        if(trackGroupInput)
+        {
+            bool opened=false;
+            menu.Opened+=(_,_)=>{if(!opened){opened=true;openGroupMenus++;AcquireGroupInput();}};
+            menu.Closed+=(_,_)=>{if(opened){opened=false;openGroupMenus=Math.Max(0,openGroupMenus-1);ReleaseGroupInput();}};
+        }
+        return menu;
+    }
+    MenuItem GroupCommand(string label,string tag,Action? action=null)
+    {
+        var item=new MenuItem{Header=label,Tag=tag,Style=(Style)MenuStyles["ClipboardMenuItem"]};
+        System.Windows.Automation.AutomationProperties.SetName(item,label);
+        if(action!=null)item.Click+=(_,e)=>{e.Handled=true;action();};return item;
+    }
+    IEnumerable<MenuItem> ColorCommands(int id)
+    {
+        var reset=GroupCommand(Ui.Pick("Цвет по умолчанию","Default color"),"group-color-default",()=>ApplyGroupColor(id,null));
+        reset.IsCheckable=true;reset.IsChecked=groups.CustomColor(id)==null;yield return reset;
+        foreach(string hex in ClipboardGroupCatalog.ColorChoices.Append(groups.Color(id,impulse)).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            var choice=GroupCommand(hex,"group-color-"+hex,()=>ApplyGroupColor(id,hex));choice.IsCheckable=true;
+            choice.IsChecked=string.Equals(groups.CustomColor(id),hex,StringComparison.OrdinalIgnoreCase);
+            var face=new StackPanel{Orientation=Orientation.Horizontal};
+            face.Children.Add(new Border{Width=12,Height=12,CornerRadius=new(2),Background=Oled.BrushFrom(hex),Margin=new(0,0,8,0),VerticalAlignment=VerticalAlignment.Center});
+            face.Children.Add(new TextBlock{Text=hex,VerticalAlignment=VerticalAlignment.Center});choice.Header=face;yield return choice;
+        }
+    }
+    ContextMenu GroupMenu(int id,Button tab)
+    {
+        var menu=StyledGroupMenu(trackGroupInput:true);
+        if(groups.CanEdit(id))
+        {
+            menu.Items.Add(GroupCommand(Ui.Pick("Переименовать","Rename"),"group-rename",()=>BeginGroupEdit(id)));
+            var colors=GroupCommand(Ui.Pick("Изменить цвет","Change color"),"group-color");
+            foreach(var item in ColorCommands(id))colors.Items.Add(item);menu.Items.Add(colors);
+        }
+        string caption=id==ClipboardGroupCatalog.Favorites?Ui.Pick("Очистить избранное","Clear favorites"):
+            id==ClipboardGroupCatalog.All?Ui.Pick("Очистить историю","Clear history"):Ui.Pick("Очистить группу","Clear group");
+        var clear=GroupCommand(caption,"group-clear",()=>BeginClear(id));
+        clear.IsEnabled=ClearCandidates(clips,id).Length>0;menu.Opened+=(_,_)=>clear.IsEnabled=ClearCandidates(clips,id).Length>0;
+        menu.Items.Add(clear);return menu;
+    }
+    void OpenColorPicker(int id,Button tab)
+    {
+        if(!groups.CanEdit(id))return;
+        var picker=StyledGroupMenu(trackGroupInput:true);picker.PlacementTarget=tab;picker.Placement=System.Windows.Controls.Primitives.PlacementMode.Bottom;
+        foreach(var item in ColorCommands(id))picker.Items.Add(item);
+        picker.Closed+=(_,_)=>{if(ReferenceEquals(tab.ContextMenu,picker))tab.ContextMenu=GroupMenu(id,tab);};
+        tab.ContextMenu=picker;picker.IsOpen=true;
+    }
+
     internal static Task<T> OnSta<T>(Func<T> operation)
     {
         var result = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -337,7 +435,7 @@ internal sealed class ClipBoardPage : DockPanel
     internal void Render()
     {
         rows.Children.Clear();
-        status.Text = automatic ? Ui.Pick("Автосбор · до выхода", "Auto capture · until exit") : Ui.Pick("Только до выхода из WinNotch", "Kept until you quit WinNotch");
+        status.Text = metadataError??(automatic ? Ui.Pick("Автосбор · до выхода", "Auto capture · until exit") : Ui.Pick("Только до выхода из WinNotch", "Kept until you quit WinNotch"));
         RefreshClear();
         foreach (var clip in clips.Where(c => MatchesFilter(c,group)))
         {
@@ -347,7 +445,7 @@ internal sealed class ClipBoardPage : DockPanel
             StyleRowAction(remove);
             SetDock(remove, Dock.Right);
             row.Children.Add(remove);
-            var star = new Button { Content = clip.Favorite ? "★" : "☆", ToolTip = labels[1], Margin = new(4,0,4,0) };
+            var star = new Button { Content = clip.Favorite ? "★" : "☆", ToolTip = FilterLabel(ClipboardGroupCatalog.Favorites), Margin = new(4,0,4,0) };
             star.Click += (_,_) =>
             {
                 int index = clips.IndexOf(clip);
@@ -355,12 +453,12 @@ internal sealed class ClipBoardPage : DockPanel
                 Render();
             };
             StyleRowAction(star);
-            if(impulse&&clip.Favorite)star.Foreground=CategoryColor(1,labels[1],true);
+            if(clip.Favorite)star.Foreground=GroupInk(ClipboardGroupCatalog.Favorites);
             SetDock(star, Dock.Right);
             row.Children.Add(star);
             var groupAction = new Button { Content = "\uE8B7", FontFamily = new("Segoe Fluent Icons, Segoe MDL2 Assets"),
-                FontSize = 13, Tag = "group-action", ToolTip = clip.Group > 0 && clip.Group < labels.Count
-                    ? Ui.Pick("Группа: ","Group: ") + labels[clip.Group] : Ui.Pick("Назначить группу","Assign group") };
+                FontSize = 13, Tag = "group-action", ToolTip = clip.Group > 0 && groups.Contains(clip.Group)
+                    ? Ui.Pick("Группа: ","Group: ") + FilterLabel(clip.Group) : Ui.Pick("Назначить группу","Assign group") };
             StyleRowAction(groupAction);
             if (clip.Group > 0&&!impulse) groupAction.SetResourceReference(Control.ForegroundProperty,"Accent");
             groupAction.ContextMenu = BuildMenu(clip,groupsOnly:true);
@@ -372,12 +470,12 @@ internal sealed class ClipBoardPage : DockPanel
             SetDock(groupAction,Dock.Right);
             row.Children.Add(groupAction);
             FrameworkElement preview=Preview(clip);
-            string category=FilterLabel(PrimaryCategory(clip));
-            if(PrimaryCategory(clip)!=AutomaticCategory(clip)) category+=" · "+FilterLabel(AutomaticCategory(clip));
+            int categoryId=EffectiveCategory(clip);string category=FilterLabel(categoryId);
+            if(categoryId!=AutomaticCategory(clip)) category+=" · "+FilterLabel(AutomaticCategory(clip));
             if(group==0)
             {
                 var marked=new DockPanel();
-                var ink=CategoryColor(PrimaryCategory(clip),FilterLabel(PrimaryCategory(clip)),impulse);
+                var ink=GroupInk(categoryId);
                 FrameworkElement marker=impulse?new Border{Width=3,Height=15,CornerRadius=new(1.5),Background=ink,
                     VerticalAlignment=VerticalAlignment.Center,Margin=new(0,0,8,0),ToolTip=category,Tag="category-marker"}:
                     new System.Windows.Shapes.Ellipse{Width=6,Height=6,Fill=ink,VerticalAlignment=VerticalAlignment.Center,
@@ -433,7 +531,7 @@ internal sealed class ClipBoardPage : DockPanel
 
     ContextMenu BuildMenu(Snippet clip, bool groupsOnly = false)
     {
-        var menu = new ContextMenu { Style = (Style)MenuStyles["ClipboardMenu"] };
+        var menu = StyledGroupMenu();
         MenuItem Entry(string label, Action? action = null)
         {
             var item = new MenuItem { Header = label, Style = (Style)MenuStyles["ClipboardMenuItem"] };
@@ -457,20 +555,19 @@ internal sealed class ClipBoardPage : DockPanel
             menu.Items.Add(Entry(clip.Favorite ? Ui.Pick("Убрать из избранного","Remove from favorites") :
                 Ui.Pick("В избранное","Add to favorites"), () => Update(c => c with { Favorite = !c.Favorite })));
             }
-            var groups = Entry(Ui.Pick("Назначить группу","Assign group"));
-            for (int g = 0; g < labels.Count; g++)
+            var assignments = Entry(Ui.Pick("Назначить группу","Assign group"));
+            foreach(int g in groups.AssignableIds)
             {
-                if (g is 1 or 4) continue;
                 int destination = g;
-                var choice = Entry(g == 0 ? Ui.Pick("Автоматически (без группы)","Automatic (no group)") : labels[g],
+                var choice = Entry(g == 0 ? Ui.Pick("Автоматически (без группы)","Automatic (no group)") : FilterLabel(g),
                     () => Update(c => c with { Group = destination }));
                 choice.IsCheckable = true;
                 choice.IsChecked = g == clip.Group;
                 if (groupsOnly) menu.Items.Add(choice);
-                else groups.Items.Add(choice);
+                else assignments.Items.Add(choice);
             }
             if (groupsOnly) return;
-            menu.Items.Add(groups);
+            menu.Items.Add(assignments);
             menu.Items.Add(Entry(Ui.Pick("Удалить","Remove"), () => { clips.Remove(clip); Render(); }));
         };
         return menu;

@@ -134,7 +134,7 @@ internal static class TransferCheck
         var plain = new ClipBoardPage.Snippet("Lunch tomorrow",0,false);
         var ungroupedCode = new ClipBoardPage.Snippet("const clear = 2;",0,false);
         var list = new List<ClipBoardPage.Snippet> { favorites,groupedCode,plain,color,ungroupedCode };
-        Check(ClipBoardPage.ClearCandidates(list,0).Length == 4 && ClipBoardPage.ClearCandidates(list,1).Length == 0 &&
+        Check(ClipBoardPage.ClearCandidates(list,0).Length == 4 && ClipBoardPage.ClearCandidates(list,1).SequenceEqual(new[]{favorites}) &&
             ClipBoardPage.ClearCandidates(list,5).SequenceEqual(new[]{groupedCode}) &&
             ClipBoardPage.ClearCandidates(list,ClipBoardPage.Colors).SequenceEqual(new[]{color}) &&
             ClipBoardPage.ClearCandidates(list,3).SequenceEqual(new[]{groupedCode,ungroupedCode}),
@@ -161,7 +161,13 @@ internal static class TransferCheck
             !list.Contains(groupedCode),"confirmed clear only deletes previously selected nonfavorite entries");
         var favTab = Find<System.Windows.Controls.Button>(clearPage).First(b => Equals(b.Tag,1));
         favTab.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
-        Check(!clearButton.IsEnabled,"Favorites category cannot be cleared");
+        Check(clearButton.IsEnabled,"Favorites can be cleared by unstar-only confirmation");
+        clearButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        Check(favorites.Favorite&&list.Contains(favorites)&&cancelButton.Visibility==Visibility.Visible,"favorites clear first requests confirmation");
+        var laterFavorite=new ClipBoardPage.Snippet("New starred item",0,true);list.Insert(0,laterFavorite);clearPage.Render();
+        clearButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        Check(list.Count==6&&list.Any(item=>item.Text==favorites.Text&&!item.Favorite&&item.Group==favorites.Group)&&laterFavorite.Favorite,
+            "favorites clear only unstars captured entries and preserves all history and new stars");
         var empty = Root(new ClipBoardPage([],true,[]));
         Layout(empty,420,190);
         Save(empty,"clipboard-empty",420,190);

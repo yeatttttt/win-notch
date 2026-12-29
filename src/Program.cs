@@ -18,6 +18,10 @@ internal static class Program
             var updates = new Integration.Updates { BeforeShutdown = core.StopRecordingAsync };
             core.Start(preferences, () => updates.Check(true));
         };
-        return app.Run();
+        int result=app.Run();
+        // Metadata saves are queued off the UI thread after explicit edits.
+        try{if(!core.Window.FlushClipGroups().Wait(TimeSpan.FromMilliseconds(500)))Trace.TraceWarning("Clipboard group save still pending during shutdown");}
+        catch(Exception ex){Trace.TraceWarning(ex.Message);}
+        return result;
     }
 }

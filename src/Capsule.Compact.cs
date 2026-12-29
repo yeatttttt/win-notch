@@ -34,8 +34,9 @@ public partial class Capsule
     internal static string SectionTabName(CompactTab tab)=>tab==CompactTab.Codex?Ui.Pick("Использование ИИ","AI Usage"):TabName(tab);
 
     internal static bool Optional(CompactTab tab) => tab is not (CompactTab.Home or CompactTab.Tools or CompactTab.Files);
-    readonly List<string> clipGroups = [];
-    internal void LoadClipGroups(string[] names) => clipGroups.AddRange(names);
+    ClipboardGroupCatalog clipGroups=ClipboardGroupCatalog.Memory();
+    internal void LoadClipGroups(ClipboardGroupCatalog catalog)=>clipGroups=catalog;
+    internal Task FlushClipGroups()=>clipGroups.FlushAsync();
     readonly List<ClipBoardPage.Snippet> clips = [];
     readonly Agenda agenda;
     int hiddenTabs;

@@ -45,13 +45,15 @@ internal sealed class ClipboardGroupCatalog
         catch(Exception ex) when(ex is IOException or UnauthorizedAccessException){return new([],file,blocked:true);}
         try
         {
-            using var json=JsonDocument.Parse(bytes);
+            ReadOnlyMemory<byte> content=bytes;
+            if(bytes.Length>=3&&bytes[0]==0xEF&&bytes[1]==0xBB&&bytes[2]==0xBF)content=content[3..];
+            using var json=JsonDocument.Parse(content);
             if(json.RootElement.ValueKind==JsonValueKind.Array)
             {
-                var old=JsonSerializer.Deserialize<string[]>(bytes)??throw new InvalidDataException();
+                var old=JsonSerializer.Deserialize<string[]>(content.Span)??throw new InvalidDataException();
                 return new(LegacyEntries(old),file,bytes);
             }
-            var doc=JsonSerializer.Deserialize<Document>(bytes);
+            var doc=JsonSerializer.Deserialize<Document>(content.Span);
             if(doc is not {Version:1,Groups:not null})throw new InvalidDataException("Unsupported group metadata version");
             var valid=new List<Entry>();
             foreach(var item in doc.Groups)
