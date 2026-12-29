@@ -119,7 +119,7 @@ internal sealed partial class SoundAndDisplay
         }
     }
 
-    void RenderParallelLevels(IReadOnlyList<AppMixer.Row> levels)
+    void RenderParallelLevels(IReadOnlyList<AppMixer.Row> levels,long revision)
     {
         audioRows.Children.Clear();
         bool master=levels.Any(row=>row.Key=="master");
@@ -139,7 +139,7 @@ internal sealed partial class SoundAndDisplay
             var slider=new Slider{Minimum=0,Maximum=100,Value=Math.Clamp(entry.Percent,0,100),TickFrequency=1,IsSnapToTickEnabled=true,
                 Style=ParallelAudioSlider,Tag=entry.Key,VerticalAlignment=VerticalAlignment.Center};
             AutomationProperties.SetName(slider,Ui.Pick("Громкость · ","Volume · ")+entry.Name);
-            slider.ValueChanged+=(_,_)=>{int value=(int)slider.Value;reading.Text=$"{value}%";pending[entry.Key]=value;if(!debounce.IsEnabled)debounce.Start();};
+            slider.ValueChanged+=(_,_)=>{int value=(int)slider.Value;if(QueueWrite(entry.Target,value,revision))reading.Text=$"{value}%";};
             Grid.SetColumn(slider,1);row.Children.Add(slider);audioRows.Children.Add(row);
             if(entry.Key=="master"&&levels.Count>1)audioRows.Children.Add(new Border{Height=1,Background=Parallel.Hairline,Margin=new(0,0,0,1)});
         }

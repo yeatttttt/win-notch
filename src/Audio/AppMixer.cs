@@ -6,7 +6,18 @@ namespace WinNotch.Audio;
 
 internal static class AppMixer
 {
-    internal sealed record Row(string Key, string Name, int Percent, ImageSource? Icon = null);
+    internal sealed record Row(string Key, string Name, int Percent, ImageSource? Icon = null, string? MasterEndpointId = null)
+    {
+        internal WriteTarget Target => new(Key, MasterEndpointId);
+    }
+
+    // Display key stays stable; the master setter must use the identity
+    // observed with the reading, not resolve a new device from that key.
+    internal readonly record struct WriteTarget(string Key, string? MasterEndpointId)
+    {
+        internal bool IsMaster => Key == Master;
+    }
+    internal readonly record struct WriteIntent(WriteTarget Target, int Percent);
     const string Master = "master";
 
     internal static List<Row> Read()
@@ -16,7 +27,7 @@ internal static class AppMixer
         if (enumerator.HasDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia))
         {
             using var output = enumerator.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
-            rows.Add(new(Master, Ui.Pick("Общая громкость", "Master volume"), Percent(output.AudioEndpointVolume.MasterVolumeLevelScalar)));
+            rows.Add(new(Master, Ui.Pick("Общая громкость", "Master volume"), Percent(output.AudioEndpointVolume.MasterVolumeLevelScalar), MasterEndpointId: output.ID));
         }
         HashSet<string> seen = new(StringComparer.OrdinalIgnoreCase);
         Visit(enumerator, (device, session, key, name) =>
@@ -26,26 +37,38 @@ internal static class AppMixer
         return rows;
     }
 
-    internal static bool Write(string target, int percent)
+    internal static bool Write(WriteTarget target, int percent)
     {
         float level = Math.Clamp(percent, 0, 100) / 100f;
         using var enumerator = new MMDeviceEnumerator();
-        if (target == Master)
+        if (target.IsMaster)
         {
             if (!enumerator.HasDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia)) return false;
             using var output = enumerator.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
-            output.AudioEndpointVolume.MasterVolumeLevelScalar = level;
-            return true;
+            return TryWriteMaster(target, output.ID, value => output.AudioEndpointVolume.MasterVolumeLevelScalar = value, percent);
         }
         bool applied = false;
         Visit(enumerator, (_, session, key, _) =>
         {
-            if (!string.Equals(target, key, StringComparison.OrdinalIgnoreCase)) return;
+            if (!MatchesSession(target, key)) return;
             session.SimpleAudioVolume.Volume = level;
             applied = true;
         });
         return applied;
     }
+
+    // The same captured MMDevice supplies both actual ID and native setter;
+    // a later default change cannot redirect this callback to another device.
+    internal static bool TryWriteMaster(WriteTarget target, string? actualEndpointId, Action<float> set, int percent)
+    {
+        if (!target.IsMaster || string.IsNullOrWhiteSpace(target.MasterEndpointId) ||
+            !string.Equals(target.MasterEndpointId, actualEndpointId, StringComparison.Ordinal)) return false;
+        set(Math.Clamp(percent, 0, 100) / 100f);
+        return true;
+    }
+
+    internal static bool MatchesSession(WriteTarget target, string key) =>
+        !target.IsMaster && string.Equals(target.Key, key, StringComparison.OrdinalIgnoreCase);
 
     static ImageSource? IconOf(uint id)
     {

@@ -98,6 +98,7 @@ class Checks
     [STAThread] static int Main(string[] args)
     {
         System.IO.Directory.CreateDirectory("artifacts");
+        if (args.Contains("--mixer-target")) { MixerTargetCheck.Run(); return 0; }
         if (args.Contains("--calendar-spans")) { CalendarSpansCheck.Run(); return 0; }
         if(args.Contains("--update-restart-safety")){try{UpdateRestartSafetyCheck.Run();return 0;}catch(Exception ex){Console.Error.WriteLine(ex.Message);return 1;}}
         if(args.Contains("--update-staging-safety")){try{UpdateStagingSafetyCheck.Run();return 0;}catch(Exception ex){Console.Error.WriteLine(ex.Message);return 1;}}

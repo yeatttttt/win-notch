@@ -584,7 +584,7 @@ internal static class SectionShellCheck
         var unknown=new WinNotch.Headphones.SonyState();
         var connected=new WinNotch.Headphones.SonyState(Seen:true,Connected:true,Ready:true,
             Noise:new(WinNotch.Headphones.NoiseMode.Ambient,12,false,0),Model:"WH-1000XM6");
-        var levels=new WinNotch.Audio.AppMixer.Row[]{new("master",Ui.Pick("Общая громкость","Master volume"),64),new("app:web","Web player",62),
+        var levels=new WinNotch.Audio.AppMixer.Row[]{new("master",Ui.Pick("Общая громкость","Master volume"),64,MasterEndpointId:"synthetic-A"),new("app:web","Web player",62),
             new("app:browser","Fixture exceptionally long browser audio session name",45),new("app:voice","Voice call",80),new("system",Ui.Pick("Системные звуки","System sounds"),30)};
         current.SetValue(shell.Sony,unknown);
         shell.ShowCompactTab(CompactTab.Mixer,false,remember:false);var page=(SoundAndDisplay)shell.CurrentWidget!;
@@ -598,7 +598,7 @@ internal static class SectionShellCheck
                 Capture(shell,$"{lang}-{Layout(portrait)}-{edge.ToString().ToLowerInvariant()}-parallel-sound-{dpi*100:0}",portrait,dpi);
                 CheckPlayerNav(shell,portrait,dpi,CompactTab.Mixer);
                 Check(!page.HasSony&&!page.SoundSplit,"no recognized device leaves no empty Sony pane");
-                Check(Find<Slider>(page).Count(s=>Equals(s.Tag,"master")&&s.Value==64)==1&&Field<Dictionary<string,int>>(page,"pending").Count==0,
+                Check(Find<Slider>(page).Count(s=>Equals(s.Tag,"master")&&s.Value==64)==1&&Field<Dictionary<string,WinNotch.Audio.AppMixer.WriteIntent>>(page,"pending").Count==0,
                     "actual rendered readings do not write audio on layout");
                 foreach(var slider in Find<Slider>(page).Where(s=>s.Tag is string id&&levels.Any(l=>l.Key==id)))
                     Check(Inside(shell,slider,"actual mixer slider").Width>48&&slider.Cursor==System.Windows.Input.Cursors.Hand&&TrackDrag.GetEnabled(slider),"measured neutral rail is directly draggable");
@@ -637,7 +637,7 @@ internal static class SectionShellCheck
         {
             current.SetValue(mock,connected);
             var view=new SoundAndDisplay(parallel:true,sony:mock,openSony:()=>opens++,readMixer:()=>levels.ToList(),
-                writeMixer:(key,value)=>{applied.Add((key,value));return writeSucceeds;});
+                writeMixer:(target,value)=>{applied.Add((target.Key,value));return writeSucceeds;});
             var root=new Border{Child=view};root.Resources.MergedDictionaries.Add(new ResourceDictionary{Source=new Uri("/WinNotch;component/Widgets/Oled.xaml",UriKind.Relative)});
             Oled.Apply(root.Resources,6);view.RenderLevels(levels);
             root.Measure(new Size(712,200));root.Arrange(new Rect(0,0,712,200));root.UpdateLayout();
@@ -645,7 +645,7 @@ internal static class SectionShellCheck
             button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Check(opens==1,"actual Sound contextual button invokes existing destination exactly once");
             var master=Find<Slider>(view).Single(s=>Equals(s.Tag,"master"));
             master.Value=21;master.Value=72;
-            var queue=Field<Dictionary<string,int>>(view,"pending");Check(queue.Count==1&&queue["master"]==72,"drag changes coalesce to latest requested actual value");
+            var queue=Field<Dictionary<string,WinNotch.Audio.AppMixer.WriteIntent>>(view,"pending");Check(queue.Count==1&&queue["master"].Percent==72&&queue["master"].Target.MasterEndpointId=="synthetic-A","drag changes coalesce to latest requested actual value");
             Field<System.Windows.Threading.DispatcherTimer>(view,"debounce").Stop();
             void DrainWrites()
             {
