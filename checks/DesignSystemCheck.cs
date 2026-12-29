@@ -16,18 +16,19 @@ internal static class DesignSystemCheck
 {
     // Test only: render real WPF controls on a synthetic black viewport. No visible
     // window, accounts, clipboard, network, notification permissions or input hooks.
-    internal static void Run()
+    internal static void Run(bool liveSensor = true)
     {
         VideoMemoryCheck.Run();
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         app.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("/WinNotch;component/Widgets/Oled.xaml", UriKind.Relative) });
         Ui.Apply(app.Resources, false);
         Oled.Apply(app.Resources, 1);
-        // One explicit live sensor smoke test: no process names or user details
-        // are persisted in the fixture screenshots.
-        var sampler = new MonitorDetails();
-        using (var current = System.Diagnostics.Process.GetCurrentProcess())
+        // The manual smoke optionally reads real system measurements. Release
+        // gates use only synthetic data and exercise the same WPF fixtures.
+        if (liveSensor)
         {
+            var sampler = new MonitorDetails();
+            using var current = System.Diagnostics.Process.GetCurrentProcess();
             var startCpu = current.TotalProcessorTime;
             var start = System.Diagnostics.Stopwatch.StartNew();
             var first = sampler.Read();

@@ -19,16 +19,36 @@ try {
     if ($version -notmatch '^\d+\.\d+\.\d+$' -or ($ReleaseTag -and $ReleaseTag -cne "v$version")) {
         throw "Expected tag v$version for this project, got $ReleaseTag"
     }
+    if ($SkipChecks -and ($ReleaseTag -or $env:GITHUB_ACTIONS -eq 'true')) {
+        throw 'CI and tagged release builds cannot skip checks'
+    }
+    if ($SkipChecks -and $Package) {
+        Write-Warning 'Local package with checks skipped: not verified for release.'
+    }
     $config = @('-c','Release','-r','win-x64')
     Invoke-BuildStep dotnet (@('build','checks') + $config)
     if (!$SkipChecks) {
         $checks = '.\checks\bin\Release\net10.0-windows10.0.22621.0\win-x64\Checks.exe'
-        if ($Headless) {
-            Invoke-BuildStep $checks @('--headless')
-        } elseif ($Integration) {
+        if ($Headless -or $Package) {
+            # Common release gate, regardless of workflow event or target branch.
+            # --headless already runs note-storage and fake Sony protocol checks.
+            foreach ($suite in '--headless','--calendar-spans','--monitor-layout','--antigravity-usage') {
+                Invoke-BuildStep $checks @($suite)
+            }
+            if ($Package) {
+                # Detached WPF fixtures; section-ui includes section-core.
+                # The design-system variant does not sample the host's devices/processes.
+                foreach ($suite in '--oled-ui','--sony-ui','--design-ui-synthetic','--pages-ui','--section-ui') {
+                    Invoke-BuildStep $checks @($suite)
+                }
+            } else {
+                Invoke-BuildStep $checks @('--section-core')
+            }
+        }
+        if ($Integration -and !$Headless) {
             Invoke-BuildStep $checks @('--media','--view')
             Invoke-BuildStep $checks @('--core','--view')
-        } else {
+        } elseif (!$Headless -and !$Package) {
             Invoke-BuildStep $checks @()
         }
     }

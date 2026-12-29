@@ -2,7 +2,7 @@ name: Windows
 
 on:
   pull_request:
-    branches: [main, nightly, feat/oled-linear, feat/black-instrument-home-pilot]
+    branches: [main, nightly, feat/oled-linear, feat/black-instrument-home-pilot, feat/parallel-integrated, feat/parallel-wpf, feat/parallel-technical-base]
   push:
     branches: [main]
     tags: ['v*']
@@ -40,28 +40,14 @@ jobs:
           $options = @{}
           if ($env:GITHUB_REF_TYPE -eq 'tag') { $options.ReleaseTag = $env:GITHUB_REF_NAME }
           ./build.ps1 -Headless -Package @options
-      - name: Render and verify nightly and section experiment layouts
-        if: github.event_name == 'pull_request' && (github.base_ref == 'nightly' || github.base_ref == 'feat/oled-linear' || github.base_ref == 'feat/black-instrument-home-pilot')
+      - name: Verify synthetic visual evidence
         shell: pwsh
         run: |
-          $checks = '.\checks\bin\Release\net10.0-windows10.0.22621.0\win-x64\Checks.exe'
-          & $checks --oled-ui
-          if ($LASTEXITCODE -ne 0) { throw 'OLED UI checks failed' }
-          & $checks --sony-ui
-          if ($LASTEXITCODE -ne 0) { throw 'Sony UI checks failed' }
-          & $checks --design-ui
-          if ($LASTEXITCODE -ne 0) { throw 'Design system UI checks failed' }
-          & $checks --pages-ui
-          if ($LASTEXITCODE -ne 0) { throw 'Page layout UI checks failed' }
-          & $checks --note-storage
-          if ($LASTEXITCODE -ne 0) { throw 'Synthetic note storage checks failed' }
-          & $checks --section-ui
-          if ($LASTEXITCODE -ne 0) { throw 'Section experiment UI checks failed' }
+          # The common package gate has already exercised all detached WPF suites.
           ./scripts/Review-VisualBaseline.ps1 -RequireInteractionEvidence -RequireSectionEvidence
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: github.event_name == 'pull_request' && (github.base_ref == 'nightly' || github.base_ref == 'feat/oled-linear' || github.base_ref == 'feat/black-instrument-home-pilot')
         with:
-          name: WinNotch-nightly-OLED-screenshots
+          name: WinNotch-synthetic-ui-evidence
           retention-days: 7
           if-no-files-found: error
           path: |
@@ -81,6 +67,8 @@ jobs:
             artifacts/section-shell-*.png
             artifacts/section-settings-*.png
             artifacts/section-player-*.png
+            artifacts/section-system-*.png
+            artifacts/clipboard-group-*.png
             artifacts/visual-review/index.html
       - name: Package the TinyASR helper source
         shell: pwsh

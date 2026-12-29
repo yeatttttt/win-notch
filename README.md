@@ -235,7 +235,7 @@ The last command writes English screenshots to `artifacts\ui-en-*.png`. Review c
 
 ## Releases
 
-[GitHub Actions](.github/workflows/windows.yml) builds on pushes and pull requests to `main` and on `v*` tags. Headless checks cover the animation springs and audio processing. The workflow verifies both packages against the published files. Run `.\build.ps1 -Headless -Package` for the local equivalent.
+[GitHub Actions](.github/workflows/windows.yml) builds on pushes to `main`, pull requests to tracked development branches, and `v*` tags. Every package gate runs the headless checks plus synthetic calendar, monitor-layout, AI provider, and detached WPF suites, including settings, clipboard metadata and UI evidence at different DPI. Both packages are verified against the published files. Run `.\build.ps1 -Headless -Package` for the local equivalent. A local `-SkipChecks -Package` build is not release-verified; CI and tagged builds reject skipping checks. Real system sensor sampling remains a separate manual `--design-ui` check, not a package gate.
 
 To publish a release, update `Version` in [WinNotch.csproj](src/WinNotch.csproj), push to `main`, and wait for checks to pass. Tag the verified commit with a matching version, for example `git tag v0.5.1`, then run `git push origin v0.5.1`. The MSI uses the project version. A tag mismatch stops publication.
 
