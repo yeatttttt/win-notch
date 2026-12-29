@@ -28,7 +28,7 @@ internal static class MonitorLayoutCheck
 
     internal static void Run()
     {
-        Geometry();NativeProjection();Transactions().GetAwaiter().GetResult();ShutdownLifecycle().GetAwaiter().GetResult();
+        Geometry();NativeProjection();NativeBasisGuard().GetAwaiter().GetResult();Transactions().GetAwaiter().GetResult();ShutdownLifecycle().GetAwaiter().GetResult();
         Console.WriteLine($"OK {checks} monitor layout checks (synthetic only; no native display writes)");
     }
 
@@ -193,6 +193,104 @@ internal static class MonitorLayoutCheck
         gdi[1]=new("DISPLAY2",new(2560,-240,1080,1920),false);
         paths[1].Source.Index=(255u<<16)|0xffff;
         Check(!Native.Materialize(paths,modes,gdi,names).Editable,"invalid native index handled safely");
+    }
+
+    // Real pure native snapshots with the SAME public geometry/signal/IDs but
+    // two raw source-axis conventions; never query the host or call Set.
+    static (MonitorTopology Desktop,MonitorTopology Native,Native.Names[] Names) BasisFixture()
+    {
+        var (paths,modes,gdi,names)=Fixture();
+        var desktop=Native.Materialize(paths,modes,gdi,names);
+        modes[2].Source.Width=1920;modes[2].Source.Height=1080;
+        modes[4].Desktop.Size=new(){X=1920,Y=1080};
+        modes[4].Desktop.Region=modes[4].Desktop.Clip=new(){Right=1920,Bottom=1080};
+        return (desktop,Native.Materialize(paths,modes,gdi,names),names);
+    }
+    static MonitorTopology Project(MonitorTopology desired,Native.Names[] names,bool retainHints=true)
+    {
+        var (paths,modes)=Native.BuildArrays(desired);
+        var hints=retainHints?((Native.NativeState)desired.NativeState!).Entries.Where(e=>e.NativeAxes.HasValue)
+            .ToDictionary(e=>e.Id,e=>e.NativeAxes!.Value):null;
+        return Native.Materialize(paths,modes,desired.Tiles.Select(t=>new Display(t.DeviceName!,t.Bounds,t.Primary)).ToArray(),names,hints);
+    }
+    static bool BasisUnavailable(MonitorTopology expected,MonitorTopology desired,MonitorTopology current)
+    {
+        try{Native.RequireExpected(expected,desired,current);Native.RequireNativeBasis(expected,desired,current);return false;}
+        catch(MonitorTopologyUnavailableException){return true;}
+    }
+    sealed class BasisFake(MonitorTopology initial,Native.Names[] names):IMonitorLayoutAdapter
+    {
+        internal MonitorTopology Current=initial;
+        internal readonly List<(MonitorTopology State,bool Persist)> Writes=[];
+        internal Action? AfterValidate;
+        public MonitorTopology Read()=>Current;
+        void Guard(MonitorTopology expected,MonitorTopology desired)
+        {
+            Native.RequireExpected(expected,desired,Current);Native.RequireNativeBasis(expected,desired,Current);
+        }
+        public void Validate(MonitorTopology expected,MonitorTopology desired)
+        {
+            Guard(expected,desired);_=Native.BuildArrays(desired);
+            var change=AfterValidate;AfterValidate=null;change?.Invoke();
+        }
+        public void Apply(MonitorTopology expected,MonitorTopology desired,bool persist)
+        {
+            Guard(expected,desired);var projected=Project(desired,names);
+            Writes.Add((desired,persist));Current=projected;
+        }
+    }
+    static async Task NativeBasisGuard()
+    {
+        var (desktop,native,names)=BasisFixture();
+        Check(desktop.Editable&&native.Editable&&desktop.SameLayout(native)&&desktop.SameTargets(native),"same oriented geometry does not identify raw source-axis basis");
+        var desktopDraft=new MonitorLayoutDraft(desktop).Rotate(desktop.Tiles[1].Id);
+        var nativeDraft=new MonitorLayoutDraft(native).Rotate(native.Tiles[1].Id);
+        Check(!BasisUnavailable(desktop,desktopDraft.Preview,desktop)&&!BasisUnavailable(native,nativeDraft.Preview,native),"both exact stable axis conventions pass new native boundary guard");
+        Check(BasisUnavailable(desktop,desktopDraft.Preview,native)&&BasisUnavailable(native,nativeDraft.Preview,desktop),"same public portrait geometry with changed raw source dimensions is unavailable before native writes");
+        Check(BasisUnavailable(native,desktop,native)&&BasisUnavailable(desktop,native,desktop),"known conflicting saved raw cookie cannot be replayed as original on same physical targets");
+        var appliedDesktop=Project(desktopDraft.Preview,names);
+        var appliedNative=Project(nativeDraft.Preview,names);
+        Check(appliedDesktop.SameLayout(appliedNative)&&appliedDesktop.Tiles[1].CanRotate&&appliedNative.Tiles[1].CanRotate,"landscape raw dimensions can match despite proven opposite in-memory basis");
+        Check(BasisUnavailable(appliedDesktop,appliedDesktop,appliedNative),"same raw landscape size still detects contradictory known axis hint before Keep");
+        Check(BasisUnavailable(appliedNative,desktop,appliedNative),"rollback original portrait cookie blocked by known opposite live axis convention");
+        var unknown=Project(desktopDraft.Preview,names,retainHints:false);
+        Check(unknown.SameLayout(appliedDesktop)&&!unknown.Tiles[1].CanRotate&&BasisUnavailable(appliedDesktop,desktop,unknown),"loss of known live axes blocks rotation/rollback instead of guessing");
+        Check(BasisUnavailable(appliedDesktop,appliedNative,unknown),"loss of live hint does not reconcile two contradictory captured snapshots");
+        var move=new MonitorLayoutDraft(unknown).Move(unknown.Tiles[1].Id,-1900,0);
+        Check(move.Dirty&&!BasisUnavailable(unknown,move.Preview,unknown)&&!BasisUnavailable(unknown,unknown,unknown),"unchanged unknown axes still allow pure move/reapply at same orientation");
+        Check(BasisUnavailable(desktop,desktop,new MonitorTopology(desktop.Tiles)),"missing native cookie rejected; no raw reconstruction from public geometry");
+
+        var raw=(Native.NativeState)desktop.NativeState!;
+        var badCookie=new MonitorTopology(desktop.Tiles,true,null,raw with {Entries=[raw.Entries[0],raw.Entries[0]]});
+        Check(BasisUnavailable(desktop,desktop,badCookie),"ambiguous raw cookie entries are unavailable rather than a generic native write failure");
+        var fake=new BasisFake(desktop,names);
+        fake.AfterValidate=()=>fake.Current=native;
+        var controller=new MonitorLayoutController(fake);
+        var rejected=await controller.ApplyAsync(desktopDraft);
+        Check(rejected.Status==MonitorApplyStatus.Rejected&&fake.Writes.Count==0&&native.SameLayout(fake.Current),"basis changes between validation and Apply cause zero fake native writes");
+
+        var timer=new ManualTimeout();fake=new(desktop,names);controller=new(fake,wait:timer.Wait);
+        var pending=await controller.ApplyAsync(desktopDraft);
+        Check(pending.CanConfirm&&fake.Writes.Count==1&&!fake.Writes[0].Persist&&appliedDesktop.SameLayout(fake.Current),"known stable basis temporary Apply remains possible");
+        fake.AfterValidate=()=>fake.Current=appliedNative;
+        var keep=await controller.ConfirmAsync(pending.Token!.Value);
+        Check(keep.Status==MonitorApplyStatus.RollbackPending&&keep.Token==pending.Token&&!keep.CanConfirm&&fake.Writes.Count==1,"basis switch after Keep validation prevents persistence and retains rollback token");
+        var inconsistent=await controller.RevertAsync(pending.Token.Value);
+        Check(inconsistent.Status==MonitorApplyStatus.RollbackPending&&inconsistent.Token==pending.Token&&fake.Writes.Count==1,"unsafe old rollback cookie retained but never written while basis conflicts");
+        fake.Current=appliedDesktop;
+        Check((await controller.RevertAsync(pending.Token.Value)).Status==MonitorApplyStatus.Reverted&&desktop.SameLayout(fake.Current)&&fake.Writes.Count==2&&fake.Writes.All(w=>!w.Persist),"restored compatible basis permits exact original rollback, no persistence");
+
+        timer=new();fake=new(desktop,names);controller=new(fake,wait:timer.Wait);
+        pending=await controller.ApplyAsync(desktopDraft);fake.Current=appliedNative;
+        var exit=await controller.BeginShutdownAsync();
+        Check(exit.Lease==null&&exit.HadPending&&exit.Result.Pending&&exit.Result.Token==pending.Token&&fake.Writes.Count==1&&!controller.ShutdownInProgress,
+            "ordinary quit/update blocked on incompatible rollback basis, token retained and retry admission reopens");
+        timer.Fire.TrySetResult();
+        for(int i=0;i<250&&controller.LastResult.Status!=MonitorApplyStatus.RollbackFailed;i++)await Task.Delay(20);
+        Check(controller.LastResult.Status==MonitorApplyStatus.RollbackFailed&&controller.LastResult.Token==pending.Token&&fake.Writes.Count==1,
+            "timeout retries on conflicting basis never write and retain original/token for manual retry");
+        fake.Current=appliedDesktop;
+        Check((await controller.RevertAsync(pending.Token!.Value)).Status==MonitorApplyStatus.Reverted&&fake.Writes.Count==2&&desktop.SameLayout(fake.Current),"manual retry after timeout restores exact layout when observed axes stable");
     }
 
     sealed class Fake(MonitorTopology initial):IMonitorLayoutAdapter

@@ -328,10 +328,52 @@ internal sealed class WindowsMonitorLayoutAdapter : IMonitorLayoutAdapter
             throw new MonitorTopologyChangedException("Display topology or configuration changed; refresh the preview.");
     }
 
+    // SameLayout intentionally describes the oriented desktop and target
+    // signal, not how the driver represents a raw source/virtual-image axis.
+    // Two snapshots can have identical public geometry yet opposite raw-axis
+    // conventions. Never feed an old raw cookie to SetDisplayConfig after
+    // such a change, and do not guess/rebase a desired or rollback snapshot.
+    // Treat disagreement as unavailable, not a proof of different hardware,
+    // so the controller retains an existing rollback token for later retry.
+    internal static void RequireNativeBasis(MonitorTopology expected,MonitorTopology desired,MonitorTopology current)
+    {
+        static MonitorTopologyUnavailableException Unavailable()=>new("Native display axis convention is unavailable or changed; no native write performed.");
+        static bool Contradicts(bool? a,bool? b)=>a.HasValue&&b.HasValue&&a.Value!=b.Value;
+        if(expected.NativeState is not NativeState before||desired.NativeState is not NativeState target||
+            current.NativeState is not NativeState live)throw Unavailable();
+        static Dictionary<MonitorId,Entry> Entries(NativeState state,int count)
+        {
+            if(state.Entries.Length!=count||state.Entries.Select(e=>e.Id).Distinct().Count()!=count)throw Unavailable();
+            return state.Entries.ToDictionary(e=>e.Id);
+        }
+        var expectedEntries=Entries(before,expected.Tiles.Count);
+        var desiredEntries=Entries(target,desired.Tiles.Count);
+        var liveEntries=Entries(live,current.Tiles.Count);
+        var desiredTiles=desired.Tiles.ToDictionary(t=>t.Id);
+        foreach(var tile in current.Tiles)
+        {
+            if(!expectedEntries.TryGetValue(tile.Id,out var prior)||!liveEntries.TryGetValue(tile.Id,out var now)||
+                !desiredEntries.TryGetValue(tile.Id,out var saved)||!desiredTiles.TryGetValue(tile.Id,out var requested)||
+                prior.Bounds!=tile.Bounds||now.Bounds!=tile.Bounds||prior.Rotation!=tile.Rotation||now.Rotation!=tile.Rotation||
+                !Index((uint)prior.Source,before.Modes)||!Index((uint)now.Source,live.Modes)||!Index((uint)saved.Source,target.Modes))throw Unavailable();
+            var a=before.Modes[prior.Source].Source;var b=live.Modes[now.Source].Source;
+            if(a.Width!=b.Width||a.Height!=b.Height||(prior.Desktop>=0)!=(now.Desktop>=0)||
+                Contradicts(prior.NativeAxes,now.NativeAxes)||Contradicts(now.NativeAxes,saved.NativeAxes)||
+                Contradicts(prior.NativeAxes,saved.NativeAxes))throw Unavailable();
+            // A plain move/reapply at the same orientation does not need a
+            // non-square portrait inference. Any rotation, including use of
+            // the saved cookie to project a target, must still have known
+            // compatible axes in all snapshots at the native call boundary.
+            if((now.Rotation!=requested.Rotation||saved.Rotation!=requested.Rotation)&&
+                (!prior.NativeAxes.HasValue||!now.NativeAxes.HasValue||!saved.NativeAxes.HasValue))throw Unavailable();
+        }
+    }
+
     void Set(MonitorTopology expected,MonitorTopology desired,uint operation)
     {
         var current=Read();
         RequireExpected(expected,desired,current);
+        RequireNativeBasis(expected,desired,current);
         var (paths,modes)=BuildArrays(desired);
         // No real native mutation occurs on ValidateFlag. No fallback that
         // changes resolution, Hz, scaling, topology or selects another mode.
