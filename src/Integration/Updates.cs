@@ -28,7 +28,7 @@ internal sealed class Updates
     bool busy;
     Version? offered;
 
-    internal Func<Task>? BeforeShutdown { get; init; }
+    internal Func<Task<bool>>? BeforeShutdown { get; init; }
 
     internal Updates()
     {
@@ -68,6 +68,12 @@ internal sealed class Updates
             var staging = await Task.Run(() => Download(update, target));
             try
             {
+                // Stop/cancel before launching the updater: a declined exit must never start it.
+                if (BeforeShutdown != null && !await BeforeShutdown())
+                {
+                    Directory.Delete(staging,true);
+                    return;
+                }
                 using var process = Process.Start(new ProcessStartInfo(Path.Combine(staging, Worker))
                 {
                     UseShellExecute = false,
@@ -79,7 +85,6 @@ internal sealed class Updates
                 Directory.Delete(staging, true);
                 throw;
             }
-            if (BeforeShutdown != null) await BeforeShutdown();
             Application.Current.Shutdown();
         }
         catch (Exception ex)

@@ -21,6 +21,7 @@ internal static class VoiceCheck
         }
         finally { vault.Delete(true); }
         TestLocalNotes();
+        TestDraftSession();
     }
 
 
@@ -92,6 +93,78 @@ internal static class VoiceCheck
             CheckLocal(saved.Saved is { InVault:false } &&
                 LocalNoteStore.Read(local,legacy).Count(s=>s=="recover me")==1,"explicit retry stores exactly once");
             CheckLocal(!root.GetFiles("*.tmp",SearchOption.AllDirectories).Any(),"no temporary note files left");
+        }
+        finally { root.Delete(true); }
+    }
+
+    static void TestDraftSession()
+    {
+        var root = Directory.CreateTempSubdirectory("WinNotch-draft-test-");
+        try
+        {
+            string local = Path.Combine(root.FullName,"notes.json");
+            string legacy = Path.Combine(root.FullName,"note.txt");
+            const string text = "Синтетический черновик";
+            File.WriteAllText(local,"corrupt fixture");
+            var session = new DictationSession();
+            var token = session.Begin()!.Value;
+            var transcript = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var first = session.Finish(token,transcript.Task,default,local,legacy)!;
+            CheckLocal(session.Current.State==DictationSession.Phase.Saving && session.Begin()==null &&
+                session.Finish(token,Task.FromResult(text),default,local,legacy)==null,
+                "prior Stop reserves the session until persistence finishes");
+            // No Loaded event, real local settings, or microphone. Simulate
+            // closing the old page while its stopped recording is finishing.
+            using (var oldPage=new VoiceNote(session))
+            {
+                CheckLocal(!oldPage.Record.IsEnabled,"new view cannot record during previous save");
+            }
+            transcript.SetResult(text);
+            var failed = first.GetAwaiter().GetResult();
+            LocalNoteStore.Flush().GetAwaiter().GetResult();
+            CheckLocal(failed.SaveError!=null && session.Current.Draft?.Text==text &&
+                session.Current.State==DictationSession.Phase.Failed &&
+                session.Begin()==null, "failed transcript survives navigation in RAM before queue flush returns");
+            using (var reopened = new VoiceNote(session))
+            {
+                CheckLocal(reopened.Result.Text==text &&
+                    reopened.Retry.Visibility==System.Windows.Visibility.Visible &&
+                    reopened.Discard.Visibility==System.Windows.Visibility.Visible &&
+                    !reopened.Record.IsEnabled,"reopened WPF view exposes exact unsaved draft and both actions");
+            }
+            session.Cancel(token);
+            CheckLocal(!session.Discard(token,false) && !session.Discard(Guid.NewGuid(),true) &&
+                session.Current.Draft?.Text==text,"cancel and stale confirmation cannot discard pending draft");
+
+            File.WriteAllText(local,"[]");
+            var unblock = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var hold = LocalNoteStore.QueueAsync(()=>unblock.Task);
+            var retry = session.Retry(token,default,local,legacy)!;
+            CheckLocal(session.Current.State==DictationSession.Phase.Retrying &&
+                session.Retry(token,default,local,legacy)==null &&
+                session.Begin()==null && !session.Discard(token,true),
+                "in-flight retry rejects duplicate requests, recording and discard");
+            unblock.SetResult(true); hold.GetAwaiter().GetResult();
+            var saved = retry.GetAwaiter().GetResult();
+            CheckLocal(saved.Saved is { InVault:false } && session.Current.State==DictationSession.Phase.Idle &&
+                session.Retry(token,default,local,legacy)==null &&
+                LocalNoteStore.Read(local,legacy).SequenceEqual([text]),"successful retry commits exactly once and releases session");
+            using (var reopened=new VoiceNote(session))
+                CheckLocal(reopened.Result.Text!=text && reopened.Retry.Visibility==System.Windows.Visibility.Collapsed,
+                    "saved text is not retained as an unsaved draft");
+
+            var next=session.Begin()!.Value;
+            session.Cancel(next);
+            CheckLocal(session.Current.State==DictationSession.Phase.Idle,"cancel before Stop releases reservation");
+            File.WriteAllText(local,"broken again");
+            next=session.Begin()!.Value;
+            session.Finish(next,Task.FromResult("explicit discard"),default,local,legacy)!.GetAwaiter().GetResult();
+            CheckLocal(session.Discard(next,true) && session.Current.Draft==null &&
+                session.Current.State==DictationSession.Phase.Idle &&
+                File.ReadAllText(local)=="broken again","confirmed discard only clears RAM, not existing notes");
+            var active=session.Begin();
+            CheckLocal(active.HasValue,"new recording allowed following confirmed discard");
+            session.Cancel(active!.Value);
         }
         finally { root.Delete(true); }
     }

@@ -27,6 +27,9 @@
   </Grid>
   <TextBlock x:Name="VaultCaption" TextWrapping="Wrap" FontSize="12" Foreground="#B6B6C5" Margin="0,7,0,3"/>
   <TextBox x:Name="VaultPath" MinHeight="34" AutomationProperties.Name="{DynamicResource Ui.VaultPath}" ToolTip="{DynamicResource Ui.VaultPath}"/>
-  <Button x:Name="Retry" Content="{DynamicResource Ui.RetrySave}" Click="RetryClick" Visibility="Collapsed" HorizontalAlignment="Left" Margin="0,5,0,0"/>
+  <StackPanel Orientation="Horizontal">
+   <Button x:Name="Retry" Content="{DynamicResource Ui.RetrySave}" Click="RetryClick" Visibility="Collapsed" HorizontalAlignment="Left" Margin="0,5,0,0"/>
+   <Button x:Name="Discard" Click="DiscardClick" Visibility="Collapsed" HorizontalAlignment="Left" Margin="6,5,0,0"/>
+  </StackPanel>
  </StackPanel>
 </UserControl>

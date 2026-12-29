@@ -12,12 +12,12 @@ internal sealed class Tray : IDisposable
     readonly Action settings, apply;
     readonly Func<Task>? checkUpdates;
     readonly Action record;
-    readonly Func<Task> stopRecording;
+    readonly Func<Task<bool>> stopRecording;
     internal bool Recording { get; set; }
     IconData data;
     internal bool Hidden { get; private set; }
 
-    internal Tray(Action settings, Action apply, Func<Task>? checkUpdates, Action record, Func<Task> stopRecording)
+    internal Tray(Action settings, Action apply, Func<Task>? checkUpdates, Action record, Func<Task<bool>> stopRecording)
     {
         this.record = record;
         this.stopRecording = stopRecording;
@@ -92,8 +92,7 @@ internal sealed class Tray : IDisposable
 
     async Task Quit()
     {
-        await stopRecording();
-        Application.Current.Shutdown();
+        if (await stopRecording()) Application.Current.Shutdown();
     }
 
     public void Dispose()
