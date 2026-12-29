@@ -35,6 +35,7 @@ internal sealed class AgendaPage : Grid
     IInputElement? restoreFocus;
     bool overlayBusy;
     double overlayMaxWidth=342;
+    Action<double>? overlayReflow;
 
     internal event Action? SectionHeightChanged;
     internal bool IsDialogOpen=>overlay!=null;
@@ -410,15 +411,16 @@ internal sealed class AgendaPage : Grid
     {
         if(overlayCard==null||width<=0||double.IsNaN(width))return;
         overlayCard.Width=Math.Min(overlayMaxWidth,Math.Max(1,width-20));
+        overlayReflow?.Invoke(Math.Max(1,overlayCard.Width-26));
     }
 
 
-    void ShowOverlay(string title,FrameworkElement content,IInputElement? focus=null,double maxWidth=342)
+    void ShowOverlay(string title,FrameworkElement content,IInputElement? focus=null,double maxWidth=342,Action<double>? reflow=null)
     {
         if(overlayBusy)return;
         if(overlay!=null)Children.Remove(overlay);
         else restoreFocus=Keyboard.FocusedElement;
-        overlayMaxWidth=maxWidth;
+        overlayMaxWidth=maxWidth;overlayReflow=reflow;
         overlay=new Grid{Background=Oled.BrushFrom("#B6000000"),ClipToBounds=true,Focusable=true};
         Panel.SetZIndex(overlay,10);SetColumnSpan(overlay,2);SetRowSpan(overlay,2);
         KeyboardNavigation.SetTabNavigation(overlay,KeyboardNavigationMode.Cycle);
@@ -456,7 +458,7 @@ internal sealed class AgendaPage : Grid
     void CloseOverlay()
     {
         if(overlayBusy||overlay==null)return;
-        Children.Remove(overlay);overlay=null;overlayCard=null;overlayClose=null;
+        Children.Remove(overlay);overlay=null;overlayCard=null;overlayClose=null;overlayReflow=null;
         month.IsEnabled=true;week.IsEnabled=true;detail.IsEnabled=true;add.IsEnabled=!loading&&!readUnavailable;
         var focus=restoreFocus;restoreFocus=null;SectionHeightChanged?.Invoke();
         Dispatcher.BeginInvoke(()=>
@@ -618,6 +620,17 @@ internal sealed class AgendaPage : Grid
         var customButton=TextAction(Ui.Pick("Своя","Custom"),Ui.Pick("Произвольная длительность","Custom duration"),()=>chooseDuration(minutes??60,true));
         customButton.FontSize=10.5;customButton.Height=24;presets.Children.Add(customButton);
         durationRow.Children.Add(presets);panel.Children.Add(durationRow);
+        bool? stackedEditor=null;
+        void FitEditor(double available)
+        {
+            bool stacked=available<300;
+            if(stackedEditor==stacked)return;stackedEditor=stacked;
+            fields.ColumnDefinitions.Clear();fields.RowDefinitions.Clear();fields.ColumnDefinitions.Add(new ColumnDefinition());
+            fields.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
+            if(stacked){fields.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});SetColumn(right,0);SetRow(right,1);right.Margin=new(0,6,0,0);}
+            else{fields.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(8)});fields.ColumnDefinitions.Add(new ColumnDefinition());SetColumn(right,2);SetRow(right,0);right.Margin=new(0);}
+            durationRow.Height=stacked?44:28;DockPanel.SetDock(durationLabel,stacked?Dock.Top:Dock.Left);durationLabel.Margin=stacked?new(0,0,0,2):new(0,0,6,0);
+        }
         var customRow=new DockPanel{Margin=new(0,0,0,4),Visibility=Visibility.Collapsed};
         var custom=Editor(10,Ui.Pick("Длительность в минутах","Duration in minutes"));
         custom.Height=29;custom.FontSize=12;custom.Margin=new(8,0,0,0);custom.Width=95;custom.Text=minutes?.ToString(CultureInfo.InvariantCulture)??"";
@@ -830,7 +843,7 @@ internal sealed class AgendaPage : Grid
             }
         };
         RefreshMode();Validate(false);
-        ShowOverlay(editing?Ui.Pick("Редактировать событие","Edit event"):Ui.Pick("Добавить событие","Add event"),panel,title);
+        ShowOverlay(editing?Ui.Pick("Редактировать событие","Edit event"):Ui.Pick("Добавить событие","Add event"),panel,title,reflow:FitEditor);
     }
 
     static TextBox Editor(int maxLength,string name,bool parallel=true)

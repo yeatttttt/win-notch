@@ -156,9 +156,10 @@ internal static class SectionShellCheck
                     editAction.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                     Capture(shell,$"{lang}-wide-parallel-calendar-edit-100",false,1);
                     Check(calendar.IsDialogOpen&&Find<System.Windows.Controls.TextBox>(calendar).Any(t=>t.Text==timed.Title),"actual edit form uses existing event data");
+                    Capture(shell,$"{lang}-portrait-parallel-calendar-edit-150",true,1.5);CheckCalendarEditorText(calendar);
                     shell.CloseFromOutside();Check(!calendar.IsDialogOpen,"outside click cancels edit without storage mutation");
                     calendar.Edit();Capture(shell,$"{lang}-portrait-parallel-calendar-add-150",true,1.5);
-                    Check(calendar.IsDialogOpen&&Find<System.Windows.Controls.TextBox>(calendar).Any(t=>t.Text.Length==0),"actual add form remains distinct from edit");
+                    Check(calendar.IsDialogOpen&&Find<System.Windows.Controls.TextBox>(calendar).Any(t=>t.Text.Length==0),"actual add form remains distinct from edit");CheckCalendarEditorText(calendar);
                     Check(calendar.TryCloseDialog(),"explicit cancellation leaves calendar accessible");
                     shell.ShowCompactTab(CompactTab.Tools,false);
                     Check(shell.Tools.DevicesButton.Visibility==Visibility.Collapsed&&shell.Tools.DisplayButton.Visibility==Visibility.Collapsed&&shell.Tools.SettingsButton.Visibility==Visibility.Collapsed,
@@ -531,6 +532,26 @@ internal static class SectionShellCheck
         shell.ShowCompactTab(CompactTab.System,false,remember:false);
     }
 
+
+
+    static void CheckCalendarEditorText(AgendaPage calendar)
+    {
+        foreach(var box in Find<System.Windows.Controls.TextBox>(calendar).Where(t=>t.ToolTip?.ToString()=="YYYY-MM-DD HH:mm"))
+        {
+            var host=box.Template.FindName("PART_ContentHost",box) as FrameworkElement;
+            var expected=new FormattedText(box.Text,System.Globalization.CultureInfo.InvariantCulture,System.Windows.FlowDirection.LeftToRight,
+                new Typeface(box.FontFamily,box.FontStyle,box.FontWeight,box.FontStretch),box.FontSize,System.Windows.Media.Brushes.White,VisualTreeHelper.GetDpi(box).PixelsPerDip);
+            Check(host!=null&&host.ActualWidth>=expected.WidthIncludingTrailingWhitespace+1,
+                "whole calendar date/time input including final minute digits fits actual narrow text viewport");
+        }
+        foreach(var button in Find<Button>(calendar).Where(b=>b.Content is string title&&(title.StartsWith("30 ")||title.StartsWith("60 ")||title.StartsWith("120 "))))
+        {
+            var expected=new FormattedText((string)button.Content,System.Globalization.CultureInfo.InvariantCulture,System.Windows.FlowDirection.LeftToRight,
+                new Typeface(button.FontFamily,button.FontStyle,button.FontWeight,button.FontStretch),button.FontSize,System.Windows.Media.Brushes.White,VisualTreeHelper.GetDpi(button).PixelsPerDip);
+            Check(button.ActualWidth-button.Padding.Left-button.Padding.Right-button.BorderThickness.Left-button.BorderThickness.Right>=expected.WidthIncludingTrailingWhitespace,
+                "whole actual duration preset label fits actual narrow hit target");
+        }
+    }
 
     static void CheckParallelDevices(Capsule shell,string lang)
     {
