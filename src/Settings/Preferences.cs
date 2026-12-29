@@ -1,5 +1,6 @@
 using Microsoft.Win32;
 using System.IO;
+using System.Linq;
 using System.Text.Json;
 
 namespace WinNotch.Settings;
@@ -130,6 +131,13 @@ internal sealed record Preferences(bool Fullscreen = true, bool Visualizer = tru
     internal static Task<Preferences> SaveHomePinsAsync(HomeWidgets pins)=>
         QueueUpdate(p=>p with{PinnedHome=pins & HomeWidgets.All});
     internal static Task<Preferences> SaveCityAsync(string city)=>QueueUpdate(p=>p with{City=city});
+    internal static Preferences PatchCityIfUnchanged(Preferences current,string expected,string desired)
+    {
+        desired=desired.Trim();if(desired.Length>100||desired.Any(char.IsControl))throw new ArgumentException("Invalid forecast city query.");
+        if(!string.Equals(current.City,expected,StringComparison.Ordinal)&&!string.Equals(current.City,desired,StringComparison.Ordinal))throw new SettingsConflictException("Forecast city changed elsewhere.");
+        return current with{City=desired};
+    }
+    internal static Task<Preferences> SaveCityIfUnchangedAsync(string expected,string desired)=>QueueUpdate(p=>PatchCityIfUnchanged(p,expected,desired));
     internal static Task<Preferences> SaveRecordingAsync(bool system,bool microphone,int height,int fps,int mbps)=>
         QueueUpdate(p=>PatchRecording(p,system,microphone,height,fps,mbps));
     internal static Preferences PatchRecording(Preferences p,bool system,bool microphone,int height,int fps,int mbps)=>
@@ -137,6 +145,31 @@ internal sealed record Preferences(bool Fullscreen = true, bool Visualizer = tru
 
     internal Task<Preferences> SaveOptionsAsync(Preferences baseline,bool? startup)=>
         QueueUpdate(current=>MergeOptions(current,baseline,this),startup);
+    internal Task<Preferences> SaveCheckedOptionsAsync(Preferences baseline,bool? startup=null)=>
+        QueueUpdate(current=>MergeOptions(current,baseline,this,rejectConflicts:true),startup);
+
+    internal sealed class SettingsConflictException(string message):IOException(message);
+    // Ordinary settings may be saved immediately after a deliberate edit.
+    // Registry startup, history capture and global game hooks remain explicit;
+    // the old layout rollback and dock lock also retain the explicit commit.
+    internal static Preferences OrdinaryOptionsDraft(Preferences baseline,Preferences draft)=>MergeOptions(baseline,baseline,
+        draft with{AutoClipboard=baseline.AutoClipboard,GameOverlay=baseline.GameOverlay,GameShortcut=baseline.GameShortcut,
+            Games=baseline.Games,Metrics=baseline.Metrics,SectionFirst=baseline.SectionFirst,Compact=baseline.Compact,
+            ShowPlayerTab=baseline.ShowPlayerTab,ShowCodexTab=baseline.ShowCodexTab,HiddenTabs=baseline.HiddenTabs,Position=baseline.Position},applyLock:false);
+
+    // Used by the explicit independent Run-key action, never an ordinary patch.
+    internal static Task<bool> SaveStartupIfUnchangedAsync(bool expected,bool desired)=>Task.Run(()=>
+    {
+        lock(SaveLock)
+        {
+            var actual=Startup();if(actual!=expected&&actual!=desired)throw new SettingsConflictException("Startup setting changed elsewhere.");
+            if(actual==desired)return actual;
+            using var key=Registry.CurrentUser.CreateSubKey(RunKey);
+            if(desired)key.SetValue("WinNotch",Launch);else key.DeleteValue("WinNotch",false);
+            if(Startup()!=desired)throw new IOException("Startup registration could not be verified.");
+            return desired;
+        }
+    });
 
     // Compatibility for the separately compiled legacy Options source.
     // Integrated Options passes its real baseline to SaveOptionsAsync.
@@ -145,9 +178,15 @@ internal sealed record Preferences(bool Fullscreen = true, bool Visualizer = tru
     // Only fields actually edited by the Options dialog are eligible.
     // City, recording, LastSection, Home/utility pins and placement are runtime
     // owned. The Options lock checkbox edits just the Locked member.
-    internal static Preferences MergeOptions(Preferences current,Preferences baseline,Preferences edited,bool applyLock=true)
+    internal static Preferences MergeOptions(Preferences current,Preferences baseline,Preferences edited,bool applyLock=true,bool rejectConflicts=false)
     {
-        static T Pick<T>(T latest,T before,T after)=>System.Collections.Generic.EqualityComparer<T>.Default.Equals(before,after)?latest:after;
+        T Pick<T>(T latest,T before,T after)
+        {
+            var equal=System.Collections.Generic.EqualityComparer<T>.Default;
+            if(equal.Equals(before,after))return latest;
+            if(rejectConflicts&&!equal.Equals(latest,before)&&!equal.Equals(latest,after))throw new SettingsConflictException("The edited setting changed elsewhere.");
+            return after;
+        }
         var next=current with
         {
             Fullscreen=Pick(current.Fullscreen,baseline.Fullscreen,edited.Fullscreen),
@@ -182,7 +221,7 @@ internal sealed record Preferences(bool Fullscreen = true, bool Visualizer = tru
         };
         bool oldLock=baseline.Position?.Locked??false,newLock=edited.Position?.Locked??false;
         return applyLock&&oldLock!=newLock
-            ? PatchPosition(next,(next.Position??new()) with{Locked=newLock},false,true)
+            ? PatchPosition(next,(next.Position??new()) with{Locked=Pick(current.Position?.Locked??false,oldLock,newLock)},false,true)
             : next;
     }
 

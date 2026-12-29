@@ -35,7 +35,7 @@ try {
             # monitor history, battery/pet demand and fake Sony protocol checks.
             # The additional audio fixtures use fake endpoints and detached
             # controls; versioned notes uses exclusively owned temporary fixtures.
-            foreach ($suite in '--headless','--note-shutdown','--notes-versioned','--calendar-spans','--monitor-layout','--audio-route','--mixer-target','--brightness-target','--antigravity-usage') {
+            foreach ($suite in '--headless','--note-shutdown','--notes-versioned','--calendar-spans','--monitor-layout','--audio-route','--mixer-target','--brightness-target','--settings-patch','--antigravity-usage') {
                 Invoke-BuildStep $checks @($suite)
             }
             if ($Package) {
