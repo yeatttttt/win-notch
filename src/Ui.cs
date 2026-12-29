@@ -22,7 +22,7 @@ internal static class Ui
         resources["Ui.Behavior"] = Pick("Поведение", "Behavior");
         resources["Ui.HideFullscreen"] = Pick("Скрывать в полноэкранном режиме", "Hide in full screen");
         resources["Ui.ExpandOnHover"] = Pick("Раскрывать при наведении", "Expand on hover");
-        resources["Ui.AudioAlerts"] = Pick("Показывать громкость и смену аудиовыхода", "Show volume and audio device changes");
+        resources["Ui.AudioAlerts"] = Pick("Уведомления об изменениях звука", "Audio change notifications");
         resources["Ui.Visualizer"] = Pick("Визуализатор звука", "Audio visualizer");
         resources["Ui.Startup"] = Pick("Запускать при входе в Windows", "Start when I sign in to Windows");
         resources["Ui.Cancel"] = Pick("Отмена", "Cancel");

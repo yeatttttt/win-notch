@@ -132,6 +132,8 @@ public partial class Options : System.Windows.Controls.UserControl
         Hover.IsChecked = current.HoverToOpen;
         Visualizer.IsChecked = current.Visualizer;
         Alerts.IsChecked = current.Alerts;
+        string audioHelp=Ui.Pick("При свёрнутой капсуле сообщает об изменении громкости или выключении звука. Смена аудиовыхода попадает в уведомления. Если играет музыка, уведомление не перекрывает плеер.","When collapsed, reports volume or mute changes. Changes of audio output go to Notifications. While music is displayed, the alert does not cover the player.");
+        Alerts.ToolTip=audioHelp;System.Windows.Automation.AutomationProperties.SetHelpText(Alerts,audioHelp);
         initialDraft=CapturePreferences();
         if(ParallelPresentation)BuildParallelSettings();
         AddHandler(System.Windows.Controls.Primitives.ToggleButton.CheckedEvent,new RoutedEventHandler((_,_)=>RefreshDirty()));
