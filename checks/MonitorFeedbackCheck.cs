@@ -1,4 +1,6 @@
 using System.IO;
+using System.Windows.Automation.Peers;
+using System.Windows.Automation.Provider;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -16,6 +18,7 @@ internal static class MonitorFeedbackCheck
 {
     internal static void Run(WinNotch.Capsule shell, PerformancePage actual)
     {
+        VerifyRanking();
         using var source=new LiveData();
         var now=DateTimeOffset.Now;
         Check(PerformancePage.DescribeFreshness(null,now,4,true).Contains("…"),"waiting for first sample");
@@ -47,7 +50,18 @@ internal static class MonitorFeedbackCheck
                     "sort changes presentation only, retains metric history");
             }
             var process=Find<RadioButton>(page).First(b=>Equals(b.Tag,"Fixture memory"));
-            process.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));border.UpdateLayout();
+            // Exercise WPF's keyboard activation callback on a detached control,
+            // without moving OS focus or injecting keys into the user's session.
+            var movement=Find<RadioButton>(page).First(b=>Equals(b.Tag,"Fixture editor"));
+            var flags=System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic;
+            var access=(System.Windows.Input.AccessKeyEventArgs)Activator.CreateInstance(
+                typeof(System.Windows.Input.AccessKeyEventArgs),flags,null,["E",false,false],null)!;
+            typeof(RadioButton).GetMethod("OnAccessKey",flags)!.Invoke(movement,[access]);
+            Check(movement.Focusable&&movement.IsTabStop&&movement.IsChecked==true&&page.SelectedApp=="Fixture editor",
+                "WPF keyboard activation callback selects the actual focusable process row");
+            var peer=new RadioButtonAutomationPeer(process);
+            ((ISelectionItemProvider)peer.GetPattern(PatternInterface.SelectionItem)!).Select();
+            border.UpdateLayout();
             Check(page.SelectedApp=="Fixture memory"&&page.SelectionText.Contains("2×")&&(page.SelectionText.Contains("Working set")||page.SelectionText.Contains("Раб. набор")),
                 "process row provides read-only details and count");
             // The clicked control must survive an ordinary data refresh even
@@ -93,7 +107,7 @@ internal static class MonitorFeedbackCheck
             double priorWidth=width.Target,priorHeight=height.Target;
             foreach(var row in Find<RadioButton>(page).ToArray())
             {
-                row.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                Activate(row);
                 shell.Body.UpdateLayout();
                 shell.UpdateShape();
                 Check(priorWidth==width.Target&&priorHeight==height.Target&&Motionless(row),
@@ -101,6 +115,26 @@ internal static class MonitorFeedbackCheck
             }
         }
         finally { expanded.SetValue(shell,old); }
+    }
+
+    // Real WPF toggle/click path, shared by a native release and Space;
+    // raising the Click routed event directly bypasses RadioButton.OnToggle.
+    static void Activate(RadioButton row)=>typeof(RadioButton).GetMethod("OnClick",
+        System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic)!.Invoke(row,null);
+
+    static void VerifyRanking()
+    {
+        string[] live=["New1","New2","B","C","D","E","F","A","Old"];
+        Check(PerformancePage.RankWithAnchors(live,[]).SequenceEqual(live.Take(7)),
+            "hovering an empty placeholder holds no row; first seven arrive");
+        Check(PerformancePage.RankWithAnchors(live,[(3,"A")]).SequenceEqual(
+            new[]{"New1","New2","B","A","C","D","E"}),
+            "focused or hovered row stays in its slot while both new leaders appear");
+        Check(PerformancePage.RankWithAnchors(["B","C"],[(3,"B"),(6,"C")]).SequenceEqual(new[]{"B","C"}),
+            "shrinking a list with two anchors keeps identity and order");
+        Check(PerformancePage.RankWithAnchors(["B","C"],[(1,"Exited")]).SequenceEqual(new[]{"B","Exited","C"}) &&
+            PerformancePage.RankWithAnchors(["B","C"],[]).SequenceEqual(new[]{"B","C"}),
+            "departed pressed target survives release only; current ranking takes over");
     }
 
     static bool Motionless(RadioButton row)=>
@@ -125,7 +159,7 @@ internal static class MonitorFeedbackCheck
         for(int i=0;i<20;i++)
         {
             var row=rows[i%rows.Length];
-            row.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            Activate(row);
             Check(row.IsChecked==true&&page.SelectedApp==(string)row.Tag,"single selection changes immediately");
             Verify();
         }

@@ -46,7 +46,7 @@ internal sealed class PerformancePage : Grid
     string? selectedApp;
     sealed record AppRow(RadioButton Button,TextBlock Amount);
     readonly Dictionary<string,AppRow> appRows=new(StringComparer.OrdinalIgnoreCase);
-    bool reorderQueued;
+    bool reorderQueued, synchronizingSelection;
     void QueueAppReorder()
     {
         if(reorderQueued)return;
@@ -273,7 +273,9 @@ internal sealed class PerformancePage : Grid
             ToolTip=Ui.Pick($"Показать данные: {appName}",$"Show details: {appName}"),
             Padding=new(0),Template=ProcessRowTemplate,Cursor=System.Windows.Input.Cursors.Hand,FocusVisualStyle=null};
         System.Windows.Automation.AutomationProperties.SetName(button,appName);
-        button.Click+=(_,_)=>SelectApp(appName);
+        // Native clicks/Space and UIA SelectionItem.Select all change IsChecked.
+        // Click alone is not fired by assistive selection.
+        button.Checked+=(_,_)=>{if(!synchronizingSelection)SelectApp(appName);};
         // Wait until WPF has completed release/click/focus dispatch before applying
         // a pending reorder; never remove a captured or keyboard-active control.
         button.LostMouseCapture+=(_,_)=>QueueAppReorder();
@@ -291,25 +293,34 @@ internal sealed class PerformancePage : Grid
             Ui.Pick(" · Раб. набор "," · Working set ")+Bytes(match.Memory);
         selection.ToolTip=selection.Text+Environment.NewLine+Ui.Pick("Сумма рабочих наборов одноимённых процессов; общие страницы могут учитываться несколько раз.",
             "Sum of working sets for matching processes; shared pages may be counted more than once.");
-        foreach(var (key,row) in appRows)
+        synchronizingSelection=true;
+        try
         {
-            bool active=match!=null&&StringComparer.OrdinalIgnoreCase.Equals(match.Name,key);
-            row.Button.SetCurrentValue(ToggleButton.IsCheckedProperty,active);
-            row.Button.SetResourceReference(Control.BackgroundProperty,active?"LinearPressed":"LinearSurface");
-            System.Windows.Automation.AutomationProperties.SetItemStatus(row.Button,active?Ui.Pick("Выбрано","Selected"):"");
+            foreach(var (key,row) in appRows)
+            {
+                bool active=match!=null&&StringComparer.OrdinalIgnoreCase.Equals(match.Name,key);
+                row.Button.SetCurrentValue(ToggleButton.IsCheckedProperty,active);
+                row.Button.SetResourceReference(Control.BackgroundProperty,active?"LinearPressed":"LinearSurface");
+                System.Windows.Automation.AutomationProperties.SetItemStatus(row.Button,active?Ui.Pick("Выбрано","Selected"):"");
+            }
         }
+        finally { synchronizingSelection=false; }
     }
 
     void RenderApps()
     {
         var entries=detail?.Apps??[];
         var rows=sortMemory?entries.OrderByDescending(a=>a.Memory):entries.OrderByDescending(a=>a.Cpu??-1);
-        // Reuse controls by process group. If a gesture/focus is active, update
-        // numbers in-place but retain the current row order and presence until
-        // input has finished. The release handlers above apply the latest order.
+        // Protect actual row targets rather than freezing all seven whenever the
+        // panel is hovered or one row retains keyboard focus after a click.
         var existing=apps.Children.OfType<RadioButton>().ToArray();
-        bool interacting=apps.IsMouseOver||existing.Any(b=>b.IsPressed||b.IsMouseCaptureWithin||b.IsKeyboardFocusWithin);
-        var targets=interacting?existing.Select(b=>(string)b.Tag).ToArray():rows.Take(7).Select(a=>a.Name).ToArray();
+        var ranked=rows.Select(a=>a.Name).ToArray();
+        var present=ranked.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var anchors=existing.Select((b,i)=>(b,i)).Where(x=>x.b.IsPressed||x.b.IsMouseCaptureWithin||
+            (x.b.IsMouseOver||x.b.IsKeyboardFocusWithin)&&present.Contains((string)x.b.Tag))
+            .Select(x=>(x.i,(string)x.b.Tag)).ToArray();
+        var anchored=anchors.Select(x=>x.Item2).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var targets=RankWithAnchors(ranked,anchors);
         if(targets.Length==0)
         {
             appRows.Clear();apps.Children.Clear();
@@ -331,13 +342,46 @@ internal sealed class PerformancePage : Grid
             var position=apps.Children.IndexOf(row.Button);
             if(position!=i)
             {
-                if(position>=0)apps.Children.RemoveAt(position);
-                apps.Children.Insert(i,row.Button);
+                if(anchored.Contains(key) && position>=0)
+                {
+                    // Anchors retain their relative order; move intervening
+                    // unprotected siblings, never detach the focused/captured one.
+                    while(apps.Children[i]!=row.Button)
+                    {
+                        var displaced=apps.Children[i];
+                        apps.Children.RemoveAt(i);
+                        apps.Children.Add(displaced);
+                    }
+                }
+                else
+                {
+                    if(position>=0)apps.Children.RemoveAt(position);
+                    apps.Children.Insert(i,row.Button);
+                }
             }
             var entry=entries.FirstOrDefault(a=>StringComparer.OrdinalIgnoreCase.Equals(a.Name,key));
             row.Amount.Text=entry==null?"—":$"{(entry.Cpu is double cpu?$"{cpu:0.0}%":"—")}   {Bytes(entry.Memory)}";
         }
         UpdateSelection();
+    }
+
+    // Anchors are supplied in their existing visual order. Keep their slots
+    // when possible, compacting only if the actual list has become shorter.
+    internal static string[] RankWithAnchors(string[] ranked,(int Slot,string Name)[] anchors)
+    {
+        if(anchors.Length==0)return ranked.Take(7).ToArray();
+        var pinned=anchors.Select(x=>x.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var rest=ranked.Where(x=>!pinned.Contains(x)).Take(7-anchors.Length).ToArray();
+        var result=new string[anchors.Length+rest.Length];
+        int boundary=result.Length;
+        for(int i=anchors.Length-1;i>=0;i--)
+        {
+            boundary=Math.Min(anchors[i].Slot,boundary-1);
+            result[boundary]=anchors[i].Name;
+        }
+        int j=0;
+        for(int i=0;i<result.Length;i++)result[i]??=rest[j++];
+        return result;
     }
 
     static double? Value(PerformanceSample.Values value,int metric)=>metric switch{0=>value.Cpu,1=>value.Gpu,_=>value.Ram};
