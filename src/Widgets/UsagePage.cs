@@ -6,28 +6,27 @@ namespace WinNotch.Widgets;
 internal sealed class UsagePage : DockPanel
 {
     readonly StackPanel rows = new();
-    readonly TextBlock status = Oled.Text("",12);
-    readonly TextBlock name = Oled.Text("",14);
+    readonly TextBlock status = Oled.Label("", "LinearCaption");
+    readonly TextBlock name = Oled.Label("", "LinearBody");
     readonly LiveData source;
 
     internal UsagePage(LiveData data)
     {
         source = data;
-        Margin = new(8,12,8,8);
-        var title = Oled.Text("Codex",17);
-        title.FontWeight = FontWeights.SemiBold;
+        Margin = new(8);
+        var title = Oled.Label("Codex", "LinearTitle");
         SetDock(title,Dock.Top);
         Children.Add(title);
-        status.Margin = new(0,10,0,0);
-        status.Foreground = Brushes.Silver;
+        status.Margin = new(0,8,0,0);
+        status.TextWrapping = TextWrapping.Wrap;
         SetDock(status,Dock.Bottom);
         Children.Add(status);
 
         var portrait = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        var pet = new PetView(data.Pets,130) { HorizontalAlignment = HorizontalAlignment.Center };
+        var pet = new PetView(data.Pets,80) { HorizontalAlignment = HorizontalAlignment.Center };
         portrait.Children.Add(pet);
         name.HorizontalAlignment = HorizontalAlignment.Center;
-        name.MaxWidth = 124;
+        name.MaxWidth = 104;
         name.TextTrimming = TextTrimming.CharacterEllipsis;
         name.TextWrapping = TextWrapping.NoWrap;
         name.Margin = new(0,8,0,0);
@@ -35,7 +34,7 @@ internal sealed class UsagePage : DockPanel
         portrait.Children.Add(name);
         var change = new Button
         {
-            Width = 164, Margin = new(0,14,12,0), Content = portrait, Padding = new(0),
+            Width = 112, Margin = new(0,8,12,0), Content = portrait, Padding = new(0),
             BorderThickness = new(0),
             ToolTip = Ui.Pick("Нажмите, чтобы питомец подпрыгнул","Click to make your pet jump")
         };
@@ -45,8 +44,10 @@ internal sealed class UsagePage : DockPanel
             if (data.Pets.Current.Jump is { Length: > 0 }) pet.Jump();
             else await data.Pets.Load(true);
         };
+        SetDock(change,Dock.Left);
         Children.Add(change);
-        rows.VerticalAlignment = VerticalAlignment.Center;
+        rows.VerticalAlignment = VerticalAlignment.Top;
+        rows.Margin = new(0,4,0,0);
         Children.Add(rows);
         IsVisibleChanged += (_,_) => source.SetLimitsVisible(IsVisible);
         Loaded += (_,_) =>
@@ -75,24 +76,32 @@ internal sealed class UsagePage : DockPanel
                 int m => m + Ui.Pick(" мин"," min"),
                 _ => "Codex"
             };
-            var line = new DockPanel();
-            var gauge = new Gauge(46, entry.Remaining <= 15 ? "#FFA663" :
-                entry.Minutes == 10080 ? "#64DCC1" : "#BD9AFF")
-                { Margin = new(0,0,12,0), VerticalAlignment = VerticalAlignment.Center };
-            gauge.Set(entry.Remaining);
-            line.Children.Add(gauge);
             var info = new StackPanel();
-            var label = Oled.Text(title,12);
-            label.Foreground = Brushes.Silver;
-            info.Children.Add(label);
-            var percent = Oled.Text($"{entry.Remaining}%" + Ui.Pick(" осталось"," left"),16);
-            percent.FontWeight = FontWeights.SemiBold;
-            info.Children.Add(percent);
+            var line = new DockPanel();
+            var percent = Oled.Label($"{entry.Remaining}%", "LinearValue");
+            SetDock(percent, Dock.Right);
+            line.Children.Add(percent);
+            var label = Oled.Label(title + Ui.Pick(" · осталось", " · remaining"), "LinearCaption");
+            label.VerticalAlignment = VerticalAlignment.Center;
+            line.Children.Add(label);
+            info.Children.Add(line);
+            var gauge = new Grid { Height = 5, Margin = new(0,4,0,4) };
+            gauge.ColumnDefinitions.Add(new ColumnDefinition { Width = new(Math.Clamp(entry.Remaining,0,100),GridUnitType.Star) });
+            gauge.ColumnDefinitions.Add(new ColumnDefinition { Width = new(100-Math.Clamp(entry.Remaining,0,100),GridUnitType.Star) });
+            var rail = new Border { CornerRadius = new(2.5) };
+            rail.SetResourceReference(Border.BackgroundProperty, "LinearBorder");
+            Grid.SetColumnSpan(rail,2);
+            gauge.Children.Add(rail);
+            if (entry.Remaining > 0) {
+                var bar = new Border { CornerRadius = new(2.5) };
+                if (entry.Remaining <= 15) bar.Background = Oled.BrushFrom("#F1AD72");
+                else bar.SetResourceReference(Border.BackgroundProperty, entry.Minutes == 10080 ? "LinearRam" : "Accent");
+                gauge.Children.Add(bar);
+            }
+            info.Children.Add(gauge);
             if (entry.Reset is { } reset)
-                info.Children.Add(new TextBlock { Foreground = Brushes.Silver, FontSize = 11,
-                    Margin = new(0,4,0,0), Text = Ui.Pick("Сброс ", "Resets ") + reset.ToString("dd.MM · HH:mm") });
-            line.Children.Add(info);
-            var row = new Border { BorderThickness = new(0,0,0,1), Padding = new(2,10,2,10), Child = line };
+                info.Children.Add(Oled.Label(Ui.Pick("Сброс ", "Resets ") + reset.ToString("dd.MM · HH:mm"), "LinearCaption"));
+            var row = new Border { BorderThickness = new(0,0,0,1), Padding = new(0,4,0,8), Child = info };
             row.SetResourceReference(Border.BorderBrushProperty, "LinearBorder");
             rows.Children.Add(row);
         }
