@@ -22,23 +22,23 @@ public partial class ToolsPanel
     UniformGrid? parallelShortcuts;
     StackPanel? shortcutSide,pinSide,pinnedContent,parallelTimer,otherPinned;
     Border? toolDivider;
-    TextBlock? shortcutTitle,pinTitle,parallelClock,parallelTimerState,otherTitle,actionError,pinError,miniClock;
-    Button? pinChange,parallelToggle,parallelReset,parallelMore,parallelLess,parallelTimerMode,parallelStopwatchMode,otherOpen,miniToggle,miniReset;
-    StackPanel? miniTimer;
+    TextBlock? shortcutTitle,pinTitle,parallelClock,parallelTimerState,actionError,pinError;
+    Button? pinChange,parallelToggle,parallelReset,parallelMore,parallelLess,parallelTimerMode,parallelStopwatchMode;
+
     StackPanel? durationEditor;
     TextBox? durationInput;
     Button? thirtyPreset;
     TextBlock? durationHint;
     bool durationSyncing,durationDirty;
     string? durationError;
-    System.Windows.Shapes.Path? otherIcon;
+
     readonly Dictionary<PinnedUtility,Button> routeButtons=new();
     readonly Dictionary<PinnedUtility,TextBlock> routeLabels=new();
     readonly Dictionary<int,Button> presetButtons=new();
     readonly Action<PinnedUtility>? routeOverride;
     PinnedUtility pinnedUtility=PinnedUtility.Timer;
     bool? splitTools;
-    bool parallelPresentation,pinBusy,miniTimerShown,pinRestoreFocus;
+    bool parallelPresentation,pinBusy,pinRestoreFocus;
     Func<PinnedUtility,Task<bool>>? pinRequested;
     internal event Action? SectionHeightChanged;
     internal event Func<PinnedUtility,Task<bool>>? PinRequested
@@ -158,7 +158,9 @@ public partial class ToolsPanel
 
     void ConfigureParallelPresentation(bool enabled)
     {
+        if(!enabled&&PinnedBlocksImplicitClose)return;
         parallelPresentation=enabled;
+        if(!enabled)SuspendPinnedView();
         if(enabled&&parallelPanes==null)BuildParallelTools();
         LegacyScroll.Visibility=enabled?Visibility.Collapsed:Visibility.Visible;
         if(parallelScroll!=null)parallelScroll.Visibility=enabled?Visibility.Visible:Visibility.Collapsed;
@@ -173,7 +175,7 @@ public partial class ToolsPanel
         shortcutTitle=Parallel.Text(Ui.Pick("Утилиты","Utilities"),15,Parallel.Ink,true);
         shortcutTitle.Margin=new(0,0,0,8);shortcutSide.Children.Add(shortcutTitle);
         parallelShortcuts=new UniformGrid{Columns=4,Rows=2};
-        foreach(var route in ToolOrder)
+        foreach(var route in new[]{PinnedUtility.Timer}.Concat(ToolOrder))
         {
             var icon=ToolGlyph(route);
             var label=Parallel.Text(UtilityName(route),11,Parallel.Muted);
@@ -192,9 +194,9 @@ public partial class ToolsPanel
                 button.SetBinding(AutomationProperties.NameProperty,new Binding(nameof(TextBlock.Text)){Source=label});
             }
             else ToolName(button,UtilityName(route));
-            routeButtons.Add(route,button);routeLabels.Add(route,label);parallelShortcuts.Children.Add(button);
+            routeButtons.Add(route,button);routeLabels.Add(route,label);
         }
-        shortcutSide.Children.Add(parallelShortcuts);
+        RebuildShortcutGrid();shortcutSide.Children.Add(parallelShortcuts);
         actionError=Parallel.Text("",11,Parallel.Danger);
         actionError.TextWrapping=TextWrapping.Wrap;actionError.TextTrimming=TextTrimming.None;actionError.Margin=new(0,6,0,0);
         actionError.SetBinding(TextBlock.TextProperty,new Binding(nameof(TextBlock.Text)){Source=Status});
@@ -275,37 +277,28 @@ public partial class ToolsPanel
     void BuildOtherPane()
     {
         otherPinned=new StackPanel();
-        var main=new StackPanel{MinHeight=117,VerticalAlignment=VerticalAlignment.Center,Margin=new(0,15,0,5)};
-        otherIcon=ToolGlyph(PinnedUtility.Notes,30);main.Children.Add(otherIcon);
-        otherTitle=Parallel.Text("",15,Parallel.Ink,true);otherTitle.TextAlignment=TextAlignment.Center;otherTitle.TextWrapping=TextWrapping.Wrap;
-        otherTitle.TextTrimming=TextTrimming.None;otherTitle.Margin=new(0,7,0,5);main.Children.Add(otherTitle);
-        otherOpen=ToolButton("",()=>DispatchTool(pinnedUtility),28,true);otherOpen.HorizontalAlignment=HorizontalAlignment.Center;
-        otherOpen.Padding=new(10,4,10,4);main.Children.Add(otherOpen);otherPinned.Children.Add(main);
-        miniTimer=new StackPanel{Visibility=Visibility.Collapsed,Margin=new(0,8,0,0)};
-        miniTimer.Children.Add(new Border{Height=1,Background=Parallel.Hairline,Margin=new(0,0,0,6)});
-        var line=new DockPanel{LastChildFill=true};
-        miniReset=ToolButton("",()=>ResetClick(this,new RoutedEventArgs()),26);DockPanel.SetDock(miniReset,Dock.Right);
-        miniToggle=ToolButton("",()=>TimerClick(this,new RoutedEventArgs()),26,false,true);DockPanel.SetDock(miniToggle,Dock.Right);
-        line.Children.Add(miniReset);line.Children.Add(miniToggle);
-        miniClock=Parallel.Text("",12,Parallel.Warning);miniClock.VerticalAlignment=VerticalAlignment.Center;miniClock.TextWrapping=TextWrapping.Wrap;
-        line.Children.Add(miniClock);miniTimer.Children.Add(line);otherPinned.Children.Add(miniTimer);
+        otherPinned.SizeChanged+=(_,e)=>{if(e.HeightChanged&&parallelPresentation)NotifyToolsHeight();};
     }
 
     void FitParallelTools(double width)
     {
         if(parallelPanes==null||shortcutSide==null||pinSide==null||toolDivider==null||parallelShortcuts==null)return;
         if(width<=0)width=580;
-        bool split=width>=530;
-        parallelShortcuts.Columns=width<272&&!split?2:4;parallelShortcuts.Rows=ToolOrder.Length/parallelShortcuts.Columns;
-        if(splitTools==split)return;
-        splitTools=split;
+        fittedToolsWidth=width;bool split=width>=530;
+        bool timerPin=pinnedUtility==PinnedUtility.Timer;
+        // A wide 32% shortcut rail can fit three readable columns; this
+        // avoids a tall four-row rail overwhelming a short pinned control.
+        parallelShortcuts.Columns=split&&!timerPin?(width>=710?3:2):width<272&&!split?2:4;
+        parallelShortcuts.Rows=(shortcutOrder.Count+parallelShortcuts.Columns-1)/parallelShortcuts.Columns;
+        if(splitTools==split&&fittedTimerPin==timerPin){PreparePinnedWidth();return;}
+        splitTools=split;fittedTimerPin=timerPin;
         parallelPanes.ColumnDefinitions.Clear();parallelPanes.RowDefinitions.Clear();
         if(split)
         {
             parallelPanes.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
-            parallelPanes.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});
+            parallelPanes.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(timerPin?1:.32,GridUnitType.Star)});
             parallelPanes.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1)});
-            parallelPanes.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});
+            parallelPanes.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(timerPin?1:.68,GridUnitType.Star)});
             Grid.SetRow(shortcutSide,0);Grid.SetColumn(shortcutSide,0);Grid.SetRow(toolDivider,0);Grid.SetColumn(toolDivider,1);
             Grid.SetRow(pinSide,0);Grid.SetColumn(pinSide,2);
             shortcutSide.Margin=new(0,0,12,0);pinSide.Margin=new(12,0,0,0);
@@ -321,19 +314,33 @@ public partial class ToolsPanel
             shortcutSide.Margin=new(0,0,0,8);pinSide.Margin=new(0,8,0,0);
             toolDivider.Width=double.NaN;toolDivider.Height=1;toolDivider.Margin=new(0,0,0,0);
         }
+        PreparePinnedWidth();
     }
 
     internal double HeightAt(double width)
     {
         if(parallelPanes==null||!parallelPresentation)return 0;
-        FitParallelTools(width);shortcutSide?.InvalidateMeasure();pinSide?.InvalidateMeasure();parallelPanes.InvalidateMeasure();parallelPanes.Measure(new Size(Math.Max(1,width),double.PositiveInfinity));
+        FitParallelTools(width);EnsurePinnedView(false);PreparePinnedWidth();
+        // A newly mounted UserControl must establish its actual template
+        // desired size before the shell sizes the outer viewport.
+        if(pinnedView is { } view)
+        {
+            double contentWidth=splitTools==true?Math.Max(1,width*.68-13):Math.Max(1,width);
+            view.ApplyTemplate();view.InvalidateMeasure();view.Measure(new Size(contentWidth,double.PositiveInfinity));
+            otherPinned?.InvalidateMeasure();pinnedContent?.InvalidateMeasure();
+        }
+        shortcutSide?.InvalidateMeasure();pinSide?.InvalidateMeasure();parallelPanes.InvalidateMeasure();parallelPanes.Measure(new Size(Math.Max(1,width),double.PositiveInfinity));
         return Math.Ceiling(parallelPanes.DesiredSize.Height)+4;
     }
 
     internal void ConfigurePinnedUtility(PinnedUtility pin)
     {
-        var next=Enum.IsDefined(pin)?pin:PinnedUtility.Timer;
+        var next=IsPinnable(pin)?pin:PinnedUtility.Timer;
         if(pinnedUtility==next){RefreshPinAvailability();return;}
+        if(PinnedBlocksImplicitClose)return;
+        ReleasePinnedView();
+        int slot=shortcutOrder.IndexOf(next);
+        if(slot>=0)shortcutOrder[slot]=pinnedUtility;
         pinnedUtility=next;RefreshPinnedView();NotifyToolsHeight();
     }
 
@@ -358,7 +365,7 @@ public partial class ToolsPanel
     {
         var menu=new ContextMenu{Background=Oled.BrushFrom("#1A1A1D"),Foreground=Parallel.Ink,BorderBrush=Parallel.Track,
             BorderThickness=new(1),Padding=new(4),Placement=PlacementMode.Bottom,PlacementTarget=pinChange};
-        foreach(var route in new[]{PinnedUtility.Timer}.Concat(ToolOrder))
+        foreach(var route in new[]{PinnedUtility.Timer}.Concat(ToolOrder.Where(IsPinnable)))
         {
             var item=new MenuItem{Style=PinMenuStyle,Header=UtilityName(route),Tag=route,IsCheckable=true,IsChecked=route==pinnedUtility,
                 IsEnabled=!pinBusy&&pinRequested!=null};
@@ -387,21 +394,29 @@ public partial class ToolsPanel
     }
     internal async Task<bool> RequestPinAsync(PinnedUtility pin)
     {
-        if(!Enum.IsDefined(pin)||pinRequested==null||pinBusy)return false;
+        if(!IsPinnable(pin)||pinRequested==null||pinBusy)return false;
         if(pin==pinnedUtility)return true;
+        if(!TryLeavePinnedForNavigation(()=>_=RequestPinAsync(pin)))return false;
         var save=pinRequested;pinBusy=true;SetPinError("");RefreshPinAvailability();
-        bool persisted=false;
-        try { persisted=await save(pin); }
+        if(otherPinned!=null)otherPinned.IsEnabled=false;
+        bool persisted=false,notesSaved=true;
+        try
+        {
+            // Do not unmount a failed editor merely to change its pin.
+            if(pinnedView is NoteBook book)notesSaved=await NoteBook.Flush(book);
+            if(notesSaved)persisted=await save(pin);
+        }
         catch(Exception ex){Trace.TraceWarning(ex.Message);}
-        finally {pinBusy=false;RefreshPinAvailability();RestorePinFocusAfterSave();}
+        finally {pinBusy=false;if(otherPinned!=null)otherPinned.IsEnabled=true;RefreshPinAvailability();RestorePinFocusAfterSave();}
+        if(!notesSaved){SetPinError(Ui.Pick("Не удалось сохранить заметку. Она остаётся открытой.","Could not save the note. It remains open."));return false;}
         if(!persisted){SetPinError(Ui.Pick("Не удалось сохранить выбор. Предыдущая утилита остаётся закреплённой.","Could not save your choice. The previous utility stays pinned."));return false;}
         ConfigurePinnedUtility(pin);return true;
     }
 
     void DispatchTool(PinnedUtility route)
     {
-        if(route==PinnedUtility.Timer)return;
         if(routeOverride!=null){routeOverride(route);return;}
+        if(route==PinnedUtility.Timer){OpenTimerDetail();return;}
         var e=new RoutedEventArgs();
         switch(route)
         {
@@ -418,28 +433,15 @@ public partial class ToolsPanel
 
     void RefreshPinnedView()
     {
-        if(parallelTimer==null||otherPinned==null||pinTitle==null||otherTitle==null||otherIcon==null||otherOpen==null)return;
+        if(parallelTimer==null||otherPinned==null||pinTitle==null)return;
         bool isTimer=pinnedUtility==PinnedUtility.Timer;
-        pinTitle.Text=isTimer?(countingUp?Ui.Pick("Секундомер","Stopwatch"):UtilityName(PinnedUtility.Timer)):UtilityName(pinnedUtility);
-        parallelTimer.Visibility=isTimer?Visibility.Visible:Visibility.Collapsed;
+        pinTitle.Text=isTimer?(countingUp?Ui.Pick("Секундомер","Stopwatch"):UtilityName(PinnedUtility.Timer)):
+            Ui.Pick("Закреплено","Pinned");
+        if(ReferenceEquals(parallelTimer.Parent,pinnedContent))parallelTimer.Visibility=isTimer?Visibility.Visible:Visibility.Collapsed;
         otherPinned.Visibility=isTimer?Visibility.Collapsed:Visibility.Visible;
-        otherTitle.Text=pinnedUtility==PinnedUtility.Dictation?Ui.Pick("Голосовая заметка","Voice note"):""; otherTitle.Visibility=otherTitle.Text.Length==0?Visibility.Collapsed:Visibility.Visible;
-        otherIcon.Style=null;otherIcon.Data=ToolGeometry(pinnedUtility);otherIcon.Stroke=Parallel.Muted;
-        otherOpen.ClearValue(ContentControl.ContentProperty);otherOpen.ClearValue(AutomationProperties.NameProperty);
-        otherOpen.ClearValue(IsEnabledProperty);otherOpen.ClearValue(ToolTipProperty);
-        if(pinnedUtility==PinnedUtility.Recording)
-        {
-            StyleRecordingIcon(otherIcon,ScreenRecord);
-            otherOpen.SetBinding(ContentControl.ContentProperty,RecordingLabel());
-            otherOpen.SetBinding(AutomationProperties.NameProperty,new Binding(nameof(Button.Content)){Source=otherOpen});
-            otherOpen.SetBinding(IsEnabledProperty,new Binding(nameof(Button.IsEnabled)){Source=ScreenRecord});
-            otherOpen.SetBinding(ToolTipProperty,new Binding(nameof(Button.ToolTip)){Source=ScreenRecord});
-        }
-        else
-        {
-            string label=pinnedUtility==PinnedUtility.Screenshot?Ui.Pick("Открыть Ножницы","Open Snipping Tool"):Ui.Pick("Открыть","Open");
-            otherOpen.Content=label;ToolName(otherOpen,label+" · "+UtilityName(pinnedUtility));
-        }
+        if(isTimer)ReleasePinnedView();
+        else if(IsLoaded&&IsVisible)EnsurePinnedView(false);
+        RebuildShortcutGrid();FitParallelTools(fittedToolsWidth);
         RefreshParallelTimer();
     }
 
@@ -447,7 +449,7 @@ public partial class ToolsPanel
     {
         if(shortcutTitle==null)return;
         shortcutTitle.Text=Ui.Pick("Утилиты","Utilities");
-        foreach(var route in ToolOrder)
+        foreach(var route in new[]{PinnedUtility.Timer}.Concat(ToolOrder))
         {
             if(route==PinnedUtility.Recording){routeLabels[route].GetBindingExpression(TextBlock.TextProperty)?.UpdateTarget();continue;}
             routeLabels[route].Text=UtilityName(route);ToolName(routeButtons[route],UtilityName(route));
@@ -458,7 +460,7 @@ public partial class ToolsPanel
     void RefreshParallelTimer()
     {
         if(parallelClock==null||parallelTimerState==null||parallelToggle==null||parallelReset==null||parallelMore==null||parallelLess==null||
-            parallelTimerMode==null||parallelStopwatchMode==null||pinTitle==null||miniTimer==null||miniClock==null||miniToggle==null||miniReset==null)return;
+            parallelTimerMode==null||parallelStopwatchMode==null||pinTitle==null)return;
         string time=TimeLabel.Text;
         string toggle=Running?Ui.Pick("Пауза","Pause"):Active?Ui.Pick("Продолжить","Resume"):Ui.Pick("Старт","Start");
         string reset=Ui.Pick("Сброс","Reset");
@@ -477,11 +479,12 @@ public partial class ToolsPanel
         }
         RefreshDurationEditor();
         if(pinnedUtility==PinnedUtility.Timer)pinTitle.Text=countingUp?Ui.Pick("Секундомер","Stopwatch"):UtilityName(PinnedUtility.Timer);
-        bool showMini=pinnedUtility!=PinnedUtility.Timer&&Active;
-        miniTimer.Visibility=showMini?Visibility.Visible:Visibility.Collapsed;
-        miniClock.Text=(countingUp?Ui.Pick("Секундомер","Stopwatch"):UtilityName(PinnedUtility.Timer))+" · "+time;
-        miniToggle.Content=toggle;ToolName(miniToggle,toggle);miniReset.Content=reset;ToolName(miniReset,reset);
-        if(miniTimerShown!=showMini){miniTimerShown=showMini;NotifyToolsHeight();}
+        if(routeLabels.TryGetValue(PinnedUtility.Timer,out var timerLabel)&&routeButtons.TryGetValue(PinnedUtility.Timer,out var timerShortcut))
+        {
+            string mode=countingUp?Ui.Pick("Секундомер","Stopwatch"):UtilityName(PinnedUtility.Timer);
+            timerLabel.Text=Active?mode+" "+time:mode;timerLabel.Foreground=Active?Parallel.Warning:Parallel.Muted;
+            ToolName(timerShortcut,timerLabel.Text);
+        }
     }
 
     static string FormatDuration(TimeSpan value)=>$"{(int)value.TotalMinutes:00}:{value.Seconds:00}";

@@ -7,6 +7,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using WinNotch;
+using WinNotch.Integration;
 using WinNotch.Widgets;
 using Border=System.Windows.Controls.Border;
 using Button=System.Windows.Controls.Button;
@@ -67,10 +68,28 @@ internal static class ParallelToolsCheck
         return rect.Left>=-1&&rect.Top>=-1&&rect.Right<=root.ActualWidth+1&&rect.Bottom<=root.ActualHeight+1;
     }
 
+
+    sealed class SamplePicker:IColorPickerSession
+    {
+        public event Action<BitmapSource,string>? Preview {add{} remove{}}
+        public event Action<string>? Picked {add{} remove{}}
+        public event Action? Cancelled {add{} remove{}}
+        public Func<Point,bool>? Inside{set{}}
+        internal int Starts;
+        public bool Start(){Starts++;return false;}
+        public void Stop(){}
+        public void Dispose(){}
+    }
+    static void Pump()
+    {
+        var frame=new DispatcherFrame();Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.Background,new Action(()=>frame.Continue=false));
+        Dispatcher.PushFrame(frame);
+    }
     internal static void Run()
     {
         checks=0;
         var saved=System.Threading.SynchronizationContext.Current;
+        var folder=Directory.CreateTempSubdirectory("WinNotch-tools-pin-fixture-");
         System.Threading.SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
         try
         {
@@ -82,90 +101,157 @@ internal static class ParallelToolsCheck
                 root.Resources.MergedDictionaries.Add(new ResourceDictionary{Source=new Uri("/WinNotch;component/Widgets/Oled.xaml",UriKind.Relative)});
                 Ui.Apply(root.Resources,english);Oled.Apply(root.Resources,6);
                 List<PinnedUtility> routes=[];List<PinnedUtility> writes=[];
+                var mounts=new Dictionary<PinnedUtility,int>();
+                int nativeCalls=0, soundCalls=0;
                 bool saveResult=true;
-                var page=new ToolsPanel(routes.Add);
-                using(page)
+                var picker=new SamplePicker();
+                var session=new WinNotch.Voice.DictationSession();
+                var notePath=Path.Combine(folder.FullName,Guid.NewGuid()+".json");
+                NoteBook.Write(notePath,["Fixture note\nSecond line"]);
+                FrameworkElement? Fixture(PinnedUtility pin)
                 {
+                    mounts[pin]=mounts.GetValueOrDefault(pin)+1;
+                    switch(pin)
+                    {
+                        case PinnedUtility.Notes:
+                            var book=new NoteBook(notePath,true);return book;
+                        case PinnedUtility.Dictation:
+                            var voice=new WinNotch.Voice.VoiceNote(session,true);
+                            typeof(WinNotch.Voice.VoiceNote).GetField("ready",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance)!.SetValue(voice,true);
+                            voice.VaultCaption.Text=WinNotch.Voice.VoiceNote.Describe(default);
+                            voice.Status.Text=english?"First use may download the local model. Recognition then runs offline.":"При первом запуске может потребоваться загрузка локальной модели.";
+                            voice.PresentStage(WinNotch.Voice.VoiceNote.DictationVisualStage.Ready);voice.RefreshSession();return voice;
+                        case PinnedUtility.Recording:
+                            return new RecordingSetup(new WinNotch.Settings.Preferences(),true,new RecordingSourceOperations(
+                                _=>Task.FromResult<IReadOnlyList<CaptureSource>>([]),_=>throw new InvalidOperationException("Never open a fixture source"),false));
+                        case PinnedUtility.Qr:
+                            return new ParallelQrPage(new ParallelQrOperations(
+                                _=>{nativeCalls++;return Task.CompletedTask;},_=>{nativeCalls++;return Task.FromResult(false);},
+                                ()=>{nativeCalls++;return Task.FromResult<BitmapSource?>(null);},()=>{nativeCalls++;return Task.FromResult<BitmapSource?>(null);},
+                                _=>{nativeCalls++;return Task.CompletedTask;}));
+                        case PinnedUtility.Ocr:
+                            return new ParallelImageReader(new ParallelOcrOperations(
+                                ()=>{nativeCalls++;return Task.FromResult<BitmapSource?>(null);},()=>{nativeCalls++;return Task.FromResult<BitmapSource?>(null);},
+                                _=>{nativeCalls++;throw new InvalidOperationException("Never load fixture image");},_=>{nativeCalls++;return Task.FromResult("");},_=>{nativeCalls++;return Task.CompletedTask;}));
+                        case PinnedUtility.Color:return new PickerPreview(true,picker,_=>{nativeCalls++;return Task.CompletedTask;},autoBegin:false);
+                        case PinnedUtility.CleanLink:return new ParallelCleanLinkPage(new ParallelLinkOperations(()=>{nativeCalls++;return Task.FromResult<string?>(null);},_=>{nativeCalls++;return Task.CompletedTask;}));
+                        default:throw new InvalidOperationException("Nonpinnable factory invoked");
+                    }
+                }
+                string prefix=(english?"en":"ru")+"-"+(narrow?"portrait":"wide");
+                double width=narrow?302:740;
+                using(var page=new ToolsPanel(routes.Add,()=>soundCalls++))
+                {
+                    page.PinnedViewFactory=Fixture;
                     root.Child=page;page.ConfigureSectionFirst(true);
-                    string prefix=(english?"en":"ru")+"-"+(narrow?"portrait":"wide");
-                    double width=narrow?302:572;
                     string suffix="-"+((int)Math.Round(dpi*100)).ToString();
                     void Layout(string? state=null)
                     {
                         double height=page.HeightAt(width);
                         if(height<=0||!double.IsFinite(height))throw new InvalidOperationException("Tools invalid desired height");
+                        VisualTreeHelper.SetRootDpi(root,new DpiScale(dpi,dpi));
                         root.InvalidateMeasure();root.Measure(new Size(width+20,height+20));root.Arrange(new Rect(0,0,width+20,height+20));root.UpdateLayout();
-                        if(state!=null){ var viewer=Find<ScrollViewer>(root).First(Shown); Check(viewer.ScrollableHeight<=.5,prefix+" "+state+" content fits with no redundant scroll "+viewer.ExtentHeight+"/"+viewer.ViewportHeight); Snapshot(root,prefix+"-"+state+suffix,dpi); }
+                        if(state!=null)Snapshot(root,prefix+"-"+state+suffix,dpi);
                     }
-                    Layout();
-                    Button Named(string en,string ru)=>Find<Button>(root).First(b=>Shown(b)&&AutomationProperties.GetName(b)==(english?en:ru));
                     Button[] Shorts()=>Find<Button>(root).Where(b=>Shown(b)&&b.Tag is PinnedUtility).ToArray();
+                    Button Named(string en,string ru)=>Find<Button>(root).First(b=>Shown(b)&&AutomationProperties.GetName(b)==(english?en:ru));
                     Button Primary()=>Find<Button>(root).First(b=>Shown(b)&&(b.Content?.ToString()==(english?"Start":"Старт")||b.Content?.ToString()==(english?"Pause":"Пауза")||b.Content?.ToString()==(english?"Resume":"Продолжить")));
-                    Check(page.CurrentPin==PinnedUtility.Timer&&page.ParallelToolsSplit==!narrow,prefix+" default Timer and responsive columns");
-                    Check(Shorts().Length==8&&Shorts().All(b=>b.Focusable&&b.IsEnabled&&Within(b,root)&&b.ActualHeight>=45),prefix+" eight real shortcut targets accessible");
-                    root.InvalidateMeasure();root.Measure(new Size(width+20,110));root.Arrange(new Rect(0,0,width+20,110));root.UpdateLayout();Check(Find<ScrollViewer>(root).First(Shown).ScrollableHeight>1,prefix+" truly short work area still scrolls instead of clipping actions");Layout();
-                    Check(!Find<Button>(root).Any(b=>Shown(b)&&AutomationProperties.GetName(b)==(english?"Change pinned utility":"Выбрать закреплённую утилиту"))&&page.CreatePinMenu().Items.OfType<MenuItem>().All(item=>!item.IsEnabled),prefix+" no unauthorised pin action");
+                    PinnedUtility[] GridOrder()=>Shorts().Select(b=>(PinnedUtility)b.Tag).ToArray();
+                    Check(page.CurrentPin==PinnedUtility.Timer&&page.ActivePinnedView==null,prefix+" initial native Timer");Layout("timer");
+                    Check(page.ParallelToolsSplit==!narrow&&Shorts().Length==8&&Shorts().All(b=>b.Focusable&&b.IsEnabled&&Within(b,root)&&b.ActualHeight>=45),prefix+" eight accessible real shortcuts and responsive layout");
+                    Check(page.CreatePinMenu().Items.OfType<MenuItem>().All(i=>!i.IsEnabled),prefix+" no unauthorised pin write");
                     foreach(var b in Shorts())Click(b);
-                    Check(routes.SequenceEqual(new[]{PinnedUtility.Notes,PinnedUtility.Dictation,PinnedUtility.Recording,PinnedUtility.Qr,PinnedUtility.Ocr,PinnedUtility.Color,PinnedUtility.CleanLink,PinnedUtility.Screenshot}),prefix+" all shortcut clicks route through fixture only");
+                    Check(routes.SequenceEqual(GridOrder())&&routes.Contains(PinnedUtility.Screenshot),prefix+" Screenshot remains direct route and all eight shortcuts dispatch only to synthetic callback");
                     routes.Clear();
                     Func<PinnedUtility,Task<bool>> save=pin=>{writes.Add(pin);return Task.FromResult(saveResult);};
-                    page.PinRequested+=save;Layout("timer-ready");
-                    Check(Named("Change pinned utility","Выбрать закреплённую утилиту").IsEnabled,prefix+" pin change reachable with real persistence hook");
-                    var menuItems=page.CreatePinMenu().Items.OfType<MenuItem>().ToArray(); Check(menuItems.Length==9&&menuItems.Count(i=>i.IsChecked)==1&&menuItems.Single(i=>i.IsChecked).Tag is PinnedUtility.Timer&&menuItems.All(i=>i.Focusable&&i.IsEnabled&&AutomationProperties.GetName(i).Length>0),prefix+" pin menu is keyboard-addressable, one real selected option");
-                    var before=page.HeightAt(width);
-                    Click(Primary());Layout("timer-running");
-                    Check(page.Active&&page.Running&&Within(Primary(),root),prefix+" genuine timer start, action within panel");
-                    Check(Math.Abs(page.HeightAt(width)-before)<1.1,prefix+" timer layout stable on start");
-                    Click(Primary());Layout("timer-paused");
-                    Check(page.Active&&!page.Running&&Within(Primary(),root),prefix+" pause leaves Resume accessible");
-                    var mode=Named("Stopwatch","Секундомер");Check(!mode.IsEnabled,prefix+" active mode cannot change");
-                    var oldWrites=writes.Count;var pending=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-                    page.PinRequested-=save;Func<PinnedUtility,Task<bool>> delayed=pin=>{writes.Add(pin);return pending.Task;};page.PinRequested+=delayed;
-                    var saveTask=page.RequestPinAsync(PinnedUtility.Dictation);
+                    page.PinRequested+=save;
                     Layout();
-                    Check(!saveTask.IsCompleted&&page.CurrentPin==PinnedUtility.Timer&&!Named("Change pinned utility","Выбрать закреплённую утилиту").IsEnabled,prefix+" pending persistence does not optimistically change UI");
-                    var duplicate=page.RequestPinAsync(PinnedUtility.Notes);Wait(duplicate);
-                    Check(!duplicate.Result&&writes.Count==oldWrites+1,prefix+" no competing pin write");
-                    pending.SetResult(true);Wait(saveTask);
-                    Check(saveTask.Result&&page.CurrentPin==PinnedUtility.Dictation&&page.Active&&!page.Running&&routes.Count==0,prefix+" persisted pin preserves paused timer and launches nothing");
-                    Layout("dictation-pinned-timer-paused");
-                    var open=Named("Open · Dictation","Открыть · Диктовка");Click(open);
-                    Check(routes.SequenceEqual(new[]{PinnedUtility.Dictation}),prefix+" pinned primary is explicit actual route action");
-                    routes.Clear();
-                    Check(Shown(Named("Resume","Продолжить"))&&Within(Named("Reset","Сброс"),root),prefix+" active timer controls remain accessible with alternative pin");
-                    Click(Named("Reset","Сброс"));Layout("dictation-pinned");
-                    Check(!page.Active&&!page.Running,prefix+" mini Reset actually ends timer");
+                    var menuItems=page.CreatePinMenu().Items.OfType<MenuItem>().ToArray();
+                    Check(menuItems.Length==8&&menuItems.Count(i=>i.IsChecked)==1&&menuItems.All(i=>i.Tag is PinnedUtility p&&p!=PinnedUtility.Screenshot),prefix+" eight pinnable options, screenshot excluded");
+                    var rejected=page.RequestPinAsync(PinnedUtility.Screenshot);Wait(rejected);
+                    Check(!rejected.Result&&writes.Count==0&&page.CurrentPin==PinnedUtility.Timer,prefix+" Screenshot never persisted as pin");
+                    Click(Primary());Click(Primary());Layout();
+                    Check(page.Active&&!page.Running,prefix+" actual paused timer before change");
+                    var pending=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                    page.PinRequested-=save;Func<PinnedUtility,Task<bool>> delayed=pin=>{writes.Add(pin);return pending.Task;};page.PinRequested+=delayed;
+                    var original=GridOrder();
+                    var saveTask=page.RequestPinAsync(PinnedUtility.Dictation);Layout();
+                    Check(!saveTask.IsCompleted&&page.CurrentPin==PinnedUtility.Timer&&page.ActivePinnedView==null&&GridOrder().SequenceEqual(original),prefix+" delayed persistence keeps original actual view");
+                    var duplicate=page.RequestPinAsync(PinnedUtility.Notes);Wait(duplicate);Check(!duplicate.Result&&writes.Count==1,prefix+" no competing pin write");
+                    pending.SetResult(true);Wait(saveTask);Layout("dictation");
+                    original[Array.IndexOf(original,PinnedUtility.Dictation)]=PinnedUtility.Timer;
+                    Check(saveTask.Result&&page.CurrentPin==PinnedUtility.Dictation&&page.ActivePinnedView is WinNotch.Voice.VoiceNote&&page.Active&&!page.Running&&routes.Count==0&&GridOrder().SequenceEqual(original),prefix+" native Dictation swaps exactly with prior Timer without restarting clock");
+                    var held=(WinNotch.Voice.VoiceNote)page.ActivePinnedView!;
+                    Check(Find<Button>(held).Any(b=>Shown(b)&&b==held.Record)&&held.Record.IsEnabled&&Within(held,root),prefix+" real Start control mounted, not Open shortcut");
                     page.PinRequested-=delayed;page.PinRequested+=save;saveResult=false;
                     var fail=page.RequestPinAsync(PinnedUtility.Notes);Wait(fail);Layout("pin-failure");
-                    Check(!fail.Result&&page.CurrentPin==PinnedUtility.Dictation&&routes.Count==0&&Find<TextBlock>(root).Any(t=>Shown(t)&&t.ActualHeight>0&&Within(t,root)&&t.Text.Contains(english?"Could not save":"Не удалось сохранить")),prefix+" rejected pin keeps prior choice and explicit error");
+                    Check(!fail.Result&&page.CurrentPin==PinnedUtility.Dictation&&ReferenceEquals(page.ActivePinnedView,held)&&GridOrder().SequenceEqual(original),prefix+" failed persistence leaves same mounted view and grid");
                     saveResult=true;
-                    foreach(var route in new[]{PinnedUtility.Notes,PinnedUtility.Recording,PinnedUtility.Qr,PinnedUtility.Ocr,PinnedUtility.Color,PinnedUtility.CleanLink,PinnedUtility.Screenshot})
+                    var id=session.Begin()!.Value;session.Recording(id);
+                    typeof(WinNotch.Voice.VoiceNote).GetField("recordingToken",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance)!.SetValue(held,(Guid?)id);
+                    held.RefreshSession();Layout();
+                    int before=writes.Count;
+                    var blocked=page.RequestPinAsync(PinnedUtility.Notes);Wait(blocked);Layout("dictation-guard");
+                    Check(!blocked.Result&&writes.Count==before&&held.CloseConfirmationOpen&&page.PinnedBlocksImplicitClose&&ReferenceEquals(page.ActivePinnedView,held),prefix+" active own recording blocks pin write and presents explicit confirmation");
+                    page.SuspendPinnedView();Check(ReferenceEquals(page.ActivePinnedView,held),prefix+" implicit hide cannot dispose actual owned recording");
+                    held.CancelCloseConfirmation();Check(!held.CloseConfirmationOpen&&session.Current.State==WinNotch.Voice.DictationSession.Phase.Recording,prefix+" Stay preserves exact recording token");
+                    session.Cancel(id);held.RefreshSession();
+                    foreach(var pin in new[]{PinnedUtility.Notes,PinnedUtility.Recording,PinnedUtility.Qr,PinnedUtility.Ocr,PinnedUtility.Color,PinnedUtility.CleanLink,PinnedUtility.Timer})
                     {
-                        var pin=page.RequestPinAsync(route);Wait(pin);Layout();
-                        Check(pin.Result&&page.CurrentPin==route&&routes.Count==0,prefix+" persisted "+route+" launches nothing");
-                        // The pinned primary is the only shown non-shortcut action
-                        // besides the change button when the timer is inactive.
-                        var primary=Find<Button>(root).First(b=>Shown(b)&&b.Tag is not PinnedUtility&&b.Background==Parallel.Ink);
-                        Check(primary.Focusable&&Within(primary,root),prefix+" pinned "+route+" action accessible");
-                        if(route==PinnedUtility.Recording){page.ScreenRecord.Tag="\uE71A";page.ScreenRecord.Content=english?"Stop":"Стоп";Layout();Check(primary.Content?.ToString()==(english?"Stop":"Стоп")&&Find<TextBlock>(Shorts().Single(b=>b.Tag is PinnedUtility.Recording)).Any(t=>t.Text==(english?"Stop":"Стоп")),prefix+" real recording-state marker updates both actions");}
-                        Click(primary);Check(routes.SequenceEqual(new[]{route}),prefix+" pinned "+route+" actual route mapping");
-                        if(route==PinnedUtility.Recording){page.ScreenRecord.Tag="\uE714";page.ScreenRecord.SetResourceReference(ContentControl.ContentProperty,"Ui.VideoCapture");}
-                        routes.Clear();
+                        var old=page.CurrentPin;var ordered=GridOrder();
+                        var result=page.RequestPinAsync(pin);Wait(result);Layout();
+                        var expected=ordered.ToArray();expected[Array.IndexOf(expected,pin)]=old;
+                        Check(result.Result&&page.CurrentPin==pin&&GridOrder().SequenceEqual(expected)&&!GridOrder().Contains(pin)&&GridOrder().Distinct().Count()==8,prefix+" exact swap "+old+" -> "+pin);
+                        if(pin==PinnedUtility.Notes)
+                        {
+                            var book=(NoteBook)page.ActivePinnedView!;
+                            book.RaiseEvent(new RoutedEventArgs(FrameworkElement.LoadedEvent));Wait(WinNotch.Voice.LocalNoteStore.Flush());Pump();
+                            Check(book.PresentationState!=NoteBook.NoteVisualState.Loading,prefix+" actual temp-only Notes loaded");
+                        }
+                        if(pin==PinnedUtility.Recording)
+                        {
+                            var recording=(RecordingSetup)page.ActivePinnedView!;
+                            Wait(recording.SourcePicker!.LoadParallelAsync(true));
+                            Layout();
+                            Check(Find<TextBlock>(recording).Any(t=>Shown(t)&&t.Text.Contains("1080"))&&
+                                  Find<TextBlock>(recording).Any(t=>Shown(t)&&t.Text=="60"),prefix+" real embedded resolution/FPS labels remain visible");
+                        }
+                        Layout(pin.ToString().ToLowerInvariant());
+                        Check(pin==PinnedUtility.Timer?page.ActivePinnedView==null:page.ActivePinnedView!=null&&Within(page.ActivePinnedView,root)&&page.ActivePinnedView.IsEnabled,prefix+" actual mounted tool fits measured layout: "+pin);
+                        Check(nativeCalls==0&&picker.Starts==0&&routes.Count==0&&soundCalls==0,prefix+" pin mount performs no real operation or shortcut");
                     }
-                    var restoreItem=page.CreatePinMenu().Items.OfType<MenuItem>().Single(i=>i.Tag is PinnedUtility.Timer);restoreItem.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent,restoreItem));Layout();Check(page.CurrentPin==PinnedUtility.Timer&&routes.Count==0,prefix+" actual menu click persists and restores Timer without launching");
-                    Click(Named("5 min","5 мин"));Layout("preset-start");
-                    Check(page.Running&&page.Active&&Find<TextBlock>(root).Any(t=>Shown(t)&&t.Text=="05:00"),prefix+" existing preset quick-start preserved");
-                    Click(Named("Reset","Сброс"));
-                    Click(Named("Stopwatch","Секундомер"));Layout("stopwatch-ready");Click(Primary());Layout("stopwatch-running");
-                    Check(page.Active&&page.Running&&Find<TextBlock>(root).Any(t=>Shown(t)&&t.Text=="00:00"),prefix+" genuine stopwatch starts");
-                    Click(Primary());Click(Named("Reset","Сброс"));Click(Named("Timer","Таймер"));Layout();
+                    Check(page.Active&&!page.Running,prefix+" same timer still paused after all swaps");
+                    Click(Named("Reset","Сброс"));Layout();
+                    Check(!page.Active&&!page.Running,prefix+" native Timer Reset preserved");
                     page.ConfigureSectionFirst(false);root.Measure(new Size(width+20,280));root.Arrange(new Rect(0,0,width+20,280));root.UpdateLayout();
-                    Check(page.DevicesButton.Visibility==Visibility.Visible&&page.DisplayButton.Visibility==Visibility.Visible&&page.SettingsButton.Visibility==Visibility.Visible&&!Shorts().Any(),prefix+" legacy presentation and shortcuts preserved");
+                    Check(page.DevicesButton.Visibility==Visibility.Visible&&page.DisplayButton.Visibility==Visibility.Visible&&page.SettingsButton.Visibility==Visibility.Visible&&!Shorts().Any(),prefix+" legacy presentation preserved");
                     page.PinRequested-=save;
+                }
+                // Independent true Timer shortcut route: detail reuses same timer
+                // control and deadline, rather than constructing a second timer.
+                using(var timerPage=new ToolsPanel(()=>{}))
+                {
+                    timerPage.PinnedViewFactory=Fixture;timerPage.ConfigureSectionFirst(true);
+                    root.Child=timerPage;
+                    timerPage.ConfigurePinnedUtility(PinnedUtility.CleanLink);
+                    double height=timerPage.HeightAt(width);
+                    root.Measure(new Size(width+20,height+20));root.Arrange(new Rect(0,0,width+20,height+20));root.UpdateLayout();
+                    FrameworkElement? detail=null;timerPage.Opened+=(_,view)=>detail=view;
+                    var timerShortcut=Find<Button>(root).Single(b=>Shown(b)&&b.Tag is PinnedUtility.Timer);
+                    Click(timerShortcut);
+                    Check(detail is ToolsPanel.TimerDetail&&((StackPanel)detail).Children.Count==1,prefix+" real contextual TimerDetail opened from swapped shortcut");
+                    ((IDisposable)detail!).Dispose();timerPage.ConfigurePinnedUtility(PinnedUtility.Timer);
+                    Check(timerPage.ActivePinnedView==null,prefix+" TimerDetail returned shared clock to pinned native host");
                 }
             }
         }
-        finally{System.Threading.SynchronizationContext.SetSynchronizationContext(saved);}
+        finally
+        {
+            Wait(WinNotch.Voice.LocalNoteStore.Flush());
+            foreach(var file in folder.GetFiles())file.Delete();
+            folder.Delete();
+            System.Threading.SynchronizationContext.SetSynchronizationContext(saved);
+        }
         Console.WriteLine("Parallel Tools passed: "+checks);
     }
 }

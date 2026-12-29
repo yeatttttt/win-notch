@@ -51,6 +51,9 @@ public partial class ToolsPanel : System.Windows.Controls.UserControl, IDisposab
         InitializeComponent();
         Toolbox.Opened += (title, content) => Opened?.Invoke(title, content);
         timer.Tick += (_, _) => TimerTick();
+        Loaded+=(_,_)=>{if(IsVisible)EnsurePinnedView();};
+        Unloaded+=(_,_)=>SuspendPinnedView();
+        IsVisibleChanged+=(_,e)=>{if(e.NewValue is true)EnsurePinnedView();else SuspendPinnedView();};
     }
 
     internal void TimerTick()
@@ -188,8 +191,7 @@ public partial class ToolsPanel : System.Windows.Controls.UserControl, IDisposab
 
     public void Dispose()
     {
-        timer.Stop();
-
+        toolsDisposed=true;timer.Stop();ReleasePinnedView(true);
         Toolbox.Dispose();
     }
 
