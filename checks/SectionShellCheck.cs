@@ -169,6 +169,7 @@ internal static class SectionShellCheck
                     }
                     Capture(shell,$"{lang}-wide-1080-process-100",false,1,1080);
                     CheckProcessColumns(system);
+                    CheckImpulsePalette(shell,p,lang,folder.FullName);
                     Fold(shell);
                     // The compact screenshots use the real reading graph and only synthetic sources.
                     var readings=new Readings(shell.Feeds){Height=30,VerticalAlignment=VerticalAlignment.Top};
@@ -202,6 +203,90 @@ internal static class SectionShellCheck
         if(root is T match)yield return match;
         for(int i=0;i<VisualTreeHelper.GetChildrenCount(root);i++)
             foreach(var child in Find<T>(VisualTreeHelper.GetChild(root,i)))yield return child;
+    }
+
+    static void CheckImpulsePalette(Capsule shell,Preferences original,string lang,string folder)
+    {
+        bool IsColor(System.Windows.Media.Brush? brush,string hex)=>brush is SolidColorBrush solid&&solid.Color==(System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString(hex);
+        void Token(FrameworkElement element,string key,string hex)=>Check(IsColor(element.TryFindResource(key) as System.Windows.Media.Brush,hex),"actual Impulse resource "+key+" "+hex);
+        var snapshot=shell.Feeds.MonitorSnapshot!;
+        var classicSystemSize=shell.FitCompact();
+        // Same user preferences, real section route and synthetic readings; only the
+        // palette changes. Existing user accent remains independent of semantic ink.
+        var impulse=original with{Palette=VisualPalette.Impulse,Accent=0,LastSection=CompactTab.System};
+        shell.Configure(impulse);shell.ShowCompactTab(CompactTab.System,false);
+        var system=(PerformancePage)shell.CurrentWidget!;
+        system.RenderDetails(snapshot);
+        Check(shell.ImpulsePaletteActive,"opted-in System uses scoped palette");
+        foreach(bool portrait in new[]{false,true})foreach(double dpi in new[]{1d,1.5})
+        {
+            Capture(shell,$"{lang}-{Layout(portrait)}-impulse-system-{dpi*100:0}",portrait,dpi,portrait?510:1080);
+            Token(system,"LinearSurface","#101014");Token(system,"LinearText","#FFFFFF");Token(system,"LinearMuted","#B9BEC8");Token(system,"LinearBorder","#2B2C32");
+            Token(system,"LinearFocus","#AC60FF");Token(system,"LinearPositive","#3BDF72");
+            var totals=Field<TextBlock[]>(system,"totals");var traces=Field<System.Windows.Shapes.Polyline[]>(system,"traces");
+            foreach(var (i,color) in new[]{(0,"#189FFF"),(1,"#FF63B0"),(2,"#19D8DE")})
+                Check(IsColor(totals[i].Foreground,color)&&IsColor(traces[i].Stroke,color),"actual metric value and trace share semantic "+color);
+            Check(IsColor(system.TryFindResource("Accent") as System.Windows.Media.Brush,Oled.Accents[impulse.Accent].Hex),"custom accent is unchanged by Impulse metrics");
+            CheckProcessColumns(system);CheckNav(shell,portrait,dpi,all:true);
+            if(!portrait&&dpi==1)Check(shell.FitCompact()==classicSystemSize,"System palette preserves exact classic geometry at 1080/100");
+            if(system.Stacked)
+            {
+                var scroll=system.ResponsiveScroll!;scroll.ScrollToEnd();shell.Body.UpdateLayout();
+                Capture(shell,$"{lang}-portrait-impulse-system-apps-{dpi*100:0}",true,dpi,510);
+                scroll.ScrollToTop();shell.Body.UpdateLayout();
+            }
+        }
+        var clips=Field<List<ClipBoardPage.Snippet>>(shell,"clips");
+        clips.Clear();clips.Add(new("const count = 42;",0,false));clips.Add(new("https://example.org/project/releases",0,false));
+        clips.Add(new("#86C9FF",0,false));clips.Add(new(Ui.Pick("Проверить сборку","Check build"),2,true));
+        var pixels=new byte[320*180*4];for(int i=0;i<pixels.Length;i+=4){pixels[i]=190;pixels[i+1]=132;pixels[i+2]=92;pixels[i+3]=255;}
+        var bitmap=BitmapSource.Create(320,180,96,96,PixelFormats.Bgra32,null,pixels,320*4);
+        clips.Add(ClipBoardPage.FromImage(bitmap)!);
+        shell.ShowCompactTab(CompactTab.Clipboard,false);
+        var transfer=(TransferPage)shell.CurrentWidget!;
+        var filesList=Field<System.Windows.Controls.ListBox>(transfer.Files,"list");
+        var tiles=new[]{new FileShelf.Tile(Path.Combine(folder,"Overview.pdf"),"Overview.pdf","\uEA90","#FF7979","PDF"){Size="84 KB",CreatedAt=new DateTime(2026,12,26)},
+            new FileShelf.Tile(Path.Combine(folder,"Cover.png"),"Cover.png","\uEB9F","#BF98FF","PNG"){Size="1.6 MB",CreatedAt=new DateTime(2026,12,28)},
+            new FileShelf.Tile(Path.Combine(folder,"Report.txt"),"Report.txt","\uE8A5","#CED5E1","TXT"){Size="12 KB",CreatedAt=new DateTime(2026,12,29)}};
+        filesList.ItemsSource=tiles;
+        (double Width,double Height) impulseFilesSize=default;
+        foreach(bool portrait in new[]{false,true})foreach(double dpi in new[]{1d,1.5})
+        {
+            transfer.SelectFiles(false);
+            Capture(shell,$"{lang}-{Layout(portrait)}-impulse-clipboard-{dpi*100:0}",portrait,dpi,portrait?510:1080);
+            Check(shell.ImpulsePaletteActive&&transfer.Clipboard.ActualWidth>0,"actual clipboard route uses scoped palette");
+            if(!portrait&&dpi==1)impulseFilesSize=shell.FitCompact();
+            Token(transfer,"LinearSurface","#101014");
+            var rails=Find<System.Windows.Controls.Border>(transfer.Clipboard).Where(b=>Equals(b.Tag,"category-marker")).ToArray();
+            Check(rails.Length==clips.Count&&rails.All(b=>b.Width==3&&b.Height==15),"actual rows use compact labeled semantic rails");
+            string[] colors=["#AC60FF","#189FFF","#FF63B0","#FFB32A","#19D8DE"];
+            for(int i=0;i<rails.Length;i++)Check(IsColor(rails[i].Background,colors[i])&&System.Windows.Automation.AutomationProperties.GetName(rails[i]).Length>0,
+                "real clipboard marker has type/group ink and accessible name "+colors[i]);
+            var dots=Find<System.Windows.Shapes.Ellipse>(transfer.Clipboard).Where(b=>Equals(b.Tag,"filter-category-marker")).ToArray();
+            Check(colors.All(hex=>dots.Any(d=>IsColor(d.Fill,hex))),"filter dots match actual category rails");
+            if(portrait)
+            {
+                transfer.SelectFiles(true);Capture(shell,$"{lang}-portrait-impulse-files-{dpi*100:0}",true,dpi,510);
+            }
+            var glyphs=Find<TextBlock>(transfer.Files).Where(t=>tiles.Any(tile=>tile.Glyph==t.Text)).ToArray();
+            foreach(var tile in tiles)Check(glyphs.Any(g=>g.Text==tile.Glyph&&IsColor(g.Foreground,tile.ImpulseColor)),"file shelf keeps actual metadata and vivid type icon: "+tile.Name);
+            Check(filesList.Items.Count==tiles.Length&&clips.Count==5&&tiles.All(t=>!File.Exists(t.FullName)),"palette fixture never creates/deletes or reads real clipboard/files");
+        }
+        // Unapproved pages and legacy mode keep their exact previous palette;
+        // reverting in Settings changes color only, not captured stores.
+        shell.ShowCompactTab(CompactTab.Player,false);
+        Check(!shell.ImpulsePaletteActive&&IsColor(shell.CurrentWidget!.TryFindResource("LinearSurface") as System.Windows.Media.Brush,"#121214"),"unapproved Player unchanged while Impulse preference stays selected");
+        shell.Configure(impulse with{Palette=VisualPalette.Classic});shell.ShowCompactTab(CompactTab.Clipboard,false);
+        var rolledBack=(TransferPage)shell.CurrentWidget!;
+        Capture(shell,$"{lang}-wide-impulse-rollback-100",false,1,1080);
+        Check(shell.FitCompact()==impulseFilesSize,"Clipboard palette and rollback preserve exact geometry at 1080/100");
+        Check(!shell.ImpulsePaletteActive&&rolledBack.Files==transfer.Files&&clips.Count==5&&
+            IsColor(rolledBack.TryFindResource("LinearSurface") as System.Windows.Media.Brush,"#121214")&&
+            Find<System.Windows.Shapes.Ellipse>(rolledBack.Clipboard).Count(b=>Equals(b.Tag,"category-marker"))==5,
+            "Classic opt-out restores dots and colors without replacing shelf or losing clipboard records");
+        shell.Configure(impulse with{SectionFirst=false,Compact=true});shell.ShowCompactTab(CompactTab.System,false);
+        Check(!shell.ImpulsePaletteActive&&IsColor(shell.CurrentWidget!.TryFindResource("LinearCpu") as System.Windows.Media.Brush,"#75BCFF"),"legacy opt-out remains unchanged even with stored Impulse choice");
+        shell.Configure(original);shell.ShowCompactTab(CompactTab.System,false);clips.Clear();filesList.ItemsSource=Array.Empty<FileShelf.Tile>();
     }
 
     static void CheckProcessColumns(PerformancePage page)

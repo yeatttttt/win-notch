@@ -70,6 +70,14 @@ function Get-SectionEvidence {
     # Detached actual WPF fixtures from --section-ui; no approved images invented.
     foreach ($locale in 'en','ru') {
         "section-shell-$locale-wide-1080-process-100.png"
+        "section-shell-$locale-wide-impulse-rollback-100.png"
+        foreach ($scale in 100,150) {
+            foreach ($layout in 'wide','portrait') {
+                foreach ($phase in 'system','clipboard') { "section-shell-$locale-$layout-impulse-$phase-$scale.png" }
+            }
+            "section-shell-$locale-portrait-impulse-system-apps-$scale.png"
+            "section-shell-$locale-portrait-impulse-files-$scale.png"
+        }
         foreach ($scale in 100,125,150) {
             foreach ($density in 'compact','standard','detailed') {
                 "section-shell-$locale-collapsed-$density-$scale.png"
