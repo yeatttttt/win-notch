@@ -106,6 +106,8 @@ class Checks
         if(args.Contains("--display-shell")){SectionShellCheck.RunDisplays();return 0;}
         if (args.Contains("--brightness-target")) { BrightnessTargetCheck.Run(); return 0; }
         if (args.Contains("--calendar-spans")) { CalendarSpansCheck.Run(); return 0; }
+        if (args.Contains("--calendar-presentation")) { CalendarPresentationCheck.Run(); return 0; }
+        if (args.Contains("--calendar-picker-shell")) { SectionShellCheck.RunCalendarPickers(); return 0; }
         if(args.Contains("--update-restart-safety")){try{UpdateRestartSafetyCheck.Run();return 0;}catch(Exception ex){Console.Error.WriteLine(ex.Message);return 1;}}
         if(args.Contains("--update-staging-safety")){try{UpdateStagingSafetyCheck.Run();return 0;}catch(Exception ex){Console.Error.WriteLine(ex.Message);return 1;}}
         if (args.Contains("--monitor-history-retention")) { MonitorHistoryRetentionCheck.Run(); return 0; }

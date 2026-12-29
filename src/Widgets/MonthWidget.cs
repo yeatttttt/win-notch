@@ -4,6 +4,7 @@ using System.Linq;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Input;
 using WinNotch.Integration;
 
 namespace WinNotch.Widgets;
@@ -13,7 +14,7 @@ internal sealed class MonthWidget : StackPanel
     readonly CultureInfo culture=CultureInfo.GetCultureInfo(Ui.English?"en-US":"ru-RU");
     readonly TextBlock title;
     readonly UniformGrid calendar=new(){Columns=7,Rows=6};
-    readonly bool sectionFirst;
+    readonly bool sectionFirst,pickerOnly;
     readonly Func<DateTime> clock;
     readonly Button todayButton;
     DateTime month,selected;
@@ -23,7 +24,7 @@ internal sealed class MonthWidget : StackPanel
     internal event Action<DateTime>? Selected;
     internal event Action<DateTime>? DayActivated;
 
-    internal sealed record RangeMark(DateOnly Day,bool LeftInset,bool RightInset);
+    internal sealed record RangeMark(DateOnly Day,bool LeftInset,bool RightInset,Agenda.EventColor Color=Agenda.EventColor.Default);
 
     // Per row merge overlapping day intervals, never merely adjacent intervals.
     // The true event edges survive clipping at the visible week/month boundary.
@@ -34,19 +35,19 @@ internal sealed class MonthWidget : StackPanel
             throw new ArgumentOutOfRangeException(nameof(count));
         var last=first.AddDays(count-1);
         var spans=source.Where(x=>x.IsMultiDay&&x.FirstDay<=last&&x.LastDay>=first)
-            .Select(x=>(Start:x.FirstDay.DayNumber,End:x.LastDay.DayNumber)).OrderBy(x=>x.Start).ThenBy(x=>x.End).ToArray();
+            .Select(x=>(Start:x.FirstDay.DayNumber,End:x.LastDay.DayNumber,Color:x.Color)).OrderBy(x=>x.Start).ThenBy(x=>x.End).ToArray();
         var result=new Dictionary<DateOnly,RangeMark>();
         for(int offset=0;offset<count;offset+=7)
         {
             int from=first.DayNumber+offset,to=Math.Min(first.DayNumber+count-1,from+6);
-            var merged=new List<(int Start,int End)>();
+            var merged=new List<(int Start,int End,Agenda.EventColor Color)>();
             foreach(var interval in spans)
             {
                 if(interval.End<from||interval.Start>to)continue;
                 if(merged.Count>0&&merged[^1].End>=interval.Start)
                 {
                     var previous=merged[^1];
-                    merged[^1]=(previous.Start,Math.Max(previous.End,interval.End));
+                    merged[^1]=(previous.Start,Math.Max(previous.End,interval.End),previous.Color==interval.Color?previous.Color:Agenda.EventColor.Default);
                 }
                 else merged.Add(interval);
             }
@@ -54,7 +55,7 @@ internal sealed class MonthWidget : StackPanel
                 for(int d=Math.Max(from,span.Start);d<=Math.Min(to,span.End);d++)
                 {
                     var day=DateOnly.FromDayNumber(d);
-                    result[day]=new(day,d==span.Start,d==span.End);
+                    result[day]=new(day,d==span.Start,d==span.End,span.Color);
                 }
         }
         return result;
@@ -74,9 +75,9 @@ internal sealed class MonthWidget : StackPanel
         RenderMonth();
     }
 
-    internal MonthWidget(bool sectionFirst=false,Func<DateTime>? clock=null)
+    internal MonthWidget(bool sectionFirst=false,Func<DateTime>? clock=null,bool pickerOnly=false)
     {
-        this.sectionFirst=sectionFirst;
+        this.sectionFirst=sectionFirst;this.pickerOnly=pickerOnly;
         this.clock=clock??(()=>DateTime.Now);
         selected=this.clock().Date;month=new(selected.Year,selected.Month,1);
         Margin=sectionFirst?new(0,0,14,0):new(4,4,8,0);
@@ -115,7 +116,7 @@ internal sealed class MonthWidget : StackPanel
             legend.Children.Add(new Border{Width=15,Height=2,CornerRadius=new(1),Background=Parallel.Cpu,
                 VerticalAlignment=VerticalAlignment.Center,Margin=new(4,0,6,0)});
             legend.Children.Add(Parallel.Text(Ui.Pick("Многодневное событие","Multi-day event"),10,Parallel.Muted));
-            footer.Children.Add(legend);Children.Add(footer);
+            if(!pickerOnly)footer.Children.Add(legend);Children.Add(footer);
         }
         else Children.Add(todayButton);
         Loaded+=(_,_)=>RenderMonth();
@@ -165,7 +166,7 @@ internal sealed class MonthWidget : StackPanel
         title.Text=char.ToUpper(name[0],culture)+name[1..];title.ToolTip=title.Text;
         calendar.Children.Clear();
         var today=clock().Date;
-        if(sectionFirst)todayButton.Visibility=selected==today&&month.Year==today.Year&&month.Month==today.Month?
+        if(sectionFirst)todayButton.Visibility=!pickerOnly&&selected==today&&month.Year==today.Year&&month.Month==today.Month?
             Visibility.Collapsed:Visibility.Visible;
         int offset=((int)month.DayOfWeek+6)%7;
         var first=DateOnly.FromDateTime(month.AddDays(-offset));
@@ -181,12 +182,26 @@ internal sealed class MonthWidget : StackPanel
                 var segments=projections[index].Segments;
                 var cell=CreateDayCell(day,selected,today,month.Month==day.Month,segments,marked.Contains(day),
                     ranges.TryGetValue(civil,out var mark)?mark:null,false,culture,()=>Choose(day,true));
+                if(pickerOnly)cell.PreviewKeyDown+=(_,e)=>{if(MovePicker(day,e.Key))e.Handled=true;};
                 calendar.Children.Add(cell);
             }
             else calendar.Children.Add(LegacyCell(day,today));
         }
     }
 
+    internal bool MovePicker(DateTime focusedDay,Key key)
+    {
+        if(!pickerOnly)return false;
+        int delta=key switch{Key.Left=>-1,Key.Right=>1,Key.Up=>-7,Key.Down=>7,_=>0};
+        if(delta==0)return false;
+        try{Choose(focusedDay.AddDays(delta));FocusSelection();}catch(ArgumentOutOfRangeException){}
+        return true;
+    }
+    internal void FocusSelection()
+    {
+        if(calendar.Children.OfType<Button>().FirstOrDefault(x=>x.Tag is DateTime d&&d==selected) is {} cell)
+            Dispatcher.BeginInvoke(()=>{if(cell.IsVisible&&cell.IsEnabled)cell.Focus();},DispatcherPriority.Input);
+    }
     internal static Button CreateDayCell(DateTime day,DateTime selected,DateTime today,bool inMonth,
         Agenda.DaySegment[] segments,bool legacyMark,RangeMark? range,bool weekMode,CultureInfo culture,Action choose)
     {
@@ -206,11 +221,12 @@ internal sealed class MonthWidget : StackPanel
             HorizontalAlignment=HorizontalAlignment.Center,Margin=new(0,weekMode?13:0,0,0),Background=day==selected?Parallel.Selected:Brushes.Transparent};
         grid.Children.Add(chip);
         bool hasSingle=legacyMark||segments.Any(x=>!x.Event.IsMultiDay);
-        if(hasSingle)grid.Children.Add(new Border{Background=Parallel.Cpu,Width=4,Height=4,CornerRadius=new(2),
+        var singleColors=segments.Where(x=>!x.Event.IsMultiDay).Select(x=>x.Event.Color).Distinct().ToArray();
+        if(hasSingle)grid.Children.Add(new Border{Background=AgendaPalette.Tone(!legacyMark&&singleColors.Length==1?singleColors[0]:Agenda.EventColor.Default),Width=4,Height=4,CornerRadius=new(2),
             HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Bottom,Margin=new(0,0,0,range!=null?5:3),IsHitTestVisible=false});
         if(range!=null)
         {
-            var line=new Border{Background=Parallel.Cpu,Height=2,CornerRadius=new(range.LeftInset?1:0,range.RightInset?1:0,range.RightInset?1:0,range.LeftInset?1:0),VerticalAlignment=VerticalAlignment.Bottom,
+            var line=new Border{Background=AgendaPalette.Tone(range.Color),Height=2,CornerRadius=new(range.LeftInset?1:0,range.RightInset?1:0,range.RightInset?1:0,range.LeftInset?1:0),VerticalAlignment=VerticalAlignment.Bottom,
                 HorizontalAlignment=HorizontalAlignment.Stretch,Margin=new(range.LeftInset?9:0,0,range.RightInset?9:0,0),IsHitTestVisible=false};
             line.Tag=range;grid.Children.Add(line);
         }

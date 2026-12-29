@@ -219,6 +219,7 @@ internal static class SectionShellCheck
                         CheckCalendarEditorText(calendar);
                     }
                     Check(calendar.TryCloseDialog(),"explicit cancellation leaves calendar accessible");
+                    CheckCalendarPickersShell(shell,calendar,lang);
                     shell.ShowCompactTab(CompactTab.Tools,false);
                     Check(shell.Tools.DevicesButton.Visibility==Visibility.Collapsed&&shell.Tools.DisplayButton.Visibility==Visibility.Collapsed&&shell.Tools.SettingsButton.Visibility==Visibility.Collapsed,
                         "actual Tools route hides redundant timer shortcuts");
@@ -1404,16 +1405,16 @@ internal static class SectionShellCheck
     }
     static void CheckCalendarEditorText(AgendaPage calendar)
     {
-        var realized=Find<System.Windows.Controls.TextBox>(calendar).Where(t=>t.Visibility==Visibility.Visible&&t.Text.Length>0&&t.ActualHeight>1&&t.Template?.FindName("PART_ContentHost",t) is ScrollViewer{ViewportHeight:>0}).ToArray();
-        Check(realized.Length>=2,"actual populated calendar input controls realized");
-        foreach(var box in realized)CheckInputLane(box,"calendar field");
-        foreach(var box in Find<System.Windows.Controls.TextBox>(calendar).Where(t=>t.ToolTip?.ToString()=="YYYY-MM-DD HH:mm"))
+        var realized=Find<System.Windows.Controls.TextBox>(calendar).Where(t=>t.Visibility==Visibility.Visible&&t.ActualHeight>1&&t.Template?.FindName("PART_ContentHost",t) is ScrollViewer{ViewportHeight:>0}).ToArray();
+        Check(realized.Any(t=>InputField.GetPlaceholder(t)==Ui.Pick("Название события","Event title")),"actual calendar title uses shared native placeholder");
+        foreach(var box in realized.Where(t=>t.Text.Length>0))CheckInputLane(box,"calendar field");
+        Check(Find<AgendaPickerField>(calendar).Count()==2&&!realized.Any(t=>t.ToolTip?.ToString()=="YYYY-MM-DD HH:mm"),"actual calendar uses native date/time selectors instead of textboxes");
+        foreach(var field in Find<AgendaPickerField>(calendar))foreach(var button in new[]{field.DateAction,field.TimeAction}.Where(b=>b.Visibility==Visibility.Visible))
         {
-            var host=box.Template.FindName("PART_ContentHost",box) as FrameworkElement;
-            var expected=new FormattedText(box.Text,System.Globalization.CultureInfo.InvariantCulture,System.Windows.FlowDirection.LeftToRight,
-                new Typeface(box.FontFamily,box.FontStyle,box.FontWeight,box.FontStretch),box.FontSize,System.Windows.Media.Brushes.White,VisualTreeHelper.GetDpi(box).PixelsPerDip);
-            Check(host!=null&&host.ActualWidth>=expected.WidthIncludingTrailingWhitespace+1,
-                "whole calendar date/time input including final minute digits fits actual narrow text viewport");
+            var label=Find<TextBlock>(button).Last();
+            var expected=new FormattedText(label.Text,System.Globalization.CultureInfo.InvariantCulture,System.Windows.FlowDirection.LeftToRight,
+                new Typeface(label.FontFamily,label.FontStyle,label.FontWeight,label.FontStretch),label.FontSize,System.Windows.Media.Brushes.White,VisualTreeHelper.GetDpi(label).PixelsPerDip);
+            Check(label.ActualWidth>=expected.WidthIncludingTrailingWhitespace-.5,"whole calendar selector date/time including minute digits fits actual narrow control");
         }
         foreach(var button in Find<Button>(calendar).Where(b=>b.Content is string title&&(title.StartsWith("30 ")||title.StartsWith("60 ")||title.StartsWith("120 "))))
         {
@@ -1424,6 +1425,75 @@ internal static class SectionShellCheck
         }
     }
 
+    internal static void RunCalendarPickers()
+    {
+        var folder=Directory.CreateTempSubdirectory("WinNotch-calendar-picker-shell-");
+        try{foreach(bool en in new[]{false,true})
+        {
+            var shell=new Capsule(folder.FullName,dismissOnOutsideClick:false);
+            try
+            {
+                var p=new Preferences(SectionFirst:true,SectionHiddenTabs:0,AutoClipboard:false,English:en,Accent:6);
+                shell.CapsuleMode=CapsuleStyle.Notch;shell.Configure(p);shell.Toggle();shell.ShowCompactTab(CompactTab.Calendar,false);
+                var calendar=(AgendaPage)shell.CurrentWidget!;calendar.RenderEntries([]);CheckCalendarPickersShell(shell,calendar,en?"en":"ru");
+            }
+            finally{shell.Close();}
+        }}finally{folder.Delete(true);}
+    }
+
+    static void CheckCalendarPickersShell(Capsule shell,AgendaPage calendar,string lang)
+    {
+        calendar.Edit();
+        void Matrix(string state,Action inspect)
+        {
+            foreach(var edge in new[]{DockEdge.Top,DockEdge.Left,DockEdge.Right})
+            {
+                shell.SetDock(new DockPosition("Synthetic",edge,true));
+                foreach(bool portrait in new[]{false,true})foreach(double dpi in new[]{1d,1.25,1.5})
+                {
+                    Capture(shell,$"{lang}-{Layout(portrait)}-{edge.ToString().ToLowerInvariant()}-parallel-calendar-{state}-{dpi*100:0}",portrait,dpi);
+                    inspect();
+                }
+            }
+        }
+        var fields=Find<AgendaPickerField>(calendar).ToArray();Check(fields.Length==2,"actual picker form owns start and end selectors");
+        var start=fields[0];var end=fields[1];var original=start.Value;var selectedDay=calendar.SelectedDate;
+        Matrix("picker-editor",()=>
+        {
+            CheckCalendarEditorText(calendar);foreach(var field in fields){Inside(shell,field.DateAction,"actual calendar date selector reachable");Inside(shell,field.TimeAction,"actual calendar time selector reachable");}
+            Check(Find<Button>(calendar).Count(x=>x.Tag is Agenda.EventColor)==6,"actual six event color actions in editor");
+        });
+        start.DateAction.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        var chooser=Find<MonthWidget>(calendar).Last();
+        Matrix("picker-date",()=>
+        {
+            var cells=Find<Button>(chooser).Where(x=>x.Tag is DateTime).ToArray();Check(cells.Length==42,"actual bounded date picker has 42 reachable cells");
+            foreach(var cell in cells)Inside(shell,cell,"actual date picker day hit target");
+        });
+        Check(chooser.MovePicker(original.Date,System.Windows.Input.Key.Right)&&start.Value==original,"keyboard date arrow does not prematurely commit");
+        Capture(shell,$"{lang}-wide-top-parallel-calendar-picker-date-keyboard-100",false,1);
+        var nextDay=original.Date.AddDays(1);Find<Button>(chooser).Single(b=>b.Tag is DateTime day&&day==nextDay).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(calendar.IsDialogOpen&&start.Value.Date==nextDay&&calendar.SelectedDate==selectedDay,"actual picker date commits only draft, not underlying agenda selection");
+        start.TimeAction.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));var time=Find<AgendaTimeChooser>(calendar).Single();
+        Matrix("picker-time",()=>
+        {
+            Inside(shell,time.Hours,"actual hour selection lane");Inside(shell,time.Minutes,"actual minute selection lane");Inside(shell,time.Done,"actual confirm time hit target");
+            Check(time.Hours.Items.Count==24&&time.Minutes.Items.Count==60,"actual complete hour/minute choices");
+        });
+        time.Hours.SelectedIndex=23;time.Minutes.SelectedIndex=55;time.Done.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(start.Value==nextDay.AddHours(23).AddMinutes(55)&&end.Value==nextDay.AddDays(1).AddMinutes(55),"actual time selection preserves duration across midnight");
+        var all=Find<Button>(calendar).Single(b=>System.Windows.Automation.AutomationProperties.GetName(b)==Ui.Pick("Событие на весь день","All-day event"));
+        Find<Button>(calendar).Single(b=>Equals(b.Tag,Agenda.EventColor.Purple)).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        all.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Matrix("picker-allday",()=>
+        {
+            Check(start.TimeAction.Visibility==Visibility.Collapsed&&end.TimeAction.Visibility==Visibility.Collapsed,"actual all-day editor hides both clock selectors");
+            Inside(shell,start.DateAction,"all-day first date reachable");Inside(shell,end.DateAction,"all-day last date reachable");
+            Check(System.Windows.Automation.AutomationProperties.GetItemStatus(Find<Button>(calendar).Single(b=>Equals(b.Tag,Agenda.EventColor.Purple)))==Ui.Pick("Выбрано","Selected"),"actual selected color survives all-day toggle");
+        });
+        Check(calendar.TryCloseDialog()&&!calendar.IsDialogOpen&&calendar.SelectedDate==selectedDay,"calendar picker shell cancellation preserves agenda and never saves synthetic draft");
+        shell.SetDock(new DockPosition("Synthetic",DockEdge.Top,true));
+    }
     static void CheckParallelDevices(Capsule shell,string lang)
     {
         shell.ShowCompactTab(CompactTab.Devices,false,remember:false);

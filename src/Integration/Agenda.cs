@@ -14,11 +14,12 @@ internal sealed class AgendaConflictException(string message):InvalidOperationEx
 internal sealed class Agenda(string? file = null)
 {
     internal enum EventStatus { Future, Ongoing, Ended }
+    internal enum EventColor { Default, Teal, Green, Amber, Pink, Purple }
 
     // Floating local calendar times, not UTC instants. Old entries with no
     // duration remain points (End == null), not invented 30/60-minute events.
     // End is exclusive. For all-day spans Start/End are civil midnights.
-    internal record Entry(Guid Id, DateTime Start, string Title, DateTime? End = null, bool AllDay = false)
+    internal record Entry(Guid Id, DateTime Start, string Title, DateTime? End = null, bool AllDay = false, EventColor Color = EventColor.Default)
     {
         internal DateOnly FirstDay => DateOnly.FromDateTime(Start);
         internal DateOnly LastDay => DateOnly.FromDateTime(End?.AddTicks(-1) ?? Start);
@@ -100,9 +101,22 @@ internal sealed class Agenda(string? file = null)
         [property:JsonRequired] SpanMetadata? BeforeSpan,
         [property:JsonRequired] SpanMetadata? AfterSpan);
 
+    // Appearance has its own rollback-safe, additive sidecar. A pending
+    // old/new decoration is chosen ONLY by the exact logical core event
+    // (including span-journal recovery). Stage it before a core transaction;
+    // a failed core commit still displays the old color. Legacy writers never
+    // touch this file and unmatched states cannot create or recolor events.
+    sealed record AppearanceState(
+        [property:JsonRequired] string Fingerprint,
+        [property:JsonRequired] EventColor Color);
+    sealed record AppearanceMetadata(
+        [property:JsonRequired] Guid Id,
+        [property:JsonRequired] AppearanceState Current,
+        AppearanceState? Next=null);
     readonly string path = Path.GetFullPath(file ?? DefaultFile());
     string SpansPath => Path.ChangeExtension(path, ".spans.json");
     string JournalPath => Path.ChangeExtension(path, ".spans.pending.json");
+    string AppearancePath => Path.ChangeExtension(path, ".appearance.json");
     // All Agenda instances in this process share one FIFO gate. The production
     // app already has a single-process mutex; concurrent independent binaries
     // modifying the same storage are not supported.
@@ -118,38 +132,38 @@ internal sealed class Agenda(string? file = null)
     }
 
     internal Task<Entry[]> Read() => Change(null, null);
-    internal Task<Entry[]> Add(DateTime time, string title) => Change(
-        new Entry(Guid.NewGuid(), time, Title(title)), null);
+    internal Task<Entry[]> Add(DateTime time, string title, EventColor color=EventColor.Default) => Change(
+        new Entry(Guid.NewGuid(), time, Title(title),Color:CheckedColor(color)), null);
     internal Task<Entry[]> Remove(Guid id) => Change(null, id);
 
-    internal Task<Entry[]> AddTimed(DateTime start, DateTime end, string title)
+    internal Task<Entry[]> AddTimed(DateTime start, DateTime end, string title, EventColor color=EventColor.Default)
     {
         start = Civil(start);
         end = Civil(end);
         if (end <= start) throw new ArgumentOutOfRangeException(nameof(end), "End must be after start.");
-        return Change(new Entry(Guid.NewGuid(), start, Title(title), end), null);
+        return Change(new Entry(Guid.NewGuid(), start, Title(title), end,Color:CheckedColor(color)), null);
     }
 
-    internal Task<Entry[]> AddDuration(DateTime start, TimeSpan duration, string title)
+    internal Task<Entry[]> AddDuration(DateTime start, TimeSpan duration, string title, EventColor color=EventColor.Default)
     {
         if (duration <= TimeSpan.Zero) throw new ArgumentOutOfRangeException(nameof(duration));
         start = Civil(start);
-        return AddTimed(start, start.Add(duration), title);
+        return AddTimed(start, start.Add(duration), title,color);
     }
 
     // UI dates are inclusive. Persist the next civil midnight as exclusive End.
-    internal Task<Entry[]> AddAllDay(DateOnly first, DateOnly lastInclusive, string title)
+    internal Task<Entry[]> AddAllDay(DateOnly first, DateOnly lastInclusive, string title, EventColor color=EventColor.Default)
     {
         if (lastInclusive < first || lastInclusive == DateOnly.MaxValue)
             throw new ArgumentOutOfRangeException(nameof(lastInclusive));
         return Change(new Entry(Guid.NewGuid(), first.ToDateTime(TimeOnly.MinValue), Title(title),
-            lastInclusive.AddDays(1).ToDateTime(TimeOnly.MinValue), AllDay: true), null);
+            lastInclusive.AddDays(1).ToDateTime(TimeOnly.MinValue), AllDay: true,Color:CheckedColor(color)), null);
     }
 
     // CAS over the exact immutable event displayed in the editor. The original
     // Id is never replaced, and a point stays a point unless the UI supplies
     // an explicit duration/range.
-    internal Task<Entry[]> Update(Entry expected,DateTime start,DateTime? end,string title,bool allDay=false)
+    internal Task<Entry[]> Update(Entry expected,DateTime start,DateTime? end,string title,bool allDay=false,EventColor? color=null)
     {
         ArgumentNullException.ThrowIfNull(expected);
         // A legacy point with unchanged clock time keeps its original DateTime
@@ -165,22 +179,22 @@ internal sealed class Agenda(string? file = null)
         if(allDay && (start.TimeOfDay!=TimeSpan.Zero || end!.Value.TimeOfDay!=TimeSpan.Zero))
             throw new ArgumentException("All-day endpoints must be civil midnights.",nameof(start));
 
-        return Change(new Entry(expected.Id,start,Title(title),end,allDay),null,expected);
+        return Change(new Entry(expected.Id,start,Title(title),end,allDay,CheckedColor(color??expected.Color)),null,expected);
     }
-    internal Task<Entry[]> UpdatePoint(Entry expected,DateTime start,string title)=>Update(expected,start,null,title);
-    internal Task<Entry[]> UpdateTimed(Entry expected,DateTime start,DateTime end,string title)=>Update(expected,start,end,title);
-    internal Task<Entry[]> UpdateDuration(Entry expected,DateTime start,TimeSpan duration,string title)
+    internal Task<Entry[]> UpdatePoint(Entry expected,DateTime start,string title,EventColor? color=null)=>Update(expected,start,null,title,color:color);
+    internal Task<Entry[]> UpdateTimed(Entry expected,DateTime start,DateTime end,string title,EventColor? color=null)=>Update(expected,start,end,title,color:color);
+    internal Task<Entry[]> UpdateDuration(Entry expected,DateTime start,TimeSpan duration,string title,EventColor? color=null)
     {
         if(duration<=TimeSpan.Zero)throw new ArgumentOutOfRangeException(nameof(duration));
         start=Civil(start);
-        return UpdateTimed(expected,start,start.Add(duration),title);
+        return UpdateTimed(expected,start,start.Add(duration),title,color);
     }
-    internal Task<Entry[]> UpdateAllDay(Entry expected,DateOnly first,DateOnly lastInclusive,string title)
+    internal Task<Entry[]> UpdateAllDay(Entry expected,DateOnly first,DateOnly lastInclusive,string title,EventColor? color=null)
     {
         if(lastInclusive<first || lastInclusive==DateOnly.MaxValue)
             throw new ArgumentOutOfRangeException(nameof(lastInclusive));
         return Update(expected,first.ToDateTime(TimeOnly.MinValue),lastInclusive.AddDays(1).ToDateTime(TimeOnly.MinValue),
-            title,allDay:true);
+            title,allDay:true,color:color);
     }
 
     static DateTime Civil(DateTime value) => value.Kind == DateTimeKind.Utc
@@ -242,9 +256,43 @@ internal sealed class Agenda(string? file = null)
     static bool SameStored(StoredEntry a,StoredEntry b)=>a.Id==b.Id && SameClock(a.Start,b.Start) &&
         string.Equals(a.Title,b.Title,StringComparison.Ordinal);
     static bool SameEntry(Entry a,Entry b)=>a.Id==b.Id && SameClock(a.Start,b.Start) &&
-        string.Equals(a.Title,b.Title,StringComparison.Ordinal) && a.AllDay==b.AllDay &&
+        string.Equals(a.Title,b.Title,StringComparison.Ordinal) && a.AllDay==b.AllDay && a.Color==b.Color &&
         (a.End==null && b.End==null || a.End is DateTime ae && b.End is DateTime be && SameClock(ae,be));
 
+    static EventColor CheckedColor(EventColor color)=>Enum.IsDefined(color)?color:throw new ArgumentOutOfRangeException(nameof(color));
+    static string AppearanceFingerprint(Entry x)=>Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(FormattableString.Invariant(
+        $"{x.Id:D}|{x.Start.Ticks}|{(int)x.Start.Kind}|{x.End?.Ticks}|{(int?)x.End?.Kind}|{x.AllDay}|{TitleHash(x.Title)}"))));
+    static AppearanceState AppearanceOf(Entry x)=>new(AppearanceFingerprint(x),x.Color);
+    static bool ValidAppearanceState(AppearanceState? state)=>state!=null && state.Fingerprint is {Length:64} &&
+        state.Fingerprint.All(Uri.IsHexDigit) && Enum.IsDefined(state.Color);
+    static void ValidateAppearance(List<AppearanceMetadata> rows)
+    {
+        var ids=new HashSet<Guid>();
+        foreach(var row in rows)
+            if(row==null||row.Id==Guid.Empty||!ids.Add(row.Id)||!ValidAppearanceState(row.Current)||
+                row.Next!=null&&(!ValidAppearanceState(row.Next)||string.Equals(row.Current.Fingerprint,row.Next.Fingerprint,StringComparison.OrdinalIgnoreCase)))
+                throw new InvalidDataException("Invalid calendar appearance metadata.");
+    }
+    static Entry Decorate(Entry core,Dictionary<Guid,AppearanceMetadata> rows)
+    {
+        if(!rows.TryGetValue(core.Id,out var row))return core;
+        string key=AppearanceFingerprint(core);
+        if(row.Next is {} next && string.Equals(next.Fingerprint,key,StringComparison.OrdinalIgnoreCase))return core with{Color=next.Color};
+        return string.Equals(row.Current.Fingerprint,key,StringComparison.OrdinalIgnoreCase)?core with{Color=row.Current.Color}:core;
+    }
+    List<AppearanceMetadata> StageAppearance(List<AppearanceMetadata> rows,Entry? before,Entry after)
+    {
+        var current=rows.SingleOrDefault(x=>x.Id==after.Id);
+        var next=AppearanceOf(after);var prior=before==null?null:AppearanceOf(before);
+        AppearanceMetadata? replacement=(prior?.Color??EventColor.Default)==EventColor.Default&&next.Color==EventColor.Default
+            ?null:prior!=null&&prior.Fingerprint!=next.Fingerprint?new(after.Id,prior,next):next.Color==EventColor.Default?null:new(after.Id,next);
+        // If both colors are default, a stale/unmatched record is unnecessary.
+        // Color-only edits have identical fingerprints and replace one record
+        // atomically; a core edit retains both choices until the next mutation.
+        if(Equals(current,replacement))return rows;
+        var staged=rows.Where(x=>x.Id!=after.Id).ToList();if(replacement!=null)staged.Add(replacement);
+        Save(AppearancePath,staged);return staged;
+    }
     static string TitleHash(string title)=>Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(title)));
     static RowKey Key(StoredEntry row)=>new(row.Id,row.Start,TitleHash(row.Title));
     static bool SameKey(RowKey a,RowKey b)=>a.Id==b.Id && SameClock(a.Start,b.Start) &&
@@ -317,17 +365,18 @@ internal sealed class Agenda(string? file = null)
         File.Delete(JournalPath);
     }
 
-    static Entry[] Snapshot(List<StoredEntry> entries,List<SpanMetadata> spans)
+    static Entry[] Snapshot(List<StoredEntry> entries,List<SpanMetadata> spans,List<AppearanceMetadata> appearance)
     {
         var byId=spans.ToDictionary(s=>s.Id);
-        return entries.OrderBy(e=>e.Start).ThenBy(e=>e.Id).Select(e=>Merge(e,byId)).ToArray();
+        var colors=appearance.ToDictionary(x=>x.Id);
+        return entries.OrderBy(e=>e.Start).ThenBy(e=>e.Id).Select(e=>Decorate(Merge(e,byId),colors)).ToArray();
     }
 
     // Caller has already validated the expected Entry and finalized any prior
     // journal. Updating either file alone is a single atomic replacement.
     // When both change, a durable journal precedes the base commit; recovery can
     // expose the exact old/new span even if sidecar materialization is interrupted.
-    Entry[] ReplaceEvent(List<StoredEntry> entries,List<SpanMetadata> spans,Entry replacement,int index)
+    Entry[] ReplaceEvent(List<StoredEntry> entries,List<SpanMetadata> spans,List<AppearanceMetadata> appearance,Entry replacement,int index)
     {
         var before=entries[index];
         var after=new StoredEntry(before.Id,replacement.Start,replacement.Title);
@@ -355,7 +404,7 @@ internal sealed class Agenda(string? file = null)
         }
         else if(baseChanged)Save(path,nextEntries);
         else if(spanChanged)Save(SpansPath,nextSpans);
-        return Snapshot(nextEntries,nextSpans);
+        return Snapshot(nextEntries,nextSpans,appearance);
     }
 
     static Entry Merge(StoredEntry row, Dictionary<Guid, SpanMetadata> metadata) =>
@@ -373,23 +422,29 @@ internal sealed class Agenda(string? file = null)
                 var entries = Load<StoredEntry>(path);
                 var actualSpans = Load<SpanMetadata>(SpansPath);
                 Validate(entries, actualSpans);
+                var appearance=Load<AppearanceMetadata>(AppearancePath);ValidateAppearance(appearance);
                 var journal=LoadJournal();
                 var spans=ResolveJournal(entries,actualSpans,journal);
-                if(item==null && remove==null)return Snapshot(entries,spans);
+                if(item==null && remove==null)return Snapshot(entries,spans,appearance);
                 int replaceIndex=-1;
                 if(expected!=null)
                 {
                     replaceIndex=entries.FindIndex(e=>e.Id==expected.Id);
-                    if(replaceIndex<0 || !SameEntry(Merge(entries[replaceIndex],spans.ToDictionary(s=>s.Id)),expected))
+                    if(replaceIndex<0 || !SameEntry(Decorate(Merge(entries[replaceIndex],spans.ToDictionary(s=>s.Id)),appearance.ToDictionary(s=>s.Id)),expected))
                         throw new AgendaConflictException("Calendar event changed or was removed. Refresh before editing.");
-                    if(item!=null && SameEntry(expected,item))return Snapshot(entries,spans);
+                    if(item!=null && SameEntry(expected,item))return Snapshot(entries,spans,appearance);
                 }
                 // Validate stale expectations before repair/write; read-only
                 // and stale/no-op operations never change any files.
                 FinalizeJournal(journal,actualSpans,spans);
-                if(replaceIndex>=0 && item!=null)return ReplaceEvent(entries,spans,item,replaceIndex);
+                if(replaceIndex>=0 && item!=null)
+                {
+                    appearance=StageAppearance(appearance,expected,item);
+                    return ReplaceEvent(entries,spans,appearance,item,replaceIndex);
+                }
                 if (item != null)
                 {
+                    appearance=StageAppearance(appearance,null,item);
                     if (item.End is DateTime end)
                     {
                         // Metadata first, base row last: a failed/interrupted
@@ -414,7 +469,13 @@ internal sealed class Agenda(string? file = null)
                         catch (UnauthorizedAccessException) { }
                     }
                 }
-                return Snapshot(entries,spans);
+                if(remove!=null&&appearance.RemoveAll(x=>x.Id==remove)>0)
+                {
+                    // The base deletion is the commit; an orphaned appearance
+                    // record is invisible and can be cleaned on a repeated Remove.
+                    try{Save(AppearancePath,appearance);}catch(IOException){}catch(UnauthorizedAccessException){}
+                }
+                return Snapshot(entries,spans,appearance);
             }).ConfigureAwait(false);
         }
         finally { gate.Release(); }

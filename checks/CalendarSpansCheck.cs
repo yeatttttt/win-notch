@@ -214,6 +214,7 @@ internal static class CalendarSpansCheck
                 "one store serializes concurrent adds without lost spans");
             Check(!Directory.EnumerateFiles(temporary.FullName,"*.tmp").Any(),"no leftover temporary files");
             await UpdateTests(temporary.FullName);
+            await AppearanceTests(temporary.FullName);
             Check(!Directory.EnumerateFiles(temporary.FullName,"*.tmp").Any(),"all edit transaction temporary files cleaned");
             Console.WriteLine($"PASS calendar-spans {checks}/{checks}");
         }
@@ -232,6 +233,68 @@ internal static class CalendarSpansCheck
         Check(stale,label);
     }
 
+    static async Task AppearanceTests(string directory)
+    {
+        string file=Path.Combine(directory,"appearance-calendar.json");
+        string spans=Path.ChangeExtension(file,".spans.json"),appearance=Path.ChangeExtension(file,".appearance.json"),journal=Path.ChangeExtension(file,".spans.pending.json");
+        var storage=new Agenda(file);
+        var harmless=(await storage.Add(At(22,9).AddSeconds(37),"Старая точка 🌙")).Single();
+        Check(harmless.Color==Agenda.EventColor.Default&&!File.Exists(appearance)&&!File.Exists(spans),"uncolored legacy/add never creates appearance or span files");
+        string original=File.ReadAllText(file);
+        var point=(await storage.UpdatePoint(harmless,harmless.Start,harmless.Title,Agenda.EventColor.Purple)).Single();
+        Check(point.Id==harmless.Id&&point.Start==harmless.Start&&point.End==null&&point.Color==Agenda.EventColor.Purple&&File.ReadAllText(file)==original&&!File.Exists(spans),"color-only point edit retains exact seconds, old JSON and null End");
+        Check((await new Agenda(file).Read()).Single()==point&&!File.ReadAllText(appearance).Contains("Старая точка"),"appearance reopens exact selected color without storing title plaintext");
+        await Conflict(()=>storage.UpdatePoint(harmless,harmless.Start,"stale"),"stale pre-color editor cannot overwrite color");
+        var timed=(await storage.AddTimed(At(22,23),At(23,1),"Цветной интервал / span",Agenda.EventColor.Teal)).Single(x=>x.Title.Contains("интервал"));
+        var whole=(await storage.AddAllDay(Day(22),Day(24),"Весь день",Agenda.EventColor.Amber)).Single(x=>x.Title=="Весь день");
+        Check(timed.Color==Agenda.EventColor.Teal&&whole.Color==Agenda.EventColor.Amber&&whole.DayCount==3&&whole.StatusAt(At(23))==null&&timed.DayCount==2,"timed and all-day color metadata independent of duration/status");
+        using(var json=JsonDocument.Parse(File.ReadAllText(file)))Check(json.RootElement.EnumerateArray().All(x=>x.EnumerateObject().Count()==3),"colored events leave legacy three-property JSON exact");
+        string spanBytes=File.ReadAllText(spans),baseBytes=File.ReadAllText(file),appearanceBytes=File.ReadAllText(appearance);
+        using(var locked=new FileStream(appearance,FileMode.Open,FileAccess.Read,FileShare.Read))
+        {
+            await Failure(()=>storage.UpdateTimed(timed,At(23,8),At(23,9),"blocked color",Agenda.EventColor.Green),"locked appearance rejects full event update before base/span mutation");
+            Check(File.ReadAllText(file)==baseBytes&&File.ReadAllText(spans)==spanBytes&&File.ReadAllText(appearance)==appearanceBytes,"failed appearance stage preserves all files exactly");
+        }
+        using(var locked=new FileStream(file,FileMode.Open,FileAccess.Read,FileShare.Read))
+        {
+            await Failure(()=>storage.UpdateTimed(timed,At(23,8),At(24,9),"new range",Agenda.EventColor.Green),"failed core commit after staging appearance");
+            var recovered=(await new Agenda(file).Read()).Single(x=>x.Id==timed.Id);
+            Check(recovered==timed&&File.ReadAllText(file)==baseBytes&&File.ReadAllText(spans)==spanBytes,"pending new color never leaks onto old logical interval after base failure");
+        }
+        var changed=(await storage.UpdateTimed(timed,At(23,8),At(24,9),"new range",Agenda.EventColor.Green)).Single(x=>x.Id==timed.Id);
+        Check(changed.Color==Agenda.EventColor.Green&&changed.Start==At(23,8)&&changed.End==At(24,9)&&changed.Id==timed.Id&&!File.Exists(journal),"retry commits color+range+title with one stable Id");
+        using(var locked=new FileStream(spans,FileMode.Open,FileAccess.Read,FileShare.Read))
+        {
+            var committed=(await storage.UpdateTimed(changed,At(24,8),At(25,9),"logical new",Agenda.EventColor.Pink)).Single(x=>x.Id==timed.Id);
+            Check(File.Exists(journal)&&committed.Color==Agenda.EventColor.Pink&&(await new Agenda(file).Read()).Single(x=>x.Id==timed.Id)==committed,"committed base with pending span materialization exposes exact new color and interval");
+            changed=committed;
+        }
+        var after=(await storage.Add(At(25,12),"finalize")).Single(x=>x.Id==changed.Id);
+        Check(after==changed&&!File.Exists(journal),"span recovery materialization retains conditional appearance");
+        var oldWriter=JsonSerializer.Deserialize<List<LegacyEntry>>(File.ReadAllText(file))!;
+        oldWriter.Add(new(Guid.NewGuid(),At(26,12),"older binary"));
+        File.WriteAllText(file,JsonSerializer.Serialize(oldWriter));
+        Check((await new Agenda(file).Read()).Single(x=>x.Id==point.Id)==point&&(await storage.Read()).Single(x=>x.Id==changed.Id)==changed,"unrelated old writer preserves appearance for exact unchanged core");
+        int index=oldWriter.FindIndex(x=>x.Id==point.Id);oldWriter[index]=oldWriter[index] with{Start=At(27,10)};
+        File.WriteAllText(file,JsonSerializer.Serialize(oldWriter));
+        var oldModified=(await storage.Read()).Single(x=>x.Id==point.Id);
+        Check(oldModified.Start==At(27,10)&&oldModified.Color==Agenda.EventColor.Default,"unmatched rollback core never acquires old appearance by guess");
+        var normal=(await storage.UpdateTimed(changed,changed.Start,changed.End!.Value,changed.Title,Agenda.EventColor.Default)).Single(x=>x.Id==changed.Id);
+        Check(normal.Color==Agenda.EventColor.Default&&(await storage.Read()).Single(x=>x.Id==changed.Id)==normal,"explicit default color removes prior appearance without changing span");
+        string valid=File.ReadAllText(appearance);File.WriteAllText(appearance,"{");
+        await Failure(()=>storage.Read(),"corrupt appearance fails closed instead of silently clearing colors");
+        string preserved=File.ReadAllText(file);
+        await Failure(()=>storage.Add(At(23),"blocked"),"corrupt appearance prevents mutation");
+        Check(File.ReadAllText(appearance)=="{"&&File.ReadAllText(file)==preserved,"bad appearance and valid calendar preserved");
+        File.WriteAllText(appearance,valid);
+        using(var locked=new FileStream(appearance,FileMode.Open,FileAccess.Read,FileShare.Read))
+        {
+            await storage.Remove(whole.Id);
+            Check(!(await storage.Read()).Any(x=>x.Id==whole.Id),"appearance cleanup failure cannot resurrect removed event");
+        }
+        await storage.Remove(whole.Id);
+        Check(!File.ReadAllText(appearance).Contains(whole.Id.ToString(),StringComparison.OrdinalIgnoreCase),"repeat delete prunes only orphan appearance");
+    }
     static async Task UpdateTests(string directory)
     {
         string file=Path.Combine(directory,"edit-calendar.json");

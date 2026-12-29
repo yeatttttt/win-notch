@@ -2,6 +2,7 @@ using System.IO;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -67,6 +68,40 @@ internal static class CalendarPresentationCheck
         root.Width=width;root.Height=height;root.Measure(new Size(width,height));
         root.Arrange(new Rect(0,0,width,height));root.UpdateLayout();Pump();root.UpdateLayout();
     }
+    static AgendaPickerField Field(AgendaPage page,bool start)=>Find<AgendaPickerField>(page).Single(x=>
+        AutomationProperties.GetName(x.DateAction)==(start?Ui.Pick("Дата начала","Start date"):Ui.Pick("Дата окончания","End date")));
+    static void Relayout(AgendaPage page)
+    {
+        var root=(Border)VisualTreeHelper.GetParent(page);Layout(root,page,root.Width,VisualTreeHelper.GetDpi(root).DpiScaleX);
+    }
+    static MonthWidget DateChooser(AgendaPage page,AgendaPickerField field)
+    {
+        Click(field.DateAction);Relayout(page);return Find<MonthWidget>(page).Last();
+    }
+    static AgendaTimeChooser TimeChooser(AgendaPage page,AgendaPickerField field)
+    {
+        Click(field.TimeAction);Relayout(page);return Find<AgendaTimeChooser>(page).Single();
+    }
+    static void Pick(AgendaPage page,bool start,DateTime value,bool timed=true)
+    {
+        var field=Field(page,start);
+        if(field.Value.Date!=value.Date)
+        {
+            var month=DateChooser(page,field);int step=(value.Year-month.SelectedDate.Year)*12+value.Month-month.SelectedDate.Month;
+            while(step!=0)
+            {
+                Click(ByName(month,step>0?Ui.Pick("Следующий месяц","Next month"):Ui.Pick("Предыдущий месяц","Previous month")));
+                step+=step>0?-1:1;Relayout(page);
+            }
+            Click(Find<Button>(month).Single(b=>b.Tag is DateTime day&&day==value.Date));Relayout(page);
+        }
+        if(timed&&(field.Value.Hour!=value.Hour||field.Value.Minute!=value.Minute))
+        {
+            var chooser=TimeChooser(page,field);chooser.Hours.SelectedIndex=value.Hour;chooser.Minutes.SelectedIndex=value.Minute;
+            Click(chooser.Done);Relayout(page);
+        }
+    }
+    static Button Swatch(AgendaPage page,Agenda.EventColor color)=>Find<Button>(page).Single(b=>Equals(b.Tag,color));
     static void Capture(Border root,string name,double dpi)
     {
         Directory.CreateDirectory("artifacts");
@@ -92,10 +127,10 @@ internal static class CalendarPresentationCheck
             legacyPage.Edit();Check(legacyForm!=null,"legacy direct editor remains accessible before Loaded");
             storage.Add(At(22,9),"Legacy point").GetAwaiter().GetResult();
             storage.AddTimed(At(22,10),At(22,11),"Previous meeting").GetAwaiter().GetResult();
-            storage.AddTimed(At(22,14,30),At(22,16),"Design review").GetAwaiter().GetResult();
+            storage.AddTimed(At(22,14,30),At(22,16),"Design review",Agenda.EventColor.Purple).GetAwaiter().GetResult();
             storage.AddTimed(At(22,15),At(22,16,30),"Overlapping event").GetAwaiter().GetResult();
             storage.AddTimed(At(22,17),At(22,18),"Future item").GetAwaiter().GetResult();
-            storage.AddAllDay(Day(20),Day(24),"Team offsite").GetAwaiter().GetResult();
+            storage.AddAllDay(Day(20),Day(24),"Team offsite",Agenda.EventColor.Amber).GetAwaiter().GetResult();
             storage.AddAllDay(Day(24),Day(26),"Overlap span").GetAwaiter().GetResult();
             storage.AddAllDay(Day(27),Day(28),"Adjacent range").GetAwaiter().GetResult();
             storage.AddTimed(At(22,23),At(23,1),"Overnight").GetAwaiter().GetResult();
@@ -114,9 +149,7 @@ internal static class CalendarPresentationCheck
             times=AgendaPage.SegmentTimes(overnight.SegmentOn(Day(23))!);
             Check(times.Start=="00:00"&&times.End=="01:00","overnight continuation explicit midnight start");
             Check(!items.Single(x=>x.Title=="Stops at midnight").Covers(Day(23)),"midnight end exclusive");
-            Check(AgendaPage.TryEditorDate("2026-11-22 14:30",false,out var parsed)&&parsed==At(22,14,30)&&
-                !AgendaPage.TryEditorDate("2026-11-22 14:75",false,out _)&&
-                AgendaPage.TryEditorDate("22.11.2026",true,out _),"strict editable civil date/time formats");
+
             foreach(bool en in new[]{true,false})
             {
                 Ui.Apply(app.Resources,en);
@@ -138,6 +171,9 @@ internal static class CalendarPresentationCheck
                     var text=Find<TextBlock>(page).Where(x=>x.Visibility==Visibility.Visible).Select(x=>x.Text).ToArray();
                     Check(text.Count(s=>s==(en?"Happening now":"Идёт сейчас"))==2,"two current events visible "+lang+" "+dpi);
                     Check(text.Contains(en?"Ended":"Завершено"),"ended status with no invented legacy duration");
+                    Check(Find<Border>(page).Any(b=>b.Width==2&&ReferenceEquals(b.Background,AgendaPalette.Tone(Agenda.EventColor.Purple)))&&
+                        Find<Border>(page).Any(b=>b.Width==2&&ReferenceEquals(b.Background,AgendaPalette.Tone(Agenda.EventColor.Amber))),
+                        "actual selected event-specific colors appear in agenda rails independent of status");
                     Capture(root,lang+"-wide-"+(dpi*100/1).ToString("0"),dpi);
                     Layout(root,page,300,dpi);
                     Check(page.HeightAt(300)>100&&page.HeightAt(300)<420,"narrow week plus agenda reflow");
@@ -170,29 +206,50 @@ internal static class CalendarPresentationCheck
                 var details=Find<Button>(page).First(x=>x.Tag is Guid&&AutomationProperties.GetName(x).StartsWith("Team offsite."));
                 Click(details);Layout(root,page,712,1);Capture(root,lang+"-details-100",1);
                 Click(ByName(page,en?"Edit event":"Редактировать событие"));Layout(root,page,300,1.5);
-                Check(Box(page,en?"Start date":"Дата начала").Text=="2026-11-20"&&Box(page,en?"End date":"Дата окончания").Text=="2026-11-24","localised all-day Edit prefilled");
+                Check(Field(page,true).Value.Date==At(20)&&Field(page,false).Value.Date==At(24)&&Field(page,true).TimeAction.Visibility==Visibility.Collapsed&&Field(page,false).TimeAction.Visibility==Visibility.Collapsed,"localised all-day Edit prefilled, no time control");
                 Capture(root,lang+"-edit-allday-narrow-150",1.5);
                 Click(ByContent(page,en?"Cancel":"Отмена"));
                 Layout(root,page,712,1);
                 page.Edit();Layout(root,page,712,1);
                 var title=Box(page,en?"Event title":"Название события");
-                var start=Box(page,en?"Start date and time":"Дата и время начала");
-                var end=Box(page,en?"End date and time":"Дата и время окончания");
+                var start=Field(page,true);var end=Field(page,false);
                 var save=ByContent(page,en?"Add event":"Добавить");
                 Check(!save.IsEnabled,"empty title disables commit");
-                title.Text="Draft test "+lang;start.Text="2026-11-22 14:30";end.Text="2026-11-22 14:00";
+                Check(Find<AgendaPickerField>(page).Count()==2&&!Find<TextBox>(page).Any(x=>AutomationProperties.GetName(x).Contains(en?"date":"Дата",StringComparison.OrdinalIgnoreCase)),
+                    "date/time are actual selectors, not manual text inputs");
+                var originalStart=start.Value;var picker=DateChooser(page,start);
+                Layout(root,page,300,1.5);Capture(root,lang+"-date-picker-narrow-150",1.5);
+                Check(picker.MovePicker(picker.SelectedDate,Key.Right)&&picker.SelectedDate==originalStart.Date.AddDays(1)&&start.Value==originalStart,
+                    "arrow moves the focused calendar date without committing the editor value");
+                Click(ByName(page,en?"Back to event":"Вернуться к событию"));Layout(root,page,712,1);
+                Check(page.IsDialogOpen&&start.Value==originalStart,"date picker Back returns to same draft without changes");
+                var clockPicker=TimeChooser(page,start);Layout(root,page,712,1);Capture(root,lang+"-time-picker-wide-100",1);
+                Check(clockPicker.Hours.Items.Count==24&&clockPicker.Minutes.Items.Count==60&&clockPicker.Hours.SelectedIndex==originalStart.Hour&&
+                    clockPicker.Minutes.SelectedIndex==originalStart.Minute,"24-hour exact minute lanes preselect current time");
+                clockPicker.Hours.SelectedIndex=23;clockPicker.Minutes.SelectedIndex=59;
+                Layout(root,page,300,1.5);Capture(root,lang+"-time-picker-narrow-150",1.5);
+                foreach(var lane in new[]{clockPicker.Hours,clockPicker.Minutes})
+                {
+                    var selectedItem=lane.ItemContainerGenerator.ContainerFromIndex(lane.SelectedIndex) as ListBoxItem;
+                    var viewport=Find<ScrollViewer>(lane).First();
+                    Check(selectedItem!=null&&selectedItem.TransformToAncestor(viewport).TransformBounds(new Rect(0,0,selectedItem.ActualWidth,selectedItem.ActualHeight)) is Rect rb&&rb.Top>=0&&rb.Bottom<=viewport.ActualHeight+.5,
+                        "actual selected time item is scrolled into the visible lane");
+                }
+                Check(page.TryCloseDialog()&&page.IsDialogOpen&&start.Value==originalStart,"Escape/back cancels uncommitted time chooser without losing draft");
+                Layout(root,page,712,1);
+                title.Text="Draft test "+lang;Pick(page,true,At(22,14,30));Pick(page,false,At(22,14));
                 Pump();Check(!save.IsEnabled,"reversed end disables commit");Layout(root,page,712,1);Capture(root,lang+"-invalid-100",1);
                 Click(ByName(page,en?"30 minute duration":"Длительность 30 минут"));
-                Check(save.IsEnabled&&end.Text=="2026-11-22 15:00","preset synchronizes end");Layout(root,page,712,1);Capture(root,lang+"-preset-100",1);
+                Check(save.IsEnabled&&end.Value==At(22,15),"preset synchronizes end");Layout(root,page,712,1);Capture(root,lang+"-preset-100",1);
                 Click(ByName(page,en?"Custom duration":"Произвольная длительность"));
                 Layout(root,page,712,1);
                 var custom=Box(page,en?"Duration in minutes":"Длительность в минутах");custom.Text="95";Pump();
-                Check(save.IsEnabled&&end.Text=="2026-11-22 16:05","arbitrary duration adjusts end");
+                Check(save.IsEnabled&&end.Value==At(22,16,5),"arbitrary duration adjusts end");
                 Capture(root,lang+"-custom-100",1);
                 Layout(root,page,300,1.5);Capture(root,lang+"-custom-narrow-150",1.5);
                 var all=ByName(page,en?"All-day event":"Событие на весь день");
-                Click(all);start.Text="2026-11-20";end.Text="2026-11-24";Pump();
-                Check(save.IsEnabled&&!Find<TextBox>(page).Any(x=>x.Visibility==Visibility.Visible&&x==custom&&x.IsVisible),"all-day date fields valid");
+                Click(all);Pick(page,true,At(20),false);Pick(page,false,At(24),false);Pump();
+                Check(save.IsEnabled&&start.TimeAction.Visibility==Visibility.Collapsed&&end.TimeAction.Visibility==Visibility.Collapsed&&!Find<TextBox>(page).Any(x=>x.Visibility==Visibility.Visible&&x==custom&&x.IsVisible),"all-day date selectors valid, time/duration absent");
                 Capture(root,lang+"-all-day-narrow-150",1.5);
                 Check(page.TryCloseDialog(),"cancel closes without write");
                 Check(File.ReadAllText(file).Contains("Team offsite")&&!File.ReadAllText(file).Contains("Draft test "+lang),"cancel retains storage");
@@ -206,11 +263,10 @@ internal static class CalendarPresentationCheck
             var host=Host(active,true);Layout(host,active,712,1);
             active.Edit();Layout(host,active,712,1);
             Box(active,"Event title").Text="Synthetic editor save";
-            Box(active,"Start date and time").Text="2026-11-22 12:00";
-            Box(active,"End date and time").Text="2026-11-22 13:15";
+            Pick(active,true,At(22,12));Pick(active,false,At(22,13,15));Click(Swatch(active,Agenda.EventColor.Teal));
             Pump();Click(ByContent(active,"Add event"));WaitFor(()=>!active.IsDialogOpen,"async save closes exactly once");
             var created=storage.Read().GetAwaiter().GetResult().Single(x=>x.Title=="Synthetic editor save");
-            Check(created.Start==At(22,12)&&created.End==At(22,13,15)&&!created.AllDay,"actual saved duration matches typed range");
+            Check(created.Start==At(22,12)&&created.End==At(22,13,15)&&!created.AllDay&&created.Color==Agenda.EventColor.Teal,"actual saved duration matches picked range and selected color");
             Layout(host,active,712,1);
             var remove=ByName(active,"Delete event: Synthetic editor save");Click(remove);Layout(host,active,712,1);
             Check(active.IsDialogOpen,"delete opens confirmation");Capture(host,"en-delete-confirm-100",1);
@@ -222,23 +278,23 @@ internal static class CalendarPresentationCheck
             active.Edit();Layout(host,active,712,1);
             Box(active,"Event title").Text="Synthetic all-day save";
             Click(ByName(active,"All-day event"));
-            Box(active,"Start date").Text="2026-11-22";
-            Box(active,"End date").Text="2026-11-24";
+            Pick(active,true,At(22),false);Pick(active,false,At(24),false);Click(Swatch(active,Agenda.EventColor.Amber));
             Pump();Click(ByContent(active,"Add event"));WaitFor(()=>!active.IsDialogOpen,"all-day form save closes");
             var allSaved=storage.Read().GetAwaiter().GetResult().Single(x=>x.Title=="Synthetic all-day save");
-            Check(allSaved.AllDay&&allSaved.FirstDay==Day(22)&&allSaved.LastDay==Day(24)&&allSaved.DayCount==3,"actual inclusive all-day save");
+            Check(allSaved.AllDay&&allSaved.FirstDay==Day(22)&&allSaved.LastDay==Day(24)&&allSaved.DayCount==3&&allSaved.Color==Agenda.EventColor.Amber,"actual inclusive all-day save");
             Layout(host,active,712,1);
             var info=Find<Button>(active).First(x=>x.Tag is Guid id&&id==allSaved.Id&&AutomationProperties.GetName(x).StartsWith("Synthetic all-day save."));
             Click(info);Layout(host,active,712,1);Capture(host,"en-details-100",1);
             Check(active.IsDialogOpen,"real details open with atomic Edit action");
             var sidecar=Path.ChangeExtension(file,".spans.json");
-            var beforeCancel=File.ReadAllBytes(file);var beforeCancelMeta=File.ReadAllBytes(sidecar);
+            var appearance=Path.ChangeExtension(file,".appearance.json");
+            var beforeCancelColor=File.ReadAllBytes(appearance);var beforeCancel=File.ReadAllBytes(file);var beforeCancelMeta=File.ReadAllBytes(sidecar);
             Click(ByName(active,"Edit event"));Layout(host,active,712,1);
-            Check(Box(active,"Event title").Text=="Synthetic all-day save"&&Box(active,"Start date").Text=="2026-11-22"&&
-                Box(active,"End date").Text=="2026-11-24","all-day Edit prefilled inclusive dates and title");
-            Box(active,"Event title").Text="Cancelled edit";Box(active,"Start date").Text="2026-11-21";Pump();
+            Check(Box(active,"Event title").Text=="Synthetic all-day save"&&Field(active,true).Value.Date==At(22)&&
+                Field(active,false).Value.Date==At(24)&&AutomationProperties.GetItemStatus(Swatch(active,Agenda.EventColor.Amber))=="Selected","all-day Edit prefilled inclusive dates, title and selected color");
+            Box(active,"Event title").Text="Cancelled edit";Pick(active,true,At(21),false);Click(Swatch(active,Agenda.EventColor.Pink));Pump();
             Capture(host,"en-edit-allday-100",1);Click(ByContent(active,"Cancel"));
-            Check(File.ReadAllBytes(file).SequenceEqual(beforeCancel)&&File.ReadAllBytes(sidecar).SequenceEqual(beforeCancelMeta),
+            Check(File.ReadAllBytes(file).SequenceEqual(beforeCancel)&&File.ReadAllBytes(sidecar).SequenceEqual(beforeCancelMeta)&&File.ReadAllBytes(appearance).SequenceEqual(beforeCancelColor),
                 "Cancel edit leaves calendar and sidecar byte-identical");
 
             void EditExisting(Agenda.Entry entry,double width=712,double dpi=1)
@@ -249,25 +305,25 @@ internal static class CalendarPresentationCheck
             }
 
             EditExisting(allSaved,300,1.5);
-            Box(active,"Event title").Text="Edited all-day range";Box(active,"Start date").Text="2026-11-21";Box(active,"End date").Text="2026-11-25";
+            Box(active,"Event title").Text="Edited all-day range";Pick(active,true,At(21),false);Pick(active,false,At(25),false);Click(Swatch(active,Agenda.EventColor.Green));
             Pump();Capture(host,"en-edit-allday-narrow-150",1.5);Click(ByContent(active,"Save"));WaitFor(()=>!active.IsDialogOpen,"all-day edit commits");
             var changedAll=storage.Read().GetAwaiter().GetResult().Single(x=>x.Id==allSaved.Id);
-            Check(changedAll.AllDay&&changedAll.Title=="Edited all-day range"&&changedAll.DayCount==5&&changedAll.FirstDay==Day(21)&&changedAll.LastDay==Day(25),
+            Check(changedAll.AllDay&&changedAll.Title=="Edited all-day range"&&changedAll.DayCount==5&&changedAll.FirstDay==Day(21)&&changedAll.LastDay==Day(25)&&changedAll.Color==Agenda.EventColor.Green,
                 "all-day Edit preserves stable Id and inclusive range");
 
             var oldTimed=storage.Read().GetAwaiter().GetResult().Single(x=>x.Title=="Overnight");
             active.RenderEntries(storage.Read().GetAwaiter().GetResult());EditExisting(oldTimed);
-            Check(Box(active,"Start date and time").Text=="2026-11-22 23:00"&&Box(active,"End date and time").Text=="2026-11-23 01:00",
+            Check(Field(active,true).Value==At(22,23)&&Field(active,false).Value==At(23,1),
                 "timed Edit prefills original cross-midnight boundaries");
-            Box(active,"End date and time").Text="2026-11-24 02:15";Box(active,"Event title").Text="Edited timed span";
+            Pick(active,false,At(24,2,15));Box(active,"Event title").Text="Edited timed span";Click(Swatch(active,Agenda.EventColor.Purple));
             Pump();Click(ByContent(active,"Save"));WaitFor(()=>!active.IsDialogOpen,"timed Edit commits");
             var edited=storage.Read().GetAwaiter().GetResult().Single(x=>x.Id==oldTimed.Id);
-            Check(edited.Title=="Edited timed span"&&edited.Start==oldTimed.Start&&edited.End==At(24,2,15)&&edited.DayCount==3,
+            Check(edited.Title=="Edited timed span"&&edited.Start==oldTimed.Start&&edited.End==At(24,2,15)&&edited.DayCount==3&&edited.Color==Agenda.EventColor.Purple,
                 "timed multi-day edit stable Id and new exclusive End");
 
             var point=storage.Add(At(22,6).AddSeconds(37),"Original legacy seconds").GetAwaiter().GetResult().Single(x=>x.Title=="Original legacy seconds");
             active.RenderEntries(storage.Read().GetAwaiter().GetResult());EditExisting(point);
-            Check(Box(active,"Start date and time").Text=="2026-11-22 06:00"&&ByName(active,"Add duration").IsEnabled,
+            Check(Field(active,true).Value==At(22,6)&&ByName(active,"Add duration").IsEnabled,
                 "legacy point Edit does not present an invented duration");
             Capture(host,"en-edit-point-100",1);
             Box(active,"Event title").Text="Renamed legacy seconds";Pump();Click(ByContent(active,"Save"));WaitFor(()=>!active.IsDialogOpen,"legacy title edit commits");
@@ -276,7 +332,7 @@ internal static class CalendarPresentationCheck
                 "title-only legacy edit preserves exact seconds and null End");
             EditExisting(renamed);
             Click(ByName(active,"Add duration"));Layout(host,active,712,1);
-            Check(Box(active,"End date and time").Text=="2026-11-22 07:00","legacy point converts only via explicit Add duration");
+            Check(Field(active,false).Value==At(22,7),"legacy point converts only via explicit Add duration");
             Click(ByContent(active,"Save"));WaitFor(()=>!active.IsDialogOpen,"explicit point-to-timed conversion commits");
             var converted=storage.Read().GetAwaiter().GetResult().Single(x=>x.Id==point.Id);
             Check(converted.End!=null&&converted.Duration==TimeSpan.FromHours(1),"point conversion retains Id and actual duration");
