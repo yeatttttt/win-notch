@@ -88,7 +88,7 @@ function Get-SectionEvidence {
                 foreach ($edge in 'left','right') { "section-shell-$locale-$edge-collapsed-$density-$scale.png" }
             }
             if ($scale -eq 150) {
-                foreach ($state in 'critical','partial-stale','absent') {
+                foreach ($state in 'critical','partial-stale','primary-only','absent') {
                     "section-shell-$locale-portrait-usage-$state-$scale.png"
                 }
             }

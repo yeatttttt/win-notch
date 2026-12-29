@@ -94,6 +94,19 @@ internal static class SectionShellCheck
                     codex=Find<System.Windows.Controls.Border>(usage).Single(b=>Equals(b.Tag,AiUsageProviders.Codex));
                     Check(Find<System.Windows.Controls.Border>(codex).Count(b=>Equals(b.Tag,"quota-window"))==1&&
                         Find<TextBlock>(codex).Any(t=>t.Text==Ui.Pick("Данные устарели","Data is stale")),"missing horizon stays absent; actual stale timestamp preserved");
+                    var missing=Find<Border>(codex).Single(b=>Equals(b.Tag,"quota-missing-window"));
+                    var weekly=Find<Border>(codex).Single(b=>Equals(b.Tag,"quota-window"));
+                    Check(missing.TranslatePoint(new Point(),codex).X<weekly.TranslatePoint(new Point(),codex).X&&
+                        Find<TextBlock>(missing).Any(t=>t.Text=="—")&&!Find<TextBlock>(missing).Any(t=>t.Text.Contains("%"))&&
+                        Find<TextBlock>(weekly).Any(t=>t.Text=="12%"),"missing 5-hour stays in left lane as unknown; actual weekly is always right, no fake percentage or reset");
+                    usage.RenderLimits([asymmetric[0]],DateTime.Now,false);
+                    Capture(shell,$"{lang}-portrait-usage-primary-only-150",true,1.5);
+                    codex=Find<Border>(usage).Single(b=>Equals(b.Tag,AiUsageProviders.Codex));
+                    missing=Find<Border>(codex).Single(b=>Equals(b.Tag,"quota-missing-window"));
+                    var primary=Find<Border>(codex).Single(b=>Equals(b.Tag,"quota-window"));
+                    Check(primary.TranslatePoint(new Point(),codex).X<missing.TranslatePoint(new Point(),codex).X&&
+                        Find<TextBlock>(primary).Any(t=>t.Text=="0%")&&Find<TextBlock>(missing).Any(t=>t.Text=="—"),
+                        "real zero stays in primary lane; missing weekly remains right and unknown");
                     usage.RenderProvider(AiUsageProviders.CodexSnapshot(false,[],null,false));
                     Capture(shell,$"{lang}-portrait-usage-absent-150",true,1.5);
                     Check(!Find<System.Windows.Controls.Border>(usage).Any(b=>Equals(b.Tag,"quota-window")),"disconnected provider clears previous actual quota cells");

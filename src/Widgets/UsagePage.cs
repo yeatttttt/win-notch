@@ -141,8 +141,20 @@ internal sealed class UsagePage : DockPanel
         if(value.Provider.Capabilities.HasFlag(AiUsageCapability.QuotaWindows)&&value.Windows.Count>0)
         {
             var quotas=new UniformGrid{Columns=2};
-            foreach(var entry in value.Windows)
-                quotas.Children.Add(QuotaRow(value.Provider.DisplayName,value.Provider.Id,entry.DurationMinutes,entry.RemainingPercent,entry.Reset));
+            // The canonical Codex horizons occupy fixed lanes even when a
+            // collector reports only one. Unknown is not 0%, and has no reset
+            // or colored gauge. Preserve any other real windows after the pair.
+            var entries=value.Windows;
+            if(value.Provider.Id==AiUsageProviders.Codex)
+            {
+                foreach(int horizon in new[]{300,10080})
+                {
+                    var entry=entries.FirstOrDefault(e=>e.DurationMinutes==horizon);
+                    quotas.Children.Add(QuotaRow(value.Provider.DisplayName,value.Provider.Id,horizon,entry?.RemainingPercent,entry?.Reset));
+                }
+                entries=entries.Where(e=>e.DurationMinutes is not (300 or 10080)).ToArray();
+            }
+            foreach(var entry in entries)quotas.Children.Add(QuotaRow(value.Provider.DisplayName,value.Provider.Id,entry.DurationMinutes,entry.RemainingPercent,entry.Reset));
             panel.Children.Add(quotas);
             panel.Children.Add(new Border{Height=1,Background=Parallel.Hairline,Margin=new(0,6,0,5)});
             string updated=value.Updated is { } time?Ui.Pick("Обновлено ","Updated ")+time.ToString("HH:mm:ss"):"";
@@ -173,18 +185,25 @@ internal sealed class UsagePage : DockPanel
             BorderBrush=Parallel.Hairline,BorderThickness=new(0,0,1,0)};
         return card;
     }
-    FrameworkElement QuotaRow(string provider,string id,int? minutes,int remaining,DateTimeOffset? reset)
+    FrameworkElement QuotaRow(string provider,string id,int? minutes,int? remaining,DateTimeOffset? reset)
     {
         var info=new StackPanel{Margin=new(0,0,6,0)};
         string duration=minutes switch{10080=>Ui.Pick("Неделя","Weekly"),int m when m%60==0=>m/60+Ui.Pick(" ч","-hour"),int m=>m+Ui.Pick(" мин"," min"),_=>provider};
         var label=Parallel.Text(duration,10.5,Parallel.Muted);label.ToolTip=duration;info.Children.Add(label);
-        var ink=remaining<=15?Parallel.Warning:Parallel.Ink;
-        var percent=Parallel.Text($"{remaining}%",21,ink,true);info.Children.Add(percent);
+        var ink=remaining==null?Parallel.Subtle:remaining<=15?Parallel.Warning:Parallel.Ink;
+        var percent=Parallel.Text(remaining is int actual?$"{actual}%":"—",21,ink,true);info.Children.Add(percent);
+        if(remaining is null)
+        {
+            var empty=new Border{Tag="quota-missing-window",Child=info,ToolTip=duration+" · "+Ui.Pick("Нет данных","No data")};
+            System.Windows.Automation.AutomationProperties.SetName(empty,empty.ToolTip.ToString());
+            return empty;
+        }
+        int known=remaining.Value;
         var gauge=new Grid{Height=4,Margin=new(0,3,0,3)};
-        gauge.ColumnDefinitions.Add(new ColumnDefinition{Width=new(Math.Clamp(remaining,0,100),GridUnitType.Star)});
+        gauge.ColumnDefinitions.Add(new ColumnDefinition{Width=new(Math.Clamp(known,0,100),GridUnitType.Star)});
         gauge.ColumnDefinitions.Add(new ColumnDefinition{Width=new(100-Math.Clamp(remaining,0,100),GridUnitType.Star)});
         var track=new Border{CornerRadius=new(2),Background=Parallel.Track};Grid.SetColumnSpan(track,2);gauge.Children.Add(track);
-        if(remaining>0)gauge.Children.Add(new Border{CornerRadius=new(2),Background=remaining<=15?Parallel.Warning:Parallel.Provider(id)});
+        if(known>0)gauge.Children.Add(new Border{CornerRadius=new(2),Background=remaining<=15?Parallel.Warning:Parallel.Provider(id)});
         info.Children.Add(gauge);
         if(reset is { } at)
         {
