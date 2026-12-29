@@ -45,11 +45,12 @@ public partial class Capsule
     ScrollViewer? devicesView;
     const double TabSize = 23, HeaderHeight = 32, PanelInset = 12;
     static readonly CompactTab[] Primary = [CompactTab.Home, CompactTab.Player, CompactTab.System,
-        CompactTab.Clipboard, CompactTab.Files, CompactTab.Devices, CompactTab.Calendar, CompactTab.Weather, CompactTab.Notifications,
+        CompactTab.Files, CompactTab.Devices, CompactTab.Calendar, CompactTab.Weather, CompactTab.Notifications,
         CompactTab.Codex, CompactTab.Tools, CompactTab.Mixer, CompactTab.Brightness];
     Grid? compactHeader;
     StackPanel? compactTabs;
     TextBlock? compactClock;
+    TransferPage? transfer;
     DispatcherTimer? clockTimer;
 
     readonly NotificationInbox inbox = new();
@@ -119,6 +120,8 @@ public partial class Capsule
                 if (calendar?.Parent is Border calendarHost) calendarHost.Child = null;
                 if (workspaceContent != null) workspaceContent.Content = null;
                 if (compactContent != null) compactContent.Child = null;
+                transfer?.DetachShelf();
+                transfer = null;
                 Panel.Children.Remove(workspace);
                 workspace = null;
                 if (translate) calendar = null;
@@ -190,9 +193,9 @@ public partial class Capsule
         string[] icons = ["\uE943","\uE8D6","\uE9D9","\uE77F","\uE83F","\uEA8F","\uE787","\uE706","\uE90F","\uE8B7","\uE767","\uE80F","\uE706"];
         foreach (var tab in Primary)
         {
-            var label = TabName(tab);
-            var button = CompactNavButton(icons[(int)tab], label);
-            button.Click += (_,_) => ShowCompactTab(tab);
+            var label = tab == CompactTab.Files && VisibleTab(CompactTab.Clipboard) ? Ui.Pick("Буфер и файлы","Clipboard & files") : TabName(tab);
+            var button = CompactNavButton(icons[(int)(tab == CompactTab.Files && VisibleTab(CompactTab.Clipboard) ? CompactTab.Clipboard : tab)], label);
+            button.Click += (_,_) => ShowCompactTab(tab == CompactTab.Files && VisibleTab(CompactTab.Clipboard) ? CompactTab.Clipboard : tab);
             compactButtons[(int)tab] = button;
             compactTabs.Children.Add(button);
         }
@@ -208,7 +211,7 @@ public partial class Capsule
         workspace.Children.Add(compactContent);
         Panel.Children.Add(workspace);
         RefreshCompactNavigation();
-        ShowCompactTab(filesSelected ? CompactTab.Files : VisibleTab(compactTab) ? compactTab : CompactTab.Home, false);
+        ShowCompactTab(!filesSelected && compactTab == CompactTab.Files && VisibleTab(CompactTab.Clipboard) ? CompactTab.Clipboard : VisibleTab(compactTab) ? compactTab : CompactTab.Home, false);
     }
 
     Button CompactNavButton(string icon, string label)
@@ -297,15 +300,21 @@ public partial class Capsule
     internal void ShowCompactTab(CompactTab tab, bool animate = true)
     {
         if (!compactMode || !VisibleTab(tab)) return;
+        bool focusFiles = tab == CompactTab.Files;
+        if (tab == CompactTab.Clipboard) tab = CompactTab.Files;
         if (inlineTool) ClosePage();
         EnsureWorkspace();
-        if (tab == compactTab && compactContent!.Child != null) return;
+        if (tab == compactTab && compactContent!.Child != null)
+        {
+            if (tab == CompactTab.Files) { filesSelected = focusFiles; transfer?.SelectFiles(focusFiles); }
+            return;
+        }
         if (playerHost != null) playerHost.Child = null;
         if (calendar?.Parent is Border calendarHost) calendarHost.Child = null;
         compactContent!.Child = null;
         int direction = Math.Sign(Order(tab) - Order(compactTab));
         compactTab = tab;
-        filesSelected = tab == CompactTab.Files;
+        filesSelected = focusFiles;
         RefreshCompactNavigation();
 
         compactContent.Child = tab switch
@@ -316,14 +325,15 @@ public partial class Capsule
             CompactTab.Calendar => new AgendaPage(agenda, OpenPage, ClosePage) { VerticalAlignment = VerticalAlignment.Center, Height = 248 },
             CompactTab.System => new PerformancePage(data),
             CompactTab.Codex => usage ??= new UsagePage(data),
-            CompactTab.Clipboard => new ClipBoardPage(clips, captureText, clipGroups),
             CompactTab.Devices => devicesView ??= Oled.Scroll(devices = new Batteries(Sony, OpenSony)),
             CompactTab.Weather => weather ??= new WeatherPage(data, EditCity),
             CompactTab.Tools => tools,
-            CompactTab.Files => shelf ??= new FileShelf(shelfStorage),
+            CompactTab.Files => transfer ??= new TransferPage(new ClipBoardPage(clips, captureText, clipGroups),
+                shelf ??= new FileShelf(shelfStorage), VisibleTab(CompactTab.Clipboard)),
             CompactTab.Mixer => new SoundAndDisplay(),
             _ => Oled.Scroll(new InboxPage(inbox))
         };
+        if (tab == CompactTab.Files) transfer!.SelectFiles(focusFiles);
         if (animate && compactContent.Child is FrameworkElement view) Transition(view, direction * 24);
         UpdateShape();
     }

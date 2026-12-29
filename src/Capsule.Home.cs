@@ -85,7 +85,7 @@ public partial class Capsule
         if (captureText && clipboard == null)
             clipboard = new ClipListener(this, text =>
             {
-                if (ClipBoardPage.Remember(clips, text) && CurrentWidget is ClipBoardPage page) page.Render();
+                if (ClipBoardPage.Remember(clips, text) && CurrentWidget is TransferPage page) page.Clipboard.Render();
             });
         if (!captureText && clipboard != null) { clipboard.Dispose(); clipboard = null; }
     }

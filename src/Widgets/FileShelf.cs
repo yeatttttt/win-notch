@@ -119,6 +119,44 @@ internal sealed class FileShelf : DockPanel
         };
     }
 
+    internal void SetCompactList(bool value)
+    {
+        Margin = value ? new(0) : new(12,5,12,12);
+        message.Margin = value ? new(0,0,0,4) : new(0,0,0,8);
+        if (!value)
+        {
+            list.SetResourceReference(ItemsControl.ItemTemplateProperty,"FileTile");
+            list.SetResourceReference(ItemsControl.ItemsPanelProperty,"FileGrid");
+            return;
+        }
+        var vertical = new FrameworkElementFactory(typeof(StackPanel));
+        list.ItemsPanel = new ItemsPanelTemplate(vertical);
+        var row = new FrameworkElementFactory(typeof(DockPanel));
+        row.SetBinding(ToolTipProperty,new System.Windows.Data.Binding(nameof(Tile.Name)));
+        row.SetValue(MinWidthProperty,80d);
+        var glyph = new FrameworkElementFactory(typeof(TextBlock));
+        glyph.SetBinding(TextBlock.TextProperty,new System.Windows.Data.Binding(nameof(Tile.Glyph)));
+        glyph.SetBinding(TextBlock.ForegroundProperty,new System.Windows.Data.Binding(nameof(Tile.Color)));
+        glyph.SetValue(TextBlock.FontFamilyProperty,new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"));
+        glyph.SetValue(TextBlock.FontSizeProperty,17d);
+        glyph.SetValue(WidthProperty,26d);
+        glyph.SetValue(VerticalAlignmentProperty,VerticalAlignment.Center);
+        row.AppendChild(glyph);
+        var text = new FrameworkElementFactory(typeof(StackPanel));
+        var name = new FrameworkElementFactory(typeof(TextBlock));
+        name.SetBinding(TextBlock.TextProperty,new System.Windows.Data.Binding(nameof(Tile.Name)));
+        name.SetValue(TextBlock.TextTrimmingProperty,TextTrimming.CharacterEllipsis);
+        name.SetValue(TextBlock.FontSizeProperty,12d);
+        text.AppendChild(name);
+        var size = new FrameworkElementFactory(typeof(TextBlock));
+        size.SetBinding(TextBlock.TextProperty,new System.Windows.Data.Binding(nameof(Tile.Size)));
+        size.SetResourceReference(TextBlock.ForegroundProperty,"LinearMuted");
+        size.SetValue(TextBlock.FontSizeProperty,10d);
+        text.AppendChild(size);
+        row.AppendChild(text);
+        list.ItemTemplate = new DataTemplate { VisualTree = row };
+    }
+
     readonly Border box = new() { Background = Oled.BrushFrom("#404E9BFF"), BorderBrush = Oled.BrushFrom("#91BFFF"),
         BorderThickness = new(1), CornerRadius = new(3), IsHitTestVisible = false, Visibility = Visibility.Collapsed,
         HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
@@ -277,6 +315,7 @@ internal sealed class FileShelf : DockPanel
 
     internal sealed record Tile(string FullName, string Name, string Glyph, string Color, string Kind)
     {
+        public string Size { get; init; } = "";
         internal static Tile From(FileInfo file)
         {
             string ext = file.Extension.TrimStart('.').ToUpperInvariant();
@@ -295,7 +334,10 @@ internal sealed class FileShelf : DockPanel
                 "EXE" or "MSI" => ("\uECAA", "#8DA4FF"),
                 _ => ("\uE7C3", "#ADB1BE")
             };
-            return new(file.FullName, file.Name, glyph, color, ext.Length is > 0 and <= 6 ? ext : "•");
+            var bytes = file.Length;
+            var size = bytes < 1024 ? $"{bytes} B" : bytes < 1024 * 1024 ? $"{bytes / 1024d:0.#} KB"
+                : bytes < 1024L * 1024 * 1024 ? $"{bytes / (1024d * 1024):0.#} MB" : $"{bytes / (1024d * 1024 * 1024):0.#} GB";
+            return new(file.FullName, file.Name, glyph, color, ext.Length is > 0 and <= 6 ? ext : "•") { Size = size };
         }
     }
 
