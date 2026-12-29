@@ -12,15 +12,19 @@ internal sealed class PerformancePage : Grid
     static readonly string[] Names=["CPU","GPU","RAM"];
     static readonly string[] Colors=["#75BCFF","#E9B878","#C7A4FF"];
     readonly Button[] selectors=new Button[3];
+    readonly Border[] underlines=new Border[3];
+    readonly Queue<double?> rx=new(), tx=new();
+    readonly UniformGrid netRx=new(){Rows=1},netTx=new(){Rows=1};
     readonly TextBlock[] totals=new TextBlock[3];
     readonly LiveData data;
     readonly MonitorDetails detailReader=new();
     readonly StackPanel cores=new(), apps=new();
-    readonly TextBlock memory=Oled.Label("—","LinearBody"), disk=Oled.Label("—","LinearBody"), network=Oled.Label("—","LinearBody");
+    readonly TextBlock vram=Oled.Label(Ui.Pick("Видеопамять · занято —   ·   Температура —", "VRAM · used —   ·   Temperature —"),"LinearCaption");
+    readonly TextBlock memory=Oled.Label("—","LinearBody"), disk=Oled.Label("—","LinearBody"), network=Oled.Label("↓ —     ↑ —","LinearBody");
     readonly Grid memoryBar=new(), diskBar=new();
     readonly Polyline trace=new(){StrokeThickness=1.5,StrokeLineJoin=PenLineJoin.Round};
     readonly Polygon fill=new(){Opacity=.13};
-    readonly Grid chart=new(){Height=45,ClipToBounds=true};
+    readonly Grid chart=new(){Height=40,ClipToBounds=true};
     readonly DispatcherTimer timer=new(){Interval=TimeSpan.FromSeconds(4)};
     MonitorDetails.Snapshot? detail;
     bool subscribed,busy,sortMemory;
@@ -39,7 +43,7 @@ internal sealed class PerformancePage : Grid
         ColumnDefinitions.Add(new(){Width=new(3,GridUnitType.Star)});
         ColumnDefinitions.Add(new(){Width=new(2,GridUnitType.Star)});
         var left=new StackPanel{Margin=new(0,0,10,0)};
-        Children.Add(left);
+        Children.Add(Oled.Scroll(left));
         var metrics=new UniformGrid{Columns=3,Margin=new(0,0,0,5)};
         foreach(var i in new[]{0,2,1})
         {
@@ -48,7 +52,9 @@ internal sealed class PerformancePage : Grid
             var value=totals[i]=Oled.Label("—","LinearValue");
             value.Foreground=Oled.BrushFrom(Colors[i]);
             group.Children.Add(value);
-            var button=selectors[i]=new Button{Content=group,Margin=new(0,0,4,0),Padding=new(4),HorizontalContentAlignment=HorizontalAlignment.Center};
+            var rule=underlines[i]=new Border { Height=2, Margin=new(0,3,0,0), CornerRadius=new(1) };
+            group.Children.Add(rule);
+            var button=selectors[i]=new Button{Content=group,Margin=new(0,0,4,0),Padding=new(4,0,4,0),BorderThickness=new(0),HorizontalContentAlignment=HorizontalAlignment.Center,Background=Brushes.Transparent};
             button.Click+=(_,_)=>SelectMetric(i);
             metrics.Children.Add(button);
         }
@@ -62,12 +68,15 @@ internal sealed class PerformancePage : Grid
         for(int i=0;i<3;i++){var line=new Border{BorderThickness=new(0,0,0,1)};line.SetResourceReference(Border.BorderBrushProperty,"LinearBorder");SetRow(line,i);chart.Children.Add(line);}
         SetRowSpan(fill,3);SetRowSpan(trace,3);chart.Children.Add(fill);chart.Children.Add(trace);
         chart.SizeChanged+=(_,_)=>Render();left.Children.Add(chart);
-        var coreTitle=Oled.Label(Ui.Pick("Логические процессоры","Logical processors"),"LinearCaption");coreTitle.Margin=new(0,5,0,3);left.Children.Add(coreTitle);
+        var coreTitle=Oled.Label(Ui.Pick("Логические процессоры · 0–100%","Logical processors · 0–100%"),"LinearCaption");coreTitle.Margin=new(0,5,0,3);left.Children.Add(coreTitle);
         left.Children.Add(cores);
         AddMeter(left,"RAM",memory,memoryBar);
         AddMeter(left,Ui.Pick("Системный диск · ёмкость","System drive · capacity"),disk,diskBar);
-        var netHead=Oled.Label(Ui.Pick("Сеть · адаптеры","Network · adapters"),"LinearCaption");netHead.Margin=new(0,5,0,1);left.Children.Add(netHead);
-        left.Children.Add(network);
+        vram.Margin=new(0,4,0,0);left.Children.Add(vram);
+        var netHead=Oled.Label(Ui.Pick("Сеть","Network"),"LinearCaption");netHead.VerticalAlignment=VerticalAlignment.Center;
+        var netLine=new DockPanel{Margin=new(0,3,0,0)};DockPanel.SetDock(netHead,Dock.Left);netHead.Margin=new(0,0,8,0);netLine.Children.Add(netHead);network.HorizontalAlignment=HorizontalAlignment.Right;netLine.Children.Add(network);left.Children.Add(netLine);
+        var traffic=new UniformGrid{Columns=2,Margin=new(0,2,0,0)};
+        netRx.Height=11;netTx.Height=11;netRx.ToolTip=Ui.Pick("Приём · последние 16 измерений","Download · last 16 samples");netTx.ToolTip=Ui.Pick("Передача · последние 16 измерений","Upload · last 16 samples");netRx.Margin=new(0,0,6,0);traffic.Children.Add(netRx);traffic.Children.Add(netTx);left.Children.Add(traffic);
         var right=new DockPanel{Margin=new(8,0,0,0)};
         var divider=new Border{Child=right,BorderThickness=new(1,0,0,0)};divider.SetResourceReference(Border.BorderBrushProperty,"LinearBorder");SetColumn(divider,1);Children.Add(divider);
         var top=new DockPanel{Margin=new(0,0,0,6)};
@@ -117,6 +126,10 @@ internal sealed class PerformancePage : Grid
         memory.Text=snapshot.UsedRam is ulong u && snapshot.TotalRam is ulong t?$"{Bytes(u)} / {Bytes(t)}":"—";
         disk.Text=snapshot.DiskUsed is long d && snapshot.DiskTotal is long total?$"{Bytes(d)} / {Bytes(total)}":"—";
         network.Text=$"↓ {Rate(snapshot.Download)}    ↑ {Rate(snapshot.Upload)}";
+        vram.Text=Ui.Pick("Видеопамять · занято ", "VRAM · used ")+(snapshot.Vram is ulong video?Bytes(video):"—")+"   ·   "+Ui.Pick("Температура —","Temperature —");
+        Append(rx,snapshot.Download);Append(tx,snapshot.Upload);
+        double max=Math.Max(rx.Concat(tx).Max(v=>v??0),1024);
+        Traffic(netRx,rx,max,"#75BCFF");Traffic(netTx,tx,max,"#72D9A9");
         Bar(memoryBar,snapshot.TotalRam>0?(double?)snapshot.UsedRam/snapshot.TotalRam:null,Colors[2]);
         Bar(diskBar,snapshot.DiskTotal>0?(double?)snapshot.DiskUsed/snapshot.DiskTotal:null,"#A6B4BF");
         cores.Children.Clear();
@@ -138,6 +151,25 @@ internal sealed class PerformancePage : Grid
         RenderApps();
     }
 
+    static void Append(Queue<double?> samples,double? rate)
+    {
+        if(samples.Count==16)samples.Dequeue();samples.Enqueue(rate);
+    }
+    static void Traffic(UniformGrid grid,Queue<double?> samples,double scale,string color)
+    {
+        grid.Children.Clear();
+        for(int i=samples.Count;i<16;i++)grid.Children.Add(new Border());
+        foreach(var sample in samples)
+        {
+            var column=new Grid{Margin=new(0,0,1,0)};
+            if(sample.HasValue)
+            {
+                column.Children.Add(new Border{Background=Oled.BrushFrom("#34343A"),VerticalAlignment=VerticalAlignment.Bottom,Height=1});
+                if(sample>0)column.Children.Add(new Border{Background=Oled.BrushFrom(color),Height=Math.Max(1,11*sample.Value/scale),VerticalAlignment=VerticalAlignment.Bottom});
+            }
+            grid.Children.Add(column);
+        }
+    }
     static string Bytes(double v)=>v>=1073741824?$"{v/1073741824:0.0} GB":$"{v/1048576:0} MB";
     static string Rate(double? v)=>v is double n?n>=1048576?$"{n/1048576:0.0} MB/s":$"{n/1024:0} KB/s":"—";
     static void Bar(Grid grid,double? fraction,string hex)
@@ -164,7 +196,7 @@ internal sealed class PerformancePage : Grid
         }
     }
 
-    internal void SelectMetric(int metric){selected=Math.Clamp(metric,0,2);for(int i=0;i<3;i++){selectors[i].SetResourceReference(Control.BackgroundProperty,i==selected?"LinearPressed":"LinearSurface");System.Windows.Automation.AutomationProperties.SetItemStatus(selectors[i],i==selected?Ui.Pick("Выбрано","Selected"):"");} trace.Stroke=fill.Fill=Oled.BrushFrom(Colors[selected]);Render();}
+    internal void SelectMetric(int metric){selected=Math.Clamp(metric,0,2);for(int i=0;i<3;i++){underlines[i].Background=i==selected?Oled.BrushFrom(Colors[i]):Brushes.Transparent;System.Windows.Automation.AutomationProperties.SetItemStatus(selectors[i],i==selected?Ui.Pick("Выбрано","Selected"):"");} trace.Stroke=fill.Fill=Oled.BrushFrom(Colors[selected]);Render();}
     static double? Value(PerformanceSample.Values value,int metric)=>metric switch{0=>value.Cpu,1=>value.Gpu,_=>value.Ram};
     internal void Render()
     {
