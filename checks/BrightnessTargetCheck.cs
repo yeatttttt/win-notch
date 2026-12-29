@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Windows.Threading;
+using WinNotch;
 using WinNotch.Widgets;
 using WinNotch.Windowing;
 using Slider=System.Windows.Controls.Slider;
@@ -158,7 +159,7 @@ internal static class BrightnessTargetCheck
 
     static T Field<T>(BrightnessPanel page,string name)=>(T)typeof(BrightnessPanel).GetField(name,Hidden)!.GetValue(page)!;
     static Slider[] Sliders(BrightnessPanel page)=>Field<StackPanel>(page,"rows").Children.OfType<StackPanel>()
-        .SelectMany(card=>card.Children.OfType<Slider>()).ToArray();
+        .SelectMany(card=>card.Children.OfType<Slider>().Concat(card.Children.OfType<System.Windows.Controls.Grid>().SelectMany(row=>row.Children.OfType<Slider>()))).ToArray();
     static void Call(BrightnessPanel page,string method,params object[] args)
     {
         var dispatcher=Dispatcher.CurrentDispatcher;
@@ -228,9 +229,58 @@ internal static class BrightnessTargetCheck
             Field<TextBlock>(page,"status").Text.Length>0,"successful later B batch cannot erase stale A failure or readback");
         timer.Stop();
     }
+    static void ReadFailureAndRetry()
+    {
+        foreach(bool parallel in new[]{false,true})
+        {
+            var fake=new Fake();bool failRead=false;int reloads=0;
+            var page=new BrightnessPanel(_=>
+            {
+                reloads++;
+                return failRead?Task.FromException<List<MonitorBrightness.Entry>>(new InvalidOperationException("Synthetic display read failed")):
+                    Task.FromResult(fake.Read());
+            },parallel);
+            Call(page,"Reload",true);
+            var prior=Sliders(page)[0];
+            var pending=Field<Dictionary<MonitorBrightness.Entry,int>>(page,"pending");
+            var refresh=Field<System.Windows.Controls.Button>(page,"refresh");
+            var status=Field<TextBlock>(page,"status");
+            long revision=Field<long>(page,"rowsRevision");
+            Check(prior.Value==64&&fake.Writes.Count==0,"known actual brightness from initial synthetic read");
+            failRead=true;Call(page,"Reload",true);
+            Check(reloads==2&&Sliders(page).Length==0&&Field<StackPanel>(page,"rows").Children.Count==0&&
+                Field<long>(page,"rowsRevision")>revision&&refresh.IsEnabled&&status.Visibility==System.Windows.Visibility.Visible&&
+                status.Text.Contains(Ui.Pick("Не удалось получить список экранов.","Could not list displays.")),
+                "failed refresh clears stale writable rows and exposes honest retry");
+            prior.Value=82;
+            Check(pending.Count==0&&!Field<DispatcherTimer>(page,"debounce").IsEnabled&&fake.Writes.Count==0,
+                "late detached old slider event cannot enqueue after failed read");
+            failRead=false;Call(page,"Reload",true);
+            var restored=Sliders(page)[0];
+            Check(reloads==3&&!ReferenceEquals(prior,restored)&&restored.Value==64&&status.Text.Length==0&&refresh.IsEnabled,
+                "explicit Refresh restores only newly read actual levels and clears read failure");
+
+            restored.Value=73;fake.Swap();failRead=true;Drain(page);
+            Check(reloads==4&&fake.Writes.Count==0&&Sliders(page).Length==0&&pending.Count==0&&refresh.IsEnabled&&
+                status.Text.Contains(Ui.Pick("не принял настройку","rejected the change"))&&
+                status.Text.Contains(Ui.Pick("Не удалось получить список экранов.","Could not list displays.")),
+                "rejected write plus failed readback retains both honest failures, no optimistic stale percentage or slider");
+            restored.Value=88;
+            Check(pending.Count==0&&fake.Writes.Count==0,"rejected write's detached control cannot enqueue after failed readback");
+            failRead=false;Call(page,"Reload",true);
+            var actual=Sliders(page)[0];
+            Check(actual.Value==39&&!ReferenceEquals(actual,restored)&&status.Text.Length==0&&refresh.IsEnabled,
+                "explicit retry reads changed actual monitor B level, not old A or requested value");
+            actual.Value=52;Drain(page);
+            Check(fake.Writes is [{Handle.Identity:"B",Value:52}]&&fake.Levels["A"]==64&&fake.Levels["B"]==52,
+                "recovered controls still write uniquely matched live target only");
+            Field<DispatcherTimer>(page,"debounce").Stop();
+        }
+    }
+
     internal static void Run()
     {
-        checks=0;PureResolution();PureWrites();Page();PendingAcrossBatches();
+        checks=0;PureResolution();PureWrites();Page();PendingAcrossBatches();ReadFailureAndRetry();
         Console.WriteLine($"Brightness target safety: {checks} checks passed");
     }
 }

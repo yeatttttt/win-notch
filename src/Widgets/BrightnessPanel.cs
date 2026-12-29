@@ -114,7 +114,15 @@ internal sealed class BrightnessPanel : StackPanel
             }
             status.Text = displays.Count == 0 ? Ui.Pick("Активные экраны не найдены.", "No active displays.") : "";
         }
-        catch (Exception ex) { Trace.TraceWarning(ex.Message); status.Text = Ui.Pick("Не удалось получить список экранов.", "Could not list displays."); }
+        catch (Exception ex)
+        {
+            Trace.TraceWarning(ex.Message);
+            // A failed refresh is not a new identity/level snapshot. Remove
+            // the old optimistic controls and invalidate their late events.
+            ++rowsRevision;
+            rows.Children.Clear();
+            status.Text = Ui.Pick("Не удалось получить список экранов. Обновите список.", "Could not list displays. Refresh to retry.");
+        }
         finally { reading = false; refresh.IsEnabled = rows.IsEnabled = true; UpdateParallelStatus(); }
     }
 
@@ -169,7 +177,10 @@ internal sealed class BrightnessPanel : StackPanel
         if(writeFailure!=null&&pending.Count==0&&!debounce.IsEnabled)
         {
             string failure=writeFailure;writeFailure=null;
-            await Reload(true);status.Text=failure;
+            await Reload(true);
+            // Retain the failed write AND any unavailable readback. A
+            // rejected optimistic percentage must never be shown as known.
+            status.Text=string.IsNullOrEmpty(status.Text)||status.Text==failure?failure:failure+" · "+status.Text;
         }
         UpdateParallelStatus();
     }
