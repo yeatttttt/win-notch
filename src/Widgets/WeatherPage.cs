@@ -24,7 +24,7 @@ internal sealed class WeatherPage : DockPanel
         status.VerticalAlignment = VerticalAlignment.Center;
         footer.Margin = new(0,8,0,0);
         footer.Children.Add(status);
-        Children.Add(body);
+        Children.Add(Oled.Scroll(body));
         Loaded += (_,_) => { source.ForecastChanged += Update; Update(); };
         Unloaded += (_,_) => source.ForecastChanged -= Update;
         void Update()
