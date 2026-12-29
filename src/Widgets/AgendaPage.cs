@@ -151,8 +151,17 @@ internal sealed class AgendaPage : Grid
         }
         if(overlayCard!=null)
         {
+            // Recompute the modal's natural height after a real editor state
+            // change; the native ScrollViewer may still cache its old viewport.
+            if(overlayCard.Child is ScrollViewer cardScroll&&cardScroll.Content is UIElement cardBody)
+            {cardBody.InvalidateMeasure();cardScroll.InvalidateMeasure();}
+            overlayCard.InvalidateMeasure();
             overlayCard.Measure(new Size(Math.Max(1,width-20),double.PositiveInfinity));
-            h=Math.Max(h,Math.Min(420,Math.Ceiling(overlayCard.DesiredSize.Height)+16));
+            double natural=Math.Ceiling(overlayCard.DesiredSize.Height)+16;
+            // A bounded add/edit form should grow to its measured content
+            // when the work area permits it. FitCompact owns the actual
+            // screen-height clamp; scroll is only a real small-screen fallback.
+            h=Math.Max(h,overlayReflow!=null?natural:Math.Min(420,natural));
         }
         return h;
     }
@@ -413,7 +422,7 @@ internal sealed class AgendaPage : Grid
     {
         if(overlayCard==null||width<=0||double.IsNaN(width))return;
         overlayCard.Width=Math.Min(overlayMaxWidth,Math.Max(1,width-20));
-        overlayReflow?.Invoke(Math.Max(1,overlayCard.Width-26));
+        overlayReflow?.Invoke(Math.Max(1,overlayCard.Width-22));
     }
 
 
@@ -428,8 +437,8 @@ internal sealed class AgendaPage : Grid
         KeyboardNavigation.SetTabNavigation(overlay,KeyboardNavigationMode.Cycle);
         KeyboardNavigation.SetControlTabNavigation(overlay,KeyboardNavigationMode.Cycle);
         overlay.PreviewKeyDown+=(_,e)=>{if(e.Key==Key.Escape){e.Handled=true;if(!overlayBusy)CloseOverlay();}};
-        var inner=new StackPanel{Margin=new(12,10,12,10)};
-        var header=new DockPanel{Height=26,Margin=new(0,0,0,6)};
+        var inner=new StackPanel{Margin=reflow!=null?new(10,8,10,8):new(12,10,12,10)};
+        var header=new DockPanel{Height=26,Margin=new(0,0,0,reflow!=null?4:6)};
         overlayClose=TextAction("×",Ui.Pick("Закрыть","Close"),CloseOverlay);
         overlayClose.Width=24;overlayClose.FontSize=17;DockPanel.SetDock(overlayClose,Dock.Right);header.Children.Add(overlayClose);
         var name=Parallel.Text(title,15);name.VerticalAlignment=VerticalAlignment.Center;name.ToolTip=title;
@@ -570,7 +579,7 @@ internal sealed class AgendaPage : Grid
         var title=Editor(100,Ui.Pick("Название события","Event title"));
         title.ToolTip=Ui.Pick("Название события","Event title");title.Height=34;title.Margin=new(0,0,0,6);title.Text=expected?.Title??"";
         InputField.SetPlaceholder(title,Ui.Pick("Название события","Event title"));panel.Children.Add(title);
-        var allRow=new DockPanel{Height=26,Margin=new(0,0,0,4)};
+        var allRow=new DockPanel{Height=24,Margin=new(0,0,0,3)};
         var track=new Border{Width=28,Height=16,CornerRadius=new(8),Background=Oled.BrushFrom("#343438"),Padding=new(2)};
         var thumb=new Border{Width=12,Height=12,CornerRadius=new(6),Background=Parallel.Muted,HorizontalAlignment=HorizontalAlignment.Left};
         track.Child=thumb;
@@ -581,11 +590,11 @@ internal sealed class AgendaPage : Grid
         var allLabel=Parallel.Text(Ui.Pick("Весь день","All day"),12);allLabel.VerticalAlignment=VerticalAlignment.Center;
         allRow.Children.Add(allLabel);panel.Children.Add(allRow);
 
-        var fields=new Grid{Margin=new(0,0,0,6)};
+        var fields=new Grid{Margin=new(0,0,0,4)};
         fields.ColumnDefinitions.Add(new ColumnDefinition());fields.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(8)});fields.ColumnDefinitions.Add(new ColumnDefinition());
         var left=new StackPanel();var right=new StackPanel();
-        var start=new AgendaPickerField(initial,true){Margin=new(0,4,0,0)};
-        var end=new AgendaPickerField(initialEnd,false){Margin=new(0,4,0,0)};
+        var start=new AgendaPickerField(initial,true){Margin=new(0,3,0,0)};
+        var end=new AgendaPickerField(initialEnd,false){Margin=new(0,3,0,0)};
         var startLabel=Parallel.Text(Ui.Pick("Начало","Start"),10.5,Parallel.Muted);
         var endLabel=Parallel.Text(Ui.Pick("Окончание","End"),10.5,Parallel.Muted);
         left.Children.Add(startLabel);left.Children.Add(start);right.Children.Add(endLabel);right.Children.Add(end);SetColumn(right,2);fields.Children.Add(left);fields.Children.Add(right);panel.Children.Add(fields);
@@ -623,14 +632,13 @@ internal sealed class AgendaPage : Grid
         start.DateRequested+=()=>OpenDate(start);end.DateRequested+=()=>OpenDate(end);
         start.TimeRequested+=()=>OpenTime(start);end.TimeRequested+=()=>OpenTime(end);
 
-        var colorRow=new DockPanel{Height=29,Margin=new(0,0,0,4)};
-        var colorCaption=Parallel.Text("",10.5,Parallel.Muted);colorCaption.VerticalAlignment=VerticalAlignment.Center;colorCaption.Margin=new(0,0,4,0);
+        var colorRow=new DockPanel{Height=27,Margin=new(0,0,0,3)};
+        var colorCaption=Parallel.Text(Ui.Pick("Цвет","Color"),10.5,Parallel.Muted);colorCaption.VerticalAlignment=VerticalAlignment.Center;colorCaption.Margin=new(0,0,6,0);
         DockPanel.SetDock(colorCaption,Dock.Left);colorRow.Children.Add(colorCaption);
         var palette=new UniformGrid{Columns=6,Rows=1,VerticalAlignment=VerticalAlignment.Center};
         var swatches=new List<(Agenda.EventColor Color,Button Button)>();
         void RefreshColor()
         {
-            colorCaption.Text=AgendaPalette.Name(selectedColor);colorCaption.ToolTip=Ui.Pick("Цвет события: ","Event color: ")+colorCaption.Text;
             foreach(var pair in swatches)
             {
                 bool active=pair.Color==selectedColor;
@@ -654,7 +662,7 @@ internal sealed class AgendaPage : Grid
         DockPanel.SetDock(pointAction,Dock.Right);pointRow.Children.Add(pointAction);
         var pointHint=Parallel.Text(Ui.Pick("Точечное событие","Point event"),11,Parallel.Muted);pointHint.VerticalAlignment=VerticalAlignment.Center;
         pointRow.Children.Add(pointHint);panel.Children.Add(pointRow);
-        var durationRow=new DockPanel{Height=28,Margin=new(0,0,0,3)};
+        var durationRow=new DockPanel{Height=26,Margin=new(0,0,0,3)};
         var durationLabel=Parallel.Text(Ui.Pick("Длительность","Duration"),10.5,Parallel.Muted);durationLabel.Margin=new(0,0,6,0);durationLabel.VerticalAlignment=VerticalAlignment.Center;
         DockPanel.SetDock(durationLabel,Dock.Left);durationRow.Children.Add(durationLabel);
         var presets=new UniformGrid{Columns=4,Rows=1,VerticalAlignment=VerticalAlignment.Center};
@@ -677,10 +685,10 @@ internal sealed class AgendaPage : Grid
             if(stackedEditor==stacked)return;stackedEditor=stacked;
             fields.ColumnDefinitions.Clear();fields.RowDefinitions.Clear();fields.ColumnDefinitions.Add(new ColumnDefinition());
             fields.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
-            if(stacked){fields.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});SetColumn(right,0);SetRow(right,1);right.Margin=new(0,6,0,0);}
+            if(stacked){fields.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});SetColumn(right,0);SetRow(right,1);right.Margin=new(0,4,0,0);}
             else{fields.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(8)});fields.ColumnDefinitions.Add(new ColumnDefinition());SetColumn(right,2);SetRow(right,0);right.Margin=new(0);}
             start.Reflow(stacked||pointMode);end.Reflow(stacked);
-            durationRow.Height=stacked?44:28;DockPanel.SetDock(durationLabel,stacked?Dock.Top:Dock.Left);durationLabel.Margin=stacked?new(0,0,0,2):new(0,0,6,0);
+            durationRow.Height=stacked?40:26;DockPanel.SetDock(durationLabel,stacked?Dock.Top:Dock.Left);durationLabel.Margin=stacked?new(0,0,0,2):new(0,0,6,0);
         }
         var customRow=new DockPanel{Margin=new(0,0,0,4),Visibility=Visibility.Collapsed};
         var custom=Editor(10,Ui.Pick("Длительность в минутах","Duration in minutes"));
@@ -733,9 +741,10 @@ internal sealed class AgendaPage : Grid
 
         void SetEditorStatus(string value,Brush tone)
         {
-            status.Foreground=tone;status.Text=value;
+            bool changed=status.Text!=value;status.Foreground=tone;status.Text=value;
             status.Visibility=string.IsNullOrEmpty(value)?Visibility.Collapsed:Visibility.Visible;
             hint.Visibility=status.Visibility==Visibility.Visible?Visibility.Collapsed:Visibility.Visible;
+            if(changed)SectionHeightChanged?.Invoke();
         }
 
         // Preserve exact original civil timestamps for title-only editing. A legacy
@@ -771,11 +780,12 @@ internal sealed class AgendaPage : Grid
                 error=Ui.Pick("Введите допустимую длительность в минутах.","Enter a valid duration in minutes.");
             save.IsEnabled=error.Length==0;
             if(show)SetEditorStatus(error,Parallel.Danger);
-            hint.Text=validDraft?
+            string oldHint=hint.Text;hint.Text=validDraft?
                 pointMode?Ui.Pick("Событие без длительности","Event has no duration"):
                 allDay&&last.Date>=first.Date?Ui.Pick($"{(last.Date-first.Date).Days+1} дн. · даты включительно",$"{(last.Date-first.Date).Days+1} days · inclusive dates"):
                 !allDay&&last>first?DurationLabel(last-first)+" · "+Ui.Pick("окончание синхронизируется","end adjusts with duration"):""
                 :"";
+            if(oldHint!=hint.Text)SectionHeightChanged?.Invoke();
             return save.IsEnabled;
         }
 

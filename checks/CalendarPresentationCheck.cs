@@ -374,6 +374,7 @@ internal static class CalendarPresentationCheck
             Ui.Apply(app.Resources,locale);System.Threading.SynchronizationContext.SetSynchronizationContext(prior);
             temp.Delete(true);
         }
+        CalendarEditorLayoutCheck.Run();
     }
 
 #if CALENDAR_PRESENTATION_CHECK
