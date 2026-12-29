@@ -133,6 +133,7 @@ internal static class SectionCoreCheck
     internal static void Run(params Action[] viewChecks)
     {
         CheckPreferenceRace();
+        ClipboardGroupMetadataCheck.RunModel();
         AiUsageProviderCheck.Run();
         var old=JsonSerializer.Deserialize<Preferences>("""{"Compact":false,"ShowPlayerTab":false,"ShowCodexTab":false,"PinnedHome":17}""")!;
         Check(old.SectionFirst&&old.PinnedHome==(HomeWidgets.Music|HomeWidgets.Codex)&&
