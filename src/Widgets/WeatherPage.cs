@@ -154,9 +154,9 @@ internal sealed class WeatherPage : DockPanel
     }
     static Grid Metric(string name, string label, string value)
     {
-        var cell = new Grid { Name = name };
+        var cell = new Grid { Name = name, HorizontalAlignment = HorizontalAlignment.Center };
         cell.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        cell.ColumnDefinitions.Add(new ColumnDefinition());
+        cell.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var caption = Oled.Text(label, 12);
         caption.TextWrapping = TextWrapping.NoWrap;
         caption.VerticalAlignment = VerticalAlignment.Center;
@@ -167,7 +167,7 @@ internal sealed class WeatherPage : DockPanel
         reading.TextWrapping = TextWrapping.NoWrap;
         reading.VerticalAlignment = VerticalAlignment.Center;
         reading.HorizontalAlignment = HorizontalAlignment.Right;
-        reading.Margin = new(5,0,0,0);
+        reading.Margin = new(10,0,0,0);
         Grid.SetColumn(reading,1);
         cell.Children.Add(reading);
         return cell;

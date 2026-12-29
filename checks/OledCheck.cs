@@ -271,7 +271,11 @@ internal static class OledCheck
             {
                 Draw(shell,$"weather-fit-{zoom:0.00}",zoom:zoom);
                 var weatherScroll=(ScrollViewer)weatherPage.Children[1];
-                Check(weatherScroll.ScrollableHeight<=.01,"today card and four following days fit expanded weather tab at DPI "+zoom);
+                var footer=(DockPanel)weatherPage.Children[0];
+                var days=(FrameworkElement)((StackPanel)weatherScroll.Content).Children[2];
+                double afterForecast=footer.TranslatePoint(new Point(),weatherPage).Y-days.TranslatePoint(new Point(0,days.ActualHeight),weatherPage).Y;
+                Check(weatherScroll.ScrollableHeight<=.01 && afterForecast>=6 && afterForecast<=28,
+                    $"weather fits with a compact forecast-to-footer gap at DPI {zoom}: {afterForecast:F1} DIP");
             }
             // No WinRT access request: emulate an unavailable listener and show a real local alert.
             typeof(WinNotch.Integration.NotificationInbox).GetProperty("Supported",

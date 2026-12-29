@@ -312,7 +312,7 @@ public partial class Capsule
             CompactTab.Devices => 178,
             CompactTab.Notifications => 242,
             CompactTab.Brightness or CompactTab.Mixer => 258,
-            CompactTab.Weather => 322,
+            CompactTab.Weather => 304,
             _ => 254
         };
         return (width, Math.Min(height + (split ? HeaderHeight : 0), Math.Max(160, availableHeight)), split);

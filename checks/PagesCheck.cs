@@ -117,13 +117,18 @@ internal static class PagesCheck
                     var humidity=Find<Grid>(root).Single(g=>g.Name=="WeatherHumidity");
                     var wind=Find<Grid>(root).Single(g=>g.Name=="WeatherWind");
                     var a=humidity.TranslatePoint(new Point(),hero); var b=wind.TranslatePoint(new Point(),hero);
-                    Check(Math.Abs(humidity.ActualWidth-wind.ActualWidth)<=1/zoom && Math.Abs(a.Y-b.Y)<=1/zoom && b.X-a.X-humidity.ActualWidth>=11,
-                        "humidity and wind use symmetrical equal cells and one baseline");
+                    var metrics=(Grid)humidity.Parent;
+                    Check(Math.Abs(metrics.ColumnDefinitions[0].ActualWidth-metrics.ColumnDefinitions[2].ActualWidth)<=1/zoom &&
+                        Math.Abs(a.Y-b.Y)<=1/zoom && b.X-a.X-humidity.ActualWidth>=12,
+                        "humidity and wind occupy equal halves and one baseline");
                     foreach(var cell in new[]{humidity,wind})
                     {
                         var label=(TextBlock)cell.Children[0]; var value=(TextBlock)cell.Children[1];
-                        Check(label.TranslatePoint(new Point(),cell).X+label.ActualWidth<=value.TranslatePoint(new Point(),cell).X+1/zoom,
-                            "weather metric label and value do not overlap");
+                        double gap=value.TranslatePoint(new Point(),cell).X-label.TranslatePoint(new Point(),cell).X-label.ActualWidth;
+                        double center=cell.TranslatePoint(new Point(cell.ActualWidth/2,0),metrics).X;
+                        var col=metrics.ColumnDefinitions[Grid.GetColumn(cell)];
+                        Check(gap>=8 && gap<=12 && Math.Abs(center-(col.Offset+col.ActualWidth/2))<=1/zoom,
+                            "each weather reading sits next to its own label, centered in its half");
                     }
                     var dayLabels=Find<TextBlock>(root).Select(t=>t.Text).ToArray();
                     string LabelFor(DateTime date)=>date.ToString("ddd d",System.Globalization.CultureInfo.GetCultureInfo(english?"en-US":"ru-RU"));
