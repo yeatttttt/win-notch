@@ -88,6 +88,35 @@ internal static class SectionCoreCheck
             Check(sawFailure&&after.GetAwaiter().GetResult().LastSection==CompactTab.Devices&&
                 Preferences.LoadFile(file).Density==CollapsedDensity.Compact&&!File.Exists(file+".tmp"),
                 "failed write reports error without poisoning ordered queue or undoing prior settings");
+            var good=Preferences.LoadFile(file);
+            foreach(string malformed in new[]{"{\"City\":","null"})
+            {
+                var bytes=System.Text.Encoding.UTF8.GetBytes(malformed);
+                File.WriteAllBytes(file,bytes);
+                bool called=false,failed=false;
+                try
+                {
+                    Preferences.QueueFileUpdate(file,p=>{called=true;return p with{LastSection=CompactTab.Codex};}).GetAwaiter().GetResult();
+                }
+                catch(Exception ex) when(ex is JsonException or InvalidDataException){failed=true;}
+                Check(failed&&!called&&File.ReadAllBytes(file).SequenceEqual(bytes)&&!File.Exists(file+".tmp"),
+                    "strict merge rejects malformed or null settings without modifying original bytes");
+            }
+            var directory=temp.CreateSubdirectory("not a file");
+            bool unreadableFailed=false;
+            try { Preferences.QueueFileUpdate(directory.FullName,p=>p with{City="must not write"}).GetAwaiter().GetResult(); }
+            catch(Exception ex) when(ex is IOException or UnauthorizedAccessException){unreadableFailed=true;}
+            Check(unreadableFailed&&Directory.Exists(directory.FullName)&&!File.Exists(directory.FullName+".tmp"),
+                "unreadable settings source is not treated as missing");
+            File.WriteAllText(file,JsonSerializer.Serialize(good));
+            var recovered=Preferences.QueueFileUpdate(file,p=>p with{LastSection=CompactTab.Weather}).GetAwaiter().GetResult();
+            Check(recovered.LastSection==CompactTab.Weather&&recovered.City==good.City&&recovered.Density==good.Density&&
+                recovered.Position==good.Position,"strict merge queue resumes after valid settings restored");
+            var fresh=Path.Combine(temp.FullName,"fresh","settings.json");
+            var created=Preferences.QueueFileUpdate(fresh,p=>p with{City="new fixture"}).GetAwaiter().GetResult();
+            Check(created.City=="new fixture"&&created.Compact&&created.Style==CapsuleStyle.Notch&&File.Exists(fresh),
+                "only genuinely missing file starts with first-run defaults");
+
         }
         finally
         {

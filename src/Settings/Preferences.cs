@@ -39,14 +39,25 @@ internal sealed record Preferences(bool Fullscreen = true, bool Visualizer = tru
 
     internal static Preferences Load()=>LoadFile(FileName);
 
+    static Preferences Defaults()=>new(Style:CapsuleStyle.Notch,Compact:true,Accent:1);
+
     internal static Preferences LoadFile(string file)
     {
-        try
-        {
-            if (File.Exists(file)) { var saved=JsonSerializer.Deserialize<Preferences>(File.ReadAllText(file)) ?? new(); return saved.Normalized(); }
-        }
-        catch (Exception ex) { Trace.TraceWarning(ex.Message); }
-        return new(Style: CapsuleStyle.Notch, Compact: true, Accent: 1);
+        try { return ReadForMerge(file); }
+        catch (Exception ex) { Trace.TraceWarning(ex.Message); return Defaults(); }
+    }
+
+    // A read failure is not a missing file. The startup UI may use fallback
+    // defaults, but an automatic preference patch must never overwrite
+    // existing malformed, temporarily unreadable, or null JSON.
+    static Preferences ReadForMerge(string file)
+    {
+        string json;
+        try { json=File.ReadAllText(file); }
+        catch(FileNotFoundException){return Defaults();}
+        catch(DirectoryNotFoundException){return Defaults();}
+        return (JsonSerializer.Deserialize<Preferences>(json) ??
+            throw new InvalidDataException("Settings JSON must contain a preferences object.")).Normalized();
     }
 
     internal Preferences Normalized() => this with
@@ -76,7 +87,7 @@ internal sealed record Preferences(bool Fullscreen = true, bool Visualizer = tru
             {
                 lock(SaveLock)
                 {
-                    var merged=patch(LoadFile(file)).Normalized();
+                    var merged=patch(ReadForMerge(file)).Normalized();
                     merged.SaveCore(file,startup);
                     return merged;
                 }
