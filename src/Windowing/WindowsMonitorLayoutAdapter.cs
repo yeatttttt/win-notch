@@ -136,6 +136,27 @@ internal sealed class WindowsMonitorLayoutAdapter : IMonitorLayoutAdapter
         return new(source.Name??"",target.Friendly??"",target.DevicePath??"");
     }
 
+    // Identity-only active paths for brightness routing. Do not construct a
+    // layout draft, infer axis conventions, or call any SetDisplayConfig path.
+    // Keep unavailable/blank and duplicate paths as evidence of ambiguity.
+    internal static IReadOnlyList<BrightnessPath> ReadActiveIdentities()
+    {
+        var (paths,_)=Query();
+        return paths.Select(path=>
+        {
+            var source=new SourceName{Head=new Header{Type=1,Size=(uint)Marshal.SizeOf<SourceName>(),
+                Adapter=path.Source.Adapter,Id=path.Source.Id}};
+            var target=new TargetName{Head=new Header{Type=2,Size=(uint)Marshal.SizeOf<TargetName>(),
+                Adapter=path.Target.Adapter,Id=path.Target.Id}};
+            bool sourceKnown=SourceDeviceInfo(ref source)==0,targetKnown=TargetDeviceInfo(ref target)==0;
+            return ProjectBrightnessIdentity(path,sourceKnown?source.Name:null,targetKnown?target.DevicePath:null);
+        }).ToArray();
+    }
+
+    internal static BrightnessPath ProjectBrightnessIdentity(PathInfo path,string? screen,string? devicePath)=>
+        new(screen??"",new MonitorId(path.Source.Adapter.Value,path.Source.Id,path.Target.Adapter.Value,path.Target.Id,devicePath??""),
+            !string.IsNullOrWhiteSpace(screen)&&!string.IsNullOrWhiteSpace(devicePath)&&(path.Flags&ActivePath)!=0&&path.Target.Available!=0);
+
     // Read-only driver convention diagnostic: geometry only, never IDs/names.
     internal static string[] GeometryDiagnostic()
     {
