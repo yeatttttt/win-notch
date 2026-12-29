@@ -1,0 +1,78 @@
+using System.IO;
+using System.Windows.Documents;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using WinNotch;
+using WinNotch.Integration;
+using WinNotch.Widgets;
+using Brushes = System.Windows.Media.Brushes;
+using Size = System.Windows.Size;
+using Application = System.Windows.Application;
+using Button = System.Windows.Controls.Button;
+
+internal static class DesignSystemCheck
+{
+    // Test only: render real WPF controls on a synthetic black viewport. No visible
+    // window, accounts, clipboard, network, notification permissions or input hooks.
+    internal static void Run()
+    {
+        var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        app.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("/WinNotch;component/Widgets/Oled.xaml", UriKind.Relative) });
+        Ui.Apply(app.Resources, false);
+        Oled.Apply(app.Resources, 1);
+        var folder = Path.Combine("artifacts", "design-review");
+        Directory.CreateDirectory(folder);
+        foreach (var scale in new[] { 1.0, 1.25, 1.5 })
+        {
+            using var source = new LiveData();
+            var weather = new WeatherPage(source, () => { });
+            weather.RaiseEvent(new RoutedEventArgs(FrameworkElement.LoadedEvent));
+            Capture("weather-empty", weather, 508, 120);
+            weather.Render(new Forecast("Нижний Новгород", -7, 3, 12, 72,
+                Enumerable.Range(0, 5).Select(i => new Forecast.Day(new DateTime(2026,12,29).AddDays(i), new[]{3,0,45,71,3}[i], -11+i, -6+i)).ToArray()));
+            Capture("weather", weather, 508, 184);
+            weather.RaiseEvent(new RoutedEventArgs(FrameworkElement.UnloadedEvent));
+            var month = new MonthWidget(); month.Mark([DateTime.Today.AddDays(1), DateTime.Today.AddDays(3)]);
+            Capture("month", month, 226, 238);
+            using var inbox = new NotificationInbox();
+            inbox.Add("Низкий заряд клавиатуры · 18%"); inbox.Add("Передача файла завершена");
+            var feed = new InboxPage(inbox);
+            feed.RaiseEvent(new RoutedEventArgs(FrameworkElement.LoadedEvent));
+            Capture("inbox", feed, 508, 284);
+            feed.RaiseEvent(new RoutedEventArgs(FrameworkElement.UnloadedEvent));
+
+            void Capture(string name, FrameworkElement content, int width, int height)
+            {
+                var root = new Border { Background = Brushes.Black, Padding = new Thickness(4), Child = content,
+                    UseLayoutRounding = true, SnapsToDevicePixels = true };
+                TextElement.SetForeground(root, Brushes.White);
+                VisualTreeHelper.SetRootDpi(root, new DpiScale(scale,scale));
+                root.Measure(new Size(width,height)); root.Arrange(new Rect(0,0,width,height)); root.UpdateLayout();
+                if (name == "weather" && Find<TextBlock>(root).Where(t => t.Text.Contains("°  /  ")).Count(t => t.ActualHeight > 8 && t.TranslatePoint(new System.Windows.Point(), root).Y + t.ActualHeight <= height - 12) != 5)
+                    throw new Exception("A forecast day is missing its temperature range");
+                if (name=="weather-empty" && !Find<Button>(root).Any(b => b.Visibility==Visibility.Visible && b.ActualHeight is > 19 and < 40 && b.ActualWidth < width / 2))
+                    throw new Exception("City action is absent or fills its empty state");
+                if (name=="weather" && !Find<TextBlock>(root).Any(t => t.Text.Contains("Нижний Новгород") && t.ActualWidth > 80))
+                    throw new Exception("Forecast place is clipped");
+                if (name=="inbox" && !Find<ScrollViewer>(root).Any()) throw new Exception("Feed cannot scroll");
+                var bmp = new RenderTargetBitmap((int)Math.Ceiling(width*scale),(int)Math.Ceiling(height*scale),96*scale,96*scale,PixelFormats.Pbgra32);
+                bmp.Render(root);
+                var encoder = new PngBitmapEncoder(); encoder.Frames.Add(BitmapFrame.Create(bmp));
+                using var output = File.Create(Path.Combine(folder,$"{name}-{scale*100:0}.png"));
+                encoder.Save(output);
+                root.Child=null;
+                Console.WriteLine($"OK {name} WPF {width}x{height} DIP @ {scale*100:0}%");
+            }
+        }
+        app.Shutdown();
+    }
+
+    static IEnumerable<T> Find<T>(DependencyObject root) where T:DependencyObject
+    {
+        if (root is T match) yield return match;
+        for(int i=0;i<VisualTreeHelper.GetChildrenCount(root);i++)
+            foreach(var child in Find<T>(VisualTreeHelper.GetChild(root,i))) yield return child;
+    }
+}

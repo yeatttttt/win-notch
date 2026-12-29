@@ -101,6 +101,7 @@ class Checks
         if (args.Contains("--sony-watch")) return SonyCheck.Watch();
         if (args.Contains("--sony-probe")) return SonyCheck.Probe().GetAwaiter().GetResult();
         if (args.Contains("--sony-ui")) { SonyCheck.UiCheck(); return 0; }
+        if (args.Contains("--design-ui")) { DesignSystemCheck.Run(); return 0; }
         if (args.Contains("--oled-ui")) { OledCheck.Run(); return 0; }
         if (args.Contains("--sony")) { SonyCheck.Run().GetAwaiter().GetResult(); return 0; }
         if (args.Length==0 || args.Contains("--headless")) SonyCheck.Run().GetAwaiter().GetResult();
