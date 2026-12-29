@@ -54,17 +54,19 @@ internal static class OledCheck
             home.Remaining.Text = "56%";
             home.Reset.Text = "· 02:14";
             home.Temperature.Text = "4°";
+            home.Time.Text="25:00"; home.WeatherCaption.Text="Berlin";
             Draw(shell, "home");
+            CheckFont(home);
+            var initialTransport=TransportCenters(home,shell);
             Check(home.Seek.IsEnabled && Math.Abs(home.Seek.Value - 84d / 236) < .001 && home.Elapsed.Text == "1:24",
                 "Home displays live Player position from the same media state");
             Check(home.Seek.Cursor == System.Windows.Input.Cursors.Hand && home.Seek.ForceCursor, "Home seek uses the shared live-slider control");
             Check(home.Volume.ActualWidth > 100 && home.Brightness.ActualWidth > 100 &&
                 home.HomeGrid.RowDefinitions[5].ActualHeight >= 23, "system controls fit below the media strip");
 
-            Check(home.Artwork.ActualWidth == 54 && home.Artwork.ActualHeight == 54 && home.SonyBlock.ActualWidth is > 220 and < 260 &&
+            Check(home.Artwork.ActualWidth == 64 && home.Artwork.ActualHeight == 64 && home.SonyBlock.ActualWidth is > 300 and < 320 &&
                 home.Volume.ActualWidth is > 100 and < 250, "compact cover and Sony controls fit without oversized margins");
-            Check(new[] { home.Quota,home.Timer,home.Forecast }.All(b => Math.Abs(b.ActualWidth - home.Timer.ActualWidth) < 2 &&
-                Math.Abs(b.ActualHeight - home.Timer.ActualHeight) < 2), "status controls have matching measured sizes");
+            Check(new[] { home.Quota,home.Timer,home.Forecast }.All(b => b.ActualHeight == 28 && b.ActualWidth > 100), "fact controls have equal heights and sufficient width");
             double originalVolume = home.Volume.ActualWidth;
             var quick = (SonyQuick)home.SonyControl.Content;
             var meter = new Meter();
@@ -80,12 +82,20 @@ internal static class OledCheck
             shell.Player.Display(song with { Playing = true, Stamp = System.Diagnostics.Stopwatch.GetTimestamp() });
             home.RenderMedia();
             Draw(shell, "playing");
-            Check(levels[0] > levels[4] && meter.ActualWidth == 92 && home.Track.ActualWidth > 100,
+            Check(TransportCenters(home,shell).Zip(initialTransport).All(p=>(p.First-p.Second).Length<=.5), "transport fixed when signal appears");
+            Check(levels[0] > levels[4] && meter.ActualWidth == 64 && home.Track.ActualWidth > 100,
                 "measured bass spectrum leaves space for track title");
             foreach (int scale in new[] { 100, 125, 150 })
             {
                 foreach (int screen in new[] { 1920, 2560 })
+                {
                     Draw(shell, $"playing-{screen}-{scale}", screen, screen * 9 / 16, scale / 100d);
+                    var withSignal=TransportCenters(home,shell);
+                    meter.Visibility=Visibility.Collapsed; shell.Player.Display(song with {Playing=false}); home.RenderMedia();
+                    Draw(shell, $"paused-{screen}-{scale}", screen, screen * 9 / 16, scale / 100d);
+                    Check(TransportCenters(home,shell).Zip(withSignal).All(p=>(p.First-p.Second).Length*scale/100d<=1), "transport stable within one physical pixel across signal availability");
+                    meter.Visibility=Visibility.Visible; shell.Player.Display(song with {Playing=true,Stamp=System.Diagnostics.Stopwatch.GetTimestamp()});home.RenderMedia();
+                }
             }
             state.SetValue(shell.Sony, new SonyState());
             quick.Render();
@@ -96,7 +106,7 @@ internal static class OledCheck
             shell.Player.Display(new());
             home.RenderMedia();
             Draw(shell, "idle");
-            Check(home.Timeline.Visibility == Visibility.Collapsed && !home.Play.IsEnabled && !home.Seek.IsEnabled && home.Art.ImageSource == null, "no stale media after closing session");
+            Check(home.Timeline.Visibility == Visibility.Visible && !home.Play.IsEnabled && !home.Seek.IsEnabled && home.Art.ImageSource == null, "no stale media after closing session");
             state.SetValue(shell.Sony, connected);
             quick.Render();
             Draw(shell, "no-music");
@@ -105,23 +115,30 @@ internal static class OledCheck
             shell.Configure(new(Compact: true, Accent: 1, English: false, AutoClipboard: false));
             shell.EnsureWorkspace();
             home = (Home)shell.CurrentWidget!;
-            shell.Player.Display(song);
+            shell.Player.Display(song with { Title="Северный ветер", Artist="Мира" });
             home.Render();
             home.UpdateVolume(new(.73f, false, true));
             home.Brightness.IsEnabled = true;
-            home.Brightness.Value = .5;
+            home.Brightness.Value = .5; home.LightLabel.Text="50%";
             home.Quota.Visibility = Visibility.Visible;
             home.Remaining.Text = "100%";
             home.Reset.Text = "· 02:14";
-            home.Temperature.Text = "−14°";
+            home.Temperature.Text = "−14°"; home.Time.Text="25:00"; home.WeatherCaption.Text="Казань"; home.Remaining.Text="56%";home.Reset.Text="до 13:35";
             Draw(shell, "ru");
+            CheckFont(home);
             state.SetValue(shell.Sony, connected with { Noise = new(NoiseMode.Ambient, 10, false, 0x17) });
             ((SonyQuick)home.SonyControl.Content).Render();
             Draw(shell, "ambient-ru");
+            var sonyQuick=(SonyQuick)home.SonyControl.Content;
+            Check(sonyQuick.TransparencyButton.IsEnabled && (bool)sonyQuick.TransparencyButton.Tag, "ambient whole segment selected and enabled");
             Check(home.SonyControl.ActualHeight <= home.SonyBlock.ActualHeight + 1, "ambient slider fits the Russian layout");
+            foreach(int level in new[]{1,20}){state.SetValue(shell.Sony,connected with{Noise=new(NoiseMode.Ambient,level,false,0x17)});sonyQuick.Render();Draw(shell,"ambient-"+level);}
+            state.SetValue(shell.Sony,connected with {Busy=true});sonyQuick.Render();Draw(shell,"sony-busy");Check(!sonyQuick.TransparencyButton.IsEnabled,"busy headset cannot actuate");
+            state.SetValue(shell.Sony,connected with{Noise=new(null,10,false,0x17)});sonyQuick.Render();Draw(shell,"sony-unknown");Check(!(bool)sonyQuick.TransparencyButton.Tag,"unknown Sony has no selected segment");
+            state.SetValue(shell.Sony,connected);sonyQuick.Render();
             Check(!Buttons(shell.Panel).Any(b => b.ToolTip as string == Capsule.TabName(Capsule.CompactTab.Player) && b.Visibility == Visibility.Visible),
                 "duplicate Player tab hidden by default");
-            Check(!Buttons(shell.Panel).Any(b => b.ToolTip as string == "Codex" && b.Visibility == Visibility.Visible),
+            Check(!Buttons(shell.Panel).Any(b => b.ToolTip as string == "Codex" && b.Visibility == Visibility.Visible && b != home.PetButton),
                 "duplicate Codex tab hidden by default");
             var menu = home.Customize.ContextMenu;
             var savedPins = home.Pinned;
@@ -209,6 +226,7 @@ internal static class OledCheck
             display.SetValue(shell, new WinNotch.Windowing.Display("Portrait Test",new System.Drawing.Rectangle(0,0,510,1180),true));
             shell.ShowCompactTab(Capsule.CompactTab.Home,false);
             Draw(shell, "home-portrait", portrait: true);
+            home.SetPinned(HomeWidgets.Sony|HomeWidgets.Volume);Draw(shell,"home-portrait-sony-volume",portrait:true);home.SetPinned(savedPins);
             shell.ShowCompactTab(Capsule.CompactTab.Clipboard,false);
             Draw(shell, "transfer-portrait", portrait: true);
             Check(!transfer.SplitColumns && transfer.Clipboard.ActualWidth > 320,
@@ -306,6 +324,17 @@ internal static class OledCheck
         return new DrawingImage(scene);
     }
 
+    static Point[] TransportCenters(Home home,Capsule shell) => new[]{home.Prev,home.Play,home.Next}.Select(b=>b.TranslatePoint(new Point(b.ActualWidth/2,b.ActualHeight/2),shell.Body)).ToArray();
+
+    static void CheckFont(Home home)
+    {
+        foreach(var weight in new[]{FontWeights.Normal,FontWeights.SemiBold,FontWeights.Bold})
+        {
+            var face=new Typeface(home.FontFamily,FontStyles.Normal,weight,FontStretches.Normal);
+            Check(face.TryGetGlyphTypeface(out var glyph) && glyph.FamilyNames.Values.Any(n=>n.Contains("Montserrat")) && glyph.Weight==weight && glyph.CharacterToGlyphMap.ContainsKey(0x042F) && glyph.CharacterToGlyphMap.ContainsKey(65), "embedded Montserrat true face and Cyrillic "+weight);
+        }
+    }
+
     static void Draw(Capsule shell, string page, int screen = 1120, int rows = 480, double zoom = 1, bool portrait = false)
     {
         const int width = 952, height = 376;
@@ -357,9 +386,16 @@ internal static class OledCheck
         var png = new PngBitmapEncoder();
         if (shell.CurrentWidget is Home h)
         {
+            if(h.Pinned==HomeWidgets.Default && !portrait && page.StartsWith("playing"))
+            {
+                var cover=h.Artwork.TranslatePoint(new Point(),shell.Body);
+                Check(Math.Abs(cover.X-edge-24)<1.1 && Math.Abs(cover.Y-92)<1.1 && Math.Abs(depth-244)<2, "actual cover and shell match instrument reference coordinates");
+                var centers=TransportCenters(h,shell);
+                Check(centers.Zip(new[]{550d,592d,634d}).All(p=>Math.Abs(p.First.X-edge-p.Second)<1.1 && Math.Abs(p.First.Y-110)<1.1),"transport reference centers");
+            }
             Check(px <= screen && py <= rows &&
                 (!h.Pinned.HasFlag(HomeWidgets.Brightness) || h.Brightness.TranslatePoint(new Point(0,h.Brightness.ActualHeight), shell.Body).Y < depth) &&
-                (h.HomePlayer.Visibility == Visibility.Collapsed || (portrait ? h.Artwork.ActualWidth == 54 && h.HomeGrid.ActualWidth > 400 : h.Artwork.ActualWidth == 54 && h.HomeGrid.ActualWidth > 550)) &&
+                (h.HomePlayer.Visibility == Visibility.Collapsed || (portrait ? h.Artwork.ActualWidth == 64 && h.HomeGrid.ActualWidth > 400 : h.Artwork.ActualWidth == 64 && h.HomeGrid.ActualWidth > 550)) &&
                 (h.HomePlayer.Visibility == Visibility.Collapsed || h.Track.ActualWidth >= h.Track.DesiredSize.Width - 1) &&
                 Math.Abs(VisualTreeHelper.GetDpi(h).DpiScaleX - zoom) < .001,
                 $"Home fits {screen} × {rows} at {zoom:P0}");
