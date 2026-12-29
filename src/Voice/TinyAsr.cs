@@ -11,23 +11,26 @@ internal static class TinyAsr
 {
     const string ModelUrl = "https://huggingface.co/TelegramMessenger/TinyASR/resolve/7a22af6ecb5b28aab96afb92be6b528b079a4d7d/models/";
     static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(30) };
+    // Process-wide exclusive lease includes model staging and actual process
+    // termination, independently of WPF page lifetime.
+    static readonly SemaphoreSlim WorkerGate = new(1,1);
     static string Cache => Path.Combine(ObsidianNotes.DataFolder, "Voice");
 
-    internal static async Task<(string Model, string Vad)> Prepare(CancellationToken token, string? cache = null)
+    internal static async Task<(string Model, string Vad)> Prepare(CancellationToken token, string? cache = null, bool allowDownload = true)
     {
         cache ??= Cache;
         Directory.CreateDirectory(cache);
         var model = await EnsureModel(cache, "en-ru-uk.tzf.gz", 33400935,
-            "5215d4e6c90b9c119f1267862d83833ba5b6ea9c28c5df4ebefe4265e26f2f53", token);
+            "5215d4e6c90b9c119f1267862d83833ba5b6ea9c28c5df4ebefe4265e26f2f53", token,allowDownload);
         var vad = await EnsureModel(cache, "silero_vad.onnx.gz", 1936861,
-            "4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13", token);
+            "4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13", token,allowDownload);
         return (model, vad);
     }
 
-    internal static Task<string> PrepareLanguage(CancellationToken token, string? cache = null) =>
-        EnsureModel(cache ?? Cache, "tinylid.bin.gz", 3877996, "40237963d6012b31ac8a62a3efe887f0a1a1a07ed6dd99bf0b3e48b739029876", token);
+    internal static Task<string> PrepareLanguage(CancellationToken token, string? cache = null, bool allowDownload = true) =>
+        EnsureModel(cache ?? Cache, "tinylid.bin.gz", 3877996, "40237963d6012b31ac8a62a3efe887f0a1a1a07ed6dd99bf0b3e48b739029876", token,allowDownload);
 
-    static async Task<string> EnsureModel(string cache, string name, int length, string digest, CancellationToken token)
+    static async Task<string> EnsureModel(string cache, string name, int length, string digest, CancellationToken token,bool allowDownload)
     {
         string path = Path.Combine(cache, name);
         async Task<bool> IsValid(string candidate)
@@ -39,6 +42,7 @@ internal static class TinyAsr
             return Convert.ToHexString(hash).Equals(digest, StringComparison.OrdinalIgnoreCase);
         }
         if (await IsValid(path)) return path;
+        if(!allowDownload) throw new FileNotFoundException("Verified offline dictation model not available: "+name);
         string temporary = path + "." + Guid.NewGuid().ToString("N") + ".part";
         try
         {
@@ -62,107 +66,162 @@ internal static class TinyAsr
         finally { File.Delete(temporary); }
     }
 
-    internal static async Task<string> Transcribe(byte[] pcm, (string Model, string Vad) models, string language,
-        CancellationToken token, string? cache = null, Microphone? capture = null, IProgress<string>? preview = null)
+    // The byte-array entry point remains available to synthetic file checks.
+    internal static Task<string> Transcribe(byte[] pcm, (string Model, string Vad) models,string language,
+        CancellationToken token,string? cache=null,IProgress<string>? preview=null,bool allowDownload=true) =>
+        StreamRecognize(models,language,async (stream,ct)=>await stream.WriteAsync(pcm,ct),token,cache,
+            legacyPreview:preview,allowDownload:allowDownload);
+
+    internal static async Task<string> StreamRecognize((string Model,string Vad) models,string language,
+        Func<Stream,CancellationToken,Task> feed,CancellationToken token,string? cache=null,
+        IProgress<VoiceSnapshot>? preview=null,IProgress<string>? legacyPreview=null,bool allowDownload=true)
     {
-        var staging = Directory.CreateTempSubdirectory("WinNotch-voice-");
+        await WorkerGate.WaitAsync(token);
+        DirectoryInfo? staging=null;
         try
         {
-            string model = Path.Combine(staging.FullName, "asr.tzf"), vad = Path.Combine(staging.FullName, "vad.onnx");
-            await Unpack(models.Model, model, token);
-            await Unpack(models.Vad, vad, token);
-            if (language == "auto")
+            staging=Directory.CreateTempSubdirectory("WinNotch-voice-");
+            string model=Path.Combine(staging.FullName,"asr.tzf"),vad=Path.Combine(staging.FullName,"vad.onnx");
+            await Unpack(models.Model,model,token);
+            await Unpack(models.Vad,vad,token);
+            if(language=="auto")
             {
-                language = Path.Combine(staging.FullName,"lid.bin");
-                await Unpack(await PrepareLanguage(token,cache),language,token);
+                language=Path.Combine(staging.FullName,"lid.bin");
+                await Unpack(await PrepareLanguage(token,cache,allowDownload),language,token);
             }
-            return await RunWorker(pcm, (model, vad), language, cache ?? Cache, token, capture, preview);
+            return await RunWorker((model,vad),language,cache??Cache,feed,token,preview,legacyPreview);
         }
         finally
         {
-            File.Delete(Path.Combine(staging.FullName, "asr.tzf"));
-            File.Delete(Path.Combine(staging.FullName, "vad.onnx"));
-            File.Delete(Path.Combine(staging.FullName, "lid.bin"));
-            staging.Delete();
-        }
-    }
-
-    static async Task Unpack(string input, string output, CancellationToken token)
-    {
-        using var gzip = new GZipStream(File.OpenRead(input), CompressionMode.Decompress);
-        await using var target = File.Create(output);
-        await gzip.CopyToAsync(target, token);
-    }
-
-    static async Task<string> RunWorker(byte[] pcm, (string Model, string Vad) models, string language,
-        string cache, CancellationToken token, Microphone? capture, IProgress<string>? preview)
-    {
-        string worker = await Worker(cache, token);
-        using var process = Process.Start(new ProcessStartInfo(worker)
-        {
-            UseShellExecute = false, CreateNoWindow = true,
-            RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
-            StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8,
-            ArgumentList = { models.Model, models.Vad, language }
-        }) ?? throw new IOException(Ui.Pick("Не удалось запустить TinyASR.", "Could not start TinyASR."));
-        async Task<string> ReadLines()
-        {
-            string last = "";
-            while (await process.StandardOutput.ReadLineAsync(token) is { } line)
+            try
             {
-                last = line;
-                preview?.Report(line);
+                if(staging!=null)
+                {
+                    // Only the three files created by this invocation.
+                    File.Delete(Path.Combine(staging.FullName,"asr.tzf"));
+                    File.Delete(Path.Combine(staging.FullName,"vad.onnx"));
+                    File.Delete(Path.Combine(staging.FullName,"lid.bin"));
+                    staging.Delete();
+                }
             }
-            return last;
+            finally {WorkerGate.Release();}
         }
-        var text = ReadLines();
-        var errors = process.StandardError.ReadToEndAsync(token);
+    }
+
+    static async Task Unpack(string input,string output,CancellationToken token)
+    {
+        using var gzip=new GZipStream(File.OpenRead(input),CompressionMode.Decompress);
+        await using var target=File.Create(output);
+        await gzip.CopyToAsync(target,token);
+    }
+
+    static async Task<string> RunWorker((string Model,string Vad) models,string language,string cache,
+        Func<Stream,CancellationToken,Task> feed,CancellationToken token,
+        IProgress<VoiceSnapshot>? preview,IProgress<string>? legacyPreview)
+    {
+        string worker=await Worker(cache,token);
+        token.ThrowIfCancellationRequested();
+        using var process=Process.Start(new ProcessStartInfo(worker)
+        {
+            UseShellExecute=false,CreateNoWindow=true,
+            RedirectStandardInput=true,RedirectStandardOutput=true,RedirectStandardError=true,
+            StandardOutputEncoding=Encoding.UTF8,StandardErrorEncoding=Encoding.UTF8,
+            ArgumentList={models.Model,models.Vad,language}
+        })??throw new IOException(Ui.Pick("Не удалось запустить TinyASR.","Could not start TinyASR."));
+        using var run=CancellationTokenSource.CreateLinkedTokenSource(token);
+        var ready=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        async Task<string> ReadProtocol()
+        {
+            var protocol=new VoiceProtocol();
+            while(await process.StandardOutput.ReadLineAsync() is { } line)
+            {
+                var update=protocol.Accept(line);
+                if(update==null) {ready.TrySetResult();continue;}
+                preview?.Report(update);
+                legacyPreview?.Report(update.Text);
+            }
+            return protocol.Finish();
+        }
+        async Task Feed()
+        {
+            // Real readiness handshake: no microphone may start while the native
+            // model or language detector is still loading. No speculative text.
+            await ready.Task.WaitAsync(TimeSpan.FromSeconds(60),run.Token);
+            var stream=process.StandardInput.BaseStream;
+            await feed(stream,run.Token);
+            run.Token.ThrowIfCancellationRequested();
+            await stream.FlushAsync(run.Token);
+            stream.Close();
+        }
+        var output=ReadProtocol();
+        var errors=process.StandardError.ReadToEndAsync();
+        var exit=process.WaitForExitAsync();
+        var input=Feed();
         try
         {
-            // Write directly to avoid adding the encoding preamble of a text writer.
-            if (capture != null) await capture.StreamTo(process.StandardInput.BaseStream,token);
-            else await process.StandardInput.BaseStream.WriteAsync(pcm, token);
-            process.StandardInput.BaseStream.Close();
-            await process.WaitForExitAsync(token);
-        }
-        catch (IOException) when (!token.IsCancellationRequested)
-        {
-            await process.WaitForExitAsync(token);
+            // Any failed reader/writer, process exit or cancellation must unblock
+            // capture and reap this worker. Successful EOF is the only save path.
+            var first=await Task.WhenAny(input,output,exit).WaitAsync(token);
+            if(first==input)
+            {
+                await input;
+                await exit.WaitAsync(TimeSpan.FromSeconds(60),token);
+            }
+            else if(first==output) await output;
+            else await exit;
+            // Exit first means a dead worker cannot keep capture open waiting for
+            // Stop. Check the exit status before awaiting the input task.
+            if(!process.HasExited) await exit.WaitAsync(TimeSpan.FromSeconds(60),token);
+            if(process.ExitCode!=0)
+                throw new InvalidOperationException(Ui.Pick("Ошибка TinyASR.","TinyASR error."));
+            var final=await output.WaitAsync(TimeSpan.FromSeconds(10),token);
+            await input.WaitAsync(TimeSpan.FromSeconds(10),token);
+            token.ThrowIfCancellationRequested();
+            return final;
         }
         finally
         {
-            if (!process.HasExited)
+            try {run.Cancel();} catch(AggregateException) {}
+            // Cancel feed even when Ready never arrived or the pipe is broken.
+            // Kill before joining read tasks; never release WorkerGate early.
+            if(!process.HasExited)
             {
-                process.Kill();
-                await process.WaitForExitAsync();
+                try {process.Kill();}
+                catch(InvalidOperationException) when(process.HasExited) {}
+                catch(System.ComponentModel.Win32Exception)
+                {
+                    // In the rare case the OS refuses termination, keep the
+                    // lease rather than starting a second native worker.
+                    await exit;
+                }
             }
+            await exit;
+            try {await input;} catch(Exception) {}
+            try {await output;} catch(Exception) {}
+            try {await errors;} catch(Exception) {}
         }
-
-        string error = await errors;
-        if (process.ExitCode != 0) throw new InvalidOperationException(Ui.Pick("Ошибка TinyASR. ", "TinyASR error. ") + error.Trim());
-        return (await text).Trim();
     }
 
-    static async Task<string> Worker(string cache, CancellationToken token)
+    static async Task<string> Worker(string cache,CancellationToken token)
     {
         Directory.CreateDirectory(cache);
-        using var resource = typeof(TinyAsr).Assembly.GetManifestResourceStream("WinNotch.Voice.Worker")
-            ?? throw new InvalidOperationException(Ui.Pick("В сборке отсутствует помощник TinyASR.", "TinyASR helper missing from this build."));
-        string fingerprint = Convert.ToHexString(await SHA256.HashDataAsync(resource, token));
-        string path = Path.Combine(cache, $"tinyasr-{fingerprint}.exe");
-        if (File.Exists(path))
+        using var resource=typeof(TinyAsr).Assembly.GetManifestResourceStream("WinNotch.Voice.Worker")
+            ??throw new InvalidOperationException(Ui.Pick("В сборке отсутствует помощник TinyASR.","TinyASR helper missing from this build."));
+        string fingerprint=Convert.ToHexString(await SHA256.HashDataAsync(resource,token));
+        string path=Path.Combine(cache,$"tinyasr-{fingerprint}.exe");
+        if(File.Exists(path))
         {
-            using var existing = File.OpenRead(path);
-            if (Convert.ToHexString(await SHA256.HashDataAsync(existing, token)) == fingerprint) return path;
+            using var existing=File.OpenRead(path);
+            if(Convert.ToHexString(await SHA256.HashDataAsync(existing,token))==fingerprint)return path;
         }
-        resource.Position = 0;
-        var temporary = path + "." + Guid.NewGuid().ToString("N") + ".part";
+        resource.Position=0;
+        var temporary=path+"."+Guid.NewGuid().ToString("N")+".part";
         try
         {
-            await using (var output = File.Create(temporary)) await resource.CopyToAsync(output, token);
-            File.Move(temporary, path, true);
+            await using(var output=File.Create(temporary))await resource.CopyToAsync(output,token);
+            File.Move(temporary,path,true);
             return path;
         }
-        finally { File.Delete(temporary); }
+        finally {File.Delete(temporary);}
     }
 }

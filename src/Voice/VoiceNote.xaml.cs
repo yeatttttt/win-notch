@@ -10,10 +10,10 @@ public partial class VoiceNote : UserControl, IDisposable
     readonly CancellationTokenSource lifetime = new();
     readonly DispatcherTimer clock = new() { Interval = TimeSpan.FromSeconds(1) };
     readonly Stopwatch time = new();
-    (string Model, string Vad) models;
-    Microphone? mic;
+    VoiceCaptureRun? active;
+    VoicePreview? preview;
     ObsidianNotes.Destination destination;
-    Task<string>? live;
+    Task<ObsidianNotes.Destination>? preparingDestination;
     internal static readonly DictationSession Session = new();
     readonly DictationSession session;
     bool closed, finishing, ready, busy, awaitingOther;
@@ -115,11 +115,13 @@ public partial class VoiceNote : UserControl, IDisposable
         var snapshot = session.Current;
         bool pending = snapshot.State == DictationSession.Phase.Failed;
         bool saving = snapshot.State is DictationSession.Phase.Saving or DictationSession.Phase.Retrying;
+        bool otherActive = snapshot.State is DictationSession.Phase.Preparing or DictationSession.Phase.Recording or DictationSession.Phase.Cancelling;
         if (pending && !busy && snapshot.Draft is { } draft) { awaitingOther = false; ShowResult(draft); }
-        else if (saving && !busy)
+        else if ((saving || otherActive) && !busy)
         {
             awaitingOther = true;
-            Status.Text = Ui.Pick("Предыдущая запись ещё сохраняется…", "Finishing the previous recording…");
+            Status.Text = saving ? Ui.Pick("Предыдущая запись ещё сохраняется…", "Finishing the previous recording…")
+                : Ui.Pick("Завершается предыдущая диктовка…", "Waiting for the previous dictation…");
         }
         else if (!busy && awaitingOther && snapshot.State == DictationSession.Phase.Idle)
         {
@@ -128,8 +130,9 @@ public partial class VoiceNote : UserControl, IDisposable
         }
         Retry.Visibility = Discard.Visibility = pending ? Visibility.Visible : Visibility.Collapsed;
         Retry.IsEnabled = Discard.IsEnabled = ready && !busy && pending;
-        VaultPath.IsEnabled = ready && !busy && !saving && snapshot.State != DictationSession.Phase.Recording;
-        Record.IsEnabled = (ready && !busy && snapshot.State == DictationSession.Phase.Idle) || mic != null;
+        VaultPath.IsEnabled = ready && !busy && !saving && !otherActive;
+        Record.IsEnabled = (ready && !busy && snapshot.State == DictationSession.Phase.Idle) ||
+            active != null && snapshot.State==DictationSession.Phase.Recording;
     }
 
     void Busy(bool value)
@@ -141,94 +144,101 @@ public partial class VoiceNote : UserControl, IDisposable
     public void Dispose()
     {
         if (closed) return;
-        closed = true;
-        session.Changed -= SessionChanged;
-        if (!finishing && recordingToken is Guid token) session.Cancel(token);
+        closed=true;
+        session.Changed-=SessionChanged;
         GlowRecording(false);
-        // A deliberate Stop has queued final recognition + persistence. Let
-        // that transaction finish even if the user switches to Notes meanwhile.
-        if (!finishing) lifetime.Cancel();
         clock.Stop();
-        if (mic is { } recording) _ = Task.Run(recording.Dispose);
-        mic = null;
+        preview?.Close();
+        if(!finishing) _=CancelRecordingAsync();
     }
 
-    private async void RecordClick(object sender, RoutedEventArgs e)
+    internal Task CancelRecordingAsync()
     {
-        if (mic != null) { await Finish(); return; }
-        if (!ready || busy) return;
-        recordingToken = session.Begin();
-        if (!recordingToken.HasValue) { RefreshSession(); return; }
+        lifetime.Cancel();
+        preview?.Close();
+        clock.Stop();
+        GlowRecording(false);
+        var run=active;
+        active=null;
+        if(!finishing && recordingToken is Guid token)
+            return session.CancelAfter(token,run?.CancelAsync()??(Task?)preparingDestination??Task.CompletedTask);
+        return Task.CompletedTask;
+    }
+
+    private async void RecordClick(object sender,RoutedEventArgs e)
+    {
+        if(active!=null && session.Current.State==DictationSession.Phase.Recording) {await Finish();return;}
+        if(!ready || busy || closed || lifetime.IsCancellationRequested)return;
+        recordingToken=session.Begin();
+        if(recordingToken is not Guid token) {RefreshSession();return;}
         Busy(true);
-        Retry.Visibility = Visibility.Collapsed;
+        Retry.Visibility=Visibility.Collapsed;
         Result.Clear();
+        VoiceCaptureRun? run=null;
         try
         {
-            destination = await PrepareDestination();
-            if (closed) return;
-            Status.Text = Ui.Pick("Проверка модели TinyASR:", "Checking TinyASR model:");
-            models = await Task.Run(async () =>
+            Status.Text=Ui.Pick("Подготовка TinyASR…","Preparing TinyASR…");
+            preparingDestination=PrepareDestination();
+            destination=await preparingDestination;
+            preparingDestination=null;
+            if(closed || lifetime.IsCancellationRequested)return;
+            // Each update is a true recognizer snapshot, and only the latest
+            // pending revision may be posted to the UI (no typing simulation).
+            preview=new VoicePreview(action=>Dispatcher.BeginInvoke(action,DispatcherPriority.Background),update=>
             {
-                using var limit = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
-                limit.CancelAfter(TimeSpan.FromMinutes(8));
-                var prepared = await TinyAsr.Prepare(limit.Token);
-                await TinyAsr.PrepareLanguage(limit.Token);
-                return prepared;
+                if(closed || active!=run)return;
+                double offset=Result.VerticalOffset;
+                bool atEnd=offset>=Result.ExtentHeight-Result.ViewportHeight-2;
+                Result.Text=update.Text;
+                if(atEnd)Result.ScrollToEnd();
+                else Result.ScrollToVerticalOffset(offset);
             });
-            var recording = await Task.Run(() =>
-            {
-                lifetime.Token.ThrowIfCancellationRequested();
-                var capture = new Microphone(streaming: true);
-                try { capture.Start(); return capture; }
-                catch { capture.Dispose(); throw; }
-            });
-            if (closed) { await Task.Run(recording.Dispose); return; }
-            mic = recording;
-            var progress = new Progress<string>(text =>
-            {
-                if (closed || mic != recording) return;
-                Result.Text = text; Result.ScrollToEnd();
-            });
-            live = Task.Run(() => TinyAsr.Transcribe([],models,"auto",lifetime.Token,capture: recording,preview: progress));
-
+            run=active=new VoiceCaptureRun(preview);
+            await run.Started; // native Ready plus successful capture.Start
+            if(closed || lifetime.IsCancellationRequested)return;
+            if(!session.Recording(token))throw new InvalidOperationException("Dictation session unavailable.");
             time.Restart();
             clock.Start();
             GlowRecording(true);
-            Record.IsEnabled = true;
-            Status.Text = Ui.Pick("Идёт запись · 00:00", "Recording · 00:00");
-            _ = Observe(recording);
-            _ = WatchWorker(recording,live);
+            Record.IsEnabled=true;
+            Status.Text=Ui.Pick("Идёт запись · 00:00","Recording · 00:00");
+            _=ObserveRun(run);
         }
-        catch (OperationCanceledException) when (closed) { if (recordingToken is Guid token) session.Cancel(token); }
-        catch (Exception ex)
+        catch(Exception ex)
         {
-            if (recordingToken is Guid token) session.Cancel(token);
-            if (!closed) { Status.Text = Ui.Pick("Не удалось начать запись. ", "Could not start recording. ") + ex.Message; Busy(false); }
+            // Do not release the session before the process, microphone and
+            // pipe tasks have all stopped.
+            if(active==run)active=null;
+            preview?.Close();
+            await session.CancelAfter(token,run?.CancelAsync()??Task.CompletedTask);
+            if(!closed && !lifetime.IsCancellationRequested)
+            {
+                Status.Text=Ui.Pick("Не удалось начать запись. ","Could not start recording. ")+ex.Message;
+                Busy(false);
+            }
         }
     }
 
-    async Task WatchWorker(Microphone recording, Task<string> worker)
+    async Task ObserveRun(VoiceCaptureRun run)
     {
-        try { await worker; }
-        catch { if (!closed && mic == recording) await Finish(); }
-    }
-
-    async Task Observe(Microphone recording)
-    {
-        try { await recording.Stopped; }
-        catch (Exception ex)
+        try
         {
-            if (mic != recording) return;
-            mic = null;
-            if (recordingToken is Guid token) session.Cancel(token);
+            await run.Completion;
+            if(!closed && active==run)await Finish();
+        }
+        catch(Exception ex)
+        {
+            if(closed || active!=run)return;
+            active=null;
+            preview?.Close();
             clock.Stop();
             GlowRecording(false);
+            if(recordingToken is Guid token)await session.CancelAfter(token,run.CancelAsync());
+            if(closed)return;
+            Status.Text=Ui.Pick("Распознавание прервано. Предварительный текст не сохранён. ",
+                "Recognition interrupted. Preview not saved. ")+ex.Message;
             Busy(false);
-            Status.Text = Ui.Pick("Запись прервана. ", "Recording interrupted. ") + ex.Message;
-            await Task.Run(recording.Dispose);
-            return;
         }
-        if (mic == recording) await Finish();
     }
 
     internal record FinishedNote(string Text, ObsidianNotes.SavedNote? Saved, Exception? SaveError);
@@ -249,28 +259,34 @@ public partial class VoiceNote : UserControl, IDisposable
 
     async Task Finish()
     {
-        if (mic is not { } recording) return;
-        mic = null;
-        finishing = true;
+        if(active is not { } run)return;
+        active=null;
+        finishing=true;
+        preview?.Close();
         clock.Stop();
         Busy(true);
         GlowRecording(false);
         try
         {
-            Status.Text = Ui.Pick("TinyASR распознаёт запись:", "Transcribing with TinyASR:");
-            var worker = live!;
-            var transcript = Task.Run(async () => { using (recording) await recording.Finish(); return await worker; });
-            var task = recordingToken is Guid token ? session.Finish(token,transcript,destination) : null;
-            if (task == null) throw new InvalidOperationException("Dictation session unavailable.");
-            var completed = await task;
-            if (!closed) ShowResult(completed);
+            Status.Text=Ui.Pick("Завершение распознавания…","Finishing recognition…");
+            // Queue immediately. The explicit final snapshot, not the last
+            // preview, is the sole source of this save.
+            run.Stop();
+            var task=recordingToken is Guid token?session.Finish(token,run.Completion,destination):null;
+            if(task==null)throw new InvalidOperationException("Dictation session unavailable.");
+            var completed=await task;
+            if(!closed)ShowResult(completed);
         }
-        catch (OperationCanceledException) when (closed) { }
-        catch (Exception ex) { if (!closed) Status.Text = Ui.Pick("Не удалось распознать запись. ", "Transcription failed. ") + ex.Message; }
+        catch(Exception ex)
+        {
+            if(recordingToken is Guid token)await session.CancelAfter(token,run.CancelAsync());
+            if(!closed)Status.Text=Ui.Pick("Не удалось распознать запись. Предварительный текст не сохранён. ",
+                "Transcription failed. Preview not saved. ")+ex.Message;
+        }
         finally
         {
-            finishing = false;
-            if (closed) lifetime.Cancel(); else Busy(false);
+            finishing=false;
+            if(closed)lifetime.Cancel();else Busy(false);
         }
     }
 

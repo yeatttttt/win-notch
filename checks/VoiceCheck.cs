@@ -22,6 +22,7 @@ internal static class VoiceCheck
         finally { vault.Delete(true); }
         TestLocalNotes();
         TestDraftSession();
+        VoiceStreamingCheck.TestProtocolAndLease();
     }
 
 
@@ -108,6 +109,7 @@ internal static class VoiceCheck
             File.WriteAllText(local,"corrupt fixture");
             var session = new DictationSession();
             var token = session.Begin()!.Value;
+            CheckLocal(session.Recording(token),"synthetic recording ready");
             var transcript = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
             var first = session.Finish(token,transcript.Task,default,local,legacy)!;
             CheckLocal(session.Current.State==DictationSession.Phase.Saving && session.Begin()==null &&
@@ -161,6 +163,7 @@ internal static class VoiceCheck
             CheckLocal(session.Current.State==DictationSession.Phase.Idle,"cancel before Stop releases reservation");
             File.WriteAllText(local,"broken again");
             next=session.Begin()!.Value;
+            CheckLocal(session.Recording(next),"synthetic second recording ready");
             session.Finish(next,Task.FromResult("explicit discard"),default,local,legacy)!.GetAwaiter().GetResult();
             CheckLocal(session.Discard(next,true) && session.Current.Draft==null &&
                 session.Current.State==DictationSession.Phase.Idle &&

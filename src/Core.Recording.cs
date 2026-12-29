@@ -112,13 +112,17 @@ internal sealed partial class Core
                     "WinNotch",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)==MessageBoxResult.Yes;
                 return Voice.VoiceNote.Session.Discard(draft.Id,confirmed);
             }
-            if (draft.State == Voice.DictationSession.Phase.Recording)
+            if (draft.State is Voice.DictationSession.Phase.Preparing or Voice.DictationSession.Phase.Recording)
             {
                 bool confirmed = MessageBox.Show(Ui.Pick("Идёт диктовка. Выйти и отменить запись?", "Dictation is in progress. Exit and cancel the recording?"),
                     "WinNotch",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)==MessageBoxResult.Yes;
                 var current = Voice.VoiceNote.Session.Current;
-                return confirmed && (current.State == Voice.DictationSession.Phase.Idle ||
-                    current.State == Voice.DictationSession.Phase.Recording && current.Id == draft.Id);
+                if(!confirmed)return false;
+                if(current.State==Voice.DictationSession.Phase.Idle)return true;
+                if(current.Id!=draft.Id || current.State is not (Voice.DictationSession.Phase.Preparing or Voice.DictationSession.Phase.Recording)
+                    || window.PageScroll.Content is not Voice.VoiceNote voice)return false;
+                await voice.CancelRecordingAsync();
+                return Voice.VoiceNote.Session.Current.State==Voice.DictationSession.Phase.Idle;
             }
             if (draft.State != Voice.DictationSession.Phase.Idle)
             {

@@ -5,7 +5,7 @@ namespace WinNotch.Voice;
 // storage commit remains retryable until saved or deliberately discarded.
 internal sealed class DictationSession
 {
-    internal enum Phase { Idle, Recording, Saving, Failed, Retrying }
+    internal enum Phase { Idle, Preparing, Recording, Cancelling, Saving, Failed, Retrying }
     internal record Snapshot(Phase State, Guid Id, VoiceNote.FinishedNote? Draft, ObsidianNotes.SavedNote? LastSaved = null);
     readonly object gate = new();
     Snapshot state = new(Phase.Idle,Guid.Empty,null);
@@ -20,22 +20,44 @@ internal sealed class DictationSession
         {
             if (state.State != Phase.Idle) return null;
             id = Guid.NewGuid();
-            state = new(Phase.Recording,id,null);
+            state = new(Phase.Preparing,id,null);
         }
         Changed?.Invoke();
         return id;
     }
 
-    internal void Cancel(Guid id)
+    internal bool Recording(Guid id)
     {
-        lock (gate)
+        lock(gate)
         {
-            if (id!=state.Id || state.State!=Phase.Recording) return;
-            state = new(Phase.Idle,Guid.Empty,null);
+            if(id!=state.Id || state.State!=Phase.Preparing)return false;
+            state=state with { State=Phase.Recording };
+        }
+        Changed?.Invoke();
+        return true;
+    }
+
+    // Closing a page requests abort, but the reservation outlives that page
+    // and cannot be reused until its native process and capture are reaped.
+    internal async Task CancelAfter(Guid id,Task cleanup)
+    {
+        lock(gate)
+        {
+            if(id!=state.Id || state.State is not (Phase.Preparing or Phase.Recording))return;
+            state=state with { State=Phase.Cancelling };
+        }
+        Changed?.Invoke();
+        try {await cleanup.ConfigureAwait(false);} catch(Exception) {}
+        lock(gate)
+        {
+            if(id!=state.Id || state.State!=Phase.Cancelling)return;
+            state=new(Phase.Idle,Guid.Empty,null);
         }
         Changed?.Invoke();
     }
 
+    // For preparations that never created a native worker.
+    internal void Cancel(Guid id)=>_ = CancelAfter(id,Task.CompletedTask);
     internal Task<VoiceNote.FinishedNote>? Finish(Guid id, Task<string> transcript,
         ObsidianNotes.Destination target, string? local = null, string? legacy = null)
     {
