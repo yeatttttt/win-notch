@@ -67,6 +67,7 @@ public partial class Capsule
         readings.WidthChanged += UpdateShape;
         Body.Children.Insert(0, readings);
         data.NeedMetrics = () => !gameActive;
+        data.GameOverlayChanged+=RenderGameOverlay;
         data.NeedCharge = () => BatterySnapshotCache.BackgroundDemand(IsVisible,gameActive,strip,data.BatteryThreshold,sectionFirst,pinnedHome);
         IsVisibleChanged += FeedVisibilityChanged;
         data.SetActive(IsVisible);
@@ -112,6 +113,7 @@ public partial class Capsule
     {
         IsVisibleChanged -= FeedVisibilityChanged;
         data.CodexInstallationChanged -= RefreshCodex;
+        data.GameOverlayChanged-=RenderGameOverlay;
         clipboard?.Dispose();
         clipboard = null;
         if (readings != null) readings.WidthChanged -= UpdateShape;

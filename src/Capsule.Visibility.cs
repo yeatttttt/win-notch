@@ -10,7 +10,7 @@ public partial class Capsule
     int visibilityGeneration;
 
     internal bool Sliding => sliding;
-    internal event Action? GameDismissed;
+
 
     internal void SetDesktopVisibility(bool visible, bool animate = true)
     {
@@ -30,7 +30,7 @@ public partial class Capsule
             leave.Stop();
             outside.Stop();
         }
-        if (!visible && !IsVisible) { sliding = false; return; }
+        if (!visible && !IsVisible) { sliding = false; SyncGameDemand(); return; }
         if (visible && !IsVisible)
         {
             changingVisibility = true;
@@ -74,9 +74,8 @@ public partial class Capsule
     void SyncInput()
     {
         Host.PassMouseThrough(this, gameActive || sliding);
-        if (!IsVisible || sliding || changingVisibility) outside.Stop();
-        else if (gameActive) outside.Start(true);
-        else if (Expanded && !preview) outside.Start();
+        SyncGameDemand();
+        if (Integration.GameOverlayDemand.OutsideObserver(IsVisible,sliding,changingVisibility,gameActive,Expanded,preview))outside.Start();
         else outside.Stop();
     }
 }

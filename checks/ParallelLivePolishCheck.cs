@@ -146,16 +146,10 @@ internal static class ParallelLivePolishCheck
                 shell.CapsuleMode=WinNotch.Settings.CapsuleStyle.Notch;
                 shell.Configure(new WinNotch.Settings.Preferences(SectionFirst:true,AutoClipboard:false,English:english,Accent:6,GameOverlay:false));
                 var strip=(GameStrip)typeof(Capsule).GetField("gameStrip",hidden)!.GetValue(shell)!;
-                var type=typeof(GameStrip);
-                type.GetField("lastBattery",hidden)!.SetValue(strip,"48%");
-                type.GetMethod("BuildCells",hidden)!.Invoke(strip,[WinNotch.Settings.GameMetrics.All]);
-                foreach(var (metric,value) in new[]{(WinNotch.Settings.GameMetrics.Cpu,"36%"),(WinNotch.Settings.GameMetrics.Gpu,"89%"),
-                    (WinNotch.Settings.GameMetrics.Ram,"64%"),(WinNotch.Settings.GameMetrics.Clock,"4.10")})
-                    type.GetMethod("Set",hidden)!.Invoke(strip,[metric,value]);
-                Check(!shell.IsVisible&&type.GetField("source",hidden)!.GetValue(strip)==null&&
-                    !((System.Windows.Threading.DispatcherTimer)type.GetField("timer",hidden)!.GetValue(strip)!).IsEnabled&&
-                    !((System.Windows.Threading.DispatcherTimer)type.GetField("batteryTimer",hidden)!.GetValue(strip)!).IsEnabled,
-                    "game overlay evidence uses only actual WPF presentation; native sampling never starts");
+                strip.Run(WinNotch.Settings.GameMetrics.All);
+                strip.Render(new WinNotch.Integration.GameOverlaySnapshot(WinNotch.Settings.GameMetrics.All,new(36,89,64,4100),new(3,8),new("fixture","Fixture device",15,0),true));
+                Check(!shell.IsVisible&&strip.BatteryReading=="15%"&&!typeof(GameStrip).GetFields(hidden).Any(f=>f.FieldType==typeof(System.Windows.Threading.DispatcherTimer)||f.FieldType==typeof(WinNotch.Integration.PerformanceSample)),
+                    "game overlay evidence uses only actual WPF presentation; no native sampler or timer in GameStrip");
                 foreach(var element in shell.Body.Children.OfType<FrameworkElement>())element.Visibility=Visibility.Collapsed;
                 shell.GameHost.Visibility=Visibility.Visible;
                 shell.Body.Background=(Brush)typeof(Capsule).GetField("GameBackground",BindingFlags.Static|BindingFlags.NonPublic)!.GetValue(null)!;

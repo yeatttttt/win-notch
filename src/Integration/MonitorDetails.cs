@@ -16,10 +16,10 @@ internal sealed class MonitorDetails
     readonly Dictionary<int,(DateTime Started, TimeSpan Cpu)> processes = new();
     readonly Dictionary<string,(long Read,long Sent)> networks = new(StringComparer.Ordinal);
     CoreTimes[] previous = [];
-    long last, lastProcesses, lastCapacity;
+    long last, lastProcesses, lastCapacity, lastVram;
     DateTimeOffset? appsTime;
     long? cachedDiskUsed,cachedDiskTotal;
-    ulong? cachedVram, cachedVramTotal;
+    VideoMemory.Measurement cachedVideo;
     App[] cachedApps=[];
 
     internal Snapshot Read(bool includeHeavy = true)
@@ -49,7 +49,7 @@ internal sealed class MonitorDetails
         if(!includeHeavy)
         {
             processes.Clear();lastProcesses=0;
-            return new(gotMemory?memory.Total-memory.Available:null,gotMemory?memory.Total:null,read,sent,cachedDiskUsed,cachedDiskTotal,coreValues,cachedApps,cachedVram,appsTime,cachedVramTotal);
+            return new(gotMemory?memory.Total-memory.Available:null,gotMemory?memory.Total:null,read,sent,cachedDiskUsed,cachedDiskTotal,coreValues,cachedApps,cachedVideo.Aggregate.Used,appsTime,cachedVideo.Aggregate.Total);
         }
         double processElapsed=lastProcesses==0?0:Stopwatch.GetElapsedTime(lastProcesses,now).TotalSeconds;
         lastProcesses=now;
@@ -63,8 +63,9 @@ internal sealed class MonitorDetails
                 var drive = new DriveInfo(Path.GetPathRoot(Environment.SystemDirectory)!);
                 if(drive.IsReady) { total=drive.TotalSize; used=total-drive.TotalFreeSpace; }
             } catch(IOException) { } catch(UnauthorizedAccessException) { }
-            cachedDiskUsed=used; cachedDiskTotal=total; (cachedVram,cachedVramTotal)=DedicatedMemory();
+            cachedDiskUsed=used; cachedDiskTotal=total;
         }
+        _=ReadVideoMemory();
         var apps = new List<App>();
         var clocks = new Dictionary<int,(DateTime Started,TimeSpan Cpu)>();
         foreach(var p in Process.GetProcesses())
@@ -86,7 +87,7 @@ internal sealed class MonitorDetails
         processes.Clear(); foreach(var p in clocks) processes[p.Key]=p.Value;
         var grouped=apps.GroupBy(a=>a.Name,StringComparer.OrdinalIgnoreCase).Select(g=>new App(g.Key,g.Any(a=>a.Cpu.HasValue)?Math.Clamp(g.Sum(a=>a.Cpu??0),0,100):null,g.Sum(a=>a.Memory),g.Count())).ToArray();
         cachedApps=grouped;appsTime=DateTimeOffset.Now;
-        return new(gotMemory?memory.Total-memory.Available:null,gotMemory?memory.Total:null,read,sent,cachedDiskUsed,cachedDiskTotal,coreValues,grouped,cachedVram,appsTime,cachedVramTotal);
+        return new(gotMemory?memory.Total-memory.Available:null,gotMemory?memory.Total:null,read,sent,cachedDiskUsed,cachedDiskTotal,coreValues,grouped,cachedVideo.Aggregate.Used,appsTime,cachedVideo.Aggregate.Total);
     }
 
     // NT class 8 returns one cumulative time record per logical processor.
@@ -109,7 +110,17 @@ internal sealed class MonitorDetails
 
     // Dedicated usage is a gauge (not a delta). Sum reported physical adapter
     // instances, never confuse it with total VRAM capacity or GPU temperature.
-    static VideoMemory.Usage DedicatedMemory()
+    // Called by the same serialized detail worker for either System or game
+    // VRAM-only demand. No extra process/network/disk query for the overlay.
+    internal VideoMemory.Measurement ReadVideoMemory()
+    {
+        long now=Stopwatch.GetTimestamp();
+        if(lastVram!=0&&Stopwatch.GetElapsedTime(lastVram,now).TotalSeconds<10)return cachedVideo;
+        lastVram=now;cachedVideo=default;
+        return cachedVideo=DedicatedMemory();
+    }
+
+    static VideoMemory.Measurement DedicatedMemory()
     {
         if(PdhOpenQueryW(null,0,out nint query)!=0)return default;
         try {
@@ -132,7 +143,7 @@ internal sealed class MonitorDetails
                 catch (DllNotFoundException) { adapters=[]; }
                 catch (EntryPointNotFoundException) { adapters=[]; }
                 catch (COMException) { adapters=[]; }
-                return VideoMemory.Combine(counters,adapters);
+                return VideoMemory.Measure(counters,adapters);
             } finally {Marshal.FreeHGlobal(buffer);}
         } finally {PdhCloseQuery(query);}
     }

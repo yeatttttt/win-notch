@@ -12,6 +12,7 @@ namespace WinNotch.Integration;
 internal static class VideoMemory
 {
     internal record struct Usage(ulong? Used, ulong? Total);
+    internal record struct Measurement(Usage Aggregate,Usage VerifiedSingle);
     internal record struct Counter(string Name, ulong? Bytes);
     internal record struct Adapter(uint High, uint Low, ulong Capacity, bool Software = false);
 
@@ -56,6 +57,35 @@ internal static class VideoMemory
         // subset (e.g. a sleeping adapter). A total of the subset would mislead.
         if (known.Any(a => a.Value > 0 && !seen.Contains(a.Key))) complete = false;
         return unique.Count == 0 ? default : new(used, complete && total > 0 ? total : null);
+    }
+
+    // The full System page may show trustworthy multi-adapter aggregate. The
+    // game strip must never imply that an aggregate is one game's adapter.
+    // Require one nonsoftware descriptor, unique LUID, a complete aggregate
+    // and exactly one matching physical-node-0 observation. No guessing at
+    // linked nodes, absent adapter counters, duplicates or shared GPU memory.
+    internal static Measurement Measure(IEnumerable<Counter> counters,IEnumerable<Adapter> adapters)
+    {
+        var rows=counters.ToArray();var devices=adapters.ToArray();
+        var aggregate=Combine(rows,devices);
+        var hardware=devices.Where(a=>!a.Software).ToArray();
+        if(hardware.Length!=1||aggregate.Used is not ulong used||aggregate.Total is not ulong total||total==0||used>total)
+            return new(aggregate,default);
+        var only=hardware[0];
+        if(only.Capacity!=total||devices.Count(a=>a.High==only.High&&a.Low==only.Low)!=1)return new(aggregate,default);
+        var software=devices.Where(a=>a.Software).Select(a=>(a.High,a.Low)).ToHashSet();
+        int observed=0;
+        foreach(var row in rows)
+        {
+            if(string.Equals(row.Name,"_Total",StringComparison.OrdinalIgnoreCase))continue;
+            var match=Instance.Match(row.Name);
+            if(!match.Success)return new(aggregate,default);
+            var id=(uint.Parse(match.Groups[1].Value,NumberStyles.HexNumber,CultureInfo.InvariantCulture),
+                    uint.Parse(match.Groups[2].Value,NumberStyles.HexNumber,CultureInfo.InvariantCulture));
+            if(software.Contains(id))continue;
+            if(id!=(only.High,only.Low)||match.Groups[3].Value!="0"||row.Bytes!=used||++observed!=1)return new(aggregate,default);
+        }
+        return new(aggregate,observed==1?aggregate:default);
     }
 
     // DXGI 1.1 is included in Windows. Native interface calls avoid vendor SDKs.

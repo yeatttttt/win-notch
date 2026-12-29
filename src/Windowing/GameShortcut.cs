@@ -5,6 +5,11 @@ namespace WinNotch.Windowing;
 
 internal readonly record struct ShortcutKeys(uint Modifiers, uint VirtualKey)
 {
+    internal bool MatchesMessage(nint data)
+    {
+        uint packed=unchecked((uint)(long)data);
+        return VirtualKey!=0&&(packed&0xF)==Modifiers&&(packed>>16)==VirtualKey;
+    }
     internal static bool TryParse(string? text, out ShortcutKeys keys)
     {
         keys = default;
@@ -62,7 +67,7 @@ internal sealed class GameShortcut : IDisposable
 
     nint Receive(nint hwnd, int message, nint wParam, nint lParam, ref bool handled)
     {
-        if (message == WmHotkey && wParam == Id && registered.VirtualKey != 0)
+        if (message == WmHotkey && wParam == Id && registered.MatchesMessage(lParam))
         {
             handled = true;
             Pressed?.Invoke();

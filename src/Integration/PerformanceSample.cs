@@ -10,6 +10,7 @@ internal sealed class PerformanceSample : IDisposable
     internal readonly record struct Values(double? Cpu, double? Gpu, double? Ram, uint? Mhz);
     readonly object sync = new();
     ulong lastIdle, lastTotal;
+    long lastCpuAt,lastGpuAt;
     nint query, counter;
     bool disposed, gpuInitialized;
 
@@ -25,11 +26,20 @@ internal sealed class PerformanceSample : IDisposable
         }
     }
 
+    // Rate counters after an extended no-demand interval are not current
+    // utilization. Prime once and show unknown until a fresh short interval.
+    internal static bool FreshInterval(ref long previous,long now)
+    {
+        bool fresh=previous!=0&&now>previous&&Stopwatch.GetElapsedTime(previous,now).TotalSeconds<=3;
+        previous=now;return fresh;
+    }
+
     double? Cpu()
     {
-        if (!GetSystemTimes(out ulong idle, out ulong kernel, out ulong user)) return null;
+        if (!GetSystemTimes(out ulong idle, out ulong kernel, out ulong user)){lastCpuAt=0;return null;}
         ulong total = kernel + user;
-        double? value = lastTotal != 0 && total > lastTotal
+        bool fresh=FreshInterval(ref lastCpuAt,Stopwatch.GetTimestamp());
+        double? value = fresh && lastTotal != 0 && total > lastTotal && idle>=lastIdle
             ? Math.Clamp(100 * (1 - (double)(idle - lastIdle) / (total - lastTotal)), 0, 100) : null;
         lastIdle = idle;
         lastTotal = total;
@@ -58,7 +68,8 @@ internal sealed class PerformanceSample : IDisposable
             if (PdhOpenQueryW(null, 0, out query) == 0)
                 PdhAddEnglishCounterW(query, @"\GPU Engine(*)\Utilization Percentage", 0, out counter);
         }
-        if (counter == 0 || PdhCollectQueryData(query) != 0) return null;
+        if(counter==0||PdhCollectQueryData(query)!=0){lastGpuAt=0;return null;}
+        if(!FreshInterval(ref lastGpuAt,Stopwatch.GetTimestamp()))return null;
         uint bytes = 0, count = 0;
         const uint formatDouble = 0x200;
         if (PdhGetFormattedCounterArrayW(counter, formatDouble, ref bytes, ref count, 0) != 0x800007D2 ||

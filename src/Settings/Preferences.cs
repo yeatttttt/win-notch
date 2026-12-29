@@ -13,7 +13,8 @@ internal enum CollapsedDensity { Compact, Standard, Detailed }
 internal enum VisualPalette { Classic, Impulse }
 
 [Flags]
-internal enum GameMetrics { Cpu = 1, Gpu = 2, Ram = 4, Clock = 8, Battery = 16, All = Cpu | Gpu | Ram | Clock | Battery }
+internal enum GameMetrics { None=0, Cpu=1, Gpu=2, Ram=4, Clock=8, Battery=16, Vram=32, Performance=Cpu|Gpu|Ram|Vram, All=Performance|Clock|Battery }
+internal enum GameOverlayAnchor { TopLeft=0, TopCenter=1, TopRight=2 }
 
 [Flags]
 internal enum HomeWidgets { None=0, Music=1, Volume=2, Brightness=4, Sony=8, Codex=16, Timer=32, Weather=64, System=128, Devices=256, Default=Music|Volume|Brightness|Sony|Codex|Timer|Weather, All=Default|Devices }
@@ -27,14 +28,15 @@ internal enum StripWidgets
 
 internal sealed record Preferences(bool Fullscreen = true, bool Visualizer = true, bool Alerts = true,
     bool HoverToOpen = true, CapsuleStyle Style = CapsuleStyle.Island, bool Compact = false, int Accent = 6,
-    bool GameOverlay = false, GameMetrics Metrics = GameMetrics.All, string Games = "", string GameShortcut = "Alt+=",
+    bool GameOverlay = false, GameMetrics Metrics = GameMetrics.Performance, string Games = "", string GameShortcut = "Alt+=",
     bool English = false, int Theme = 0, string City = "", int HiddenTabs = 0, bool AutoClipboard = true, DockPosition? Position = null,
     StripWidgets Strip = StripWidgets.All, bool RecordSystem = true, bool RecordMic = false,
     int VideoHeight = 1080, int VideoFps = 60, int VideoMbps = 14, bool ShowCollapsedCodec = true, int LowBatteryThreshold = 20, bool ShowPlayerTab = false, bool ShowCodexTab = false, HomeWidgets PinnedHome = HomeWidgets.Default,
     bool SectionFirst = true, int? SectionHiddenTabs = null, Capsule.CompactTab? StartupSection = null,
     Capsule.CompactTab? LastSection = null, CollapsedDensity Density = CollapsedDensity.Standard,
     bool CollapsedMediaTitle = true, bool CollapsedQuotaReset = true, bool CollapsedWeatherTemperature = true, bool CollapsedBatteryPercent = true,
-    VisualPalette Palette = VisualPalette.Classic, Widgets.PinnedUtility PinnedUtility = Widgets.PinnedUtility.Timer)
+    VisualPalette Palette = VisualPalette.Classic, Widgets.PinnedUtility PinnedUtility = Widgets.PinnedUtility.Timer,
+    GameOverlayAnchor GameAnchor = GameOverlayAnchor.TopCenter)
 {
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     static string FileName => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WinNotch", "settings.json");
@@ -67,6 +69,8 @@ internal sealed record Preferences(bool Fullscreen = true, bool Visualizer = tru
     internal Preferences Normalized() => this with
     {
         PinnedHome=PinnedHome & HomeWidgets.All,
+        Metrics=Metrics & GameMetrics.All,
+        GameAnchor=Enum.IsDefined(GameAnchor)?GameAnchor:GameOverlayAnchor.TopCenter,
         StartupSection=StartupSection is Capsule.CompactTab startup && SectionNavigation.IsRoute(startup)? startup : null,
         LastSection=LastSection is Capsule.CompactTab last && SectionNavigation.IsRoute(last)? last : null,
         Density=Enum.IsDefined(Density)?Density:CollapsedDensity.Standard,
@@ -162,7 +166,7 @@ internal sealed record Preferences(bool Fullscreen = true, bool Visualizer = tru
     // the old layout rollback and dock lock also retain the explicit commit.
     internal static Preferences OrdinaryOptionsDraft(Preferences baseline,Preferences draft)=>MergeOptions(baseline,baseline,
         draft with{AutoClipboard=baseline.AutoClipboard,GameOverlay=baseline.GameOverlay,GameShortcut=baseline.GameShortcut,
-            Games=baseline.Games,Metrics=baseline.Metrics,SectionFirst=baseline.SectionFirst,Compact=baseline.Compact,
+            Games=baseline.Games,Metrics=baseline.Metrics,GameAnchor=baseline.GameAnchor,SectionFirst=baseline.SectionFirst,Compact=baseline.Compact,
             ShowPlayerTab=baseline.ShowPlayerTab,ShowCodexTab=baseline.ShowCodexTab,HiddenTabs=baseline.HiddenTabs,Position=baseline.Position},applyLock:false);
 
     // Used by the explicit independent Run-key action, never an ordinary patch.
@@ -206,6 +210,7 @@ internal sealed record Preferences(bool Fullscreen = true, bool Visualizer = tru
             Accent=Pick(current.Accent,baseline.Accent,edited.Accent),
             GameOverlay=Pick(current.GameOverlay,baseline.GameOverlay,edited.GameOverlay),
             Metrics=Pick(current.Metrics,baseline.Metrics,edited.Metrics),
+            GameAnchor=Pick(current.GameAnchor,baseline.GameAnchor,edited.GameAnchor),
             Games=Pick(current.Games,baseline.Games,edited.Games),
             GameShortcut=Pick(current.GameShortcut,baseline.GameShortcut,edited.GameShortcut),
             English=Pick(current.English,baseline.English,edited.English),

@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Threading;
 using WinNotch.Widgets;
+using WinNotch.Settings;
 
 namespace WinNotch.Integration;
 
@@ -11,6 +12,33 @@ internal sealed class LiveData : IDisposable
     readonly CancellationTokenSource lifetime = new();
     readonly PerformanceSample metrics = new();
     readonly MonitorDetails monitorDetails = new();
+    readonly Func<GameMetrics,PerformanceSample.Values> readMetrics;
+    readonly Func<bool,MonitorDetails.Snapshot> readMonitor;
+    readonly Func<VideoMemory.Measurement> readVideoMemory;
+    readonly Func<Task<PeripheralCharge.Summary>> readCharge;
+    GameMetrics gameDemand;
+    long gameRevision,nextGameVram;
+    internal GameOverlaySnapshot GameOverlay {get;private set;}
+    internal event Action? GameOverlayChanged;
+
+    internal void SetGameOverlayDemand(GameMetrics requested)
+    {
+        if(disposed)return;
+        requested&=GameMetrics.All;
+        if(gameDemand==requested)return;
+        gameDemand=requested;++gameRevision;
+        PublishGame(new(requested,default,default,null,false));
+        // Next existing dispatcher tick admits only the requested work.
+        if((requested&GameOverlayDemand.SampleMask)!=0)nextSample=0;
+        if(requested.HasFlag(GameMetrics.Vram))nextGameVram=0;
+        if(requested.HasFlag(GameMetrics.Battery))nextCharge=0;
+    }
+    bool CurrentGame(long revision)=>!disposed&&active&&gameDemand!=0&&revision==gameRevision;
+    void PublishGame(GameOverlaySnapshot snapshot)
+    {
+        if(disposed||GameOverlay==snapshot)return;
+        GameOverlay=snapshot;GameOverlayChanged?.Invoke();
+    }
     // The historical chart consumes only network values; retain the full
     // snapshot (processes, cores, capacities) solely as the current detail.
     internal readonly record struct NetworkPoint(double? Download,double? Upload);
@@ -45,7 +73,7 @@ internal sealed class LiveData : IDisposable
         detailSampling=true;
         bool heavy=active&&monitorVisible;
         nextDetail=Environment.TickCount64+(heavy?1800:4000);
-        try{RecordMonitor(await Task.Run(()=>monitorDetails.Read(heavy)));}
+        try{RecordMonitor(await Task.Run(()=>readMonitor(heavy)));}
         catch(Exception ex){Trace.TraceWarning(ex.Message);}
         finally
         {
@@ -53,6 +81,27 @@ internal sealed class LiveData : IDisposable
             // A visible page opened while a lightweight reading was in flight.
             // Start one fresh heavy reading as soon as the previous task releases the sampler.
             if(!disposed && !heavy && active && monitorVisible && NeedMetrics?.Invoke()==true) _=SampleMonitor();
+        }
+    }
+    async Task SampleGameVram()
+    {
+        detailSampling=true;
+        long revision=gameRevision;
+        nextGameVram=Environment.TickCount64+10000;
+        try
+        {
+            var measured=await Task.Run(readVideoMemory);
+            if(CurrentGame(revision))PublishGame(GameOverlay.WithVram(measured.VerifiedSingle));
+        }
+        catch(Exception ex)
+        {
+            if(CurrentGame(revision))PublishGame(GameOverlay.WithVram(default));
+            Trace.TraceWarning(ex.GetType().Name);
+        }
+        finally
+        {
+            detailSampling=false;
+            if(!disposed&&active&&monitorVisible&&NeedMetrics?.Invoke()==true)_=SampleMonitor();
         }
     }
     long nextLimits, nextWeather, nextCharge, nextSample;
@@ -100,6 +149,7 @@ internal sealed class LiveData : IDisposable
     {
         BatteryThreshold=Math.Clamp(threshold,0,100);
         LowBattery=PeripheralCharge.Low(deviceCharges,BatteryThreshold);
+        if(active&&gameDemand.HasFlag(GameMetrics.Battery))PublishGame(GameOverlay.WithBatteries(GameOverlay.BatteryKnown?deviceCharges:null,BatteryThreshold));
         Changed?.Invoke();
     }
     internal void RecordDeviceCharges(PeripheralCharge.Reading[] readings)
@@ -110,9 +160,15 @@ internal sealed class LiveData : IDisposable
     public string Details { get; private set; } = "";
     internal event Action? Changed, ForecastChanged, LimitsChanged;
     internal Func<bool>? NeedMetrics, NeedCharge;
-    internal LiveData(Func<string,CancellationToken,Task<Forecast>>? readForecast=null)
+    internal LiveData(Func<string,CancellationToken,Task<Forecast>>? readForecast=null,
+        Func<GameMetrics,PerformanceSample.Values>? readMetrics=null,Func<bool,MonitorDetails.Snapshot>? readMonitor=null,
+        Func<VideoMemory.Measurement>? readVideoMemory=null,Func<Task<PeripheralCharge.Summary>>? readCharge=null)
     {
         this.readForecast=readForecast??Forecast.Read;
+        this.readMetrics=readMetrics??metrics.Read;
+        this.readMonitor=readMonitor??monitorDetails.Read;
+        this.readVideoMemory=readVideoMemory??monitorDetails.ReadVideoMemory;
+        this.readCharge=readCharge??PeripheralCharge.Read;
         aiUsage=AiUsageProviders.Create(this);
         timer.Tick+=Tick;
     }
@@ -123,6 +179,7 @@ internal sealed class LiveData : IDisposable
         bool first=!timer.IsEnabled;
         if(!first&&active==visible)return;
         active=visible;
+        if(!visible)SetGameOverlayDemand(GameMetrics.None);
         Pets.SetAutomaticRefresh(active&&CodexInstalled==true);
         // The shared timer continues collecting a bounded metrics history even
         // while the capsule is hidden. Network and peripheral feeds stay paused.
@@ -178,22 +235,32 @@ internal sealed class LiveData : IDisposable
         if (active) Tick(null, EventArgs.Empty);
     }
 
+    // Shared local feed pump is also the deterministic synthetic test entry;
+    // it never starts AI/network/model work. Normal history remains bounded.
+    internal void TickLocalFeeds(long now)
+    {
+        if(disposed)return;
+        bool normal=NeedMetrics?.Invoke()==true;
+        var demand=GameOverlayDemand.For(normal,active,gameDemand,active&&NeedCharge?.Invoke()==true,BatteryThreshold);
+        if(demand.SampleMetrics!=0&&!sampling&&now>=nextSample)_=Sample(demand.SampleMetrics,normal);
+        if(!detailSampling)
+        {
+            if(demand.NormalDetails&&now>=nextDetail)_=SampleMonitor();
+            else if(demand.VideoMemory&&now>=nextGameVram)_=SampleGameVram();
+        }
+        if(demand.Charge&&!chargeDemand)nextCharge=0;
+        chargeDemand=demand.Charge;
+        if(demand.Charge&&!collecting&&now>=nextCharge)_=FetchCharge();
+    }
+
     void Tick(object? sender, EventArgs args)
     {
         long now = Environment.TickCount64;
-        if (NeedMetrics?.Invoke() == true)
-        {
-            if(!sampling && now>=nextSample)_=Sample();
-            if(!detailSampling && now>=nextDetail)_=SampleMonitor();
-        }
-        if(!active){chargeDemand=false;return;}
+        TickLocalFeeds(now);
+        if(!active)return;
         Pets.RefreshVisible();
         if (limitsRequest == null && now >= nextLimits) _ = FetchLimits();
         if (!forecasting && City.Length > 0 && now >= nextWeather) _ = FetchWeather();
-        bool needCharge = NeedCharge?.Invoke() == true;
-        if(needCharge && !chargeDemand)nextCharge=0;
-        chargeDemand=needCharge;
-        if (needCharge && !collecting && now >= nextCharge) _ = FetchCharge();
         Changed?.Invoke();
     }
 
@@ -308,24 +375,45 @@ internal sealed class LiveData : IDisposable
     async Task FetchCharge()
     {
         collecting = true;
+        long revision=gameRevision;
         try
         {
-            var summary = await Task.Run(PeripheralCharge.Read);
+            var summary = await Task.Run(readCharge);
+            if(disposed)return;
             Charge = summary.Label;
             Details = summary.Details;
             RecordDeviceCharges(summary.Devices);
+            if(CurrentGame(revision))PublishGame(GameOverlay.WithBatteries(summary.Devices,BatteryThreshold));
         }
-        catch { Charge = "—"; Details = ""; RecordDeviceCharges([]); }
-        finally { collecting = false; nextCharge = Environment.TickCount64 + 60000; }
+        catch
+        {
+            if(!disposed){Charge="—";Details="";RecordDeviceCharges([]);}
+            if(CurrentGame(revision))PublishGame(GameOverlay.WithBatteries(null,BatteryThreshold));
+        }
+        finally
+        {
+            collecting=false;
+            nextCharge=CurrentGame(gameRevision)&&gameDemand.HasFlag(GameMetrics.Battery)&&revision!=gameRevision?0:Environment.TickCount64+60000;
+        }
     }
 
-    async Task Sample()
+    async Task Sample(GameMetrics flags,bool normal)
     {
-        sampling = true;
-        nextSample = Environment.TickCount64 + 950;
-        try { RecordMetrics(await Task.Run(() => metrics.Read(Settings.GameMetrics.Cpu | Settings.GameMetrics.Gpu | Settings.GameMetrics.Ram))); }
-        catch (Exception ex) { Trace.TraceWarning(ex.Message); }
-        finally { sampling = false; }
+        sampling=true;
+        long revision=gameRevision;
+        nextSample=Environment.TickCount64+950;
+        try
+        {
+            var sample=await Task.Run(()=>readMetrics(flags));
+            if(normal)RecordMetrics(sample);
+            if(CurrentGame(revision))PublishGame(GameOverlay.WithLoad(sample));
+        }
+        catch(Exception ex)
+        {
+            if(CurrentGame(revision))PublishGame(GameOverlay.WithLoad(default));
+            Trace.TraceWarning(ex.GetType().Name);
+        }
+        finally{sampling=false;}
     }
 
     public void Dispose()

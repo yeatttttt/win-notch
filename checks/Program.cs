@@ -98,6 +98,7 @@ class Checks
     [STAThread] static int Main(string[] args)
     {
         System.IO.Directory.CreateDirectory("artifacts");
+        if (args.Contains("--game-overlay-core")) { GameOverlayCoreCheck.Run(); return 0; }
         if (args.Contains("--mixer-target")) { MixerTargetCheck.Run(); return 0; }
         if(args.Contains("--settings-patch")){SettingsPatchCheck.Run();return 0;}
         if(args.Contains("--settings-destinations-ui")){SectionShellCheck.RunSettingsDestinations();return 0;}
@@ -201,6 +202,7 @@ class Checks
         BatteryCacheCheck.Run().GetAwaiter().GetResult();
         PetDemandCheck.Run().GetAwaiter().GetResult();
         MonitorHistoryRetentionCheck.Run();
+        GameOverlayCoreCheck.Run();
         var clips = new List<WinNotch.Widgets.ClipBoardPage.Snippet>();
         clips.Add(new("star", 2, true));
         for (int i = 0; i < 53; i++) WinNotch.Widgets.ClipBoardPage.Remember(clips, $"item{i}");
@@ -561,7 +563,7 @@ class Checks
                     w.Configure(new(SectionFirst:false,GameOverlay: true));
                     w.SetGameActive(true);
                     await Task.Delay(750);
-                    Check(w.GameVisible && w.OutsideHookActive && !Hit(0,22), "native game click-through");
+                    Check(w.GameVisible && !w.OutsideHookActive && !Hit(0,22), "native game click-through without mouse observer");
                     Check(Host.GetForegroundWindow() == foreground, "game widget preserves the foreground window");
 
                     w.SetDesktopVisibility(false);

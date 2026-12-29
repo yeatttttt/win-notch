@@ -131,7 +131,7 @@ public partial class Capsule : Window
         Body.RenderTransform = new TransformGroup { Children = { edgeShift, placement } };
         outside = new(this, p => Body.Clip.FillContains(TranslatePoint(p, Body)),()=>HasPopup(Panel)||HasPopup(Page));
         if (dismissOnOutsideClick) outside.Outside += CloseFromOutside;
-        outside.GameDoubleClick += () => { if (gameActive && !sliding) GameDismissed?.Invoke(); };
+
         AddHandler(ButtonBase.ClickEvent, new RoutedEventHandler(AnimateClick), true);
         PageScroll.ScrollChanged += (_,e) =>
         {
@@ -235,6 +235,7 @@ public partial class Capsule : Window
             hovering = false;
             outside.Stop();
             if (preview) preview = Expanded = false;
+            data.SetGameOverlayDemand(0);
             gameStrip.Run(0);
             StopDockMotion();
             RestorePageHost();
@@ -276,7 +277,7 @@ public partial class Capsule : Window
             ShowWorkspaceTab(false);
             return;
         }
-        if (preview) { preview = false; leave.Stop(); outside.Start(); }
+        if (preview) { preview = false; leave.Stop(); SyncInput(); }
         else Toggle();
     }
 
@@ -355,7 +356,7 @@ public partial class Capsule : Window
         if(CurrentWidget is Widgets.WeatherPage weatherPage)weatherPage.TryCloseParallelDetailOrEdit();
         preview = false;
         leave.Stop();
-        if(IsVisible)outside.Start();
+        SyncInput();
 #pragma warning disable WPF0001
         if (ThemeMode != ThemeMode.Dark) ThemeMode = ThemeMode.Dark;
 #pragma warning restore WPF0001
@@ -738,7 +739,7 @@ public partial class Capsule : Window
         {
             if (PageOpen) ClosePage();
             preview = false;
-            outside.Start();
+            SyncInput();
             ShowWorkspaceTab(true);
         }
         else if (openedForDrop || preview && !hovering) { preview = false; Expanded = false; }

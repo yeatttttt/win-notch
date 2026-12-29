@@ -101,7 +101,7 @@ public partial class Capsule
         data.SetBatteryThreshold(preferences.LowBatteryThreshold);
         readings?.Configure(AvailableStrip,sectionPreferences);
         if (!StripPlayer && !SystemNotice) toast.Stop();
-        gameMetrics = preferences.Metrics & GameMetrics.All;
+        gameMetrics = preferences.GameOverlay?preferences.Metrics & GameMetrics.All:GameMetrics.None;
         surface = preferences.Theme switch
         {
             1 => new LinearGradientBrush(Color.FromRgb(35,25,55), Color.FromRgb(10,9,17), 40),
@@ -187,8 +187,13 @@ public partial class Capsule
         GameHost.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
         if (show) gameStrip.Run(gameMetrics);
         else gameStrip.Run(0);
+        SyncGameDemand();
+        RenderGameOverlay();
         Body.Background = show ? GameBackground : Expanded && !PageOpen && !SectionFirstMode ? surface : Brushes.Black;
     }
+
+    void SyncGameDemand()=>data.SetGameOverlayDemand(GameOverlayDemand.Visible(IsVisible,gameActive,Expanded,sliding,wantsVisible,gameMetrics));
+    void RenderGameOverlay()=>gameStrip.Render(data.GameOverlay);
 
     static readonly Brush GameBackground = Oled.BrushFrom("#D0090911");
 

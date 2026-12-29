@@ -34,7 +34,7 @@ internal sealed class Desktop : IDisposable
     {
         this.window = window;
         shortcut.Pressed += ToggleGame;
-        window.GameDismissed += DismissGame;
+
         callback = OnEvent;
         foregroundHook = Hook(3); // EVENT_SYSTEM_FOREGROUND
         boundsHook = Hook(0x800B); // EVENT_OBJECT_LOCATIONCHANGE
@@ -151,15 +151,8 @@ internal sealed class Desktop : IDisposable
 
     void ToggleGame()
     {
-        if (gameWindow == 0 || Host.GetForegroundWindow() != gameWindow) return;
+        if (!gameOverlay||gameWindow == 0 || Host.GetForegroundWindow() != gameWindow) return;
         gameDismissed = !gameDismissed;
-        Refresh();
-    }
-
-    void DismissGame()
-    {
-        if (gameWindow == 0 || gameDismissed || Host.GetForegroundWindow() != gameWindow) return;
-        gameDismissed = true;
         Refresh();
     }
 
@@ -204,7 +197,7 @@ internal sealed class Desktop : IDisposable
     {
         disposed = true;
         shortcut.Pressed -= ToggleGame;
-        window.GameDismissed -= DismissGame;
+
         shortcut.Dispose();
         debounce.Stop();
         window.DpiChanged -= Dpi;

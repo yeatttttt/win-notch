@@ -262,7 +262,7 @@ public partial class Options : System.Windows.Controls.UserControl
     // must not erase the old Home/pin/navigation preferences used for rollback.
     internal Preferences CapturePreferences()
     {
-        GameMetrics metrics = 0;
+        GameMetrics metrics = previous.Metrics & GameMetrics.Vram; // Preserve unexposed flag until compact editor is integrated.
         if (Cpu.IsChecked == true) metrics |= GameMetrics.Cpu;
         if (Gpu.IsChecked == true) metrics |= GameMetrics.Gpu;
         if (Ram.IsChecked == true) metrics |= GameMetrics.Ram;
