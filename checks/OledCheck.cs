@@ -135,12 +135,17 @@ internal static class OledCheck
             for (int i = 0; i < 60; i++) shell.Feeds.RecordMetrics(new(10 + i * .5, 20 + i * .6, 48, null));
             shell.ShowCompactTab(Capsule.CompactTab.System, false);
             var system = (PerformancePage)shell.CurrentWidget!;
-            system.SelectMetric(1);
             Draw(shell, "system");
-            Check(system.GraphCount == 3 && system.SelectedMetric == 1 && system.SelectedValue == "55%" && system.VisiblePointCount == 60,
-                "selected GPU graph renders all retained samples");
-            system.SelectMetric(2);
-            Check(system.SelectedValue == "48%" && system.VisiblePointCount == 60, "RAM selection updates the same graph");
+            Check(system.GraphCount == 3 && system.MetricValue(1) == "55%" && system.MetricValue(2) == "48%" &&
+                Enumerable.Range(0,3).All(i=>system.PointCount(i)==60),"all metrics render simultaneously from retained samples");
+            for(int i=0;i<16;i++)shell.Feeds.RecordMonitor(new(8UL<<30,16UL<<30,10000+i*1000,2000,210L<<30,480L<<30,[12,35,60,8],[],2UL<<30));
+            shell.ShowCompactTab(Capsule.CompactTab.Clipboard,false);
+            shell.Feeds.RecordMonitor(shell.Feeds.MonitorSnapshot! with { Cores=[15,25,35,45], Download=20000 });
+            shell.ShowCompactTab(Capsule.CompactTab.System,false);
+            var returned=(PerformancePage)shell.CurrentWidget!;
+            Draw(shell,"system-return");
+            Check(returned.NetworkPointCount==16 && returned.CoreCount==4 && Enumerable.Range(0,3).All(i=>returned.PointCount(i)==60),
+                "system tab immediately restores core and network history after transfer");
             var clips = (List<ClipBoardPage.Snippet>)typeof(Capsule).GetField("clips",
                 System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(shell)!;
             clips.AddRange([new("https://example.org/project/releases",0,true),
