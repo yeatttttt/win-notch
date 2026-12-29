@@ -12,7 +12,7 @@ internal sealed class MonitorDetails
 {
     internal record App(string Name, double? Cpu, long Memory);
     internal record Snapshot(ulong? UsedRam, ulong? TotalRam, double? Download, double? Upload,
-        long? DiskUsed, long? DiskTotal, double?[] Cores, App[] Apps);
+        long? DiskUsed, long? DiskTotal, double?[] Cores, App[] Apps, ulong? Vram = null);
     readonly Dictionary<int,(DateTime Started, TimeSpan Cpu)> processes = new();
     readonly Dictionary<string,(long Read,long Sent)> networks = new(StringComparer.Ordinal);
     CoreTimes[] previous = [];
@@ -66,7 +66,7 @@ internal sealed class MonitorDetails
         }
         processes.Clear(); foreach(var p in clocks) processes[p.Key]=p.Value;
         var grouped=apps.GroupBy(a=>a.Name,StringComparer.OrdinalIgnoreCase).Select(g=>new App(g.Key,g.Any(a=>a.Cpu.HasValue)?Math.Clamp(g.Sum(a=>a.Cpu??0),0,100):null,g.Sum(a=>a.Memory))).ToArray();
-        return new(gotMemory?memory.Total-memory.Available:null,gotMemory?memory.Total:null,read,sent,used,total,Cores(),grouped);
+        return new(gotMemory?memory.Total-memory.Available:null,gotMemory?memory.Total:null,read,sent,used,total,Cores(),grouped,DedicatedMemory());
     }
 
     // NT class 8 returns one cumulative time record per logical processor.
@@ -86,6 +86,38 @@ internal sealed class MonitorDetails
         previous=current;
         return result;
     }
+
+    // Dedicated usage is a gauge (not a delta). Sum reported physical adapter
+    // instances, never confuse it with total VRAM capacity or GPU temperature.
+    static ulong? DedicatedMemory()
+    {
+        if(PdhOpenQueryW(null,0,out nint query)!=0)return null;
+        try {
+            if(PdhAddEnglishCounterW(query,@"\GPU Adapter Memory(*)\Dedicated Usage",0,out nint counter)!=0 ||
+                PdhCollectQueryData(query)!=0)return null;
+            uint bytes=0,count=0;
+            if(PdhGetFormattedCounterArrayW(counter,0x200,ref bytes,ref count,0)!=0x800007D2 || bytes==0 || bytes>1_000_000)return null;
+            nint buffer=Marshal.AllocHGlobal((int)bytes);
+            try {
+                if(PdhGetFormattedCounterArrayW(counter,0x200,ref bytes,ref count,buffer)!=0)return null;
+                double total=0;bool valid=false;int stride=Marshal.SizeOf<CounterItem>();
+                for(int i=0;i<count && (long)(i+1)*stride<=bytes;i++){
+                    var row=Marshal.PtrToStructure<CounterItem>(buffer+i*stride);
+                    if(row.Status>1 || !double.IsFinite(row.Value) || row.Value<0)continue;
+                    string name=Marshal.PtrToStringUni(row.Name)??"";
+                    if(name=="_Total")continue;
+                    total+=row.Value;valid=true;
+                }
+                return valid && total<=ulong.MaxValue?(ulong)total:null;
+            } finally {Marshal.FreeHGlobal(buffer);}
+        } finally {PdhCloseQuery(query);}
+    }
+    [StructLayout(LayoutKind.Sequential)] struct CounterItem {public nint Name;public uint Status;public double Value;}
+    [DllImport("pdh.dll",CharSet=CharSet.Unicode,ExactSpelling=true)] static extern uint PdhOpenQueryW(string? source,nint data,out nint query);
+    [DllImport("pdh.dll",CharSet=CharSet.Unicode,ExactSpelling=true)] static extern uint PdhAddEnglishCounterW(nint query,string path,nint data,out nint counter);
+    [DllImport("pdh.dll")] static extern uint PdhCollectQueryData(nint query);
+    [DllImport("pdh.dll",ExactSpelling=true)] static extern uint PdhGetFormattedCounterArrayW(nint counter,uint format,ref uint bytes,ref uint count,nint buffer);
+    [DllImport("pdh.dll")] static extern uint PdhCloseQuery(nint query);
 
     [StructLayout(LayoutKind.Sequential)] struct CoreTimes { public long Idle,Kernel,User,Dpc,Interrupt; public uint InterruptCount; }
     [StructLayout(LayoutKind.Sequential)] struct Memory { public uint Size,Load;public ulong Total,Available,Page,PageAvailable,Virtual,VirtualAvailable,Extended; }
