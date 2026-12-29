@@ -39,10 +39,18 @@ internal sealed class PetLibrary
         }
         return null;
     }
-    bool busy;
+    // Serialise deliberate cycles with an automatic refresh already in flight.
+    // Periodic checks still skip a busy decoder rather than queueing up.
+    readonly System.Threading.SemaphoreSlim loadGate = new(1,1);
+    int cycleRequested;
+    readonly PetRefreshDemand refresh;
+    internal void SetAutomaticRefresh(bool enabled) => refresh.SetEnabled(enabled);
+    internal void SetViewVisible(object view,bool visible) => refresh.SetVisible(view,visible);
+    internal void RefreshVisible() => refresh.Check();
 
     internal PetLibrary(string? root = null, string? settings = null)
     {
+        refresh = new(() => { _ = Load(checkOnly:true); });
         useInstalled = root == null;
         folder = root ?? Path.Combine(Environment.GetEnvironmentVariable("CODEX_HOME") ??
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),".codex"),"pets");
@@ -51,8 +59,14 @@ internal sealed class PetLibrary
 
     internal async Task Load(bool cycle = false, bool checkOnly = false)
     {
-        if (busy) return;
-        busy = true;
+        if (cycle)
+        {
+            // Keep at most one deliberate request pending/running. Rapid
+            // repeat clicks cannot leave a background queue of disk writes.
+            if (System.Threading.Interlocked.CompareExchange(ref cycleRequested,1,0)!=0) return;
+            await loadGate.WaitAsync();
+        }
+        else if (System.Threading.Volatile.Read(ref cycleRequested)!=0 || !loadGate.Wait(0)) return;
         try
         {
             var next = await Task.Run(async () =>
@@ -124,7 +138,7 @@ internal sealed class PetLibrary
             loaded = true;
             Changed?.Invoke();
         }
-        finally { busy = false; }
+        finally { if(cycle)System.Threading.Volatile.Write(ref cycleRequested,0); loadGate.Release(); }
     }
 
     static async Task<Pet> Read(string path)

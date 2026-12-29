@@ -52,7 +52,7 @@ internal sealed class LiveData : IDisposable
             if(!disposed && !heavy && active && monitorVisible && NeedMetrics?.Invoke()==true) _=SampleMonitor();
         }
     }
-    long nextPet, nextLimits, nextWeather, nextCharge, nextSample;
+    long nextLimits, nextWeather, nextCharge, nextSample;
     bool active, limitsVisible, forecasting, sampling, collecting, chargeDemand, disposed;
     CancellationTokenSource? limitsRequest;
     readonly AiUsageProviderRegistry aiUsage;
@@ -116,6 +116,7 @@ internal sealed class LiveData : IDisposable
         bool first=!timer.IsEnabled;
         if(!first&&active==visible)return;
         active=visible;
+        Pets.SetAutomaticRefresh(active&&CodexInstalled==true);
         // The shared timer continues collecting a bounded metrics history even
         // while the capsule is hidden. Network and peripheral feeds stay paused.
         if(first)timer.Start();
@@ -176,11 +177,7 @@ internal sealed class LiveData : IDisposable
             if(!detailSampling && now>=nextDetail)_=SampleMonitor();
         }
         if(!active){chargeDemand=false;return;}
-        if (CodexInstalled == true && now >= nextPet)
-        {
-            nextPet = now + 30000;
-            _ = Pets.Load(checkOnly:true);
-        }
+        Pets.RefreshVisible();
         if (limitsRequest == null && now >= nextLimits) _ = FetchLimits();
         if (!forecasting && City.Length > 0 && now >= nextWeather) _ = FetchWeather();
         bool needCharge = NeedCharge?.Invoke() == true;
@@ -194,7 +191,7 @@ internal sealed class LiveData : IDisposable
     {
         if (CodexInstalled == installed) return;
         CodexInstalled = installed;
-        if (installed) _ = Pets.Load();
+        Pets.SetAutomaticRefresh(active&&installed);
         if (!installed)
         {
             Limits = [];
@@ -307,6 +304,7 @@ internal sealed class LiveData : IDisposable
     {
         if (disposed) return;
         disposed = true;
+        Pets.SetAutomaticRefresh(false);
         aiUsage.Dispose();
         timer.Stop();
         timer.Tick -= Tick;
