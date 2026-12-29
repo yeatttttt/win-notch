@@ -49,6 +49,85 @@ internal sealed class Updates
             Guid.TryParseExact(Path.GetFileName(path),"N",out _)?path:null;
     }
 
+    // Lexical containment alone does not identify a real directory tree: any
+    // existing descendant of the drive/share root may redirect via reparse.
+    // This is a conservative static preflight, not a TOCTOU/privilege boundary.
+    static FileAttributes? PathAttributes(string path)
+    {
+        try{return File.GetAttributes(path);}
+        catch(FileNotFoundException){return null;}
+        catch(DirectoryNotFoundException){return null;}
+    }
+
+    internal static bool PlainDirectoryChain(string? candidate,Func<string,FileAttributes?> attributes,bool allowMissing=false)
+    {
+        var path=AbsolutePath(candidate);
+        if(path==null||path.StartsWith(@"\\?\",StringComparison.Ordinal))return false;
+        var volume=Path.GetPathRoot(path);
+        if(string.IsNullOrEmpty(volume))return false;
+        var chain=new Stack<string>();
+        path=Path.TrimEndingDirectorySeparator(path);
+        while(!string.Equals(path,Path.TrimEndingDirectorySeparator(volume),StringComparison.OrdinalIgnoreCase))
+        {
+            chain.Push(path);
+            var parent=Path.GetDirectoryName(path);
+            if(parent==null)return false;
+            path=Path.TrimEndingDirectorySeparator(parent);
+        }
+        // Do not probe a bare UNC share itself; inspect actual descendants in
+        // order and stop before traversing a redirected or unreadable ancestor.
+        try
+        {
+            foreach(var component in chain)
+            {
+                var attr=attributes(component);
+                if(attr==null){if(!allowMissing)return false;continue;}
+                if((attr.Value&FileAttributes.Directory)==0||(attr.Value&FileAttributes.ReparsePoint)!=0)return false;
+            }
+            return true;
+        }
+        catch(Exception ex) when(ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or System.Security.SecurityException){return false;}
+    }
+
+    internal static string? ResolvePlainStagingChild(string? root,string? candidate,Func<string,FileAttributes?> attributes,bool allowMissing=false)
+    {
+        var child=ResolveStagingChild(root,candidate);
+        return child!=null&&PlainDirectoryChain(child,attributes,allowMissing)?child:null;
+    }
+
+    internal static string? ResolvePlainStagedFile(string? root,string? candidate,string name,Func<string,FileAttributes?> attributes,bool allowMissing=false)
+    {
+        var child=ResolvePlainStagingChild(root,candidate,attributes);
+        if(child==null||string.IsNullOrWhiteSpace(name)||Path.GetFileName(name)!=name||name.IndexOfAny(Path.GetInvalidFileNameChars())>=0||name is "." or "..")return null;
+        return PlainFile(Path.Combine(child,name),attributes,allowMissing);
+    }
+
+    static string? PlainFile(string path,Func<string,FileAttributes?> attributes,bool allowMissing)
+    {
+        try
+        {
+            var attr=attributes(path);
+            if(attr==null)return allowMissing?path:null;
+            return (attr.Value&(FileAttributes.Directory|FileAttributes.ReparsePoint))==0?path:null;
+        }
+        catch(Exception ex) when(ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or System.Security.SecurityException){return null;}
+    }
+
+    static IOException UnsafeStaging()=>new(Ui.Pick("Папка обновления недоступна или перенаправлена. Текущая версия не изменена.","The update folder is unavailable or redirected. The current version was not changed."));
+    static string RequirePlainStagingChild(string? root,string candidate,bool allowMissing=false)=>
+        ResolvePlainStagingChild(root,candidate,PathAttributes,allowMissing)??throw UnsafeStaging();
+    static string RequirePlainStagedFile(string? root,string candidate,string name,bool allowMissing=false)=>
+        ResolvePlainStagedFile(root,candidate,name,PathAttributes,allowMissing)??throw UnsafeStaging();
+
+    internal static bool TryDiscardStagingChild(string? root,string candidate,Func<string,FileAttributes?> attributes,Action<string> delete)
+    {
+        var child=ResolvePlainStagingChild(root,candidate,attributes);
+        if(child==null)return false;
+        try{delete(child);return true;}
+        catch(IOException){return false;}
+        catch(UnauthorizedAccessException){return false;}
+    }
+    static void DiscardStaging(string? root,string candidate)=>TryDiscardStagingChild(root,candidate,PathAttributes,path=>Directory.Delete(path,true));
     readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromSeconds(45) };
     bool busy;
     Version? offered;
@@ -114,10 +193,11 @@ internal sealed class Updates
                 if(permit==null||!permit.ReadyToHandoff())
                 {
                     permit?.Dispose();
-                    Directory.Delete(staging,true);
+                    DiscardStaging(Staging,staging);
                     return;
                 }
-                using var process = Process.Start(new ProcessStartInfo(Path.Combine(staging, Worker))
+                var worker=RequirePlainStagedFile(Staging,staging,Worker);
+                using var process = Process.Start(new ProcessStartInfo(worker)
                 {
                     UseShellExecute = false,
                     ArgumentList = { "--apply-update", Environment.ProcessId.ToString(), target, update.ToString(3) }
@@ -126,7 +206,7 @@ internal sealed class Updates
             catch
             {
                 permit?.Dispose();
-                Directory.Delete(staging, true);
+                DiscardStaging(Staging,staging);
                 throw;
             }
             // Do not clean staging after a successful updater launch, even if
@@ -192,27 +272,32 @@ internal sealed class Updates
     static async Task<string> Download(Version version, string target, bool installed)
     {
         var root=Staging??throw new IOException(Ui.Pick("Локальная папка обновлений недоступна.","Local update folder unavailable."));
-        var staging=Directory.CreateDirectory(Path.Combine(root,Guid.NewGuid().ToString("N"))).FullName;
+        var staging=RequirePlainStagingChild(root,Path.Combine(root,Guid.NewGuid().ToString("N")),allowMissing:true);
+        // A newly generated staging directory must not already be owned by
+        // another operation. Recheck after creation before touching its files.
+        if(PathAttributes(staging)!=null)throw UnsafeStaging();
+        Directory.CreateDirectory(staging);
         try
         {
+            RequirePlainStagingChild(root,staging);
             var baseUrl = Releases + "v" + version.ToString(3) + "/";
             var name = installed ? Installer : Archive;
             using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(10));
-            var checksums = Path.Combine(staging, "SHA256SUMS.txt");
-            await Fetch(baseUrl + "SHA256SUMS.txt", checksums, 4096, timeout.Token);
-            var expected = ReadHash(File.ReadAllLines(checksums), name);
-            var payload = Path.Combine(staging, name);
-            await Fetch(baseUrl + name, payload, MaxPayload, timeout.Token);
-            VerifyHash(payload, expected);
+            await Fetch(baseUrl+"SHA256SUMS.txt",root,staging,"SHA256SUMS.txt",4096,timeout.Token);
+            var checksums=RequirePlainStagedFile(root,staging,"SHA256SUMS.txt");
+            var expected=ReadHash(File.ReadAllLines(checksums),name);
+            await Fetch(baseUrl+name,root,staging,name,MaxPayload,timeout.Token);
+            var payload=RequirePlainStagedFile(root,staging,name);
+            VerifyHash(payload,expected);
             if (installed)
-                File.Copy(target, Path.Combine(staging, Worker));
+                File.Copy(target,RequirePlainStagedFile(root,staging,Worker,allowMissing:true));
             else
                 VerifyPortablePackage(payload, version);
             return staging;
         }
         catch
         {
-            Directory.Delete(staging, true);
+            DiscardStaging(root,staging);
             throw;
         }
     }
@@ -223,13 +308,14 @@ internal sealed class Updates
         return line == null ? throw new InvalidDataException(Ui.Pick("Контрольная сумма отсутствует.", "Missing checksum.")) : Convert.FromHexString(line[..64]);
     }
 
-    static async Task Fetch(string url, string path, long limit, CancellationToken token)
+    static async Task Fetch(string url,string root,string staging,string name,long limit,CancellationToken token)
     {
         using var response = await Client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, token);
         response.EnsureSuccessStatusCode();
         if (response.Content.Headers.ContentLength > limit) throw new InvalidDataException(Ui.Pick("Пакет слишком большой.", "The package is too large."));
         await using var input = await response.Content.ReadAsStreamAsync(token);
-        await using var output = File.Create(path);
+        var path=RequirePlainStagedFile(root,staging,name,allowMissing:true);
+        await using var output = new FileStream(path,FileMode.CreateNew,FileAccess.Write,FileShare.None);
         var buffer = new byte[64 * 1024];
         int read;
         while ((read = await input.ReadAsync(buffer, token)) > 0)
@@ -249,7 +335,7 @@ internal sealed class Updates
         var target=AbsolutePath(args[2]);
         if(target==null)return 1;
         var stagingRoot=Staging;
-        var staging=ResolveStagingChild(stagingRoot,AppContext.BaseDirectory);
+        var staging=ResolvePlainStagingChild(stagingRoot,AppContext.BaseDirectory,PathAttributes);
         if(stagingRoot==null||staging==null)
             return 1;
 
@@ -274,15 +360,18 @@ internal sealed class Updates
             {
                 // A stale or directly invoked worker must also refuse portable
                 // changes. Only the installed MSI path may mutate this target.
+                RequirePlainStagingChild(stagingRoot,staging);
                 restart.Authorize(target,IsInstalled);
-                var payload = Path.Combine(staging, Installer);
-                var hash = ReadHash(File.ReadAllLines(Path.Combine(staging, "SHA256SUMS.txt")), Installer);
+                var payload=RequirePlainStagedFile(stagingRoot,staging,Installer);
+                var checksumFile=RequirePlainStagedFile(stagingRoot,staging,"SHA256SUMS.txt");
+                var hash=ReadHash(File.ReadAllLines(checksumFile),Installer);
                 VerifyHash(payload, hash);
 
                 {
                     // Windows Installer runs outside this process's redirected filesystem.
                     string physicalPayload = PhysicalPath(payload);
-                    string log = Path.Combine(Path.GetDirectoryName(physicalPayload)!, "install.log");
+                    var logPath=RequirePlainStagedFile(stagingRoot,staging,"install.log",allowMissing:true);
+                    string log=Path.Combine(Path.GetDirectoryName(physicalPayload)!,Path.GetFileName(logPath));
                     using var msi = Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "msiexec.exe"))
                     {
                         UseShellExecute = false,
@@ -304,7 +393,11 @@ internal sealed class Updates
         }
         catch (Exception ex)
         {
-            try { File.AppendAllText(Path.Combine(stagingRoot,"errors.log"), $"{DateTimeOffset.Now:O} {ex}{Environment.NewLine}"); }
+            try
+            {
+                var log=PlainDirectoryChain(stagingRoot,PathAttributes)?PlainFile(Path.Combine(stagingRoot,"errors.log"),PathAttributes,true):null;
+                if(log!=null)File.AppendAllText(log,$"{DateTimeOffset.Now:O} {ex}{Environment.NewLine}");
+            }
             catch (IOException) { }
             catch (UnauthorizedAccessException) { }
             Show(Ui.Pick($"Не удалось установить обновление. {ex.Message}", $"Update failed. {ex.Message}"));
@@ -463,7 +556,8 @@ internal sealed class Updates
         {
             try
             {
-                Process.Start(new ProcessStartInfo(Path.GetDirectoryName(PhysicalPath(archivePath))!) { UseShellExecute = true })?.Dispose();
+                var verified=RequirePlainStagedFile(Staging,Path.GetDirectoryName(archivePath)!,Archive);
+                Process.Start(new ProcessStartInfo(Path.GetDirectoryName(PhysicalPath(verified))!) { UseShellExecute = true })?.Dispose();
             }
             catch (Exception ex)
             {
@@ -481,22 +575,22 @@ internal sealed class Updates
     }
 
     static void CleanUp()=>CleanUpFromLocalAppData(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        Directory.Exists,Directory.EnumerateDirectories,Directory.GetLastWriteTimeUtc,path=>Directory.Delete(path,true),DateTime.UtcNow);
+        Directory.Exists,Directory.EnumerateDirectories,Directory.GetLastWriteTimeUtc,path=>Directory.Delete(path,true),DateTime.UtcNow,PathAttributes);
 
     internal static void CleanUpFromLocalAppData(string? localAppData,Func<string,bool> exists,
-        Func<string,IEnumerable<string>> directories,Func<string,DateTime> lastWrite,Action<string> delete,DateTime now)
+        Func<string,IEnumerable<string>> directories,Func<string,DateTime> lastWrite,Action<string> delete,DateTime now,Func<string,FileAttributes?> attributes)
     {
         var root=ResolveStagingRoot(localAppData);
-        if(root==null||!exists(root))return;
+        if(root==null||!PlainDirectoryChain(root,attributes)||!exists(root))return;
         foreach(var entry in directories(root))
         {
             // Refuse a relative, out-of-root or nested candidate before any
             // metadata read or deletion callback. Only direct GUID children.
-            var dir=ResolveStagingChild(root,entry);
+            var dir=ResolvePlainStagingChild(root,entry,attributes);
             if(dir==null)continue;
             try
             {
-                if(now-lastWrite(dir)>TimeSpan.FromDays(1))delete(dir);
+                if(now-lastWrite(dir)>TimeSpan.FromDays(1))TryDiscardStagingChild(root,dir,attributes,delete);
             }
             catch(IOException){}
             catch(UnauthorizedAccessException){}
