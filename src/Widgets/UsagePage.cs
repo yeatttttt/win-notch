@@ -48,7 +48,7 @@ internal sealed class UsagePage : DockPanel
         Children.Add(change);
         rows.VerticalAlignment = VerticalAlignment.Top;
         rows.Margin = new(0,4,0,0);
-        Children.Add(rows);
+        Children.Add(Oled.Scroll(rows));
         IsVisibleChanged += (_,_) => source.SetLimitsVisible(IsVisible);
         Loaded += (_,_) =>
         {
