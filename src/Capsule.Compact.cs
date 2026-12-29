@@ -329,6 +329,13 @@ public partial class Capsule
             home.FitWidth(w - 48);
             h = Math.Min(availableHeight, Math.Max(92,home.DesiredHeight(w-48) + 36 + (split ? HeaderHeight : 0)));
         }
+        if (compactTab == CompactTab.Devices && devices != null)
+        {
+            // Measure at the real content width before the scroller is constrained. A
+            // short display still scrolls; a roomy portrait display fits both rows.
+            var fit=Math.Ceiling(devices.HeightAt(w - 24 - 2*PanelInset))+4+HeaderHeight+(split?HeaderHeight:0)+6;
+            h=Math.Min(availableHeight,Math.Max(h,fit));
+        }
         if (compactTab == CompactTab.Player)
         {
             Player.Width = Math.Clamp(w - 56, 320, 620);
@@ -374,7 +381,12 @@ public partial class Capsule
             CompactTab.Calendar => new AgendaPage(agenda, OpenPage, ClosePage) { VerticalAlignment = VerticalAlignment.Center, Height = 248 },
             CompactTab.System => new PerformancePage(data),
             CompactTab.Codex => usage ??= new UsagePage(data),
-            CompactTab.Devices => devicesView ??= Oled.Scroll(devices = new Batteries(Sony, OpenSony)),
+            CompactTab.Devices => devicesView ??= Oled.Scroll(devices = new Batteries(Sony, OpenSony, () =>
+            {
+                // OS discovery finishes after the page opens. Refit this visible page
+                // when the real card count or connection state arrives.
+                if (Expanded && !PageOpen && compactTab == CompactTab.Devices) UpdateShape();
+            })),
             CompactTab.Weather => weather ??= new WeatherPage(data, EditCity),
             CompactTab.Tools => tools,
             CompactTab.Files => transfer ??= new TransferPage(new ClipBoardPage(clips, captureText, clipGroups),

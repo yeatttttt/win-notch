@@ -12,17 +12,19 @@ namespace WinNotch.Widgets;
 internal sealed class Batteries : StackPanel, IDisposable
 {
     readonly DispatcherTimer refresh = new() { Interval = TimeSpan.FromMinutes(2) };
-    readonly System.Windows.Controls.Primitives.UniformGrid cards = new() { Columns = 4 };
+    readonly DeviceRows cards = new();
     readonly Headphones.SonyHeadphoneProvider? sony;
     readonly Action? openSony;
+    readonly Action? contentChanged;
     bool closed, busy;
     internal bool Ready => !busy && cards.Children.Count > 0;
     internal int Reported { get; private set; }
 
-    internal Batteries(Headphones.SonyHeadphoneProvider? sony = null, Action? openSony = null)
+    internal Batteries(Headphones.SonyHeadphoneProvider? sony = null, Action? openSony = null, Action? contentChanged = null)
     {
         this.sony = sony;
         this.openSony = openSony;
+        this.contentChanged = contentChanged;
         Margin = new(2,1,2,0);
         Children.Add(new TextBlock { Text = Ui.Pick("Заряд устройств", "Device batteries"), FontSize = 13,
             FontWeight = FontWeights.SemiBold, Margin = new(0,0,0,2) });
@@ -62,7 +64,6 @@ internal sealed class Batteries : StackPanel, IDisposable
             if (sony?.State.Seen == true && !System.Linq.Enumerable.Any(levels.Values, v => Headphones.SonyProtocol.IsXm6(v.Name)))
                 levels["sony-xm6"] = ("WH-1000XM6", null);
             cards.Children.Clear();
-            cards.Columns = 1;
             if (levels.Count == 0)
                 cards.Children.Add(new TextBlock { Text = Ui.Pick("Нет данных о заряде. Подключите Bluetooth-устройство, которое сообщает уровень заряда Windows.", "Connect a Bluetooth device that reports battery levels to Windows."),
                     TextWrapping = TextWrapping.Wrap, Margin = new(8,16,8,16) });
@@ -73,24 +74,23 @@ internal sealed class Batteries : StackPanel, IDisposable
                 bool xm6 = Headphones.SonyProtocol.IsXm6(info.Name) && sony != null && openSony != null;
                 cards.Children.Add(new DeviceCard(id,info.Name,info.Level,types,xm6 ? openSony : null,xm6 ? (sony!.State.Connected ? Ui.Pick("Подключены", "Connected") : Ui.Pick("Не подключены", "Disconnected")) : null,charging.Contains(id) ? true : null, xm6 ? sony!.State.Connected : null));
             }
-            FitCards(ActualWidth);
         }
-        catch (Exception ex) { Trace.TraceWarning(ex.Message); cards.Children.Clear(); cards.Columns = 1; cards.Children.Add(new TextBlock { Text = Ui.Pick("Не удалось получить данные Windows", "Could not read Windows data") }); }
-        finally { busy = false; }
+        catch (Exception ex) { Trace.TraceWarning(ex.Message); cards.Children.Clear(); cards.Children.Add(new TextBlock { Text = Ui.Pick("Не удалось получить данные Windows", "Could not read Windows data") }); }
+        finally { busy = false; if (!closed) contentChanged?.Invoke(); }
     }
 
-    // Decide the column count from this layout pass instead of the previous
-    // ActualWidth; the scroll viewport can change width while measuring.
-    protected override Size MeasureOverride(Size constraint)
+    // Discovery mutates the card collection just before the shell requests a fit.
+    // Measuring the card panel directly avoids reading its parent's cached previous pass.
+    internal double HeightAt(double width)
     {
-        FitCards(constraint.Width);
-        return base.MeasureOverride(constraint);
-    }
-
-    void FitCards(double width)
-    {
-        if (!double.IsFinite(width) || width <= 0) return;
-        cards.Columns = Math.Max(1, Math.Min(cards.Children.Count, Math.Clamp((int)(width / 100), 1, 5)));
+        var room=new Size(Math.Max(0,width-Margin.Left-Margin.Right),double.PositiveInfinity);
+        double height=Margin.Top+Margin.Bottom;
+        foreach(UIElement part in Children)
+        {
+            if (part==cards) height+=cards.ContentSize(room.Width).Height;
+            else { part.Measure(room); height+=part.DesiredSize.Height; }
+        }
+        return height;
     }
 
     internal static async Task<Dictionary<string,(string Name, int? Level)>> Collect(ISet<string>? charging = null)
@@ -182,4 +182,58 @@ internal sealed class Batteries : StackPanel, IDisposable
     [DllImport("cfgmgr32.dll", CharSet=CharSet.Unicode)] static extern uint CM_Get_Device_ID_ListW(string bus, [Out] char[] ids, uint count, uint flags);
     [DllImport("cfgmgr32.dll", CharSet=CharSet.Unicode)] static extern uint CM_Locate_DevNodeW(out uint node, string id, uint flags);
     [DllImport("cfgmgr32.dll")] static extern uint CM_Get_DevNode_PropertyW(uint node, ref PropertyKey key, out uint type, out byte value, ref uint size, uint flags);
+}
+
+// Flow evenly at the current width. Each row uses only its own tallest card:
+// a details action on the last row need not reserve space on every row.
+internal sealed class DeviceRows : System.Windows.Controls.Panel
+{
+    internal int Columns { get; private set; } = 1;
+    const double MinCardWidth = 100, RowGap = 6;
+    int ColumnsFor(int count, double width)
+    {
+        int capacity = Math.Min(Math.Max(1,count),double.IsFinite(width) ? Math.Clamp((int)(width/MinCardWidth),1,5) : 5);
+        int rows = Math.Max(1,(count + capacity - 1)/capacity);
+        return Math.Max(1,(count + rows - 1)/rows);
+    }
+    protected override Size MeasureOverride(Size room)
+    {
+        Columns=ColumnsFor(InternalChildren.Count,room.Width);
+        return ContentSize(room.Width);
+    }
+    internal Size ContentSize(double width)
+    {
+        int count=InternalChildren.Count, columns=ColumnsFor(count,width);
+        double cell=width/columns, height=0, widest=0;
+        for(int start=0; start<count; start+=columns)
+        {
+            double row=0;
+            for(int i=start;i<Math.Min(start+columns,count);i++)
+            {
+                var child=InternalChildren[i];
+                child.Measure(new Size(cell,double.PositiveInfinity));
+                row=Math.Max(row,child.DesiredSize.Height);
+                widest=Math.Max(widest,child.DesiredSize.Width);
+            }
+            height+=row+(start>0?RowGap:0);
+        }
+        return new Size(double.IsFinite(width)?width:widest*columns,height);
+    }
+    protected override Size ArrangeOverride(Size final)
+    {
+        double cell=final.Width/Columns, top=0;
+        for(int start=0; start<InternalChildren.Count; start+=Columns)
+        {
+            int length=Math.Min(Columns,InternalChildren.Count-start);
+            double left=(final.Width-length*cell)/2, row=0;
+            for(int n=0;n<length;n++)
+            {
+                var child=InternalChildren[start+n];
+                child.Arrange(new Rect(left+n*cell,top,cell,child.DesiredSize.Height));
+                row=Math.Max(row,child.DesiredSize.Height);
+            }
+            top+=row+RowGap;
+        }
+        return final;
+    }
 }

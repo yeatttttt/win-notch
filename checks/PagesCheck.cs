@@ -57,7 +57,7 @@ internal static class PagesCheck
             {
                 int width=portrait?420:660, height=portrait?280:290;
                 var devices=new Batteries();
-                var cards=(UniformGrid)devices.Children[1];
+                var cards=(DeviceRows)devices.Children[1];
                 cards.Children.Add(new DeviceCard("sony","Headphones",100,[],()=>{},"Connected"));
                 cards.Children.Add(new DeviceCard("m","Mouse",19,[]));
                 cards.Children.Add(new DeviceCard("k","Keyboard",49,[]));
@@ -66,7 +66,7 @@ internal static class PagesCheck
                 Capture("devices",devices,root=>
                 {
                     Check(cards.Children.Cast<DeviceCard>().All(c=>c.ActualHeight<120 && c.ActualWidth>50),"compact battery card bounds");
-                    Check(cards.Columns==(portrait?4:5),"responsive number of device columns");
+                    Check(cards.Columns==(portrait?3:5),"responsive number of device columns");
                     Check(((SolidColorBrush)DeviceCard.ChargeColor(19,false)).Color==Color.FromRgb(255,103,117) &&
                         ((SolidColorBrush)DeviceCard.ChargeColor(20,false)).Color==Color.FromRgb(242,196,93) &&
                         ((SolidColorBrush)DeviceCard.ChargeColor(50,false)).Color==Color.FromRgb(242,242,243) &&

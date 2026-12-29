@@ -220,7 +220,7 @@ internal static class OledCheck
                 "valid clipboard color gets a swatch");
             shell.ShowCompactTab(Capsule.CompactTab.Devices,false);
             var devices = (Batteries)((ScrollViewer)shell.CurrentWidget!).Content;
-            var cards = (System.Windows.Controls.Primitives.UniformGrid)devices.Children[1];
+            var cards = (DeviceRows)devices.Children[1];
             cards.Children.Add(new DeviceCard("sony","WH-1000XM6",73,[],()=>{},Ui.Pick("Подключены","Connected"),connected:true));
             cards.Children.Add(new DeviceCard("demo-keyboard","Desk keyboard",61,[]));
             cards.Children.Add(new DeviceCard("demo-mouse","Wireless mouse",12,[]));
@@ -253,6 +253,11 @@ internal static class OledCheck
             }
             Check(sonyOpens==3,"disconnected Sony card details route through actual button");
             for(int i=0;i<7;i++) cards.Children.Add(new DeviceCard("overflow-"+i,"Device "+i,40,[]));
+            var display = typeof(Capsule).GetField("dockScreen",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+            var regularDisplay=display.GetValue(shell);
+            // Insufficient physical work area: a scroll is necessary here.
+            display.SetValue(shell, new WinNotch.Windowing.Display("Short Test",new System.Drawing.Rectangle(0,0,1240,260),true));
             Draw(shell,"devices-overflow");
             Check(deviceScroll.ScrollableHeight>1 && deviceScroll.ComputedVerticalScrollBarVisibility==Visibility.Visible,
                 "real overflow still scrolls in the expanded device page");
@@ -260,6 +265,7 @@ internal static class OledCheck
             Check(deviceScroll.VerticalOffset>1,"battery scroll reaches remaining devices");
             while(cards.Children.Count>3) cards.Children.RemoveAt(cards.Children.Count-1);
             deviceScroll.ScrollToTop();
+            display.SetValue(shell,regularDisplay);
             Draw(shell,"devices-restored");
             Check(deviceScroll.ScrollableHeight<=.01 && deviceScroll.ComputedVerticalScrollBarVisibility==Visibility.Collapsed,
                 "device scrollbar disappears when entries fit again");
@@ -306,8 +312,6 @@ internal static class OledCheck
                 }
                 shell.SetDock(new DockPosition("",DockEdge.Top));
             }
-            var display = typeof(Capsule).GetField("dockScreen",
-                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
             display.SetValue(shell, new WinNotch.Windowing.Display("Portrait Test",new System.Drawing.Rectangle(0,0,510,1180),true));
             shell.ShowCompactTab(Capsule.CompactTab.Home,false);
             Draw(shell, "home-portrait", portrait: true);
@@ -321,7 +325,7 @@ internal static class OledCheck
             shell.ShowCompactTab(Capsule.CompactTab.Files,false);
             Draw(shell, "files-portrait", portrait: true);
             Check(transfer.Files.ActualWidth > 320, "portrait file shelf reachable directly");
-            // Same five devices on a narrow portrait display: genuine extra row must remain reachable.
+            // On a tall portrait display the capsule should show both rows without scrolling.
             shell.ShowCompactTab(Capsule.CompactTab.Devices,false);
             while(cards.Children.Count>3) cards.Children.RemoveAt(cards.Children.Count-1);
             cards.Children.Add(new DeviceCard("demo-pc","Laptop",75,[],charging:true));
@@ -329,12 +333,16 @@ internal static class OledCheck
             foreach(double zoom in new[]{1d,1.25,1.5})
             {
                 Draw(shell,$"devices-portrait-five-{zoom:0.00}",zoom:zoom,portrait:true);
-                Check(deviceScroll.ScrollableHeight>1,"narrow five-device layout retains genuine overflow at DPI "+zoom);
-                deviceScroll.ScrollToEnd(); shell.Body.UpdateLayout();
+                Check(cards.Columns==3 && deviceScroll.ScrollableHeight<=.01 && deviceScroll.ComputedVerticalScrollBarVisibility==Visibility.Collapsed,
+                    $"narrow five-device page naturally fits at DPI {zoom}: {cards.Columns} cols, grid {cards.ActualWidth:F1}x{cards.ActualHeight:F1}, extent {deviceScroll.ExtentHeight:F1}, viewport {deviceScroll.ViewportHeight:F1}, shell {shell.FitCompact().Height:F1}, natural {devices.DesiredSize.Height:F1}");
+                var fourth=(DeviceCard)cards.Children[3]; var bottom=sonyCard.TranslatePoint(new Point(),cards);
+                var start=fourth.TranslatePoint(new Point(),cards);
+                Check(Math.Abs(start.Y-bottom.Y)<=1 && bottom.Y>50 && Math.Abs(start.X-(cards.ActualWidth-bottom.X-sonyCard.ActualWidth))<=2,
+                    "partial final row stays centered with two real cards");
                 var action=Buttons(sonyCard).Single(b=>b.Content?.ToString()==Ui.Pick("Подробнее ›","Details ›"));
                 var actionPosition=action.TranslatePoint(new Point(),deviceScroll);
                 Check(actionPosition.Y>=-1 && actionPosition.Y+action.ActualHeight<=deviceScroll.ViewportHeight+1,
-                    "narrow device list can scroll to disconnected Sony details action");
+                    "all of the Sony details action is visible without scrolling");
             }
             shell.ShowCompactTab(Capsule.CompactTab.Weather,false);
             weatherPage.Render(new WinNotch.Integration.Forecast(Ui.Pick("Казань · Россия","Kazan · Russia"),-7,3,12,72,Enumerable.Range(0,5)
@@ -345,6 +353,29 @@ internal static class OledCheck
                 Check(((ScrollViewer)weatherPage.Children[1]).ScrollableHeight<=.01,"weather fits actual narrow portrait at DPI "+zoom);
             }
             SettingsInputCheck.Run(shell);
+            // Change language through the shell (recreates localized pages); keep the
+            // device source synthetic, without probing Mark's actual Bluetooth devices.
+            shell.Configure(new(Compact:true,Accent:1,English:true,AutoClipboard:false));
+            shell.EnsureWorkspace();
+            shell.ShowCompactTab(Capsule.CompactTab.Devices,false);
+            var englishScroll=(ScrollViewer)shell.CurrentWidget!;
+            var englishRows=(DeviceRows)((Batteries)englishScroll.Content).Children[1];
+            foreach(string name in new[]{"Speaker","Mouse","Keyboard","Gamepad"})
+                englishRows.Children.Add(new DeviceCard(name,name,61,[]));
+            var englishSony=new DeviceCard("sony","WH-1000XM6",null,[],()=>{},"Disconnected",connected:false);
+            englishRows.Children.Add(englishSony);
+            foreach(bool narrow in new[]{false,true})
+            {
+                display.SetValue(shell,narrow?new WinNotch.Windowing.Display("EN Portrait",new System.Drawing.Rectangle(0,0,510,1180),true):regularDisplay);
+                foreach(double zoom in new[]{1d,1.25,1.5})
+                {
+                    Draw(shell,$"devices-en-{(narrow?"portrait":"wide")}-{zoom:0.00}",zoom:zoom,portrait:narrow);
+                    var action=Buttons(englishSony).Single(b=>b.Content?.ToString()=="Details \u203a");
+                    var y=action.TranslatePoint(new Point(),englishScroll).Y;
+                    Check(englishRows.Columns==(narrow?3:5) && englishScroll.ScrollableHeight<=.01 &&
+                        y>=0 && y+action.ActualHeight<=englishScroll.ViewportHeight+1,"full English Sony details action fits");
+                }
+            }
         }
         finally
         {

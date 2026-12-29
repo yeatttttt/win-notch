@@ -273,7 +273,7 @@ internal static class RedesignCheck
         await Task.Delay(3200);
         Shot(w,"devices");
         var devices = (Batteries)((ScrollViewer)w.CurrentWidget!).Content;
-        var cards = (System.Windows.Controls.Primitives.UniformGrid)devices.Children[1];
+        var cards = (DeviceRows)devices.Children[1];
         if (cards.Children.Count > 0 && cards.Children[0] is DeviceCard card)
         {
             Check(cards.Columns >= 1 && cards.Columns <= Math.Min(cards.Children.Count,5),"adaptive device columns");
