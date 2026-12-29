@@ -40,6 +40,7 @@ internal sealed class DeviceCard : Border
         if (id == "r1se" || n.Contains("mouse") || n.Contains("мыш")) return 2;
         if (n.Contains("cidoo") || n.Contains("qk61") || n.Contains("keyboard") || n.Contains("клав")) return 3;
         if (n.Contains("gamepad") || n.Contains("controller") || n.Contains("xbox")) return 5;
+        if(n.Contains("phone")||n.Contains("телефон"))return 6;
         if (n.Contains("станция") || n.Contains("speaker")) return 7;
         return 0;
     }
@@ -47,7 +48,10 @@ internal sealed class DeviceCard : Border
     internal static Brush ChargeColor(int? level, bool charging)
         => Oled.BrushFrom(charging ? "#45D88C" : level switch { < 20 => "#FF6775", < 50 => "#F2C45D", _ => "#F2F2F3" });
 
-    internal DeviceCard(string id, string name, int? level, Dictionary<string,int> types, Action? open = null, string? connection = null, bool? charging = null, bool? connected = null)
+    internal static Brush ParallelChargeColor(int? level,bool charging)=>charging?Parallel.Positive:level switch{<20=>Parallel.Danger,<50=>Parallel.Warning,_=>Parallel.Ink};
+
+    internal DeviceCard(string id, string name, int? level, Dictionary<string,int> types, Action? open = null, string? connection = null, bool? charging = null, bool? connected = null,
+        bool parallel=false,bool compact=false,bool? powered=null)
     {
         Margin = new(1); Padding = new(2,0,2,0); VerticalAlignment = VerticalAlignment.Top;
         Background = Brushes.Transparent;
@@ -57,36 +61,59 @@ internal sealed class DeviceCard : Border
         var root = new Grid();
         Child = root;
         root.Children.Add(panel);
-        var dial = new Grid { Height = 42, Width = 42, Margin = new(0,0,0,0) };
+        var dialSize=parallel?(compact?40d:68d):42d;
+        var dial = new Grid { Height = dialSize, Width = dialSize, Margin = parallel?new(0,0,0,6):new(0),Tag="device-ring" };
         panel.Children.Add(dial);
-        var color = ChargeColor(level,charging == true);
+        int? reading=parallel&&(connected==false||level is not (>=0 and<=100))?null:level;
+        var color = parallel?ParallelChargeColor(reading,charging==true&&connected!=false):ChargeColor(level,charging == true);
         void Arc(double fraction, Brush brush)
         {
             if (fraction <= 0) return;
-            dial.Children.Add(new Ellipse { Width = 38, Height = 38, Stroke = brush, StrokeThickness = 3,
+            if(parallel)
+            {
+                double stroke=compact?3.5:5, circumference=Math.PI*(dialSize-stroke)/stroke;
+                var arc=new Ellipse{Width=dialSize,Height=dialSize,Stroke=brush,StrokeThickness=stroke,
+                    StrokeDashCap=PenLineCap.Round,RenderTransformOrigin=new(.5,.5),RenderTransform=new RotateTransform(-90)};
+                if(fraction<1)arc.StrokeDashArray=new DoubleCollection{circumference*fraction,circumference+1};
+                dial.Children.Add(arc);
+            }
+            else dial.Children.Add(new Ellipse { Width = 38, Height = 38, Stroke = brush, StrokeThickness = 3,
                 StrokeDashCap = PenLineCap.Round, StrokeDashArray = new DoubleCollection { Math.PI * 35 / 3 * .76 * fraction, 60 },
                 RenderTransformOrigin = new(.5,.5), RenderTransform = new RotateTransform(133.2) });
         }
-        Arc(1, Oled.BrushFrom("#343441")); Arc(Math.Clamp(level ?? 0,0,100)/100d, color);
-        var glyph = new TextBlock { FontFamily = new("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 17,
+        Arc(1, parallel?Parallel.Track:Oled.BrushFrom("#343441")); Arc(Math.Clamp(reading ?? 0,0,100)/100d, color);
+        var glyph = new TextBlock { FontFamily = new("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = parallel?(compact?15:23):17,
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
             Text = Icons[Kind(id,name,types)] };
         dial.Children.Add(glyph);
-        var percent = new TextBlock { Text = level is int p ? $"{p}%" : "—", Foreground = color, FontSize = 14,
-            FontWeight = FontWeights.SemiBold, TextAlignment = TextAlignment.Center };
-        if (charging == true) percent.ToolTip = Ui.Pick("Заряжается","Charging"); else if (level == null) percent.ToolTip = Ui.Pick("Нет данных о заряде","Battery level unavailable"); else if (charging == null) percent.ToolTip = Ui.Pick("Устройство не сообщает состояние зарядки","Device does not report charging status");
+        var percent = new TextBlock { Text = reading is int p ? $"{p}%" : "—", Foreground = color, FontSize = parallel?(compact?18:21):14,
+            FontWeight = FontWeights.SemiBold, TextAlignment = TextAlignment.Center,Tag="device-value" };
+        if(parallel){percent.FontFamily=Parallel.Font;System.Windows.Documents.Typography.SetNumeralAlignment(percent,FontNumeralAlignment.Tabular);}
+        if (charging == true) percent.ToolTip = Ui.Pick("Заряжается","Charging"); else if (reading == null) percent.ToolTip = Ui.Pick("Нет данных о заряде","Battery level unavailable"); else if (charging == null) percent.ToolTip = Ui.Pick("Устройство не сообщает состояние зарядки","Device does not report charging status");
         panel.Children.Add(percent);
         var caption = new TextBlock { Text = name, TextAlignment = TextAlignment.Center, ToolTip = name,
-            TextTrimming = TextTrimming.CharacterEllipsis, FontSize = 11, Margin = new(0,0,0,0) };
+            TextTrimming = TextTrimming.CharacterEllipsis, FontSize = parallel?12:11, Margin = parallel?new(0,5,0,1):new(0) };
+        if(parallel){caption.FontFamily=Parallel.Font;caption.Foreground=Parallel.Ink;caption.TextWrapping=TextWrapping.NoWrap;}
         panel.Children.Add(caption);
-        if (connection != null)
+        if(parallel)
+        {
+            string state=connected==false?Ui.Pick("Не подключено","Disconnected"):charging==true?Ui.Pick("Заряжается","Charging"):
+                powered==true?Ui.Pick("От сети","Powered"):reading==null?Ui.Pick("Нет данных","Unknown"):
+                reading<20?Ui.Pick("Низкий заряд","Battery low"):reading<50?Ui.Pick("Заряд снижается","Getting low"):"";
+            var status=Parallel.Text(state,10.5,connected==false||reading==null&&charging!=true?Parallel.Muted:color);
+            status.Height=16;status.TextAlignment=TextAlignment.Center;status.Tag="device-status";status.ToolTip=state;
+            panel.Children.Add(status);
+            string description=name+" · "+percent.Text+(state.Length>0?" · "+state:"");
+            ToolTip=description;System.Windows.Automation.AutomationProperties.SetName(this,description);
+        }
+        else if (connection != null)
         {
             var state = Oled.Text(connection, 11);
             state.TextAlignment = TextAlignment.Center;
             state.SetResourceReference(TextBlock.ForegroundProperty,"LinearMuted");
             panel.Children.Add(state);
         }
-        if (open != null)
+        if (open != null && !parallel)
         {
             // A card-local action is visibly attached to its device, unlike the global gear.
             // SonyPage can show connection information and edit local presets even while disconnected.

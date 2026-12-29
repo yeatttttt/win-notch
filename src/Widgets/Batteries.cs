@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Windows.Controls;
 using Windows.Devices.Bluetooth;
@@ -16,20 +17,27 @@ internal sealed class Batteries : StackPanel, IDisposable
     readonly Headphones.SonyHeadphoneProvider? sony;
     readonly Action? openSony;
     readonly Action? contentChanged;
+    readonly bool parallel;
+    internal bool HasSnapshot {get;private set;}
+    internal int DisplayCount {get;private set;}
+    internal sealed record DeviceReading(string Id,string Name,int? Level,bool? Charging=null,bool? Connected=null,bool? Powered=null);
     bool closed, busy;
     internal bool Ready => !busy && cards.Children.Count > 0;
     internal int Reported { get; private set; }
 
-    internal Batteries(Headphones.SonyHeadphoneProvider? sony = null, Action? openSony = null, Action? contentChanged = null)
+    internal Batteries(Headphones.SonyHeadphoneProvider? sony = null, Action? openSony = null, Action? contentChanged = null,bool parallel=false)
     {
         this.sony = sony;
         this.openSony = openSony;
-        this.contentChanged = contentChanged;
+        this.contentChanged = contentChanged;this.parallel=parallel;cards.ParallelLayout=parallel;
         // Match the eight-DIP content inset used by adjacent sections.
-        Margin = new(2,8,2,0);
+        Margin = parallel?new(0,12,0,0):new(2,8,2,0);
+        if(parallel){Parallel.ApplySystem(Resources);System.Windows.Documents.TextElement.SetFontFamily(this,Parallel.Font);}
         Children.Add(new TextBlock { Text = Ui.Pick("Заряд устройств", "Device batteries"), FontSize = 13,
             FontWeight = FontWeights.SemiBold, Margin = new(0,0,0,4) });
+        if(parallel)((TextBlock)Children[0]).Visibility=Visibility.Collapsed;
         Children.Add(cards);
+        if(parallel)cards.Children.Add(Parallel.Text(Ui.Pick("Получение заряда…","Reading device batteries…"),12,Parallel.Muted));
         refresh.Tick += async (_,_) => await Read();
         IsVisibleChanged += async (_,_) =>
         {
@@ -64,6 +72,12 @@ internal sealed class Batteries : StackPanel, IDisposable
             if (closed) return;
             if (sony?.State.Seen == true && !System.Linq.Enumerable.Any(levels.Values, v => Headphones.SonyProtocol.IsXm6(v.Name)))
                 levels["sony-xm6"] = ("WH-1000XM6", null);
+            if(parallel)
+            {
+                RenderSnapshot(levels.Select(pair=>new DeviceReading(pair.Key,pair.Value.Name,pair.Value.Level,charging.Contains(pair.Key)?true:null,
+                    Headphones.SonyProtocol.IsXm6(pair.Value.Name)&&sony!=null?sony.State.Connected||pair.Key!="sony-xm6":null)),types);
+                return;
+            }
             cards.Children.Clear();
             if (levels.Count == 0)
                 cards.Children.Add(new TextBlock { Text = Ui.Pick("Нет данных о заряде. Подключите Bluetooth-устройство, которое сообщает уровень заряда Windows.", "Connect a Bluetooth device that reports battery levels to Windows."),
@@ -76,8 +90,28 @@ internal sealed class Batteries : StackPanel, IDisposable
                 cards.Children.Add(new DeviceCard(id,info.Name,info.Level,types,xm6 ? openSony : null,xm6 ? (sony!.State.Connected ? Ui.Pick("Подключены", "Connected") : Ui.Pick("Не подключены", "Disconnected")) : null,charging.Contains(id) ? true : null, xm6 ? sony!.State.Connected : null));
             }
         }
-        catch (Exception ex) { Trace.TraceWarning(ex.Message); cards.Children.Clear(); cards.Children.Add(new TextBlock { Text = Ui.Pick("Не удалось получить данные Windows", "Could not read Windows data") }); }
+        catch (Exception ex) { Trace.TraceWarning(ex.Message); HasSnapshot=false;DisplayCount=0;cards.Children.Clear(); cards.Children.Add(new TextBlock { Text = Ui.Pick("Не удалось получить данные Windows", "Could not read Windows data") }); }
         finally { busy = false; if (!closed) contentChanged?.Invoke(); }
+    }
+
+
+    internal void RenderSnapshot(IEnumerable<DeviceReading> readings,Dictionary<string,int> types)
+    {
+        if(!parallel)return;
+        var entries=readings.ToArray();HasSnapshot=true;DisplayCount=entries.Length;
+        Reported=entries.Count(device=>device.Level is>=0 and<=100&&device.Connected!=false);
+        cards.Children.Clear();
+        if(entries.Length==0)
+        {
+            var empty=new StackPanel{Margin=new(0,24,0,0)};
+            empty.Children.Add(Parallel.Text(Ui.Pick("Нет устройств с зарядом","No battery devices"),14,Parallel.Ink,true));
+            var hint=Parallel.Text(Ui.Pick("Подключите устройство, которое сообщает заряд Windows.","Connect a battery-powered device that reports its level to Windows."),11.5,Parallel.Muted);
+            hint.TextWrapping=TextWrapping.Wrap;hint.Margin=new(0,6,0,0);empty.Children.Add(hint);cards.Children.Add(empty);
+            return;
+        }
+        foreach(var device in entries)
+            cards.Children.Add(new DeviceCard(device.Id,device.Name,device.Level,types,charging:device.Charging,connected:device.Connected,
+                parallel:true,compact:entries.Length>5,powered:device.Powered));
     }
 
     // Discovery mutates the card collection just before the shell requests a fit.
@@ -190,10 +224,12 @@ internal sealed class Batteries : StackPanel, IDisposable
 internal sealed class DeviceRows : System.Windows.Controls.Panel
 {
     internal int Columns { get; private set; } = 1;
+    internal bool ParallelLayout {get;set;}
     const double MinCardWidth = 100, RowGap = 6;
     int ColumnsFor(int count, double width)
     {
-        int capacity = Math.Min(Math.Max(1,count),double.IsFinite(width) ? Math.Clamp((int)(width/MinCardWidth),1,5) : 5);
+        int capacity = Math.Min(Math.Max(1,count),double.IsFinite(width) ? Math.Clamp((int)(width/(ParallelLayout?92:MinCardWidth)),1,5) : 5);
+        if(ParallelLayout)return capacity;
         int rows = Math.Max(1,(count + capacity - 1)/capacity);
         return Math.Max(1,(count + rows - 1)/rows);
     }
@@ -216,7 +252,7 @@ internal sealed class DeviceRows : System.Windows.Controls.Panel
                 row=Math.Max(row,child.DesiredSize.Height);
                 widest=Math.Max(widest,child.DesiredSize.Width);
             }
-            height+=row+(start>0?RowGap:0);
+            height+=row+(start>0?ParallelLayout?12:RowGap:0);
         }
         return new Size(double.IsFinite(width)?width:widest*columns,height);
     }
@@ -233,7 +269,7 @@ internal sealed class DeviceRows : System.Windows.Controls.Panel
                 child.Arrange(new Rect(left+n*cell,top,cell,child.DesiredSize.Height));
                 row=Math.Max(row,child.DesiredSize.Height);
             }
-            top+=row+RowGap;
+            top+=row+(ParallelLayout?12:RowGap);
         }
         return final;
     }

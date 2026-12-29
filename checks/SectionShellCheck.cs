@@ -298,6 +298,7 @@ internal static class SectionShellCheck
                     CheckImpulsePalette(shell,p,lang,folder.FullName);
                     CheckParallelInbox(shell,lang);
                     CheckParallelSound(shell,lang,folder.FullName);
+                    CheckParallelDevices(shell,lang);
                     Fold(shell);
                     // The compact screenshots use the real reading graph and only synthetic sources.
                     var readings=new Readings(shell.Feeds){Height=30,VerticalAlignment=VerticalAlignment.Top};
@@ -491,6 +492,63 @@ internal static class SectionShellCheck
             root.Child=null;
         }
         current.SetValue(shell.Sony,old);page.RenderSony();
+        shell.ShowCompactTab(CompactTab.System,false,remember:false);
+    }
+
+
+    static void CheckParallelDevices(Capsule shell,string lang)
+    {
+        shell.ShowCompactTab(CompactTab.Devices,false,remember:false);
+        var scroll=(ScrollViewer)shell.CurrentWidget!;var page=(Batteries)scroll.Content;var rows=(DeviceRows)page.Children[1];
+        Batteries.DeviceReading[] known=[new("mouse","Fixture mouse",82),new("keyboard","Wireless keyboard",48),new("sony","WH-1000XM6",9,Connected:true),
+            new("usb","USB headset",null,Powered:true),new("controller","Controller",64,Charging:true)];
+        Batteries.DeviceReading[] many=known.Concat(new Batteries.DeviceReading[]{new("phone","Phone",75),new("travel","Travel mouse",53),new("headset","Second headset",45)}).ToArray();
+        void CaptureMatrix(Batteries.DeviceReading[] entries,string phase,bool compact)
+        {
+            page.RenderSnapshot(entries,[]);
+            foreach(var edge in new[]{DockEdge.Top,DockEdge.Left,DockEdge.Right})
+            {
+                shell.SetDock(new DockPosition("Synthetic",edge,true));
+                foreach(bool portrait in new[]{false,true})foreach(double dpi in new[]{1d,1.25,1.5})
+                {
+                    Capture(shell,$"{lang}-{Layout(portrait)}-{edge.ToString().ToLowerInvariant()}-parallel-devices-{phase}-{dpi*100:0}",portrait,dpi);
+                    if(portrait)CheckPlayerNav(shell,portrait,dpi,CompactTab.Devices);else CheckNav(shell,portrait,dpi,all:true);
+                    var cards=rows.Children.OfType<DeviceCard>().ToArray();
+                    Check(cards.Length==entries.Length&&rows.Columns==(portrait?Math.Min(5,Math.Clamp((int)(rows.ActualWidth/92),1,5)):5),
+                        "actual battery rows use measured responsive capacity");
+                    Check(cards.All(c=>Find<Grid>(c).Any(g=>Equals(g.Tag,"device-ring")&&Math.Abs(g.ActualWidth-(compact?40:68))<.2)&&
+                        !Find<Button>(c).Any(b=>Equals(b.Tag,"device-detail-action"))),"Parallel ring sizes exact; no duplicate Sony detail action on battery card");
+                    foreach(var card in cards)Inside(shell,card,"actual battery card");
+                    Check(scroll.ScrollableHeight<=1,"all battery cards fit when work area permits without phantom scroll");
+                    var positions=cards.Select(card=>card.TransformToAncestor(rows).TransformBounds(new Rect(new Point(),card.RenderSize))).GroupBy(r=>Math.Round(r.Top)).ToArray();
+                    var last=positions.Last().ToArray();Check(Math.Abs((last.Min(r=>r.Left)+last.Max(r=>r.Right))/2-rows.ActualWidth/2)<=1.5,"actual final row centered");
+                    if(!portrait)Check(Math.Abs(shell.Body.Clip.Bounds.Width-760)<.2&&Math.Abs(shell.Body.Clip.Bounds.Height-(compact?300:220)-(edge==DockEdge.Top?0:24))<.2,
+                        "roomy battery shape matches approved normal/many dimensions");
+                }
+            }
+        }
+        CaptureMatrix(known,"normal",false);CaptureMatrix(many,"many",true);
+        shell.SetDock(new DockPosition("Synthetic",DockEdge.Top,true));
+        page.RenderSnapshot([new("mouse","Fixture mouse",82),new("keyboard","Keyboard",null),new("sony","WH-1000XM6",100,Connected:false),
+            new("usb","USB headset",null,Powered:true)],[]);
+        Capture(shell,$"{lang}-wide-parallel-devices-unknown-100",false,1);
+        var actual=rows.Children.OfType<DeviceCard>().ToArray();
+        TextBlock Value(DeviceCard card)=>Find<TextBlock>(card).Single(t=>Equals(t.Tag,"device-value"));
+        TextBlock Status(DeviceCard card)=>Find<TextBlock>(card).Single(t=>Equals(t.Tag,"device-status"));
+        Check(Value(actual[0]).Text=="82%"&&Value(actual[1]).Text=="—"&&Value(actual[2]).Text=="—"&&Value(actual[3]).Text=="—"&&
+            new[]{Status(actual[1]).Text,Status(actual[2]).Text,Status(actual[3]).Text}.Distinct().Count()==3,
+            "unknown, disconnected with stale level, and explicitly powered state remain distinct and never fake zero");
+        Check(Math.Abs(shell.Body.Clip.Bounds.Width-620)<.2&&Math.Abs(shell.Body.Clip.Bounds.Height-200)<.2,"small battery inventory uses approved 620x200 shell");
+        page.RenderSnapshot([new("zero","Fixture zero",0),new("warning","Fixture warning",20),new("normal","Fixture normal",50),new("charging","Fixture charging",9,Charging:true)],[]);
+        Capture(shell,$"{lang}-wide-parallel-devices-thresholds-100",false,1);
+        actual=rows.Children.OfType<DeviceCard>().ToArray();
+        Check(Value(actual[0]).Text=="0%"&&Value(actual[0]).Foreground==WinNotch.Widgets.Parallel.Danger&&
+            Value(actual[1]).Foreground==WinNotch.Widgets.Parallel.Warning&&Value(actual[2]).Foreground==WinNotch.Widgets.Parallel.Ink&&
+            Value(actual[3]).Foreground==WinNotch.Widgets.Parallel.Positive,"measured zero and real 20/50/charging threshold colors");
+        page.RenderSnapshot([],[]);
+        Capture(shell,$"{lang}-wide-parallel-devices-empty-100",false,1);
+        Check(rows.Children.OfType<DeviceCard>().Count()==0&&Math.Abs(shell.Body.Clip.Bounds.Width-460)<.2&&Math.Abs(shell.Body.Clip.Bounds.Height-160)<.2,
+            "actual empty battery inventory has no fake powered devices or unnecessary space");
         shell.ShowCompactTab(CompactTab.System,false,remember:false);
     }
 

@@ -418,6 +418,8 @@ public partial class Capsule
         if(sectionFirst&&Side)availableHeight=Math.Max(136,availableHeight-24);
         if(sectionFirst&&compactTab==CompactTab.Player)availableWidth=Math.Min(availableWidth,Side?440:416);
         if(sectionFirst&&compactTab==CompactTab.Notifications)availableWidth=Math.Min(availableWidth,Side?620:596);
+        if(sectionFirst&&compactTab==CompactTab.Devices&&devices!=null)
+        {double nativeWidth=!devices.HasSnapshot?620:devices.DisplayCount==0?460:devices.DisplayCount<5?620:760;availableWidth=Math.Min(availableWidth,nativeWidth-(Side?0:24));}
         if(sectionFirst&&compactTab==CompactTab.Mixer&&compactContent?.Child is SoundAndDisplay soundWidth)
         {double nativeWidth=soundWidth.HasSony?760:soundWidth.HasSnapshot&&!soundWidth.HasSessions?460:620;availableWidth=Math.Min(availableWidth,nativeWidth-(Side?0:24));}
         if(sectionFirst&&compactTab==CompactTab.Weather&&weather is { HasForecast:false })
@@ -426,11 +428,11 @@ public partial class Capsule
         bool parallel=sectionFirst;
         double headerHeight=parallel?36:HeaderHeight;
         var (w,h,split) = CompactDimensions(compactTab,availableWidth,count,availableHeight,parallel,Side);
-        double inset=parallel&&Side&&(w>=700||compactTab==CompactTab.Player&&w>=440||compactTab==CompactTab.Notifications&&w>=620||compactTab==CompactTab.Mixer&&w>=460)?24:PanelInset;
+        double inset=parallel&&Side&&(w>=700||compactTab==CompactTab.Player&&w>=440||compactTab==CompactTab.Notifications&&w>=620||compactTab==CompactTab.Mixer&&w>=460||compactTab==CompactTab.Devices&&w>=460)?24:PanelInset;
         double contentWidth=w-(parallel?0:24)-2*inset;
         if(compactHeader!=null)compactHeader.Margin=new(inset,0,inset,0);
         if(compactContent!=null)compactContent.Padding=new(inset,0,inset,0);
-        bool compactSingleHeader=parallel&&(compactTab is CompactTab.Player or CompactTab.Notifications||compactTab==CompactTab.Mixer&&w<700);
+        bool compactSingleHeader=parallel&&(compactTab is CompactTab.Player or CompactTab.Notifications||compactTab is CompactTab.Mixer or CompactTab.Devices&&w<700);
         if(compactSingleHeader){count=FitPlayerOverflow(contentWidth);split=false;}else RestorePlayerOverflow();
         double headerWidth=contentWidth;
         // Keep 24-DIP hit targets. On the smallest display a 2-DIP gap is
@@ -459,7 +461,8 @@ public partial class Capsule
             // Measure at the real content width before the scroller is constrained. A
             // short display still scrolls; a roomy portrait display fits both rows.
             var fit=Math.Ceiling(devices.HeightAt(contentWidth))+4+headerHeight+extraHeader+6;
-            h=Math.Min(availableHeight,Math.Max(h,fit));
+            double nominal=sectionFirst?(devices.HasSnapshot&&devices.DisplayCount==0?160:devices.DisplayCount>5?300:devices.DisplayCount==5?220:200):h;
+            h=Math.Min(availableHeight,Math.Max(nominal,fit));
         }
         if (sectionFirst&&compactTab==CompactTab.System)
             h=Math.Min(availableHeight,(PerformancePage.NeedsStack(contentWidth)?390:240)+extraHeader);
@@ -550,7 +553,7 @@ public partial class Capsule
                 // OS discovery finishes after the page opens. Refit this visible page
                 // when the real card count or connection state arrives.
                 if (Expanded && !PageOpen && compactTab == CompactTab.Devices) UpdateShape();
-            })),
+            },parallel:sectionFirst)),
             CompactTab.Weather => weather ??= CreateWeatherPage(),
             CompactTab.Tools => tools,
             CompactTab.Files => transfer ??= new TransferPage(new ClipBoardPage(clips, captureText, clipGroups,ImpulsePaletteActive,parallel:sectionFirst),
