@@ -39,37 +39,23 @@ jobs:
           }
           $options = @{}
           if ($env:GITHUB_REF_TYPE -eq 'tag') { $options.ReleaseTag = $env:GITHUB_REF_NAME }
-          ./build.ps1 -Headless -Package @options
-      - name: Verify synthetic visual evidence
+          $runId = [Guid]::NewGuid().ToString('N')
+          "WINNOTCH_ACCEPTANCE_RUN_ID=$runId" >> $env:GITHUB_ENV
+          ./build.ps1 -Headless -Package -AcceptanceRunId $runId @options
+      - name: Verify exact synthetic acceptance receipt
         shell: pwsh
         run: |
-          # The common package gate has already exercised all detached WPF suites.
-          ./scripts/Review-VisualBaseline.ps1 -RequireInteractionEvidence -RequireSectionEvidence
+          ./scripts/AcceptanceGate.ps1 -Mode Verify -ExpectedSha $env:GITHUB_SHA -RunId $env:WINNOTCH_ACCEPTANCE_RUN_ID -ChecksPath './checks/bin/Release/net10.0-windows10.0.22621.0/win-x64/Checks.exe'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: WinNotch-synthetic-ui-evidence
           retention-days: 7
           if-no-files-found: error
           path: |
-            artifacts/oled-*.png
-            artifacts/design-review/*.png
-            artifacts/pages-review/*.png
-            artifacts/notch-*.png
-            artifacts/locale-popup-100.png
-            artifacts/locale-popup-125.png
-            artifacts/locale-popup-150.png
-            artifacts/sony-home-polish.png
-            artifacts/sony-player-polish.png
-            artifacts/sony-page-test-0.png
-            artifacts/sony-page-test-1.png
-            artifacts/sony-page-test-2.png
-            artifacts/sony-page-wide.png
-            artifacts/section-shell-*.png
-            artifacts/section-settings-*.png
-            artifacts/section-player-*.png
-            artifacts/section-system-*.png
-            artifacts/clipboard-group-*.png
-            artifacts/visual-review/index.html
+            artifacts/acceptance-${{ env.WINNOTCH_ACCEPTANCE_RUN_ID }}/manifest.json
+            artifacts/acceptance-${{ env.WINNOTCH_ACCEPTANCE_RUN_ID }}/logs/*.log
+            artifacts/acceptance-${{ env.WINNOTCH_ACCEPTANCE_RUN_ID }}/artifacts/**/*.png
+            artifacts/acceptance-${{ env.WINNOTCH_ACCEPTANCE_RUN_ID }}/review/index.html
       - name: Package the TinyASR helper source
         shell: pwsh
         run: |

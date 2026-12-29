@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([switch]$SkipChecks, [switch]$Integration, [switch]$Package, [switch]$Headless, [string]$ReleaseTag)
+param([switch]$SkipChecks, [switch]$Integration, [switch]$Package, [switch]$Headless, [string]$ReleaseTag, [string]$AcceptanceRunId)
 $ErrorActionPreference = 'Stop'
 Push-Location $PSScriptRoot
 try {
@@ -23,30 +23,34 @@ try {
         throw 'CI and tagged release builds cannot skip checks'
     }
     if ($SkipChecks -and $Package) {
-        Write-Warning 'Local package with checks skipped: not verified for release.'
+        throw 'Package requires fresh exact acceptance; use a non-package diagnostic build to skip checks.'
+    }
+    if ($AcceptanceRunId -and !$Package) { throw 'AcceptanceRunId is only for a checked Package.' }
+    if ($Package) {
+        if (!$AcceptanceRunId) { $AcceptanceRunId = [Guid]::NewGuid().ToString('N') }
+        if ($AcceptanceRunId -cnotmatch '^[0-9a-f]{32}$') { throw 'Expected a fresh acceptance run ID' }
+        $acceptanceSha = & git rev-parse HEAD
+        if ($LASTEXITCODE -ne 0 -or $acceptanceSha -cnotmatch '^[0-9a-f]{40}$') { throw 'Cannot determine exact package source SHA' }
+        $status = @(& git status --porcelain --untracked-files=normal)
+        if ($LASTEXITCODE -ne 0 -or $status.Count) { throw 'Checked Package requires a clean source checkout.' }
+        if (Test-Path -LiteralPath "artifacts/acceptance-$AcceptanceRunId") { throw 'Acceptance run ID already exists; choose a fresh one.' }
     }
     $config = @('-c','Release','-r','win-x64')
     Invoke-BuildStep dotnet (@('build','checks') + $config)
     if (!$SkipChecks) {
         $checks = '.\checks\bin\Release\net10.0-windows10.0.22621.0\win-x64\Checks.exe'
-        if ($Headless -or $Package) {
-            # Common release gate, regardless of workflow event or target branch.
-            # --headless already runs note-storage, both updater safety fixtures,
-            # monitor history, battery/pet demand and fake Sony protocol checks.
-            # The additional audio fixtures use fake endpoints and detached
-            # controls; versioned notes uses exclusively owned temporary fixtures.
+        if ($Package) {
+            # All mandatory package suites, risk journeys and the existing
+            # strict visual evidence lists must pass in a fresh isolated run
+            # before publish/MSI/ZIP. Do not copy previous artifacts into it.
+            & './scripts/AcceptanceGate.ps1' -Mode SelfTest
+            & './scripts/AcceptanceGate.ps1' -Mode Run -ExpectedSha $acceptanceSha -RunId $AcceptanceRunId -ChecksPath $checks
+        } elseif ($Headless) {
+            # Preserve the shorter non-package diagnostic path (no acceptance receipt).
             foreach ($suite in '--headless','--note-shutdown','--notes-versioned','--calendar-spans','--monitor-layout','--audio-route','--mixer-target','--brightness-target','--settings-patch','--weather-detail','--antigravity-usage') {
                 Invoke-BuildStep $checks @($suite)
             }
-            if ($Package) {
-                # Detached WPF fixtures; section-ui includes section-core.
-                # The design-system variant does not sample the host's devices/processes.
-                foreach ($suite in '--oled-ui','--sony-ui','--design-ui-synthetic','--pages-ui','--section-ui') {
-                    Invoke-BuildStep $checks @($suite)
-                }
-            } else {
-                Invoke-BuildStep $checks @('--section-core')
-            }
+            Invoke-BuildStep $checks @('--section-core')
         }
         if ($Integration -and !$Headless) {
             Invoke-BuildStep $checks @('--media','--view')
@@ -61,6 +65,11 @@ try {
         '-p:DebugType=None','-o',$out))
     $files = Get-Item "$out/WinNotch.exe","$out/NOTICE.txt","$out/DOTNET-LICENSE.txt","$out/DOTNET-NOTICES.txt","$out/ZXING-LICENSE.txt","$out/TINYASR-LICENSE.txt","$out/MONTSERRAT-OFL.txt"
     if ($Package) {
+        # Verify the exact candidate again after publish before packaging;
+        # .NET output/source or acceptance evidence may not change meanwhile.
+        & './scripts/AcceptanceGate.ps1' -Mode Verify -ExpectedSha $acceptanceSha -RunId $AcceptanceRunId -ChecksPath $checks
+        $published = Get-Item -LiteralPath "$out/WinNotch.exe"
+        if ($published.VersionInfo.ProductVersion -cne "$version+$acceptanceSha") { throw 'Published binary does not match accepted candidate SHA.' }
         $wix = '.\.tools\wix\wix.exe'
         if (!(Test-Path $wix)) {
             Invoke-BuildStep dotnet @('tool','install','wix','--version','4.0.6','--tool-path','.tools/wix')

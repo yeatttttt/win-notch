@@ -1,0 +1,293 @@
+{
+  "schema": 1,
+  "policy": "All journeys required for every checked package; scopes index change risk, never allow a narrower package gate.",
+  "suites": [
+    "headless",
+    "note-shutdown",
+    "notes-versioned",
+    "calendar-spans",
+    "monitor-layout",
+    "audio-route",
+    "mixer-target",
+    "brightness-target",
+    "settings-patch",
+    "weather-detail",
+    "antigravity-usage",
+    "oled-ui",
+    "sony-ui",
+    "design-ui-synthetic",
+    "pages-ui",
+    "section-ui"
+  ],
+  "journeys": [
+    {
+      "id": "update-storage-isolation",
+      "scope": "updater,storage,background",
+      "suite": "headless",
+      "markers": [
+        "update restart portable guard rejection cannot launch in finally",
+        "update staging reparse staged WinNotch.Update.exe cannot be admitted",
+        "battery cache three simultaneous consumer reads share one held scan",
+        "monitor history all monitor publications and freshness preserved",
+        "pet demand default Parallel without a visible mascot performs no checks"
+      ],
+      "frames": []
+    },
+    {
+      "id": "voice-destination",
+      "scope": "voice,vault,notes",
+      "suite": "headless",
+      "markers": [
+        "dictation destination Parallel standalone actual second Start freezes B before fake capture sentinel",
+        "dictation destination Parallel pinned actual second Start freezes B before fake capture sentinel",
+        "dictation destination confirmed fallback performs no hidden global clear"
+      ],
+      "frames": []
+    },
+    {
+      "id": "note-shutdown",
+      "scope": "notes,shutdown",
+      "suite": "note-shutdown",
+      "markers": [
+        "notes shutdown closed failed draft survives later successful FIFO task; exit still refused",
+        "notes shutdown retry writes latest pending revision exactly once after path recovers"
+      ],
+      "frames": []
+    },
+    {
+      "id": "note-versioned-cas",
+      "scope": "notes,persistence",
+      "suite": "notes-versioned",
+      "markers": [
+        "versioned notes external same-generation byte edit changes revision, CAS rejects stale view"
+      ],
+      "frames": []
+    },
+    {
+      "id": "calendar-safe-data",
+      "scope": "calendar,persistence",
+      "suite": "calendar-spans",
+      "markers": [
+        "appearance reopens exact selected color without storing title plaintext",
+        "failed appearance stage preserves all files exactly",
+        "unmatched rollback core never acquires old appearance by guess"
+      ],
+      "frames": []
+    },
+    {
+      "id": "monitor-target-rollback",
+      "scope": "display,device,shutdown",
+      "suite": "monitor-layout",
+      "markers": [
+        "monitor layout rollback original portrait cookie blocked by known opposite live axis convention",
+        "monitor layout AMD native-axis fixture resolves actual portrait correctly"
+      ],
+      "frames": []
+    },
+    {
+      "id": "audio-target",
+      "scope": "audio,device",
+      "suite": "audio-route",
+      "markers": [
+        "audio route stale queued A volume/mute cannot change old A or replacement B",
+        "audio route dispose before queued callbacks/writes drains without native changes or stale UI update"
+      ],
+      "frames": []
+    },
+    {
+      "id": "mixer-target",
+      "scope": "audio,mixer",
+      "suite": "mixer-target",
+      "markers": [
+        "mixer target different endpoint rejected before setter",
+        "mixer target same endpoint writes intended scalar exactly once"
+      ],
+      "frames": []
+    },
+    {
+      "id": "brightness-target",
+      "scope": "display,device",
+      "suite": "brightness-target",
+      "markers": [
+        "brightness target clone/multiple paths per view rejected",
+        "brightness target duplicate interface identity aliases rejected"
+      ],
+      "frames": []
+    },
+    {
+      "id": "settings-cas",
+      "scope": "settings,persistence",
+      "suite": "settings-patch",
+      "markers": [
+        "Settings patches same-field concurrent conflict rejects entire write before altering durable bytes"
+      ],
+      "frames": []
+    },
+    {
+      "id": "weather-cache-city",
+      "scope": "weather,settings",
+      "suite": "weather-detail",
+      "markers": [
+        "Weather detail opening detail/projection is cache-only, zero additional provider requests",
+        "Weather detail only new generation actual forecast is published",
+        "Weather detail new city clears previous stale value rather than presenting it"
+      ],
+      "frames": []
+    },
+    {
+      "id": "unavailable-provider",
+      "scope": "ai,privacy",
+      "suite": "antigravity-usage",
+      "markers": [
+        "Antigravity default disabled no child",
+        "Antigravity version/path approval never substitutes exact noninteractive verification",
+        "Antigravity changed config discards all prior identity-unknown readings"
+      ],
+      "frames": []
+    },
+    {
+      "id": "fact-hover-layout",
+      "scope": "shell,controls,animation",
+      "suite": "oled-ui",
+      "markers": [
+        "actual rendered semantic hover pixels are tinted and reading pixels are neutral",
+        "hover has a real intermediate hue"
+      ],
+      "frames": [
+        "oled-hover-en-codex-100.png",
+        "oled-hover-ru-weather-150.png"
+      ]
+    },
+    {
+      "id": "sony-disconnect",
+      "scope": "audio,device",
+      "suite": "sony-ui",
+      "markers": [
+        "Sony settings do not guess codec when disconnected",
+        "Sony quick controls after disconnect"
+      ],
+      "frames": [
+        "sony-page-wide.png"
+      ]
+    },
+    {
+      "id": "empty-data-design",
+      "scope": "settings,weather",
+      "suite": "design-ui-synthetic",
+      "markers": [
+        "settings WPF 508x340 DIP @ 150%",
+        "weather-empty WPF 508x120 DIP @ 150%"
+      ],
+      "frames": [
+        "design-review/settings-150.png"
+      ]
+    },
+    {
+      "id": "pages-legacy-data",
+      "scope": "calendar,notifications,devices",
+      "suite": "pages-ui",
+      "markers": [
+        "notification actual feed is readable",
+        "typed calendar fields persisted to isolated data file"
+      ],
+      "frames": [
+        "pages-review/devices-portrait-150.png"
+      ]
+    },
+    {
+      "id": "control-text-and-state",
+      "scope": "shared-controls,calendar,weather,voice",
+      "suite": "section-ui",
+      "markers": [
+        "actual full text line and caret viewport",
+        "placeholder and typed glyph pixel lanes match",
+        "actual white primary hover remains light",
+        "actual pointer release restores exact semantic fill"
+      ],
+      "frames": [
+        "parallel-controls-ru-after-150.png",
+        "parallel-controls-en-buttons-hover-100.png",
+        "section-shell-ru-portrait-right-parallel-calendar-picker-editor-150.png",
+        "section-shell-en-portrait-right-parallel-dictation-vault-input-150.png",
+        "section-shell-en-portrait-right-parallel-city-input-150.png"
+      ]
+    },
+    {
+      "id": "copy-stable",
+      "scope": "tools,clipboard",
+      "suite": "section-ui",
+      "markers": [
+        "HEX copy feedback does not change page height or move primary action",
+        "detached cached view releases row visuals and bitmap references without deleting history"
+      ],
+      "frames": [
+        "parallel-color-ru-portrait-copied-150.png",
+        "section-shell-en-wide-parallel-clipboard-confirm-100.png"
+      ]
+    },
+    {
+      "id": "pin-and-session",
+      "scope": "tools,voice,recording,shutdown",
+      "suite": "section-ui",
+      "markers": [
+        "eight pinnable options, screenshot excluded",
+        "actual mounted pinned dictation, no placeholder route",
+        "same timer still paused after all swaps",
+        "Stay never launches competing Screenshot overlay",
+        "source failure truthfully blocks capture"
+      ],
+      "frames": [
+        "section-shell-en-wide-top-parallel-tools-recording-pin-100.png",
+        "section-shell-ru-portrait-right-parallel-tools-pin-failure-150.png"
+      ]
+    },
+    {
+      "id": "settings-apply-retry",
+      "scope": "settings,permissions,shutdown",
+      "suite": "section-ui",
+      "markers": [
+        "native auto-applied visual Settings ordinary footer has no manual buttons",
+        "runtime retry never re-enables externally revoked durable history capture or rewrites settings",
+        "independent city success updates forecast once; local vault preference untouched"
+      ],
+      "frames": [
+        "section-shell-en-portrait-right-parallel-settings-auto-failed-150.png",
+        "section-shell-ru-portrait-right-parallel-settings-destinations-150.png"
+      ]
+    },
+    {
+      "id": "calendar-picker",
+      "scope": "calendar,controls",
+      "suite": "section-ui",
+      "markers": [
+        "actual initial selected time row visible after deferred native reveal",
+        "whole calendar selector date/time including minute digits fits actual narrow control"
+      ],
+      "frames": [
+        "section-shell-ru-portrait-right-parallel-calendar-picker-time-150.png"
+      ]
+    },
+    {
+      "id": "quota-empty-heading",
+      "scope": "ai,shell",
+      "suite": "section-ui",
+      "markers": [
+        "empty provider overview has no unbound reset label or fake timer"
+      ],
+      "frames": [
+        "section-shell-en-portrait-usage-absent-150.png"
+      ]
+    },
+    {
+      "id": "timer-precise",
+      "scope": "timer,tools",
+      "suite": "section-ui",
+      "markers": [
+        "explicit quick 30 sec preset starts actual timer"
+      ],
+      "frames": [
+        "section-shell-en-wide-top-parallel-tools-timer-100.png"
+      ]
+    }
+  ]
+}
