@@ -9,7 +9,7 @@ internal static class Ui
     {
         English = english;
         resources["Ui.Appearance"] = Pick("Оформление", "Appearance");
-        resources["Ui.CompactTabs"] = Pick("Боковые вкладки вместо широкой панели", "Sidebar instead of wide dashboard");
+        resources["Ui.CompactTabs"] = Pick("Компактная панель с верхними вкладками", "Compact panel with top tabs");
         resources["Ui.AttachToEdge"] = Pick("Капсула вплотную к краю экрана", "Attach to the screen edge");
         resources["Ui.AccentColor"] = Pick("Акцент", "Accent color");
         resources["Ui.GameOverlay"] = Pick("Игровой виджет", "Game overlay");
