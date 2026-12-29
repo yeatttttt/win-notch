@@ -27,6 +27,13 @@ internal static class DesignSystemCheck
         foreach (var scale in new[] { 1.0, 1.25, 1.5 })
         {
             using var source = new LiveData();
+            var usage = new UsagePage(source);
+            usage.RenderLimits([new(82,300,new DateTimeOffset(2026,12,29,14,30,0,TimeSpan.Zero)),new(54,10080,new DateTimeOffset(2026,12,31,14,30,0,TimeSpan.Zero))],DateTime.Now,false);
+            Capture("usage", usage, 508, 208);
+            using var tools = new ToolsPanel();
+            Capture("tools", tools, 508, 204);
+            var cfg = new WinNotch.Settings.Options(new WinNotch.Settings.Preferences());
+            Capture("settings", cfg, 508, 340);
             var weather = new WeatherPage(source, () => { });
             weather.RaiseEvent(new RoutedEventArgs(FrameworkElement.LoadedEvent));
             Capture("weather-empty", weather, 508, 120);
