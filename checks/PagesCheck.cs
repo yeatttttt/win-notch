@@ -1,0 +1,137 @@
+using System.IO;
+using System.Windows;
+using System.Windows.Automation.Peers;
+using System.Windows.Automation.Provider;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using WinNotch;
+using WinNotch.Integration;
+using WinNotch.Widgets;
+using Application=System.Windows.Application;
+using Button=System.Windows.Controls.Button;
+using TextBox=System.Windows.Controls.TextBox;
+using Brushes=System.Windows.Media.Brushes;
+using Size=System.Windows.Size;
+using Point=System.Windows.Point;
+
+internal static class PagesCheck
+{
+    static void Check(bool success,string label)
+    {
+        if(!success)throw new InvalidOperationException(label);
+        Console.WriteLine("OK "+label);
+    }
+    static IEnumerable<T> Find<T>(DependencyObject root) where T:DependencyObject
+    {
+        if(root is T match)yield return match;
+        for(int i=0;i<VisualTreeHelper.GetChildrenCount(root);i++)
+            foreach(var child in Find<T>(VisualTreeHelper.GetChild(root,i)))yield return child;
+    }
+
+    internal static void Run()
+    {
+        var app=new Application { ShutdownMode=ShutdownMode.OnExplicitShutdown };
+        app.Resources.MergedDictionaries.Add(new ResourceDictionary { Source=new Uri("/WinNotch;component/Widgets/Oled.xaml",UriKind.Relative) });
+        Ui.Apply(app.Resources,true); Oled.Apply(app.Resources,1);
+        var folder=Path.Combine("artifacts","pages-review"); Directory.CreateDirectory(folder);
+        var temporary=Directory.CreateTempSubdirectory("WinNotch-Pages-");
+        try
+        {
+            foreach(var zoom in new[]{1d,1.25,1.5})
+            foreach(var portrait in new[]{false,true})
+            {
+                int width=portrait?420:660, height=portrait?280:290;
+                var devices=new Batteries();
+                var cards=(UniformGrid)devices.Children[1];
+                cards.Children.Add(new DeviceCard("sony","Headphones",100,[],()=>{},"Connected"));
+                cards.Children.Add(new DeviceCard("m","Mouse",19,[]));
+                cards.Children.Add(new DeviceCard("k","Keyboard",49,[]));
+                cards.Children.Add(new DeviceCard("pc","Laptop",75,[],charging:true));
+                cards.Children.Add(new DeviceCard("p","Phone",null,[]));
+                Capture("devices",devices,root=>
+                {
+                    Check(cards.Children.Cast<DeviceCard>().All(c=>c.ActualHeight<120 && c.ActualWidth>50),"compact battery card bounds");
+                    Check(cards.Columns==(portrait?4:5),"responsive number of device columns");
+                    Check(((SolidColorBrush)DeviceCard.ChargeColor(19,false)).Color==Color.FromRgb(255,103,117) &&
+                        ((SolidColorBrush)DeviceCard.ChargeColor(20,false)).Color==Color.FromRgb(242,196,93) &&
+                        ((SolidColorBrush)DeviceCard.ChargeColor(50,false)).Color==Color.FromRgb(242,242,243) &&
+                        ((SolidColorBrush)DeviceCard.ChargeColor(19,true)).Color==Color.FromRgb(69,216,140),"red/yellow/white/verified charging threshold semantics");
+                });
+                devices.Dispose();
+                var storage=new Agenda(Path.Combine(temporary.FullName,$"events-{zoom}-{portrait}.json"));
+                FrameworkElement? form=null;
+                var agenda=new AgendaPage(storage,(_,content)=>form=content,()=>{});
+                agenda.Edit();
+                Capture("event-editor",form!,root=>
+                {
+                    var boxes=Find<TextBox>(root).ToArray();
+                    Check(boxes.Length==2&&boxes.All(b=>b.ActualHeight>=36),"event title and time have comfortable height");
+                    string[] values=["Design review","14:35"];
+                    for(int i=0;i<boxes.Length;i++)
+                    {
+                        var peer=new TextBoxAutomationPeer(boxes[i]);
+                        var provider=(IValueProvider)peer.GetPattern(PatternInterface.Value)!;
+                        provider.SetValue(values[i]);
+                        Check(boxes[i].Text==values[i],"editable calendar input accepted actual automation value");
+                        var host=(ScrollViewer)boxes[i].Template.FindName("PART_ContentHost",boxes[i])!;
+                        Check(host.ViewportHeight>=15 && host.ActualWidth>80,"text viewport is not clipped");
+                    }
+                    var save=Find<Button>(root).Single();
+                    save.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                    var stop=DateTime.UtcNow.AddSeconds(3);
+                    while(!storage.Read().GetAwaiter().GetResult().Any() && DateTime.UtcNow<stop)System.Threading.Thread.Sleep(30);
+                    var saved=storage.Read().GetAwaiter().GetResult().Single();
+                    Check(saved.Start.Hour==14&&saved.Start.Minute==35&&saved.Title=="Design review","typed calendar fields persisted to isolated data file");
+                });
+                using var source=new LiveData();
+                var weather=new WeatherPage(source,()=>{});
+                weather.Render(new Forecast("Kazan", -7, 3, 12, 72,Enumerable.Range(0,4)
+                    .Select(i=>new Forecast.Day(DateTime.Today.AddDays(i),new[]{3,0,45,71}[i],-11+i,-6+i)).ToArray()));
+                Capture("weather",weather,root=>
+                {
+                    Check(Find<Image>(root).Count()==5,"current and four daily condition illustrations");
+                    Check(Find<TextBlock>(root).Count(t=>t.Text.Contains("°  /  "))==4,"four real daily ranges");
+                });
+                using var inbox=new NotificationInbox();
+                inbox.Add("Synthetic battery alert");
+                var feed=new InboxPage(inbox);
+                feed.RaiseEvent(new RoutedEventArgs(FrameworkElement.LoadedEvent));
+                Capture("notifications",feed,root=>
+                {
+                    Check(Find<TextBlock>(root).Any(t=>t.Text=="Synthetic battery alert"&&t.ActualHeight>10),"notification actual feed is readable");
+                    Check(Find<ScrollViewer>(root).Any(),"notification feed owns a scroll viewport");
+                });
+                feed.RaiseEvent(new RoutedEventArgs(FrameworkElement.UnloadedEvent));
+                using var tools=new ToolsPanel();
+                Capture("utilities",tools,root=>
+                {
+                    var shortcut=Find<Button>(root).Where(b=>b.Tag is string).ToArray();
+                    Check(shortcut.Length==8,"all eight utility actions remain");
+                    foreach(var b in shortcut)
+                    {
+                        var glyph=(TextBlock)b.Template.FindName("Glyph",b)!;
+                        var p=glyph.TranslatePoint(new Point(),b);
+                        Check(glyph.ActualHeight>=24&&p.Y>=0&&p.Y+glyph.ActualHeight<=b.ActualHeight+1,"utility glyph bounds: "+b.Content);
+                    }
+                });
+
+                void Capture(string name,FrameworkElement page,Action<Border> validate)
+                {
+                    var root=new Border { Background=Brushes.Black,Child=page,Padding=new Thickness(4),UseLayoutRounding=true };
+                    System.Windows.Documents.TextElement.SetForeground(root,Brushes.White);
+                    VisualTreeHelper.SetRootDpi(root,new DpiScale(zoom,zoom));
+                    root.Measure(new Size(width,height));root.Arrange(new Rect(0,0,width,height));root.UpdateLayout();
+                    validate(root);
+                    var bmp=new RenderTargetBitmap((int)Math.Ceiling(width*zoom),(int)Math.Ceiling(height*zoom),96*zoom,96*zoom,PixelFormats.Pbgra32);
+                    bmp.Render(root);
+                    var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(bmp));
+                    using var file=File.Create(Path.Combine(folder,$"{name}-{(portrait?"portrait":"wide")}-{zoom*100:0}.png"));
+                    png.Save(file);root.Child=null;
+                }
+            }
+        }
+        finally{temporary.Delete(true);app.Shutdown();}
+    }
+}
