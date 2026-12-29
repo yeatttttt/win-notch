@@ -135,7 +135,7 @@ internal sealed class FileShelf : DockPanel
         var vertical = new FrameworkElementFactory(typeof(StackPanel));
         list.ItemsPanel = new ItemsPanelTemplate(vertical);
         var row = new FrameworkElementFactory(typeof(DockPanel));
-        row.SetBinding(ToolTipProperty,new System.Windows.Data.Binding(nameof(Tile.Name)));
+        row.SetBinding(ToolTipProperty,new System.Windows.Data.Binding(nameof(Tile.Description)));
         row.SetValue(MinWidthProperty,80d);
         var glyph = new FrameworkElementFactory(typeof(TextBlock));
         glyph.SetBinding(TextBlock.TextProperty,new System.Windows.Data.Binding(nameof(Tile.Glyph)));
@@ -152,9 +152,10 @@ internal sealed class FileShelf : DockPanel
         name.SetValue(TextBlock.FontSizeProperty,12d);
         text.AppendChild(name);
         var size = new FrameworkElementFactory(typeof(TextBlock));
-        size.SetBinding(TextBlock.TextProperty,new System.Windows.Data.Binding(nameof(Tile.Size)));
+        size.SetBinding(TextBlock.TextProperty,new System.Windows.Data.Binding(nameof(Tile.Metadata)));
         size.SetResourceReference(TextBlock.ForegroundProperty,"LinearMuted");
         size.SetValue(TextBlock.FontSizeProperty,10d);
+        size.SetValue(TextBlock.TextTrimmingProperty,TextTrimming.CharacterEllipsis);
         text.AppendChild(size);
         row.AppendChild(text);
         list.ItemTemplate = new DataTemplate { VisualTree = row };
@@ -319,7 +320,24 @@ internal sealed class FileShelf : DockPanel
     internal sealed record Tile(string FullName, string Name, string Glyph, string Color, string Kind)
     {
         public string Size { get; init; } = "";
-        internal static Tile From(FileInfo file)
+        public DateTime? CreatedAt { get; init; }
+        public string Metadata => CreatedAt is { } time
+            ? $"{Size} · {time.ToLocalTime():d}" : Size;
+        public string Description => string.IsNullOrEmpty(Metadata) ? Name : $"{Name}\n{Metadata}";
+
+        static bool KnownCreationTime(DateTime utc) => utc > DateTime.FromFileTimeUtc(0);
+        internal static Tile? From(FileInfo file)
+        {
+            try
+            {
+                file.Refresh();
+                if (!file.Exists) return null;
+                return FromExisting(file);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+        }
+
+        static Tile FromExisting(FileInfo file)
         {
             string ext = file.Extension.TrimStart('.').ToUpperInvariant();
             var (glyph, color) = ext switch
@@ -340,7 +358,8 @@ internal sealed class FileShelf : DockPanel
             var bytes = file.Length;
             var size = bytes < 1024 ? $"{bytes} B" : bytes < 1024 * 1024 ? $"{bytes / 1024d:0.#} KB"
                 : bytes < 1024L * 1024 * 1024 ? $"{bytes / (1024d * 1024):0.#} MB" : $"{bytes / (1024d * 1024 * 1024):0.#} GB";
-            return new(file.FullName, file.Name, glyph, color, ext.Length is > 0 and <= 6 ? ext : "•") { Size = size };
+            return new(file.FullName, file.Name, glyph, color, ext.Length is > 0 and <= 6 ? ext : "•") { Size = size,
+                CreatedAt = KnownCreationTime(file.CreationTimeUtc) ? file.CreationTimeUtc : null };
         }
     }
 
@@ -350,7 +369,7 @@ internal sealed class FileShelf : DockPanel
         {
             var entries = await Task.Run(() =>
                 Directory.Exists(directory)
-                    ? new DirectoryInfo(directory).GetFiles().OrderByDescending(file => file.LastWriteTimeUtc).Select(Tile.From).ToArray()
+                    ? new DirectoryInfo(directory).GetFiles().OrderByDescending(file => file.LastWriteTimeUtc).Select(Tile.From).OfType<Tile>().ToArray()
                     : []);
             anchor = -1;
             list.ItemsSource = entries;
@@ -403,6 +422,16 @@ internal sealed class FileShelf : DockPanel
             try
             {
                 File.Copy(path, temporary);
+                // Keep the original creation metadata on the shelf copy when both filesystems support it.
+                try
+                {
+                    var created = File.GetCreationTimeUtc(path);
+                    if (created > DateTime.FromFileTimeUtc(0)) File.SetCreationTimeUtc(temporary, created);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
+                {
+                    Trace.TraceWarning(ex.Message);
+                }
                 for (int suffix = 2; File.Exists(destination); suffix++)
                     destination = Path.Combine(directory, $"{Path.GetFileNameWithoutExtension(name)} ({suffix}){Path.GetExtension(name)}");
                 File.Move(temporary, destination);

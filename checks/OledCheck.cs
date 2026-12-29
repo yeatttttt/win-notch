@@ -29,6 +29,7 @@ internal static class OledCheck
         try
         {
             TransferCheck.Scrollbars();
+            TransferCheck.FileMetadata(local.FullName);
             var state = typeof(SonyHeadphoneProvider).GetField("current",
                 System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
             var connected = new SonyState(Seen: true, Connected: true, Ready: true, Noise: new(NoiseMode.Anc, 10, false, 0x17));
@@ -148,8 +149,8 @@ internal static class OledCheck
                 System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(transfer.Files)!;
             list.ItemsSource = new[]
             {
-                new FileShelf.Tile("C:/Sample/Overview.pdf","Overview.pdf","\uEA90","#FF7979","PDF") { Size = "84 KB" },
-                new FileShelf.Tile("C:/Sample/Cover.png","Cover.png","\uEB9F","#BF98FF","PNG") { Size = "1.6 MB" }
+                new FileShelf.Tile("C:/Sample/Overview.pdf","Overview.pdf","\uEA90","#FF7979","PDF") { Size = "84 KB", CreatedAt = new DateTime(2026,12,26,12,0,0,DateTimeKind.Utc) },
+                new FileShelf.Tile("C:/Sample/Cover.png","Cover.png","\uEB9F","#BF98FF","PNG") { Size = "1.6 MB", CreatedAt = new DateTime(2026,12,28,12,0,0,DateTimeKind.Utc) }
             };
             Draw(shell, "transfer");
             Check(transfer.SplitColumns && transfer.Clipboard.ActualWidth > transfer.Files.ActualWidth * 1.7,

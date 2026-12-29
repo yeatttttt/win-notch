@@ -35,6 +35,28 @@ internal static class TransferCheck
         }
     }
 
+    internal static void FileMetadata(string destination)
+    {
+        var source = System.IO.Directory.CreateTempSubdirectory("WinNotch-Transfer-");
+        try
+        {
+            var file = System.IO.Path.Combine(source.FullName,"dated.txt");
+            System.IO.File.WriteAllBytes(file, new byte[1536]);
+            var created = new DateTime(2021,7,9,12,0,0,DateTimeKind.Utc);
+            System.IO.File.SetCreationTimeUtc(file,created);
+            Check(FileShelf.CopyFiles(destination, [file]) == (1,0), "shelf stores its own copy");
+            var target = new System.IO.FileInfo(System.IO.Path.Combine(destination,"dated.txt"));
+            var tile = FileShelf.Tile.From(target);
+            Check(tile?.CreatedAt == created && tile.Metadata == $"{tile.Size} · {created.ToLocalTime():d}" &&
+                tile.Size.EndsWith(" KB",StringComparison.Ordinal), "shelf presents file size and real creation date");
+            var unknown = new FileShelf.Tile("C:/Preview/unknown.txt","unknown.txt","\uE8A5","#CED5E1","TXT") { Size = "12 B" };
+            Check(unknown.Metadata == "12 B", "unknown timestamp does not invent a date or delimiter");
+            System.IO.File.Delete(target.FullName);
+            Check(FileShelf.Tile.From(target) == null, "removed files do not break shelf enumeration");
+            Console.WriteLine("OK file metadata, timestamp preservation, missing-file handling");
+        }
+        finally { source.Delete(true); }
+    }
     static void CheckBar(ScrollBar bar, bool vertical)
     {
         Check(bar.Visibility == Visibility.Visible, "overflow makes its scrollbar visible");
