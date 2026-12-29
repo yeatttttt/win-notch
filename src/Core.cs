@@ -27,7 +27,7 @@ internal sealed partial class Core : IDisposable
 
     internal void Settings()
     {
-        if (desktop.GameActive) return;
+        if (desktop.GameActive||window.PageScroll.Content is Options) return;
         if (tray.Hidden) tray.Toggle();
         window.SetDesktopVisibility(true, false);
         var baseline=preferences;
@@ -77,6 +77,12 @@ internal sealed partial class Core : IDisposable
         {
             preferences=preferences with { LastSection=tab };
             ObserveSave(Preferences.SaveLastSectionAsync(tab));
+        };
+        window.PersistUtilityPin=async pin=>
+        {
+            if(!Enum.IsDefined(pin))return false;
+            try{await Preferences.SavePinnedUtilityAsync(pin);preferences=Preferences.PatchPinnedUtility(preferences,pin);return true;}
+            catch(Exception ex){Trace.TraceWarning(ex.Message);return false;}
         };
         window.HomePinsChanged += pins =>
         {

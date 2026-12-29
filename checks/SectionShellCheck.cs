@@ -192,6 +192,7 @@ internal static class SectionShellCheck
                     shell.ShowCompactTab(CompactTab.Tools,false);
                     Check(shell.Tools.DevicesButton.Visibility==Visibility.Collapsed&&shell.Tools.DisplayButton.Visibility==Visibility.Collapsed&&shell.Tools.SettingsButton.Visibility==Visibility.Collapsed,
                         "actual Tools route hides redundant timer shortcuts");
+                    CheckParallelToolsShell(shell,lang,p,folder.FullName);
                     CheckParallelUtilityRoutes(shell,lang);
                     // Approved single-row 440×180 idle / 440×200 active.
                     // All configured sections remain reachable via native overflow.
@@ -474,6 +475,82 @@ internal static class SectionShellCheck
         shell.ShowCompactTab(CompactTab.System,false,remember:false);
     }
 
+
+    static void AwaitFixture(Task task)
+    {
+        var clock=System.Diagnostics.Stopwatch.StartNew();
+        while(!task.IsCompleted&&clock.Elapsed<TimeSpan.FromSeconds(8))
+        {
+            var frame=new System.Windows.Threading.DispatcherFrame();
+            System.Windows.Threading.Dispatcher.CurrentDispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background,new Action(()=>frame.Continue=false));
+            System.Windows.Threading.Dispatcher.PushFrame(frame);Thread.Sleep(1);
+        }
+        if(!task.IsCompleted)throw new TimeoutException("native fixture timed out");
+        task.GetAwaiter().GetResult();
+    }
+
+    static void CheckParallelToolsShell(Capsule shell,string lang,Preferences preferences,string folder)
+    {
+        var priorContext=System.Threading.SynchronizationContext.Current;
+        System.Threading.SynchronizationContext.SetSynchronizationContext(new System.Windows.Threading.DispatcherSynchronizationContext());
+        try
+        {
+        var file=Path.Combine(folder,"fixture-tool-pin.json");
+        var bad=Path.Combine(folder,"fixture-invalid-tool-pin.json");
+        File.WriteAllText(bad,System.Text.Json.JsonSerializer.Serialize(new Preferences(PinnedUtility:(PinnedUtility)999)));
+        Check(Preferences.LoadFile(bad).PinnedUtility==PinnedUtility.Timer&&Preferences.LoadFile(Path.Combine(folder,"missing-tool-pin.json")).PinnedUtility==PinnedUtility.Timer,
+            "old preference without pin and malformed enum both normalize to Timer");
+        AwaitFixture(Preferences.QueueFileUpdate(file,_=>preferences));
+        int writes=0;bool fail=false;
+        shell.PersistUtilityPin=async pin=>
+        {
+            writes++;if(fail)return false;
+            await Preferences.QueueFileUpdate(file,current=>Preferences.PatchPinnedUtility(current,pin));return true;
+        };
+        var tools=shell.Tools;
+        Check(tools.CurrentPin==PinnedUtility.Timer,"real default pinned Timer");
+        void Matrix(string state)
+        {
+            foreach(var edge in new[]{DockEdge.Top,DockEdge.Left,DockEdge.Right})
+            {
+                shell.SetDock(new DockPosition("Synthetic",edge,true));
+                foreach(bool portrait in new[]{false,true})foreach(double dpi in new[]{1d,1.25,1.5})
+                {
+                    Capture(shell,$"{lang}-{Layout(portrait)}-{edge.ToString().ToLowerInvariant()}-parallel-tools-{state}-{dpi*100:0}",portrait,dpi);
+                    CheckPlayerNav(shell,portrait,dpi,CompactTab.Tools);
+                    var shortcuts=Find<Button>(tools).Where(b=>b.Tag is PinnedUtility&&b.Visibility==Visibility.Visible).ToArray();
+                    Check(shortcuts.Length==8&&shortcuts.Select(b=>(PinnedUtility)b.Tag).Distinct().Count()==8&&shortcuts.All(b=>b.IsEnabled&&b.Focusable),
+                        "actual Tools retains eight explicit utility routes");
+                    foreach(var button in shortcuts)Inside(shell,button,"native Tools shortcut "+button.Tag);
+                    Inside(shell,Field<Button>(tools,"pinChange"),"actual persisted pin chooser");
+                    var scroll=Field<ScrollViewer>(tools,"parallelScroll");
+                    Check(scroll.ScrollableHeight<1,"no phantom Tools scroll when real content fits");
+                    if(!portrait)Check(Math.Abs(shell.Body.Clip.Bounds.Width-620)<.2,"actual nominal Tools width");
+                }
+            }
+        }
+        Matrix("timer");
+        var toggle=Field<Button>(tools,"parallelToggle");toggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));toggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(tools.Active&&!tools.Running,"actual native timer starts and pauses");
+        var request=tools.RequestPinAsync(PinnedUtility.Dictation);AwaitFixture(request);
+        Check(request.Result&&tools.CurrentPin==PinnedUtility.Dictation&&tools.Active&&!tools.Running&&writes==1&&Preferences.LoadFile(file).PinnedUtility==PinnedUtility.Dictation&&!shell.PageOpen,
+            "confirmed pin persists exact utility without launching it or interrupting active timer");
+        Matrix("dictation-pinned-timer-paused");
+        var loaded=Preferences.LoadFile(file);
+        AwaitFixture(Preferences.QueueFileUpdate(file,current=>Preferences.MergeOptions(current,preferences,preferences with{Accent=2})));
+        Check(Preferences.LoadFile(file).PinnedUtility==PinnedUtility.Dictation,"stale unrelated Settings save cannot overwrite pinned utility");
+        fail=true;var rejected=tools.RequestPinAsync(PinnedUtility.Notes);AwaitFixture(rejected);
+        Check(!rejected.Result&&tools.CurrentPin==PinnedUtility.Dictation&&Preferences.LoadFile(file).PinnedUtility==PinnedUtility.Dictation,"failed pin preserves actual previous saved selection");
+        Capture(shell,$"{lang}-portrait-right-parallel-tools-pin-failure-150",true,1.5);
+        shell.Configure(loaded);shell.ShowCompactTab(CompactTab.Tools,false,remember:false);
+        Check(shell.Tools.CurrentPin==PinnedUtility.Dictation,"reloading stored preference restores pinned utility");
+        shell.Tools.ResetButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        shell.Configure(preferences);shell.PersistUtilityPin=null;shell.SetDock(new DockPosition("Synthetic",DockEdge.Top,true));
+        shell.ShowCompactTab(CompactTab.Tools,false,remember:false);
+        Check(shell.Tools.CurrentPin==PinnedUtility.Timer&&!shell.Tools.Active,"fixture restores default tools without touching actual user preferences");
+        }
+        finally{System.Threading.SynchronizationContext.SetSynchronizationContext(priorContext);}
+    }
 
     static void CheckParallelSettings(Capsule shell,string lang,Preferences preferences)
     {

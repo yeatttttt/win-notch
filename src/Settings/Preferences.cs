@@ -33,7 +33,7 @@ internal sealed record Preferences(bool Fullscreen = true, bool Visualizer = tru
     bool SectionFirst = true, int? SectionHiddenTabs = null, Capsule.CompactTab? StartupSection = null,
     Capsule.CompactTab? LastSection = null, CollapsedDensity Density = CollapsedDensity.Standard,
     bool CollapsedMediaTitle = true, bool CollapsedQuotaReset = true, bool CollapsedWeatherTemperature = true, bool CollapsedBatteryPercent = true,
-    VisualPalette Palette = VisualPalette.Classic)
+    VisualPalette Palette = VisualPalette.Classic, Widgets.PinnedUtility PinnedUtility = Widgets.PinnedUtility.Timer)
 {
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     static string FileName => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WinNotch", "settings.json");
@@ -68,7 +68,8 @@ internal sealed record Preferences(bool Fullscreen = true, bool Visualizer = tru
         StartupSection=StartupSection is Capsule.CompactTab startup && SectionNavigation.IsRoute(startup)? startup : null,
         LastSection=LastSection is Capsule.CompactTab last && SectionNavigation.IsRoute(last)? last : null,
         Density=Enum.IsDefined(Density)?Density:CollapsedDensity.Standard,
-        Palette=Enum.IsDefined(Palette)?Palette:VisualPalette.Classic
+        Palette=Enum.IsDefined(Palette)?Palette:VisualPalette.Classic,
+        PinnedUtility=Enum.IsDefined(PinnedUtility)?PinnedUtility:Widgets.PinnedUtility.Timer
     };
 
     internal static bool Startup()
@@ -122,6 +123,10 @@ internal sealed record Preferences(bool Fullscreen = true, bool Visualizer = tru
 
     internal static Task<Preferences> SaveLastSectionAsync(Capsule.CompactTab tab)=>
         QueueUpdate(p=>SectionNavigation.IsRoute(tab)?p with{LastSection=tab}:p);
+    internal static Task<Preferences> SavePinnedUtilityAsync(Widgets.PinnedUtility pin)=>
+        QueueUpdate(p=>PatchPinnedUtility(p,pin));
+    internal static Preferences PatchPinnedUtility(Preferences p,Widgets.PinnedUtility pin)=>
+        Enum.IsDefined(pin)?p with{PinnedUtility=pin}:p;
     internal static Task<Preferences> SaveHomePinsAsync(HomeWidgets pins)=>
         QueueUpdate(p=>p with{PinnedHome=pins & HomeWidgets.All});
     internal static Task<Preferences> SaveCityAsync(string city)=>QueueUpdate(p=>p with{City=city});
@@ -138,7 +143,7 @@ internal sealed record Preferences(bool Fullscreen = true, bool Visualizer = tru
     internal void Save(bool startup)=>SaveOptionsAsync(Load(),startup).GetAwaiter().GetResult();
 
     // Only fields actually edited by the Options dialog are eligible.
-    // City, recording, LastSection, Home pins and placement are runtime
+    // City, recording, LastSection, Home/utility pins and placement are runtime
     // owned. The Options lock checkbox edits just the Locked member.
     internal static Preferences MergeOptions(Preferences current,Preferences baseline,Preferences edited,bool applyLock=true)
     {

@@ -542,6 +542,7 @@ public partial class Capsule : Window
         {
             tools = new() { Sony = Sony, OpenSony = OpenSony };
             tools.CountdownChanged += Countdown;
+            tools.SectionHeightChanged+=()=>{if(Expanded&&!PageOpen&&SectionFirstMode&&SelectedTab==CompactTab.Tools)UpdateShape();};
             tools.Settings += () => SettingsRequested?.Invoke();
             tools.Snipping += Toggle;
             tools.ScreenRecord.Click += (_,_) => RecordRequested?.Invoke();

@@ -268,7 +268,7 @@ public partial class Capsule
         }
         if(sectionFirst)settings.Style=(Style)FindResource("SectionNav");
         settings.HorizontalAlignment = HorizontalAlignment.Right;
-        settings.Click += (_,_) => SettingsRequested?.Invoke();
+        settings.Click += (_,_) => {if(!InlineSettings||!PageOpen) SettingsRequested?.Invoke();};
         compactHeader.Children.Add(settings);
         compactRefresh=sectionFirst?CompactNavButton("\uE72C",Ui.Pick("Обновить лимиты","Refresh limits")):null;
         if(compactRefresh!=null)
@@ -432,6 +432,7 @@ public partial class Capsule
         {double nativeWidth=PageScroll.Content is Options settings?settings.SettingsWidth:PageScroll.Content is SonyPage sonyDetail?sonyDetail.ConnectedSnapshot?760:620:PageScroll.Content is ParallelQrPage?520:PageScroll.Content is ParallelImageReader?620:460;availableWidth=Math.Min(availableWidth,nativeWidth-(Side?0:24));}
         if(sectionFirst&&!InlineSettings&&compactTab==CompactTab.Player)availableWidth=Math.Min(availableWidth,Side?440:416);
         if(sectionFirst&&!InlineSettings&&compactTab==CompactTab.Notifications)availableWidth=Math.Min(availableWidth,Side?620:596);
+        if(sectionFirst&&!PageOpen&&compactTab==CompactTab.Tools)availableWidth=Math.Min(availableWidth,Side?620:596);
         if(sectionFirst&&compactTab==CompactTab.Devices&&devices!=null&&!InlineSectionDetail)
         {double nativeWidth=!devices.HasSnapshot?620:devices.DisplayCount==0?460:devices.DisplayCount<5?620:760;availableWidth=Math.Min(availableWidth,nativeWidth-(Side?0:24));}
         if(sectionFirst&&compactTab==CompactTab.Mixer&&compactContent?.Child is SoundAndDisplay soundWidth)
@@ -442,12 +443,12 @@ public partial class Capsule
         bool parallel=sectionFirst;
         double headerHeight=parallel?36:HeaderHeight;
         var (w,h,split) = CompactDimensions(compactTab,availableWidth,count,availableHeight,parallel,Side);
-        double inset=parallel&&Side&&(w>=700||compactTab==CompactTab.Player&&w>=440||compactTab==CompactTab.Notifications&&w>=620||compactTab==CompactTab.Mixer&&w>=460||compactTab==CompactTab.Devices&&w>=460||inlineTool&&PageOpen&&ParallelUtility(PageScroll.Content)&&w>=460)?24:PanelInset;
+        double inset=parallel&&Side&&(w>=700||compactTab==CompactTab.Player&&w>=440||compactTab==CompactTab.Notifications&&w>=620||compactTab==CompactTab.Mixer&&w>=460||compactTab==CompactTab.Tools&&w>=620||compactTab==CompactTab.Devices&&w>=460||inlineTool&&PageOpen&&ParallelUtility(PageScroll.Content)&&w>=460)?24:PanelInset;
         double contentWidth=w-(parallel?0:24)-2*inset;
         if(InlineSettings&&PageScroll.Content is Options draft)draft.PrepareLayout(contentWidth);
         if(compactHeader!=null)compactHeader.Margin=new(inset,0,inset,0);
         if(compactContent!=null)compactContent.Padding=new(inset,0,inset,0);
-        bool compactSingleHeader=parallel&&(compactTab is CompactTab.Player or CompactTab.Notifications||compactTab is CompactTab.Mixer or CompactTab.Devices&&w<700||inlineTool&&PageOpen&&ParallelUtility(PageScroll.Content)&&w<700);
+        bool compactSingleHeader=parallel&&(compactTab is CompactTab.Player or CompactTab.Notifications||compactTab is CompactTab.Mixer or CompactTab.Devices or CompactTab.Tools&&w<700||inlineTool&&PageOpen&&ParallelUtility(PageScroll.Content)&&w<700);
         if(compactSingleHeader){count=FitPlayerOverflow(contentWidth);split=false;}else RestorePlayerOverflow();
         double headerWidth=contentWidth;
         // Keep 24-DIP hit targets. On the smallest display a 2-DIP gap is
@@ -479,6 +480,8 @@ public partial class Capsule
             double nominal=sectionFirst?(devices.HasSnapshot&&devices.DisplayCount==0?160:devices.DisplayCount>5?300:devices.DisplayCount==5?220:200):h;
             h=Math.Min(availableHeight,Math.Max(nominal,fit));
         }
+        if(sectionFirst&&!PageOpen&&compactTab==CompactTab.Tools&&tools!=null)
+            h=Math.Min(availableHeight,Math.Max(240,tools.HeightAt(contentWidth)+headerHeight+extraHeader+10));
         if (sectionFirst&&compactTab==CompactTab.System)
             h=Math.Min(availableHeight,(PerformancePage.NeedsStack(contentWidth)?390:240)+extraHeader);
         if(sectionFirst&&compactTab==CompactTab.Files)
@@ -611,10 +614,27 @@ public partial class Capsule
         page.AmbientGeometryChanged+=UpdateParallelAmbientInk;
         return page;
     }
+    Func<PinnedUtility,Task<bool>>? persistUtilityPin;
+    internal Func<PinnedUtility,Task<bool>>? PersistUtilityPin
+    {
+        get=>persistUtilityPin;
+        set{persistUtilityPin=value;ConnectUtilityPin();}
+    }
+    void ConnectUtilityPin()
+    {
+        if(tools==null)return;tools.PinRequested-=CommitUtilityPin;
+        if(persistUtilityPin!=null)tools.PinRequested+=CommitUtilityPin;
+    }
+    async Task<bool> CommitUtilityPin(PinnedUtility pin)
+    {
+        if(!Enum.IsDefined(pin)||persistUtilityPin==null||!await persistUtilityPin(pin))return false;
+        sectionPreferences=Preferences.PatchPinnedUtility(sectionPreferences,pin);return true;
+    }
     void ConfigureToolsSection()
     {
         if(tools==null)return;
         tools.ConfigureSectionFirst(SectionFirstMode);
+        tools.ConfigurePinnedUtility(sectionPreferences.PinnedUtility);ConnectUtilityPin();
         if(!SectionFirstMode)
         {
             tools.DevicesButton.Visibility=compactMode&&VisibleTab(CompactTab.Devices)?Visibility.Collapsed:Visibility.Visible;

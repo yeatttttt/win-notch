@@ -215,16 +215,16 @@ internal static class PagesCheck
                 tools.ConfigureSectionFirst(true);
                 Capture("utilities",tools,root=>
                 {
-                    var shortcut=Find<Button>(root).Where(b=>b.Tag is string).ToArray();
-                    Check(shortcut.Length==8,"all eight utility actions remain");
+                    var shortcut=Find<Button>(root).Where(b=>b.Tag is PinnedUtility&&b.Visibility==Visibility.Visible).ToArray();
+                    Check(shortcut.Length==8&&shortcut.Select(b=>(PinnedUtility)b.Tag).Distinct().Count()==8&&shortcut.All(b=>b.IsEnabled&&b.Focusable),"all eight genuine keyboard-reachable native utility routes remain");
                     Check(tools.DevicesButton.Visibility==Visibility.Collapsed&&tools.DisplayButton.Visibility==Visibility.Collapsed&&
                         tools.SettingsButton.Visibility==Visibility.Collapsed&&tools.SwitchMode.Visibility==Visibility.Visible&&tools.ResetButton.Visibility==Visibility.Visible,
                         "section-first timer has focused controls and no duplicate global shortcuts");
                     foreach(var b in shortcut)
                     {
-                        var glyph=(TextBlock)b.Template.FindName("Glyph",b)!;
+                        var glyph=Find<System.Windows.Shapes.Path>(b).Single(g=>g.Data!=null);
                         var p=glyph.TranslatePoint(new Point(),b);
-                        Check(glyph.ActualHeight>=24&&p.Y>=0&&p.Y+glyph.ActualHeight<=b.ActualHeight+1,"utility glyph bounds: "+b.Content);
+                        Check(glyph.ActualHeight>=12&&p.Y>=0&&p.Y+glyph.ActualHeight<=b.ActualHeight+1&&System.Windows.Automation.AutomationProperties.GetName(b).Length>0,"native vector utility glyph bounds and accessible action: "+b.Tag);
                     }
                 });
                 tools.ConfigureSectionFirst(false);
