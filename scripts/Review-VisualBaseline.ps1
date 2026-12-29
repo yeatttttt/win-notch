@@ -10,6 +10,8 @@ function Get-Snapshots([string]$root) {
     $files = @(Get-ChildItem -LiteralPath $root -File -Filter 'oled-*.png') + @(Get-ChildItem -LiteralPath $root -File -Filter 'notch-*.png')
     $design = Join-Path $root 'design-review'
     if (Test-Path -LiteralPath $design) { $files += @(Get-ChildItem -LiteralPath $design -File -Filter '*.png') }
+    $pages = Join-Path $root 'pages-review'
+    if (Test-Path -LiteralPath $pages) { $files += @(Get-ChildItem -LiteralPath $pages -File -Filter '*.png') }
     $dict = @{}
     foreach ($f in $files) { $dict[[IO.Path]::GetRelativePath($root,$f.FullName).Replace('\','/')] = $f.FullName }
     return $dict

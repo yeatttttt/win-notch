@@ -63,6 +63,7 @@ jobs:
           path: |
             artifacts/oled-*.png
             artifacts/design-review/*.png
+            artifacts/pages-review/*.png
             artifacts/notch-*.png
             artifacts/visual-review/index.html
       - name: Package the TinyASR helper source
