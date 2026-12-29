@@ -124,6 +124,7 @@ internal static class OledCheck
             player.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
             Check(shell.SelectedTab == Capsule.CompactTab.Player, "direct tab opens Player");
             Draw(shell, "player");
+            Check(shell.Player.ActualWidth >= 580, "dedicated Player uses the available content lane");
             var portrait = Capsule.CompactDimensions(Capsule.CompactTab.Files,485,12,1200);
             Check(portrait.Width == 485 && portrait.SplitHeader && portrait.Height > 300, "narrow portrait reflows without hidden tabs");
             for (int i = 0; i < 60; i++) shell.Feeds.RecordMetrics(new(10 + i * .5, 20 + i * .6, 48, null));
@@ -167,6 +168,18 @@ internal static class OledCheck
             Draw(shell, "devices");
             Check(cards.Columns == 3 && cards.Children.Cast<DeviceCard>().All(c => c.Background == System.Windows.Media.Brushes.Transparent),
                 "device grid fits the exact number of entries without gray tiles");
+            var display = typeof(Capsule).GetField("dockScreen",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+            display.SetValue(shell, new WinNotch.Windowing.Display("Portrait Test",new System.Drawing.Rectangle(0,0,510,1180),true));
+            shell.ShowCompactTab(Capsule.CompactTab.Home,false);
+            Draw(shell, "home-portrait", portrait: true);
+            shell.ShowCompactTab(Capsule.CompactTab.Clipboard,false);
+            Draw(shell, "transfer-portrait", portrait: true);
+            Check(!transfer.SplitColumns && transfer.Clipboard.ActualWidth > 320,
+                "portrait transfer exposes Clipboard with comfortable width");
+            shell.ShowCompactTab(Capsule.CompactTab.Files,false);
+            Draw(shell, "files-portrait", portrait: true);
+            Check(transfer.Files.ActualWidth > 320, "portrait file shelf reachable directly");
         }
         finally
         {
@@ -204,7 +217,7 @@ internal static class OledCheck
         return new DrawingImage(scene);
     }
 
-    static void Draw(Capsule shell, string page, int screen = 1120, int rows = 480, double zoom = 1)
+    static void Draw(Capsule shell, string page, int screen = 1120, int rows = 480, double zoom = 1, bool portrait = false)
     {
         const int width = 952, height = 376;
         VisualTreeHelper.SetRootDpi((Visual)shell.Content, new DpiScale(zoom, zoom));
@@ -235,7 +248,7 @@ internal static class OledCheck
         {
             Check(px <= screen && py <= rows &&
                 h.Brightness.TranslatePoint(new Point(0,h.Brightness.ActualHeight), shell.Body).Y < depth &&
-                h.Artwork.ActualWidth >= 76 && h.HomeGrid.ActualWidth > 600 &&
+                (portrait ? h.Artwork.ActualWidth == 62 && h.HomeGrid.ActualWidth > 400 : h.Artwork.ActualWidth >= 76 && h.HomeGrid.ActualWidth > 600) &&
                 h.Track.ActualWidth >= h.Track.DesiredSize.Width - 1 &&
                 Math.Abs(VisualTreeHelper.GetDpi(h).DpiScaleX - zoom) < .001,
                 $"Home fits {screen} × {rows} at {zoom:P0}");
