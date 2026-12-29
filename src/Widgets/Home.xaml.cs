@@ -34,6 +34,7 @@ public partial class Home : UserControl
         FontFamily=Instrument.Font;
         QuotaCaption.Text=Ui.Pick("Codex осталось","Codex left"); TimerCaption.Text=Ui.Pick("Таймер","Timer");
 
+        if(!SystemParameters.ClientAreaAnimation) Quota.Style=Timer.Style=Forecast.Style=(Style)Resources["StatusStill"];
         HomeGrid.SizeChanged += (_,_) => FitWidth(HomeGrid.ActualWidth);
         var pet = new PetView(data.Pets,20);
         if (sony != null && openSony != null)
