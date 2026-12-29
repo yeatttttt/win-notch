@@ -103,6 +103,33 @@ internal static class PagesCheck
                 foreach (bool english in new[]{true,false})
                 {
                 Ui.Apply(app.Resources,english);
+                FrameworkElement? detailPage=null;int closedMonth=0;
+                var sectionAgenda=new AgendaPage(storage,(_,content)=>detailPage=content,()=>closedMonth++,true){Height=248};
+                var fixtures=new[]{new Agenda.Entry(Guid.NewGuid(),DateTime.Today.AddHours(9),"Synthetic design review"),new Agenda.Entry(Guid.NewGuid(),DateTime.Today.AddHours(14).AddMinutes(35),"Another event")};
+                sectionAgenda.RenderEntries(fixtures);
+                Capture(english?"section-calendar":"section-calendar-ru",sectionAgenda,root=>
+                {
+                    root.UpdateLayout();Pump();root.UpdateLayout();
+                    var month=Find<MonthWidget>(root).Single();
+                    var label=Find<TextBlock>(root).First(t=>t.Text=="Synthetic design review");
+                    var clock=Find<TextBlock>(root).First(t=>t.Text=="09:00");
+                    Check(label.ActualWidth>80&&clock.ActualWidth>=40&&Math.Abs(label.TranslatePoint(new Point(),root).Y-clock.TranslatePoint(new Point(),root).Y)<5,
+                        "calendar agenda keeps actual start time beside readable title");
+                    if(portrait)
+                    {
+                        var full=Find<Button>(root).Single(b=>b.Name=="OpenFullMonth");
+                        Check(month.Visibility==Visibility.Collapsed&&full.Visibility==Visibility.Visible&&full.ActualWidth>20,
+                            "narrow calendar shows week and accessible full-month action");
+                        full.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                        Check(detailPage is MonthWidget,"full month opens existing date selection view");
+                        var detailRoot=new Border{Child=detailPage};detailRoot.Measure(new Size(300,248));detailRoot.Arrange(new Rect(0,0,300,248));detailRoot.UpdateLayout();
+                        var target=DateTime.Today.ToString("D",System.Globalization.CultureInfo.GetCultureInfo(english?"en-US":"ru-RU"));
+                        Find<Button>(detailRoot).Single(b=>Equals(b.ToolTip,target)).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                        Check(closedMonth==1,"choosing day in full month returns to agenda");detailRoot.Child=null;
+                    }
+                    else Check(month.Visibility==Visibility.Visible&&Find<UniformGrid>(month).Any(g=>g.Children.Count==42),"wide calendar keeps all six month weeks");
+                    Check(Find<Button>(root).Any(b=>Equals(b.Content,Ui.Pick("+ Событие","+ Event"))&&b.ActualHeight>=28),"add event remains pinned and reachable");
+                });
                 using var source=new LiveData();
                 int cityRequests=0;
                 var weather=new WeatherPage(source,()=>cityRequests++);

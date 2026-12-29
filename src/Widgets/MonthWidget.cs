@@ -11,6 +11,8 @@ internal sealed class MonthWidget : StackPanel
     readonly UniformGrid calendar = new() { Columns = 7 };
     DateTime month = DateTime.Today.AddDays(1 - DateTime.Today.Day);
     DateTime selected = DateTime.Today;
+    readonly bool sectionFirst;
+    readonly Button todayButton;
     System.Collections.Generic.HashSet<DateTime> marked = [];
     internal event Action<DateTime>? Selected;
 
@@ -20,9 +22,10 @@ internal sealed class MonthWidget : StackPanel
         RenderMonth();
     }
 
-    internal MonthWidget()
+    internal MonthWidget(bool sectionFirst=false)
     {
-        Margin = new(4,4,8,0);
+        this.sectionFirst=sectionFirst;
+        Margin = sectionFirst?new(4,4,6,0):new(4,4,8,0);
         title.VerticalAlignment = VerticalAlignment.Center;
         var header = new DockPanel();
         AddArrow("›", 1, Ui.Pick("Следующий месяц", "Next month"));
@@ -39,18 +42,19 @@ internal sealed class MonthWidget : StackPanel
             }
         Children.Add(week);
         Children.Add(calendar);
-        var today = new Button { Content = Ui.Pick("Сегодня", "Today"), Padding = new(6,2,6,2),
+        todayButton = new Button { Content = Ui.Pick("Сегодня", "Today"), Padding = new(6,2,6,2),
             Background = Brushes.Transparent, BorderThickness = new(0) };
-        today.SetResourceReference(Control.ForegroundProperty, "Accent");
-        today.Click += (_,_) =>
+        todayButton.SetResourceReference(Control.ForegroundProperty, "Accent");
+        todayButton.Click += (_,_) =>
         {
             selected = DateTime.Today;
             Selected?.Invoke(selected);
             month = new DateTime(selected.Year, selected.Month, 1);
             RenderMonth();
         };
-        Children.Add(today);
+        Children.Add(todayButton);
         Loaded += (_,_) => RenderMonth();
+        if(sectionFirst)RenderMonth();
 
         void AddArrow(string glyph, int offset, string hint)
         {
@@ -62,11 +66,18 @@ internal sealed class MonthWidget : StackPanel
         }
     }
 
+    internal void SelectDate(DateTime day)
+    {
+        selected=day.Date;month=new DateTime(day.Year,day.Month,1);RenderMonth();
+    }
+
     void RenderMonth()
     {
         string name = month.ToString("MMMM yyyy", culture);
         title.Text = char.ToUpper(name[0], culture) + name[1..];
         calendar.Children.Clear();
+        if(sectionFirst)todayButton.Visibility=selected.Date==DateTime.Today&&month.Year==selected.Year&&month.Month==selected.Month?
+            Visibility.Collapsed:Visibility.Visible;
         int start = ((int)month.DayOfWeek + 6) % 7;
         DateTime today = DateTime.Today;
         var accent = TryFindResource("Accent") as Brush ?? Oled.Accent(0);
@@ -75,13 +86,15 @@ internal sealed class MonthWidget : StackPanel
             var date = month.AddDays(index - start);
             var label = new TextBlock { Text = date.Day.ToString(culture), FontSize = 12,
                 HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-                Foreground = date == selected ? Brushes.Black : date == today ? accent : date.Month == month.Month ? Brushes.White : Brushes.Gray };
+                Foreground = date == selected ? (sectionFirst?accent:Brushes.Black) : date == today ? accent : date.Month == month.Month ? Brushes.White : Brushes.Gray,
+                FontWeight=sectionFirst&&date==today?FontWeights.SemiBold:FontWeights.Normal };
             var content = new Grid();
             content.Children.Add(label);
-            if (marked.Contains(date)) content.Children.Add(new Border { Background = date == selected ? Brushes.Black : accent,
+            if (marked.Contains(date)) content.Children.Add(new Border { Background = date == selected&&!sectionFirst ? Brushes.Black : accent,
                 Height = 3, Width = 3, CornerRadius = new(2), VerticalAlignment = VerticalAlignment.Bottom, Margin = new(0,0,0,1) });
-            var chip = new Border { Child = content, Width = 24, Height = 24, CornerRadius = new(12),
-                Background = date == selected ? accent : Brushes.Transparent };
+            var chip = new Border { Child = content, Width = 24, Height = 24, CornerRadius = new(sectionFirst?7:12),
+                Background = date == selected ? (sectionFirst?Oled.BrushFrom("#222225"):accent) : Brushes.Transparent,
+                BorderThickness=sectionFirst&&date==selected?new(1):new(0),BorderBrush=accent };
             var button = new Button { Content = chip, Height = 26, Background = Brushes.Transparent, BorderThickness = new(0),
                 Padding = new(0), ToolTip = date.ToString("D", culture) };
             System.Windows.Automation.AutomationProperties.SetName(button, date.ToString("D", culture));
