@@ -44,6 +44,19 @@ internal sealed class PerformancePage : Grid
     readonly Button cpuSort=new(){Content="CPU",Tag="cpu-sort",MinWidth=42,Padding=new(4,2,4,2)},
         ramSort=new(){Content="RAM",Tag="ram-sort",MinWidth=42,Padding=new(4,2,4,2)};
     string? selectedApp;
+    sealed record AppRow(Button Button,TextBlock Amount);
+    readonly Dictionary<string,AppRow> appRows=new(StringComparer.OrdinalIgnoreCase);
+    bool reorderQueued;
+    void QueueAppReorder()
+    {
+        if(reorderQueued)return;
+        reorderQueued=true;
+        Dispatcher.BeginInvoke(()=>
+        {
+            reorderQueued=false;
+            RenderApps();
+        },System.Windows.Threading.DispatcherPriority.Background);
+    }
     internal bool SortMemory=>sortMemory;
     internal string? SelectedApp=>selectedApp;
     internal string FreshnessText=>freshness.Text;
@@ -127,7 +140,7 @@ internal sealed class PerformancePage : Grid
         var top=new DockPanel{Margin=new(0,0,0,6)};
         var sort=new StackPanel{Orientation=Orientation.Horizontal};
         cpuSort.ToolTip=Ui.Pick("Сортировать по загрузке CPU","Sort by CPU usage");
-        ramSort.ToolTip=Ui.Pick("Сортировать по рабочей памяти","Sort by working set");
+        ramSort.ToolTip=Ui.Pick("Сортировать по рабочей памяти","Sort by summed working set");
         cpuSort.Margin=new(0,0,3,0);
         cpuSort.Click+=(_,_)=>SelectSort(false);
         ramSort.Click+=(_,_)=>SelectSort(true);
@@ -136,7 +149,7 @@ internal sealed class PerformancePage : Grid
         SelectSort(false);
         var appTitle=Oled.Label(Ui.Pick("Приложения","Apps"),"LinearTitle");appTitle.VerticalAlignment=VerticalAlignment.Center;top.Children.Add(appTitle);
         DockPanel.SetDock(top,Dock.Top);right.Children.Add(top);
-        var labels=Oled.Label(Ui.Pick("Процесс · CPU / память","Process · CPU / memory"),"LinearCaption");DockPanel.SetDock(labels,Dock.Top);right.Children.Add(labels);
+        var labels=Oled.Label(Ui.Pick("Процесс · CPU / рабочий набор","Process · CPU / working set"),"LinearCaption");DockPanel.SetDock(labels,Dock.Top);right.Children.Add(labels);
         processFreshness.Margin=new(0,3,0,2);processFreshness.ToolTip=Ui.Pick("Возраст списка процессов","Age of the process list");
         DockPanel.SetDock(processFreshness,Dock.Top);right.Children.Add(processFreshness);
         selection.Margin=new(0,5,0,2);selection.TextWrapping=TextWrapping.Wrap;selection.MaxHeight=36;
@@ -246,41 +259,72 @@ internal sealed class PerformancePage : Grid
         RenderApps();
     }
 
+    AppRow CreateAppRow(string appName)
+    {
+        var row=new DockPanel{Margin=new(4,3,4,3)};
+        var amount=Oled.Label("—","LinearCaption");
+        DockPanel.SetDock(amount,Dock.Right);row.Children.Add(amount);
+        var name=Oled.Label(appName,"LinearBody");name.TextTrimming=TextTrimming.CharacterEllipsis;row.Children.Add(name);
+        var button=new Button{Content=row,Tag=appName,Height=29,Margin=new(0,1,1,1),
+            ToolTip=Ui.Pick($"Показать данные: {appName}",$"Show details: {appName}"),
+            Padding=new(0),Template=ProcessRowTemplate,Cursor=System.Windows.Input.Cursors.Hand};
+        button.SetResourceReference(StyleProperty,"LinearNav");
+        System.Windows.Automation.AutomationProperties.SetName(button,appName);
+        button.Click+=(_,_)=>SelectApp(appName);
+        // Wait until WPF has completed release/click/focus dispatch before applying
+        // a pending reorder; never remove a captured or keyboard-active control.
+        button.LostMouseCapture+=(_,_)=>QueueAppReorder();
+        button.PreviewMouseLeftButtonUp+=(_,_)=>QueueAppReorder();
+        button.LostKeyboardFocus+=(_,_)=>QueueAppReorder();
+        button.PreviewKeyUp+=(_,_)=>QueueAppReorder();
+        return new(button,amount);
+    }
+
     void RenderApps()
     {
-        var focused=apps.Children.OfType<Button>().FirstOrDefault(b=>b.IsKeyboardFocusWithin)?.Tag as string;
-        apps.Children.Clear();
-        var match=detail?.Apps.FirstOrDefault(a=>StringComparer.OrdinalIgnoreCase.Equals(a.Name,selectedApp));
+        var entries=detail?.Apps??[];
+        var match=entries.FirstOrDefault(a=>StringComparer.OrdinalIgnoreCase.Equals(a.Name,selectedApp));
         selection.Text=match==null?Ui.Pick("Выберите процесс · только просмотр","Select a process · read only"):
-            $"{match.Name} · {match.Instances}× · "+(match.Cpu is double pct?$"CPU {pct:0.0}%":"CPU —")+$" · RAM {Bytes(match.Memory)}";
-        if(detail is null || detail.Apps.Length==0)
+            $"{match.Name} · {match.Instances}× · "+(match.Cpu is double pct?$"CPU {pct:0.0}%":"CPU —")+
+            Ui.Pick(" · Раб. набор "," · Working set ")+Bytes(match.Memory);
+        selection.ToolTip=Ui.Pick("Сумма рабочих наборов одноимённых процессов; общие страницы могут учитываться несколько раз.",
+            "Sum of working sets for matching processes; shared pages may be counted more than once.");
+        var rows=sortMemory?entries.OrderByDescending(a=>a.Memory):entries.OrderByDescending(a=>a.Cpu??-1);
+        // Reuse controls by process group. If a gesture/focus is active, update
+        // numbers in-place but retain the current row order and presence until
+        // input has finished. The release handlers above apply the latest order.
+        var existing=apps.Children.OfType<Button>().ToArray();
+        bool interacting=existing.Any(b=>b.IsPressed||b.IsMouseCaptureWithin||b.IsKeyboardFocusWithin);
+        var targets=interacting?existing.Select(b=>(string)b.Tag).ToArray():rows.Take(7).Select(a=>a.Name).ToArray();
+        if(targets.Length==0)
         {
-            if(detail?.ProcessesAt!=null) apps.Children.Add(Oled.Label(Ui.Pick("Нет процессов","No processes available"),"LinearCaption"));
-            else apps.Children.Add(Oled.Label(Ui.Pick("Ожидание показаний…","Waiting for readings…"),"LinearCaption"));
+            appRows.Clear();apps.Children.Clear();
+            apps.Children.Add(Oled.Label(detail?.ProcessesAt!=null?
+                Ui.Pick("Нет процессов","No processes available"):Ui.Pick("Ожидание показаний…","Waiting for readings…"),"LinearCaption"));
             return;
         }
-        var rows=sortMemory?detail.Apps.OrderByDescending(a=>a.Memory):detail.Apps.OrderByDescending(a=>a.Cpu??-1);
-        Button? restoreFocus=null;
-        foreach(var entry in rows.Take(7))
+        foreach(var old in appRows.Keys.Where(k=>!targets.Contains(k,StringComparer.OrdinalIgnoreCase)).ToArray())
         {
-            var row=new DockPanel{Margin=new(4,3,4,3)};
-            var amount=Oled.Label($"{(entry.Cpu is double cpu?$"{cpu:0.0}%":"—")}   {Bytes(entry.Memory)}","LinearCaption");
-            DockPanel.SetDock(amount,Dock.Right);row.Children.Add(amount);
-            var name=Oled.Label(entry.Name,"LinearBody");name.TextTrimming=TextTrimming.CharacterEllipsis;row.Children.Add(name);
-            var button=new Button{Content=row,Tag=entry.Name,Height=29,Margin=new(0,1,1,1),
-                ToolTip=Ui.Pick($"Показать данные: {entry.Name}",$"Show details: {entry.Name}"),
-                Padding=new(0),Template=ProcessRowTemplate,Cursor=System.Windows.Input.Cursors.Hand};
-            button.SetResourceReference(StyleProperty,"LinearNav");
-            bool active=StringComparer.OrdinalIgnoreCase.Equals(selectedApp,entry.Name);
-            button.SetResourceReference(Control.BackgroundProperty,active?"LinearPressed":"LinearSurface");
-            System.Windows.Automation.AutomationProperties.SetName(button,entry.Name);
-            System.Windows.Automation.AutomationProperties.SetItemStatus(button,active?Ui.Pick("Выбрано","Selected"):"");
-            button.Click+=(_,_)=>SelectApp(entry.Name);
-            // Preserve row keyboard focus across the two-second list reordering.
-            if(StringComparer.OrdinalIgnoreCase.Equals(focused,entry.Name))restoreFocus=button;
-            apps.Children.Add(button);
+            apps.Children.Remove(appRows[old].Button);
+            appRows.Remove(old);
         }
-        restoreFocus?.Focus();
+        if(apps.Children.Count>0 && apps.Children[0] is not Button)apps.Children.Clear();
+        for(int i=0;i<targets.Length;i++)
+        {
+            var key=targets[i];
+            if(!appRows.TryGetValue(key,out var row))appRows[key]=row=CreateAppRow(key);
+            var position=apps.Children.IndexOf(row.Button);
+            if(position!=i)
+            {
+                if(position>=0)apps.Children.RemoveAt(position);
+                apps.Children.Insert(i,row.Button);
+            }
+            var entry=entries.FirstOrDefault(a=>StringComparer.OrdinalIgnoreCase.Equals(a.Name,key));
+            row.Amount.Text=entry==null?"—":$"{(entry.Cpu is double cpu?$"{cpu:0.0}%":"—")}   {Bytes(entry.Memory)}";
+            bool active=StringComparer.OrdinalIgnoreCase.Equals(selectedApp,key)&&entry!=null;
+            row.Button.SetResourceReference(Control.BackgroundProperty,active?"LinearPressed":"LinearSurface");
+            System.Windows.Automation.AutomationProperties.SetItemStatus(row.Button,active?Ui.Pick("Выбрано","Selected"):"");
+        }
     }
 
     static double? Value(PerformanceSample.Values value,int metric)=>metric switch{0=>value.Cpu,1=>value.Gpu,_=>value.Ram};

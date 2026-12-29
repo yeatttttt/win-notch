@@ -44,8 +44,16 @@ internal static class MonitorFeedbackCheck
             }
             var process=Find<Button>(page).First(b=>Equals(b.Tag,"Fixture memory"));
             process.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));border.UpdateLayout();
-            Check(page.SelectedApp=="Fixture memory"&&page.SelectionText.Contains("2×")&&page.SelectionText.Contains("RAM"),
+            Check(page.SelectedApp=="Fixture memory"&&page.SelectionText.Contains("2×")&&(page.SelectionText.Contains("Working set")||page.SelectionText.Contains("Раб. набор")),
                 "process row provides read-only details and count");
+            // The clicked control must survive an ordinary data refresh even
+            // when ranking changes. Use actual WPF Button identity, not merely
+            // the selected name; no physical mouse capture is necessary.
+            var changed=source.MonitorSnapshot! with { Apps=source.MonitorSnapshot!.Apps.Select(a=>
+                a.Name=="Fixture memory"?a with { Memory=150000000, Cpu=8.5 }:a).ToArray() };
+            page.RenderDetails(changed);border.UpdateLayout();
+            Check(ReferenceEquals(process,Find<Button>(page).First(b=>Equals(b.Tag,"Fixture memory")))&&
+                page.SelectedApp=="Fixture memory"&&page.SelectionText.Contains("8"),"selected process control persists while rankings and values update");
             source.RecordMonitor(source.MonitorSnapshot! with {ProcessesAt=DateTimeOffset.Now.AddSeconds(-20)});
             page.RenderDetails(source.MonitorSnapshot!);
             Check(page.ProcessFreshnessText.Contains("20")||page.ProcessFreshnessText.Contains("21"),
