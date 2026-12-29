@@ -33,6 +33,7 @@ internal sealed class ParallelMonitorLayout : UserControl, IDisposable
     readonly Dictionary<MonitorId,Button> tileButtons=new();
     MonitorLayoutDraft? draft;
     MonitorId? selected;
+    Guid? readForToken; // exact pending transaction whose actual geometry this page read
     MonitorApplyResult? observed, dismissedNotice;
     MonitorApplyResult? transientResult;
     string? readError,previewError;
@@ -228,6 +229,7 @@ internal sealed class ParallelMonitorLayout : UserControl, IDisposable
     internal MonitorLayoutDraft? Draft=>draft;
     internal MonitorId? SelectedId=>selected;
     internal bool IsBusy=>operating||reads>0;
+    internal bool BlocksNavigation=>operating||controller.LastResult.Pending;
     internal bool Split=>split;
     internal MonitorApplyResult? DisplayedResult=>observed;
     internal IReadOnlyDictionary<MonitorId,FrameworkElement> TileViews=>tileViews;
@@ -373,7 +375,7 @@ internal sealed class ParallelMonitorLayout : UserControl, IDisposable
     void RefreshDetails()
     {
         var tiles=draft?.Tiles??Array.Empty<MonitorTile>();
-        if(selected is not {} id||!tiles.Any(t=>t.Id==id))selected=tiles.FirstOrDefault(t=>t.Primary)?.Id??tiles.FirstOrDefault()?.Id;
+        if(tiles.Count>0&&(selected is not {} id||!tiles.Any(t=>t.Id==id)))selected=tiles.FirstOrDefault(t=>t.Primary)?.Id??tiles.FirstOrDefault()?.Id;
         var tile=Selection;
         updatingChoices=true;
         try
@@ -444,6 +446,15 @@ internal sealed class ParallelMonitorLayout : UserControl, IDisposable
         status.ToolTip=result?.Detail??draft?.Original.ReadOnlyReason;
     }
 
+    // Confirmation belongs to exactly the modal the user has seen, not the
+    // latest controller token if a background notification is still queued.
+    bool DisplayedTokenMatches(MonitorApplyResult latest)=>
+        observed is {Pending:true,Token:Guid shown}&&latest.Pending&&latest.Token==shown;
+    bool HasGeometryFor(MonitorApplyResult shown)=>
+        shown.Token.HasValue&&readForToken==shown.Token&&draft is {Editable:true}&&readError==null;
+    bool CanKeepDisplayed(MonitorApplyResult latest)=>
+        attached&&!disposed&&!IsBusy&&!controller.ShutdownInProgress&&DisplayedTokenMatches(latest)&&
+        observed!.CanConfirm&&latest.CanConfirm&&HasGeometryFor(observed)&&latest.DeadlineUtc>DateTimeOffset.UtcNow;
     void UpdateActions()
     {
         bool editing=CanEdit;
@@ -452,21 +463,21 @@ internal sealed class ParallelMonitorLayout : UserControl, IDisposable
         displayChoice.IsEnabled=draft?.Tiles.Count>0&&!controller.LastResult.Pending&&!operating;
         rotationChoice.IsEnabled=editing&&Selection is {CanRotate:true,Rotation:not null};
         var real=controller.LastResult;
-        keep.IsEnabled=attached&&!disposed&&!IsBusy&&!controller.ShutdownInProgress&&real.CanConfirm&&real.Token.HasValue&&real.DeadlineUtc>DateTimeOffset.UtcNow;
-        revert.IsEnabled=attached&&!disposed&&!IsBusy&&real.Pending&&real.Token.HasValue;
+        keep.IsEnabled=CanKeepDisplayed(real);
+        revert.IsEnabled=attached&&!disposed&&!IsBusy&&DisplayedTokenMatches(real);
         UpdateStatus();
     }
 
     void UpdateCountdown()
     {
-        var real=controller.LastResult;
-        if(!real.Pending)return;
+        var real=observed; if(real?.Pending!=true)return;
         if(real.CanConfirm&&real.DeadlineUtc is {} end)
         {
             double remaining=Math.Max(0,(end-DateTimeOffset.UtcNow).TotalSeconds);
             int seconds=(int)Math.Ceiling(remaining);
             modalBody.Text=seconds>0?Ui.Pick("Возврат через ","Reverting in ")+seconds+Ui.Pick(" сек."," seconds"):
                 Ui.Pick("Время истекло. Ожидаем восстановления…","Time expired. Waiting for rollback…");
+            if(!HasGeometryFor(real))modalBody.Text+="\n"+(reads>0||queuedRead?Ui.Pick("Чтение текущего расположения. Подтверждение недоступно.","Reading current arrangement. Keep unavailable."):Ui.Pick("Не удалось проверить расположение. Используйте возврат.","Could not verify arrangement. Use Revert."));
             countdown.Value=Math.Clamp(remaining,0,countdown.Maximum);
         }
         else modalBody.Text=ResultMessage(real)+(real.PersistenceUncertain?" "+Ui.Pick("Сохранение в Windows не подтверждено.","Windows persistence is unverified."):"");
@@ -483,7 +494,7 @@ internal sealed class ParallelMonitorLayout : UserControl, IDisposable
         {
             modalTitle.Text=real.CanConfirm?Ui.Pick("Оставить изменения?","Keep display changes?"):
                 Ui.Pick("Восстановление расположения","Restore display arrangement");
-            keep.Visibility=real.CanConfirm?Visibility.Visible:Visibility.Collapsed;
+            keep.Tag=revert.Tag=real.Token;keep.Visibility=real.CanConfirm?Visibility.Visible:Visibility.Collapsed;
             revert.Visibility=Visibility.Visible;closeNotice.Visibility=Visibility.Collapsed;
             revert.Content=real.CanConfirm?Ui.Pick("Вернуть","Revert"):Ui.Pick("Повторить отмену","Retry revert");
             AutomationProperties.SetName(revert,revert.Content.ToString()!);
@@ -518,6 +529,7 @@ internal sealed class ParallelMonitorLayout : UserControl, IDisposable
     {
         if(disposed||attached)return;
         attached=true;controller.Changed+=ControllerChanged;observed=controller.LastResult;
+        if(observed.Pending){draft=null;readForToken=null;}
         readError=null;previewError=null;transientResult=null;queuedRead=false;Render();
         await ReadCoreAsync();
     }
@@ -542,12 +554,18 @@ internal sealed class ParallelMonitorLayout : UserControl, IDisposable
     {
         if(!attached||disposed)return;
         var latest=controller.LastResult;if(ReferenceEquals(observed,latest)){UpdateActions();return;}
-        observed=latest;transientResult=null;previewError=null;EndDrag(true);
+        var prior=observed; observed=latest;transientResult=null;previewError=null;EndDrag(true);
         if(!latest.Pending&&latest.Status!=MonitorApplyStatus.Unchanged)
         {
             // Terminal outcome must use freshly read actual geometry, never
             // the candidate merely because Apply/Keep returned.
-            draft=null;selected=null;readError=null;++readTicket;queuedRead=true;
+            draft=null;readForToken=null;readError=null;++readTicket;queuedRead=true;
+        }
+        else if(latest.Pending&&(prior?.Token!=latest.Token||prior?.Pending!=true))
+        {
+            // Even a verified apply gets an authoritative read. Do not expose
+            // A geometry under B confirmation, or confirm on a failed read.
+            draft=null;readForToken=null;readError=null;++readTicket;queuedRead=true;
         }
         else if(latest.Pending&&draft==null){queuedRead=true;}
         Render();KickRead();
@@ -569,13 +587,13 @@ internal sealed class ParallelMonitorLayout : UserControl, IDisposable
             var loaded=await controller.ReadAsync();
             if(!attached||disposed||ticket!=readTicket)return;
             if(!ReferenceEquals(resultAtStart,controller.LastResult)){queuedRead=true;Observe();return;}
-            draft=loaded;
+            draft=loaded;readForToken=resultAtStart.Pending?resultAtStart.Token:null;
         }
         catch(Exception ex)
         {
             if(!attached||disposed||ticket!=readTicket)return;
             if(!ReferenceEquals(resultAtStart,controller.LastResult)){queuedRead=true;Observe();return;}
-            Trace.TraceWarning(ex.Message);draft=null;selected=null;
+            Trace.TraceWarning(ex.Message);draft=null;readForToken=null;selected=null;
             readError=Ui.Pick("Не удалось прочитать мониторы. Повторите обновление.","Could not read displays. Refresh to retry.");
         }
         finally
@@ -614,13 +632,15 @@ internal sealed class ParallelMonitorLayout : UserControl, IDisposable
     internal Task KeepAsync()
     {
         var result=controller.LastResult;
-        if(controller.ShutdownInProgress||!result.CanConfirm||result.Token is not {} token||result.DeadlineUtc<=DateTimeOffset.UtcNow)return Task.CompletedTask;
+        if(!DisplayedTokenMatches(result)){Observe();return Task.CompletedTask;}
+        if(!CanKeepDisplayed(result)||observed?.Token is not {} token)return Task.CompletedTask;
         return OperateAsync(()=>controller.ConfirmAsync(token));
     }
     internal Task RevertAsync()
     {
         var result=controller.LastResult;
-        if(!result.Pending||result.Token is not {} token)return Task.CompletedTask;
+        if(!DisplayedTokenMatches(result)){Observe();return Task.CompletedTask;}
+        if(observed?.Token is not {} token)return Task.CompletedTask;
         return OperateAsync(()=>controller.RevertAsync(token));
     }
 }

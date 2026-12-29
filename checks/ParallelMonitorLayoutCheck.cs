@@ -167,15 +167,15 @@ internal static class ParallelMonitorLayoutCheck
                 Click(page.ResetButton);Frame();
                 Check(!page.Draft!.Dirty&&original.SameLayout(page.Draft.Preview)&&adapter.Writes==0,prefix+" reset pure original geometry");
                 Check(page.RotateNext(),prefix+" choose actual change");
-                Wait(page.ApplyPreviewAsync());Frame("keep-revert");
+                Wait(page.ApplyPreviewAsync());if(controller.LastResult.Pending)Settled(page);Frame("keep-revert");
                 var token=controller.LastResult.Token;
-                Check(page.PendingVisible&&token.HasValue&&page.KeepButton.IsEnabled&&page.RevertButton.IsEnabled&&!page.ApplyButton.IsEnabled&&Within(page.KeepButton,root)&&Within(page.RevertButton,root)&&adapter.Writes==1&&adapter.Persists==0,prefix+" exact preview applied only by explicit Apply; confirm actions visible");
+                Check(page.PendingVisible&&page.BlocksNavigation&&token.HasValue&&page.KeepButton.IsEnabled&&page.RevertButton.IsEnabled&&!page.ApplyButton.IsEnabled&&Within(page.KeepButton,root)&&Within(page.RevertButton,root)&&adapter.Writes==1&&adapter.Persists==0,prefix+" exact preview applied only by explicit Apply; confirm actions visible");
                 Wait(page.RevertAsync());Settled(page);Frame();
-                Check(controller.LastResult.Status==MonitorApplyStatus.Reverted&&!page.Draft!.Dirty&&original.SameLayout(adapter.Current)&&adapter.Writes==2&&adapter.Persists==0,prefix+" revert restores original via controller");
-                page.SelectDisplay(original.Tiles[1].Id);page.RotateNext();Wait(page.ApplyPreviewAsync());Wait(page.KeepAsync());Settled(page);Frame("confirmed");
+                Check(controller.LastResult.Status==MonitorApplyStatus.Reverted&&!page.BlocksNavigation&&!page.Draft!.Dirty&&original.SameLayout(adapter.Current)&&adapter.Writes==2&&adapter.Persists==0,prefix+" revert restores original via controller");
+                page.SelectDisplay(original.Tiles[1].Id);page.RotateNext();Wait(page.ApplyPreviewAsync());if(controller.LastResult.Pending)Settled(page);Wait(page.KeepAsync());Settled(page);Frame("confirmed");
                 Check(controller.LastResult.Status==MonitorApplyStatus.Confirmed&&adapter.Persists==1&&!page.Draft!.Dirty&&page.Draft.Preview.SameLayout(adapter.Current),prefix+" Keep verified persistence then actual reload");
                 var confirmed=adapter.Current;
-                page.SelectDisplay(original.Tiles[1].Id);page.RotateNext();Wait(page.ApplyPreviewAsync());
+                page.SelectDisplay(original.Tiles[1].Id);page.RotateNext();Wait(page.ApplyPreviewAsync());if(controller.LastResult.Pending)Settled(page);
                 clock.Expire();Until(()=>controller.LastResult.Status==MonitorApplyStatus.TimedOutReverted,"synthetic timeout did not revert");
                 Until(()=>page.DisplayedResult?.Status==MonitorApplyStatus.TimedOutReverted&&!page.IsBusy&&page.Draft!=null,"timeout UI did not refresh");Frame("timeout");
                 Check(!page.PendingVisible&&confirmed.SameLayout(adapter.Current)&&!page.Draft!.Dirty,prefix+" timeout belongs to controller, restores without UI write");
@@ -188,21 +188,21 @@ internal static class ParallelMonitorLayoutCheck
                 string lang=en?"en":"ru";var original=Original();var adapter=new Adapter(original);var clock=new TimeoutClock();
                 var controller=new MonitorLayoutController(adapter,TimeSpan.FromSeconds(15),clock.Wait);
                 var root=Host(en);using var page=new ParallelMonitorLayout(controller);root.Child=page;Wait(page.InitializeAsync());Settled(page);
-                page.SelectDisplay(original.Tiles[1].Id);page.RotateNext();Wait(page.ApplyPreviewAsync());adapter.FailRestore=true;
+                page.SelectDisplay(original.Tiles[1].Id);page.RotateNext();Wait(page.ApplyPreviewAsync());if(controller.LastResult.Pending)Settled(page);adapter.FailRestore=true;
                 var token=controller.LastResult.Token;Wait(page.RevertAsync());Layout(root,page,302,1.5,lang+"-portrait-rollback-pending-150");
                 Check(controller.LastResult.Status==MonitorApplyStatus.RollbackPending&&controller.LastResult.Token==token&&page.PendingVisible&&page.KeepButton.Visibility==Visibility.Collapsed&&page.RevertButton.IsEnabled&&Within(page.RevertButton,root),lang+" rollback-only error retains exact token, Retry Revert only");
                 adapter.FailRestore=false;Wait(page.RevertAsync());Settled(page);Check(original.SameLayout(adapter.Current),lang+" explicit retry restores");
-                page.SelectDisplay(original.Tiles[1].Id);page.RotateNext();Wait(page.ApplyPreviewAsync());adapter.FailRestore=true;
+                page.SelectDisplay(original.Tiles[1].Id);page.RotateNext();Wait(page.ApplyPreviewAsync());if(controller.LastResult.Pending)Settled(page);adapter.FailRestore=true;
                 var timedToken=controller.LastResult.Token;clock.Expire();Until(()=>controller.LastResult.Status==MonitorApplyStatus.RollbackFailed,"synthetic rollback retry limit",12000);
                 Until(()=>page.DisplayedResult?.Status==MonitorApplyStatus.RollbackFailed,"rollback failure UI missing");
                 Layout(root,page,302,1.5,lang+"-portrait-rollback-failed-150");
                 Check(page.PendingVisible&&controller.LastResult.Token==timedToken&&page.KeepButton.Visibility==Visibility.Collapsed&&page.RevertButton.IsEnabled,lang+" bounded timeout rollback failure keeps explicit retry token");
                 adapter.FailRestore=false;Wait(page.RevertAsync());Settled(page);Check(original.SameLayout(adapter.Current),lang+" retry after automatic rollback failure restores");
                 page.SelectDisplay(original.Tiles[1].Id);page.RotateNext();var staleExternal=Original().WithTiles([original.Tiles[0],Tile(3,new(2560,0,1920,1080),MonitorRotation.Landscape,false)]);
-                adapter.Current=staleExternal;int staleWrites=adapter.Writes;Wait(page.ApplyPreviewAsync());Settled(page);
+                adapter.Current=staleExternal;int staleWrites=adapter.Writes;Wait(page.ApplyPreviewAsync());if(controller.LastResult.Pending)Settled(page);Settled(page);
                 Check(controller.LastResult.Status==MonitorApplyStatus.Stale&&adapter.Writes==staleWrites&&page.Draft!.Preview.SameLayout(staleExternal),lang+" stale draft never writes and fresh topology reloads");
                 adapter.Current=original;Wait(page.RefreshAsync());Settled(page);
-                page.SelectDisplay(original.Tiles[1].Id);page.RotateNext();Wait(page.ApplyPreviewAsync());
+                page.SelectDisplay(original.Tiles[1].Id);page.RotateNext();Wait(page.ApplyPreviewAsync());if(controller.LastResult.Pending)Settled(page);
                 var external=Original().WithTiles([original.Tiles[0],Tile(3,new(2560,0,1920,1080),MonitorRotation.Landscape,false)]);
                 adapter.Current=external;int before=adapter.Writes;Wait(page.RevertAsync());Settled(page);Layout(root,page,572,1,lang+"-wide-topology-conflict-100");
                 Check(controller.LastResult.Status==MonitorApplyStatus.ExternalChange&&adapter.Writes==before&&external.SameLayout(adapter.Current),lang+" topology change no blind rollback");
@@ -215,13 +215,64 @@ internal static class ParallelMonitorLayoutCheck
                 Check(page.Draft is {Editable:false}&&!page.ApplyButton.IsEnabled&&!page.RotateNext()&&adapter.Writes==before,lang+" unsupported orientation read-only, no native write");
             }
 
+            // A visible confirmation can lag a process-wide transaction event.
+            // Simulate A being replaced by B while the dispatcher is unpumped:
+            // neither stale Keep nor stale Revert may act on B, even though
+            // B is already authoritative in the controller.
+            foreach(bool staleKeep in new[]{true,false})
+            {
+                var original=Original();var adapter=new Adapter(original);var clock=new TimeoutClock();
+                var controller=new MonitorLayoutController(adapter,TimeSpan.FromSeconds(15),clock.Wait);
+                var root=Host(true);using var page=new ParallelMonitorLayout(controller);root.Child=page;
+                Wait(page.InitializeAsync());Settled(page);
+                page.SelectDisplay(original.Tiles[1].Id);page.RotateNext();Wait(page.ApplyPreviewAsync());Settled(page);
+                var a=controller.LastResult;var aGeometry=page.Draft!.Preview;
+                Check(a.CanConfirm&&a.Token.HasValue&&page.KeepButton.Tag is Guid shownA&&shownA==a.Token&&page.RevertButton.Tag is Guid revertA&&revertA==a.Token,"visible modal A binds the actual displayed transaction token");
+                var reverted=controller.RevertAsync(a.Token!.Value).GetAwaiter().GetResult();
+                Check(reverted.Status==MonitorApplyStatus.Reverted,"background replaces A without pumping UI");
+                var bDraft=new MonitorLayoutDraft(original).Rotate(original.Tiles[1].Id).Rotate(original.Tiles[1].Id);
+                var b=controller.ApplyAsync(bDraft).GetAwaiter().GetResult();
+                Check(b.CanConfirm&&b.Token!=a.Token&&page.DisplayedResult?.Token==a.Token&&page.Draft!.Preview.SameLayout(aGeometry),"B authoritative while visible modal and geometry still A");
+                int writes=adapter.Writes,persists=adapter.Persists;
+                using var delayedRead=new ManualResetEventSlim(false);
+                adapter.BlockRead=delayedRead;
+                var stale=staleKeep?page.KeepAsync():page.RevertAsync();Wait(stale);
+                Check(controller.LastResult.Token==b.Token&&adapter.Writes==writes&&adapter.Persists==persists,
+                    (staleKeep?"stale Keep":"stale Revert")+" cannot act on newer B, zero native writes");
+                Check(page.DisplayedResult?.Token==b.Token&&page.Draft==null&&!page.KeepButton.IsEnabled,
+                    "new token invalidates A geometry immediately and gates Keep until authoritative read");
+                Wait(page.KeepAsync());
+                Check(adapter.Writes==writes&&adapter.Persists==persists,"Keep during B geometry loading performs no native write");
+                Layout(root,page,302,1.5,staleKeep?"en-portrait-new-token-loading-150":null);
+                if(!staleKeep)adapter.FailRead=true;
+                delayedRead.Set();
+                if(staleKeep)
+                {
+                    Settled(page);
+                    Check(page.PendingVisible&&page.Draft!.Preview.SameLayout(adapter.Current)&&page.Draft.Preview.SameLayout(bDraft.Preview)&&page.KeepButton.IsEnabled&&page.KeepButton.Tag is Guid shownB&&shownB==b.Token,
+                        "B actual geometry reread before legitimate Keep becomes available");
+                    Wait(page.KeepAsync());Settled(page);
+                    Check(controller.LastResult.Status==MonitorApplyStatus.Confirmed&&adapter.Persists==persists+1,"explicit new B Keep persists only after coherent geometry display");
+                }
+                else
+                {
+                    Until(()=>!page.IsBusy&&page.Draft==null&&page.PendingVisible,"new-token failed read did not settle");
+                    Layout(root,page,302,1.5,"en-portrait-new-token-read-error-150");
+                    Check(!page.KeepButton.IsEnabled&&page.RevertButton.IsEnabled&&page.RevertButton.Tag is Guid shownB&&shownB==b.Token,
+                        "failed B geometry read forbids Keep but preserves safe Revert for displayed authoritative token");
+                    Wait(page.KeepAsync());Check(adapter.Writes==writes&&adapter.Persists==persists,"failed read Keep cannot persist B");
+                    adapter.FailRead=false;Wait(page.RevertAsync());Settled(page);
+                    Check(controller.LastResult.Status==MonitorApplyStatus.Reverted&&original.SameLayout(adapter.Current)&&adapter.Persists==persists,
+                        "legitimate displayed B Revert recovers after read failure without persistence");
+                }
+            }
             // Force a background read to finish before UI delivery, then a
             // newer authoritative result; the stale snapshot must be ignored.
             var fixture=Original();var blocked=new Adapter(fixture);var manual=new TimeoutClock();
             var shared=new MonitorLayoutController(blocked,TimeSpan.FromSeconds(15),manual.Wait);
             using var block=new ManualResetEventSlim(false);blocked.BlockRead=block;
             var firstRoot=Host(true);using var first=new ParallelMonitorLayout(shared);firstRoot.Child=first;
-            var initialize=first.InitializeAsync();Until(()=>blocked.Reads>0,"blocked read never started");
+            var initialize=first.InitializeAsync();Until(()=>blocked.Reads>0,"blocked read never started");Check(!first.BlocksNavigation,"ordinary discovery read never blocks navigation");
             block.Set();
             var desired=new MonitorLayoutDraft(fixture).Rotate(fixture.Tiles[1].Id);
             var applied=shared.ApplyAsync(desired).GetAwaiter().GetResult(); // no dispatcher pump before newer result
