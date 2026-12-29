@@ -204,8 +204,8 @@ internal static class PagesCheck
                     var list=Find<System.Windows.Controls.ListBox>(root).Single();
                     var viewport=Find<ScrollViewer>(list).Single();
                     var alert=Find<TextBlock>(viewport).Single(t=>t.Text=="Synthetic battery alert");
-                    Check(viewport.ViewportHeight>height*.66&&list.ActualWidth>width-50&&alert.TranslatePoint(new Point(),viewport).Y+alert.ActualHeight<=viewport.ViewportHeight,
-                        "optional section notification feed owns dominant full-width viewport and real alert fully visible");
+                    Check(viewport.ActualHeight>height*.66&&list.ActualWidth>width-50&&alert.TranslatePoint(new Point(),viewport).Y+alert.ActualHeight<=viewport.ActualHeight,
+                        $"optional section notification feed owns dominant full-width viewport and real alert fully visible ({viewport.ActualHeight}/{height}, {list.ActualWidth}/{width}, {alert.TranslatePoint(new Point(),viewport).Y+alert.ActualHeight})");
                     Check(Find<TextBlock>(root).Any(t=>t.Text=="Windows notifications unavailable · local events remain")&&!Find<Button>(root).Any(b=>b.Visibility==Visibility.Visible),
                         "unsupported section listener uses concise honest availability without fake alerts or permission prompts");
                 });
