@@ -15,6 +15,9 @@ using TextBox=System.Windows.Controls.TextBox;
 using Brushes=System.Windows.Media.Brushes;
 using Size=System.Windows.Size;
 using Point=System.Windows.Point;
+using Color=System.Windows.Media.Color;
+using ButtonBase=System.Windows.Controls.Primitives.ButtonBase;
+using Image=System.Windows.Controls.Image;
 
 internal static class PagesCheck
 {
@@ -30,8 +33,18 @@ internal static class PagesCheck
             foreach(var child in Find<T>(VisualTreeHelper.GetChild(root,i)))yield return child;
     }
 
+    static void Pump()
+    {
+        System.Threading.Thread.Sleep(15);
+        var frame=new System.Windows.Threading.DispatcherFrame();
+        System.Windows.Threading.Dispatcher.CurrentDispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background,
+            new Action(()=>frame.Continue=false));
+        System.Windows.Threading.Dispatcher.PushFrame(frame);
+    }
+
     internal static void Run()
     {
+        System.Threading.SynchronizationContext.SetSynchronizationContext(new System.Windows.Threading.DispatcherSynchronizationContext());
         var app=new Application { ShutdownMode=ShutdownMode.OnExplicitShutdown };
         app.Resources.MergedDictionaries.Add(new ResourceDictionary { Source=new Uri("/WinNotch;component/Widgets/Oled.xaml",UriKind.Relative) });
         Ui.Apply(app.Resources,true); Oled.Apply(app.Resources,1);
@@ -81,9 +94,10 @@ internal static class PagesCheck
                     var save=Find<Button>(root).Single();
                     save.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
                     var stop=DateTime.UtcNow.AddSeconds(3);
-                    while(!storage.Read().GetAwaiter().GetResult().Any() && DateTime.UtcNow<stop)System.Threading.Thread.Sleep(30);
+                    while(!save.IsEnabled && DateTime.UtcNow<stop && !storage.Read().GetAwaiter().GetResult().Any()) Pump();
                     var saved=storage.Read().GetAwaiter().GetResult().Single();
                     Check(saved.Start.Hour==14&&saved.Start.Minute==35&&saved.Title=="Design review","typed calendar fields persisted to isolated data file");
+                    for(int i=0;i<5;i++) Pump();
                 });
                 using var source=new LiveData();
                 var weather=new WeatherPage(source,()=>{});
@@ -92,7 +106,9 @@ internal static class PagesCheck
                 Capture("weather",weather,root=>
                 {
                     Check(Find<Image>(root).Count()==5,"current and four daily condition illustrations");
-                    Check(Find<TextBlock>(root).Count(t=>t.Text.Contains("°  /  "))==4,"four real daily ranges");
+                    var ranges=Find<TextBlock>(root).Where(t=>t.Text.Contains("°  /  ")).ToArray();
+                    var viewport=Find<ScrollViewer>(root).Single();
+                    Check(ranges.Length==4&&ranges.All(t=>t.TranslatePoint(new Point(),viewport).Y+t.ActualHeight<=viewport.ViewportHeight+1),"four daily ranges visible within weather viewport");
                 });
                 using var inbox=new NotificationInbox();
                 inbox.Add("Synthetic battery alert");
