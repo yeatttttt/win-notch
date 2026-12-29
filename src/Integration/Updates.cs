@@ -157,8 +157,21 @@ internal sealed class Updates
     static bool IsInstalled(string target)
     {
         using var key = Registry.CurrentUser.OpenSubKey(@"Software\WinNotch");
-        return key?.GetValue("InstallDir") is string folder &&
-            string.Equals(Path.GetFullPath(target), Path.GetFullPath(Path.Combine(folder, "WinNotch.exe")), StringComparison.OrdinalIgnoreCase);
+        return MatchesInstallDirectory(target,key?.GetValue("InstallDir") as string);
+    }
+
+    internal static string? AbsolutePath(string? path)
+    {
+        if(string.IsNullOrWhiteSpace(path)||!Path.IsPathFullyQualified(path)||path.StartsWith(@"\\.\",StringComparison.Ordinal))return null;
+        try{return Path.GetFullPath(path);}
+        catch(Exception ex) when(ex is ArgumentException or NotSupportedException or IOException){return null;}
+    }
+
+    internal static bool MatchesInstallDirectory(string target,string? folder)
+    {
+        var executable=AbsolutePath(target);
+        var directory=AbsolutePath(folder);
+        return executable!=null&&directory!=null&&string.Equals(executable,Path.Combine(directory,"WinNotch.exe"),StringComparison.OrdinalIgnoreCase);
     }
 
     static async Task<string> Download(Version version, string target, bool installed)
@@ -217,12 +230,13 @@ internal sealed class Updates
             !string.Equals(Path.GetFileName(Environment.ProcessPath), Worker, StringComparison.OrdinalIgnoreCase))
             return 1;
 
-        var target = Path.GetFullPath(args[2]);
+        var target=AbsolutePath(args[2]);
+        if(target==null)return 1;
         var staging = AppContext.BaseDirectory;
         if (!string.Equals(Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(staging)), Staging, StringComparison.OrdinalIgnoreCase))
             return 1;
 
-        bool canRestart = false;
+        var restart = new RestartAdmission();
         try
         {
             try
@@ -241,10 +255,9 @@ internal sealed class Updates
 
             try
             {
-                canRestart = true;
                 // A stale or directly invoked worker must also refuse portable
                 // changes. Only the installed MSI path may mutate this target.
-                RequireInstalledUpdate(IsInstalled(target));
+                restart.Authorize(target,IsInstalled);
                 var payload = Path.Combine(staging, Installer);
                 var hash = ReadHash(File.ReadAllLines(Path.Combine(staging, "SHA256SUMS.txt")), Installer);
                 VerifyHash(payload, hash);
@@ -263,7 +276,7 @@ internal sealed class Updates
                         throw new IOException(Ui.Pick($"Windows Installer завершился с кодом {msi.ExitCode}. Журнал: {log}", $"Windows Installer exited with code {msi.ExitCode}. Log: {log}"));
                     if (msi.ExitCode == 3010)
                     {
-                        canRestart = false;
+                        restart.Suppress();
                         Show(Ui.Pick("Чтобы завершить обновление WinNotch, перезагрузите Windows.", "Restart Windows to finish updating WinNotch."));
                         return 0;
                     }
@@ -282,11 +295,8 @@ internal sealed class Updates
         }
         finally
         {
-            if (canRestart && File.Exists(target))
-            {
-                try { Process.Start(new ProcessStartInfo(target) { WorkingDirectory = Path.GetDirectoryName(target)! }); }
-                catch (Exception ex) { Show(Ui.Pick($"Запустите WinNotch вручную. {ex.Message}", $"Start WinNotch manually. {ex.Message}")); }
-            }
+            try { restart.LaunchIfAuthorized(IsInstalled,File.Exists,path=>Process.Start(new ProcessStartInfo(path) { WorkingDirectory=Path.GetDirectoryName(path)! })?.Dispose()); }
+            catch(Exception ex){Show(Ui.Pick($"Запустите WinNotch вручную. {ex.Message}",$"Start WinNotch manually. {ex.Message}"));}
         }
         return 0;
     }
@@ -306,6 +316,30 @@ internal sealed class Updates
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
     static extern uint GetFinalPathNameByHandleW(Microsoft.Win32.SafeHandles.SafeFileHandle file,
         StringBuilder path, uint capacity, uint flags);
+
+    // Own a single candidate restart. The worker itself owns the parent/mutex
+    // and installation lifecycle; these delegates permit deterministic tests
+    // without process, registry, installer or filesystem operations.
+    internal sealed class RestartAdmission
+    {
+        string? target;
+        internal void Authorize(string path,Func<string,bool> registered)
+        {
+            target=null;
+            var candidate=AbsolutePath(path);
+            RequireInstalledUpdate(candidate!=null&&registered(candidate));
+            // No restart capability exists until the MSI-target guard succeeds.
+            target=candidate;
+        }
+        internal void Suppress()=>target=null;
+        internal void LaunchIfAuthorized(Func<string,bool> registered,Func<string,bool> exists,Action<string> launch)
+        {
+            var path=target;
+            target=null; // consume even if the recheck or launch fails
+            if(path==null||!registered(path)||!exists(path))return;
+            launch(path);
+        }
+    }
 
     internal static void RequireInstalledUpdate(bool installed)
     {

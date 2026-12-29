@@ -21,6 +21,7 @@ internal static class UpdateCheck
 
     internal static void Run()
     {
+        UpdateRestartSafetyCheck.Run();
         Check(Updates.ParseTag("v0.1.2") == new Version(0, 1, 2, 0) &&
             Updates.ParseTag("v0.1.3-beta") == null && Updates.ParseTag("v0.1") == null, "strict release tag");
 
