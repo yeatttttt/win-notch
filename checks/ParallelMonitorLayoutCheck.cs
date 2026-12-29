@@ -146,6 +146,24 @@ internal static class ParallelMonitorLayoutCheck
                         MonitorBezel.Left=>bezel.HorizontalAlignment==System.Windows.HorizontalAlignment.Left,_=>bezel.HorizontalAlignment==System.Windows.HorizontalAlignment.Right},prefix+" actual bezel painted on physical edge "+edge);
                 }
                 Frame();
+                void VerifyRotationCaption(int degrees,string ru,string eng)
+                {
+                    var picker=page.RotationPicker;
+                    string caption=$"{degrees}° · {(en?eng:ru)}";
+                    var item=(ComboBoxItem)picker.SelectedItem;
+                    var full=item.ToolTip as string;
+                    Check((string)item.Content==caption&&full!=null&&full.Contains($"{degrees}°")&&
+                        (degrees<180||full.Contains(en?"flipped":"перевёрнутая"))&&
+                        AutomationProperties.GetName(item)==full&&Equals(picker.ToolTip,full)&&
+                        AutomationProperties.GetName(picker).Contains(full),
+                        prefix+" exact degree-first label and full accessible orientation "+degrees);
+                    var text=Find<TextBlock>(picker).First(x=>x.Text==caption);
+                    var measure=new FormattedText(caption,System.Globalization.CultureInfo.GetCultureInfo(en?"en-US":"ru-RU"),
+                        System.Windows.FlowDirection.LeftToRight,new Typeface(text.FontFamily,text.FontStyle,text.FontWeight,text.FontStretch),
+                        text.FontSize,Brushes.White,dpi);
+                    Check(measure.WidthIncludingTrailingWhitespace<=Math.Min(text.ActualWidth,picker.ActualWidth-35)+1,
+                        prefix+" selected orientation text fits native viewport "+degrees);
+                }
                 Check(original.Editable&&page.Draft!.Editable&&!page.Draft.Dirty&&adapter.Writes==0&&adapter.Validates==0&&adapter.Reads>=1,prefix+" discovery is read-only");
                 page.DisplayPicker.SelectedItem=page.DisplayPicker.Items.OfType<ComboBoxItem>().Single(x=>x.Tag is MonitorId id&&id==original.Tiles[1].Id);
                 Frame("orientation-90");
@@ -153,16 +171,16 @@ internal static class ParallelMonitorLayoutCheck
                 var a=page.TileViews[original.Tiles[0].Id];var b=page.TileViews[original.Tiles[1].Id];
                 Check(Math.Abs(a.Width/original.Tiles[0].Bounds.Width-b.Width/original.Tiles[1].Bounds.Width)<1e-9&&b.TranslatePoint(new Point(),root).X<a.TranslatePoint(new Point(),root).X,prefix+" uniform projected pixels and negative relative coordinates");
                 Check(Find<Button>(b).Any(x=>x.Focusable&&AutomationProperties.GetName(x).Contains("Synthetic display 2"))&&Within(page.RotationPicker,root)&&Within(page.ApplyButton,root),prefix+" keyboard-selectable tile identity and visible controls");
-                VerifyBezel(MonitorBezel.Left);
+                VerifyBezel(MonitorBezel.Left);VerifyRotationCaption(90,"Портретная","Portrait");
                 Check(!page.ApplyButton.IsEnabled&&!page.ResetButton.IsEnabled&&page.RotationPicker.IsEnabled,prefix+" clean draft cannot apply");
                 root.InvalidateMeasure();root.Measure(new Size(width+20,110));root.Arrange(new Rect(0,0,width+20,110));root.UpdateLayout();Check(Find<ScrollViewer>(root).First(Shown).ScrollableHeight>1,prefix+" truly short viewport keeps real scroll");Frame();
                 b=page.TileViews[original.Tiles[1].Id];var rotate=Find<Button>(b).Single(x=>AutomationProperties.GetName(x)==(en?"Rotate 90° clockwise":"Повернуть на 90°"));
-                Click(rotate);Frame("orientation-180");VerifyBezel(MonitorBezel.Top);
+                Click(rotate);Frame("orientation-180");VerifyBezel(MonitorBezel.Top);VerifyRotationCaption(180,"Альбомная","Landscape");
                 Check(Selected(page).Bounds.Size==new System.Drawing.Size(1920,1080)&&page.Draft!.Dirty&&adapter.Writes==0&&page.ApplyButton.IsEnabled,prefix+" direct 90° pure rotate preview, no writes");
                 page.RotationPicker.SelectedItem=page.RotationPicker.Items.OfType<ComboBoxItem>().Single(x=>x.Tag is MonitorRotation.InvertedPortrait);
-                Frame("orientation-270");VerifyBezel(MonitorBezel.Right);
+                Frame("orientation-270");VerifyBezel(MonitorBezel.Right);VerifyRotationCaption(270,"Портретная","Portrait");
                 page.RotationPicker.SelectedItem=page.RotationPicker.Items.OfType<ComboBoxItem>().Single(x=>x.Tag is MonitorRotation.Landscape);
-                Frame("orientation-0");VerifyBezel(MonitorBezel.Bottom);
+                Frame("orientation-0");VerifyBezel(MonitorBezel.Bottom);VerifyRotationCaption(0,"Альбомная","Landscape");
                 Check(page.MovePreview(Selected(page).Id,2700,70)&&page.Draft!.Dirty&&adapter.Writes==0,prefix+" drag/keyboard coordinate route is pure preview");
                 Click(page.ResetButton);Frame();
                 Check(!page.Draft!.Dirty&&original.SameLayout(page.Draft.Preview)&&adapter.Writes==0,prefix+" reset pure original geometry");

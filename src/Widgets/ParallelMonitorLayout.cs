@@ -128,7 +128,12 @@ internal sealed class ParallelMonitorLayout : UserControl, IDisposable
         sizeLabel.Margin=new(0,0,0,7);sizeLabel.Visibility=Visibility.Collapsed;detailsSide.Children.Add(sizeLabel);
         detailsSide.Children.Add(Wrap(Ui.Pick("Ориентация","Orientation"),11,Parallel.Muted));orientation.Margin=new(0,3,0,4);orientation.TextWrapping=TextWrapping.Wrap;detailsSide.Children.Add(orientation);
         ConfigurePicker(rotationChoice,Ui.Pick("Ориентация монитора","Display orientation"));rotationChoice.Margin=new(0,0,0,5);
-        foreach(var value in Enum.GetValues<MonitorRotation>())rotationChoice.Items.Add(new ComboBoxItem{Content=OrientationName(value),Tag=value});
+        foreach(var value in Enum.GetValues<MonitorRotation>())
+        {
+            string full=OrientationName(value);
+            var choice=new ComboBoxItem{Content=OrientationCaption(value),Tag=value,ToolTip=full};
+            AutomationProperties.SetName(choice,full);rotationChoice.Items.Add(choice);
+        }
         rotationChoice.SelectionChanged+=(_,_)=>{if(!updatingChoices&&rotationChoice.SelectedItem is ComboBoxItem{Tag:MonitorRotation value})RotateTo(value);};
         detailsSide.Children.Add(rotationChoice);
         var preview=Wrap(Ui.Pick("Изменения вступят в силу только после «Применить».","Changes take effect only after Apply."),11,Parallel.Muted);preview.Margin=new(0,4,0,0);detailsSide.Children.Add(preview);
@@ -225,6 +230,17 @@ internal sealed class ParallelMonitorLayout : UserControl, IDisposable
         arrangement.InvalidateMeasure();footer.InvalidateMeasure();arrangement.Measure(available);footer.Measure(available);
         panes.Measure(available);double measured=Math.Max(panes.DesiredSize.Height,arrangement.DesiredSize.Height+footer.DesiredSize.Height);if(overlay.Visibility==Visibility.Visible){modal.Measure(available);measured=Math.Max(measured,modal.DesiredSize.Height+16);}return Math.Ceiling(measured)+8;
     }
+
+    // Keep the numeric angle visible even in the compact selected item; the
+    // complete semantic orientation remains exposed to tooltip and automation.
+    static string OrientationCaption(MonitorRotation angle)=>angle switch
+    {
+        MonitorRotation.Landscape=>Ui.Pick("0° · Альбомная","0° · Landscape"),
+        MonitorRotation.Portrait=>Ui.Pick("90° · Портретная","90° · Portrait"),
+        MonitorRotation.InvertedLandscape=>Ui.Pick("180° · Альбомная","180° · Landscape"),
+        MonitorRotation.InvertedPortrait=>Ui.Pick("270° · Портретная","270° · Portrait"),
+        _=>OrientationName(angle)
+    };
 
     static string OrientationName(MonitorRotation? angle)=>angle switch
     {
@@ -410,6 +426,8 @@ internal sealed class ParallelMonitorLayout : UserControl, IDisposable
         sizeLabel.Text=tile?.Inches is double physical&&double.IsFinite(physical)&&physical>0?
             physical.ToString("0.#",System.Globalization.CultureInfo.GetCultureInfo(Ui.English?"en-US":"ru-RU"))+"″":"";
         orientation.Text=OrientationName(tile?.Rotation);orientation.Visibility=tile is {CanRotate:true,Rotation:not null}?Visibility.Collapsed:Visibility.Visible;
+        rotationChoice.ToolTip=orientation.Text;
+        AutomationProperties.SetName(rotationChoice,Ui.Pick("Ориентация монитора","Display orientation")+": "+orientation.Text);
         rotationChoice.Visibility=tile is {CanRotate:true,Rotation:not null}?Visibility.Visible:Visibility.Collapsed;
         displayChoice.Visibility=tiles.Count>0?Visibility.Visible:Visibility.Collapsed;
     }
