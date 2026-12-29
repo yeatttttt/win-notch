@@ -12,15 +12,22 @@ public partial class Options
     Preferences durableBaseline;
     DispatcherTimer? autoTimer;
     Task<bool>? activeSave;
-    bool ordinaryFailed,explicitFailed,discarding,restoring,applyingCommitted;
+    bool ordinaryFailed,explicitFailed,discarding,restoring,applyingCommitted,shutdownEditingBlocked;
     bool? restoreStartup;
     (Preferences Before,Preferences Desired)? runtimePending;
     internal bool AutoApplyEnabled=>autoApply&&ParallelPresentation;
     internal bool HasOrdinaryChanges=>AutoApplyEnabled&&initialDraft!=null&&Preferences.OrdinaryOptionsDraft(initialDraft,CapturePreferences())!=initialDraft;
     internal bool HasExplicitChanges=>initialDraft!=null&&(CapturePreferences()!=Preferences.OrdinaryOptionsDraft(initialDraft,CapturePreferences())||
         startupBaseline is bool prior&&Startup.IsChecked!=prior);
-    internal bool BlocksNavigation=>IsSaving||AutoApplyEnabled&&!discarding&&!applyingCommitted&&(HasOrdinaryChanges||ordinaryFailed||explicitFailed||runtimePending!=null||HasExplicitChanges||HasDestinationDraft);
+    internal bool BlocksNavigation=>shutdownEditingBlocked||IsSaving||AutoApplyEnabled&&!discarding&&!applyingCommitted&&(HasOrdinaryChanges||ordinaryFailed||explicitFailed||runtimePending!=null||HasExplicitChanges||HasDestinationDraft);
     internal bool ReadyForShutdown=>!IsSaving&&!HasChanges&&!ordinaryFailed&&!explicitFailed&&!HasDestinationDraft;
+    internal bool CanSettleForShutdown=>AutoApplyEnabled&&!HasExplicitChanges&&!HasDestinationDraft&&!ordinaryFailed&&!explicitFailed&&(!IsSaving||activeSave is {IsCompleted:false});
+    internal IDisposable? BlockEditingForShutdown()
+    {
+        if(!ReadyForShutdown||shutdownEditingBlocked)return null;
+        shutdownEditingBlocked=true;autoTimer?.Stop();bool enabled=IsEnabled;IsEnabled=false;RefreshDirty();
+        return new SettingsEditLease(()=>{shutdownEditingBlocked=false;if(!IsSaving)IsEnabled=enabled;RefreshDirty();});
+    }
     internal event Action<Preferences,Preferences>? Applied;
     internal event Action<ReopenState>? ReloadRequested;
 
@@ -84,20 +91,21 @@ public partial class Options
         if(!AutoApplyEnabled)return;
         if(ordinaryFailed&&!HasOrdinaryChanges){ordinaryFailed=false;if(!explicitFailed)Error.Text="";}
         if(explicitFailed&&!HasExplicitChanges){explicitFailed=false;if(!ordinaryFailed)Error.Text="";}
-        if(!restoring&&!discarding&&!IsSaving&&!ordinaryFailed&&runtimePending==null&&HasOrdinaryChanges)
+        if(!restoring&&!discarding&&!shutdownEditingBlocked&&!IsSaving&&!ordinaryFailed&&runtimePending==null&&HasOrdinaryChanges)
         {autoTimer?.Stop();autoTimer?.Start();}
         else autoTimer?.Stop();
         bool explicitActions=HasExplicitChanges||ordinaryFailed||explicitFailed||runtimePending!=null;
         Save.Visibility=CancelChanges.Visibility=explicitActions?Visibility.Visible:Visibility.Collapsed;
         Save.Content=runtimePending!=null?Ui.Pick("Повторить применение","Retry apply"):ordinaryFailed||explicitFailed?Ui.Pick("Повторить","Retry"):Ui.Pick("Применить","Apply");
         CancelChanges.Content=runtimePending!=null&&!HasChanges&&!HasDestinationDraft?Ui.Pick("Закрыть","Close"):Ui.Pick("Отменить","Discard");
-        Save.IsEnabled=!IsSaving&&(runtimePending!=null||ordinaryFailed||explicitFailed||HasExplicitChanges&&!HasOrdinaryChanges);
-        CancelChanges.IsEnabled=!IsSaving;
+        Save.IsEnabled=!shutdownEditingBlocked&&!IsSaving&&(runtimePending!=null||ordinaryFailed||explicitFailed||HasExplicitChanges&&!HasOrdinaryChanges);
+        CancelChanges.IsEnabled=!shutdownEditingBlocked&&!IsSaving;
     }
     internal Task<bool> FlushAutosaveAsync()
     {
         autoTimer?.Stop();
         if(!AutoApplyEnabled)return Task.FromResult(!IsSaving);
+        if(shutdownEditingBlocked)return Task.FromResult(ReadyForShutdown);
         if(activeSave is {IsCompleted:false})return activeSave;
         if(runtimePending!=null)return Task.FromResult(false);
         if(!HasOrdinaryChanges)return Task.FromResult(!IsSaving&&!ordinaryFailed);
@@ -150,7 +158,7 @@ public partial class Options
     }
     async Task<bool> ApplyLiveExplicitAsync()
     {
-        if(IsSaving)return false;
+        if(IsSaving||shutdownEditingBlocked)return false;
         if(runtimePending is {} saved){bool ok=NotifyApplied(saved.Before,saved.Desired);RefreshDirty();return ok;}
         if(HasOrdinaryChanges)return await FlushAutosaveAsync();
         if(initialDraft==null||!HasExplicitChanges)return false;
@@ -182,7 +190,7 @@ public partial class Options
     internal void ShowReloadWarning(Exception error){Error.Text=Ui.Pick("Не удалось перечитать файл настроек. Сохранённые данные не изменены.","Could not reload settings. Saved data was not changed.");Error.ToolTip=error.Message;DraftChanged?.Invoke();}
     void DiscardLiveDraft()
     {
-        if(IsSaving)return;
+        if(IsSaving||shutdownEditingBlocked)return;
         discarding=true;autoTimer?.Stop();
         if(runtimePending!=null&&!HasChanges&&!HasDestinationDraft){Cancelled?.Invoke();return;}
         var state=CaptureReopenState(false);

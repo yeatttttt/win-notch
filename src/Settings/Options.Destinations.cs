@@ -83,7 +83,7 @@ public partial class Options
     }
     void RefreshDestinationButtons()
     {
-        bool ready=!IsSaving&&!HasOrdinaryChanges;
+        bool ready=!shutdownEditingBlocked&&!IsSaving&&!HasOrdinaryChanges;
         if(VaultApply!=null)VaultApply.IsEnabled=ready&&VaultDirty;
         if(vaultReload!=null)vaultReload.IsEnabled=ready;
         if(CityApply!=null)CityApply.IsEnabled=ready&&CityDirty;
@@ -99,7 +99,7 @@ public partial class Options
     void SetCityStatus(string message,bool error=false){if(cityStatus!=null){cityStatus.Text=message;cityStatus.Foreground=error?Parallel.Danger:Parallel.Muted;}}
     internal async Task<bool> ReadDestinationsAsync(bool explicitReload=false)
     {
-        if(VaultInput==null||vaultReadAttempted&&!explicitReload||IsSaving||HasOrdinaryChanges)return false;
+        if(VaultInput==null||vaultReadAttempted&&!explicitReload||shutdownEditingBlocked||IsSaving||HasOrdinaryChanges)return false;
         vaultReadAttempted=true;IsSaving=explicitReload;RefreshDirty();if(explicitReload)IsEnabled=false;
         try
         {
@@ -120,7 +120,7 @@ public partial class Options
     }
     internal async Task<bool> ApplyVaultAsync()
     {
-        if(!VaultDirty||vaultBaseline==null||VaultInput==null||IsSaving||HasOrdinaryChanges)return false;
+        if(!VaultDirty||vaultBaseline==null||VaultInput==null||shutdownEditingBlocked||IsSaving||HasOrdinaryChanges)return false;
         string draft=VaultDraft();var expected=vaultBaseline;
         IsSaving=true;IsEnabled=false;SetVaultStatus(Ui.Pick("Сохранение пути…","Saving path…"));RefreshDirty();
         try
@@ -142,7 +142,7 @@ public partial class Options
     }
     internal async Task<bool> ApplyCityAsync()
     {
-        if(!CityDirty||CityInput==null||IsSaving||HasOrdinaryChanges)return false;
+        if(!CityDirty||CityInput==null||shutdownEditingBlocked||IsSaving||HasOrdinaryChanges)return false;
         var expected=city;var desired=CityInput.Text.Trim();
         IsSaving=true;IsEnabled=false;SetCityStatus(Ui.Pick("Сохранение города…","Saving city…"));RefreshDirty();
         try
@@ -160,7 +160,7 @@ public partial class Options
     }
     async Task<bool> ReloadCityAsync()
     {
-        if(CityInput==null||IsSaving||HasOrdinaryChanges)return false;
+        if(CityInput==null||shutdownEditingBlocked||IsSaving||HasOrdinaryChanges)return false;
         IsSaving=true;IsEnabled=false;RefreshDirty();
         try{BindSavedCity(await cityReader());SetCityStatus(Ui.Pick("Текущий сохранённый город.","Current saved city."));return true;}
         catch(Exception ex){Trace.TraceWarning(ex.Message);SetCityStatus(Ui.Pick("Не удалось перечитать город.","Could not reload city."),true);return false;}

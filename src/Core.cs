@@ -27,7 +27,7 @@ internal sealed partial class Core : IDisposable
 
     internal void Settings()
     {
-        if (quitting||desktop.GameActive||window.PageScroll.Content is Options) return;
+        if (quitting||System.Threading.Volatile.Read(ref settingsShutdownAdmission)!=0||desktop.GameActive||window.PageScroll.Content is Options) return;
         if (tray.Hidden) tray.Toggle();
         window.SetDesktopVisibility(true, false);
         OpenSettings();

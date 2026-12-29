@@ -7,13 +7,29 @@ internal sealed partial class Core
     readonly ShutdownCoordinator shutdown=new(MonitorLayoutController.Shared,Voice.VoiceNote.Session.BlockNewStarts,Widgets.NoteBook.BlockEditingForShutdown);
     bool quitting=>shutdown.InProgress;
 
-    internal Task<ShutdownPermit?> PrepareForShutdownAsync()=>
-        shutdown.PrepareAsync(SettleRecordingForShutdownAsync,ConfirmDisplayExit,FlushFinalNotesForShutdownAsync,ConfirmNotesReadyToHandoff);
+    int settingsShutdownAdmission;
+    internal async Task<ShutdownPermit?> PrepareForShutdownAsync()
+    {
+        if(shutdown.InProgress||System.Threading.Interlocked.CompareExchange(ref settingsShutdownAdmission,1,0)!=0)return null;
+        IDisposable? settingsLease=null;
+        try
+        {
+            // Commit any ordinary-only pending edit while quitting is still
+            // false, so a locale/layout rebuild can restore its Settings view.
+            // Explicit and failed drafts must refuse BEFORE shutdown admission.
+            settingsLease=await WinNotch.Settings.SettingsShutdownGuard.AcquireAsync(()=>window.PageScroll.Content as Settings.Options);
+            if(settingsLease==null){WarnSettingsNotSaved();return null;}
+            var permit=await shutdown.PrepareAsync(SettleRecordingForShutdownAsync,ConfirmDisplayExit,FlushFinalNotesForShutdownAsync,ConfirmNotesReadyToHandoff);
+            if(permit==null)return null;
+            var owned=settingsLease;settingsLease=null;
+            return new ShutdownPermit(()=>{try{permit.Dispose();}finally{owned.Dispose();}},permit.ReadyToHandoff,permit.Commit);
+        }
+        finally{settingsLease?.Dispose();System.Threading.Volatile.Write(ref settingsShutdownAdmission,0);}
+    }
 
     async Task<bool> FlushFinalNotesForShutdownAsync()
     {
-        if(window.PageScroll.Content is Settings.Options{AutoApplyEnabled:true} options&&
-            (!await options.FlushAutosaveAsync()||!options.ReadyForShutdown))return WarnSettingsNotSaved();
+        if(window.PageScroll.Content is Settings.Options{AutoApplyEnabled:true,ReadyForShutdown:false})return WarnSettingsNotSaved();
         return await Widgets.NoteBook.Flush(window.PageScroll.Content as FrameworkElement)||WarnNotesNotSaved();
     }
 

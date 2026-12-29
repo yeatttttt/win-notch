@@ -195,13 +195,26 @@ internal static class SectionShellCheck
             view.SelectCategory(Options.Category.Language);view.AutoClipboard.IsChecked=true;var oldView=view;
             view.Locale.SelectedIndex=1-view.Locale.SelectedIndex;
             Check(view.HasExplicitChanges&&view.HasOrdinaryChanges,"explicit history opt-in is separate from ordinary locale edit");
-            Check(Flush()&&view!=oldView&&view.CurrentCategory==Options.Category.Language&&view.AutoClipboard.IsChecked==true&&view.HasExplicitChanges&&
+            barrier=new(TaskCreationOptions.RunContinuationsAsynchronously);var localeFlight=view.FlushAutosaveAsync();
+            var refused=SettingsShutdownGuard.AcquireAsync(()=>view);AwaitFixture(refused);
+            Check(refused.Result==null&&!localeFlight.IsCompleted&&ReferenceEquals(view,oldView)&&view.AutoClipboard.IsChecked==true,
+                "quit preflight refuses staged explicit draft BEFORE admission even while ordinary locale write is in flight");
+            barrier.SetResult();AwaitFixture(localeFlight);barrier=null;
+            Check(localeFlight.Result&&view!=oldView&&view.CurrentCategory==Options.Category.Language&&view.AutoClipboard.IsChecked==true&&view.HasExplicitChanges&&
                 !Preferences.LoadFile(file).AutoClipboard&&Preferences.LoadFile(file).English!=preferences.English,
                 "locale durable rebuild preserves same Settings category and uncommitted risky draft without enabling history");
             Check(!view.ReadyForShutdown&&view.Save.Visibility==Visibility.Visible,"unsafe draft has explicit Apply and blocks handoff until settled");
             view.CancelChanges.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Check(view.CurrentCategory==Options.Category.Language&&view.AutoClipboard.IsChecked==false&&!view.HasChanges&&view.ReadyForShutdown,
                 "explicit Discard reload restores actual durable values and category");
+            var beforeLease=view;view.Locale.SelectedIndex=1-view.Locale.SelectedIndex;
+            var leaseTask=SettingsShutdownGuard.AcquireAsync(()=>view);AwaitFixture(leaseTask);var lease=leaseTask.Result;
+            Check(lease!=null&&view!=beforeLease&&!view.IsEnabled&&view.ReadyForShutdown&&view.BlocksNavigation,
+                "ordinary-only quit preflight flushes locale before admission and owns new actual rebuilt Settings");
+            shell.ClosePage();Check(shell.PageOpen&&ReferenceEquals(shell.PageScroll.Content,view),"owned admission lease blocks actual page close");
+            view.Alerts.IsChecked=view.Alerts.IsChecked!=true;Check(!view.ReadyForShutdown,"late programmatic draft invalidates handoff even under edit gate");
+            lease!.Dispose();Check(view.IsEnabled&&view.HasOrdinaryChanges,"abort releases actual new Settings and retains late draft");
+            Check(Flush()&&view.ReadyForShutdown,"late retained draft can commit after abort");
             view.SelectCategory(Options.Category.Appearance);Accent(2);fail=true;
             Check(!Flush()&&view.Error.Text.Length>0&&view.HasOrdinaryChanges&&view.BlocksNavigation&&view.Save.IsEnabled&&memory.Accent==1&&Preferences.LoadFile(file).Accent==1,
                 "synthetic IO failure retains ordinary draft and old committed runtime, Retry visible");

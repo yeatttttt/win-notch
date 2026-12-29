@@ -7,14 +7,14 @@ namespace WinNotch;
 // actual caller commits exit. Disposing an uncommitted permit (e.g. updater
 // launch failed or exit declined) reopens admission. A committed one stays
 // closed for the remainder of this process.
-internal sealed class ShutdownPermit(Action release,Func<bool>? readyToHandoff=null):IDisposable
+internal sealed class ShutdownPermit(Action release,Func<bool>? readyToHandoff=null,Action? commit=null):IDisposable
 {
     Action? abort=release;
     // Called synchronously on the actual tray/updater dispatcher continuation,
     // immediately before launch/shutdown. A newer staged edit after the last
     // await invalidates permission; the caller aborts/disposes the permit.
     internal bool ReadyToHandoff()=>Volatile.Read(ref abort)!=null&&(readyToHandoff?.Invoke()??true);
-    internal void Commit()=>Interlocked.Exchange(ref abort,null);
+    internal void Commit(){if(Interlocked.Exchange(ref abort,null)!=null)commit?.Invoke();}
     public void Dispose()=>Interlocked.Exchange(ref abort,null)?.Invoke();
 }
 
