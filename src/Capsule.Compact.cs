@@ -89,6 +89,8 @@ public partial class Capsule
 
     internal void Configure(Preferences preferences)
     {
+        if(DictationBlocksImplicitClose){deferredDictationPreferences=preferences;return;}
+        deferredDictationPreferences=null;
         Oled.Apply(Resources, preferences.Accent);
         var previousSection=sectionPreferences; bool previousMode=sectionFirst;
         sectionFirst=preferences.SectionFirst;
@@ -162,6 +164,8 @@ public partial class Capsule
 
     internal void SetGameActive(bool active)
     {
+        if(DictationBlocksImplicitClose){deferredDictationGame=active;return;}
+        deferredDictationGame=null;
         if (gameActive == active) return;
         gameActive = active;
         if (active)
@@ -540,6 +544,7 @@ public partial class Capsule
     {
         if (!compactMode || !VisibleTab(tab) && !(sectionFirst && explicitRoute && SectionNavigation.IsRoute(tab))) return;
         if(sectionFirst&&tab!=CompactTab.Calendar&&CurrentWidget is AgendaPage{IsDialogOpen:true})return;
+        if(!AllowDictationNavigation(()=>ShowCompactTab(tab,animate,explicitRoute,remember)))return;
         bool focusFiles = tab == CompactTab.Files;
         if (tab == CompactTab.Clipboard) tab = CompactTab.Files;
         if(PageScroll.Content is Options{IsSaving:true})return;

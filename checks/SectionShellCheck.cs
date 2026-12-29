@@ -195,6 +195,7 @@ internal static class SectionShellCheck
                     CheckParallelToolsShell(shell,lang,p,folder.FullName);
                     CheckParallelUtilityRoutes(shell,lang);
                     CheckParallelDictationShell(shell,lang);
+                    CheckDictationNavigationShell(shell,lang,p);
                     CheckParallelNotesShell(shell,lang,folder.FullName);
                     CheckParallelCleanLink(shell,lang);
                     // Approved single-row 440×180 idle / 440×200 active.
@@ -676,6 +677,64 @@ internal static class SectionShellCheck
         Inside(shell,voice.CancelDiscardButton!,"actual cancel discard");Inside(shell,voice.ConfirmDiscardButton!,"actual explicit discard target");
         shell.CloseFromOutside();Check(shell.PageOpen&&!voice.DiscardConfirmationOpen&&session.Current.Draft?.Text=="Fixture unsaved","outside input cancels only discard confirmation without losing unsaved transcript");
         shell.ClosePage();Check(shell.CurrentWidget==shell.Tools&&session.Current.State==WinNotch.Voice.DictationSession.Phase.Failed,"Back restores Tools, no implicit deletion of unsaved draft");
+    }
+
+    sealed class AbandonedNavigationView:Border,IDisposable
+    {
+        internal int Disposals;public void Dispose()=>Disposals++;
+    }
+    static void CheckDictationNavigationShell(Capsule shell,string lang,Preferences preferences)
+    {
+        var prior=System.Threading.SynchronizationContext.Current;
+        System.Threading.SynchronizationContext.SetSynchronizationContext(new System.Windows.Threading.DispatcherSynchronizationContext());
+        try
+        {
+            shell.ShowCompactTab(CompactTab.Tools,false);
+            var session=new WinNotch.Voice.DictationSession();
+            var voice=new WinNotch.Voice.VoiceNote(session,true);
+            void Set(string name,object value)=>typeof(WinNotch.Voice.VoiceNote).GetField(name,Hidden)!.SetValue(voice,value);
+            Set("ready",true);Set("busy",true);
+            shell.Tools.ShowDictation(voice,()=>{});
+            var token=session.Begin()!.Value;Set("recordingToken",token);
+            voice.PresentStage(WinNotch.Voice.VoiceNote.DictationVisualStage.Preparing);
+            void Preserved(string label)=>Check(shell.Expanded&&shell.PageOpen&&ReferenceEquals(shell.PageScroll.Content,voice)&&
+                session.Current.Id==token&&shell.DictationBlocksImplicitClose,label);
+            shell.ShowCompactTab(CompactTab.Player,false);Preserved("active own preparation blocks explicit tab navigation");
+            Check(voice.CloseConfirmationOpen,"actual tab leave opens safe confirmation");
+            voice.CancelCloseConfirmation();
+            Check(session.Recording(token),"owned fixture transitions to recording without native run");
+            voice.PresentStage(WinNotch.Voice.VoiceNote.DictationVisualStage.Recording);voice.Record.IsEnabled=true;
+            voice.PresentTranscript("Owned provisional fixture");voice.PresentElapsed(TimeSpan.FromSeconds(19));
+            shell.Toggle();Preserved("general collapse cannot silently discard owned provisional text");
+            shell.SetDock(new DockPosition("Synthetic",DockEdge.Right,true));
+            Capture(shell,$"{lang}-portrait-right-parallel-dictation-leave-confirm-150",true,1.5);
+            Inside(shell,voice.StayRecordingButton!,"leave confirmation Stay visible");Inside(shell,voice.DiscardRecordingButton!,"leave confirmation Discard visible");
+            shell.CloseFromOutside();Preserved("outside click dismisses confirmation, not owned recording");
+            Check(!voice.CloseConfirmationOpen&&voice.Result.Text=="Owned provisional fixture","outside defaults Stay, exact transcript preserved");
+            shell.CloseFromOutside();Preserved("ordinary outside click offers confirmation");voice.CancelCloseConfirmation();
+            typeof(Capsule).GetMethod("BackTool",Hidden)!.Invoke(shell,null);Preserved("actual Back/Escape route offers confirmation");voice.CancelCloseConfirmation();
+            shell.ClosePage();Preserved("direct ClosePage cannot tear down owned dictation");voice.CancelCloseConfirmation();
+            var abandoned=new AbandonedNavigationView();shell.OpenTool("Unused",abandoned);Preserved("replacement content waits for explicit navigation choice");
+            var duplicate=new AbandonedNavigationView();shell.OpenTool("Other",duplicate);
+            Check(duplicate.Disposals==1&&abandoned.Disposals==0,"duplicate route disposes only its unused content");
+            voice.CancelCloseConfirmation();Check(abandoned.Disposals==1&&voice.Result.Text=="Owned provisional fixture","Stay disposes unused first route, not capture");
+            shell.Configure(preferences with{SectionFirst=false});Preserved("automatic workspace rebuild remains deferred while recording");
+            shell.Configure(preferences);shell.SetGameActive(true);Preserved("fullscreen game policy cannot collapse active capture");
+            shell.SetGameActive(false);shell.SetDesktopVisibility(false,false);Preserved("automatic visibility policy cannot hide the only Stop action");
+            Check(!voice.CloseConfirmationOpen,"automatic changes do not solicit destructive confirmation");
+            shell.ShowDropTarget();Preserved("file drop overlay cannot replace active dictation");
+            shell.ShowCompactTab(CompactTab.Player,false);var barrier=new TaskCompletionSource<WinNotch.Voice.ObsidianNotes.Destination>(TaskCreationOptions.RunContinuationsAsynchronously);
+            Set("preparingDestination",barrier.Task);var cancel=voice.ConfirmCloseCancellationAsync();
+            Preserved("confirmed discard retains current view until authoritative cleanup finishes");
+            shell.ShowCompactTab(CompactTab.System,false);Check(shell.SelectedTab==CompactTab.Tools,"duplicate navigation cannot overtake first discard route");
+            barrier.SetResult(default);AwaitFixture(cancel);
+            Check(session.Current.State==WinNotch.Voice.DictationSession.Phase.Idle&&shell.SelectedTab==CompactTab.Player&&!shell.PageOpen,
+                "explicit discard after cleanup resumes first requested actual route exactly once");
+            shell.Dispatcher.Invoke(()=>{},System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+            Check(shell.SectionFirstMode&&shell.Expanded&&shell.SelectedTab==CompactTab.Player,"deferred policy applies the latest settings without replaying older transition");
+            shell.ShowCompactTab(CompactTab.Tools,false);
+        }
+        finally {System.Threading.SynchronizationContext.SetSynchronizationContext(prior);}
     }
 
     static void CheckParallelToolsShell(Capsule shell,string lang,Preferences preferences,string folder)

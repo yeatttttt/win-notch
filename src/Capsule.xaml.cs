@@ -156,6 +156,8 @@ public partial class Capsule : Window
             }
             if(e.Key==Key.Escape&&PageScroll.Content is Widgets.NoteBook{DeleteConfirmationOpen:true} noteBook)
             {e.Handled=true;noteBook.CancelDeleteConfirmation();return;}
+            if(e.Key==Key.Escape&&PageScroll.Content is Voice.VoiceNote{CloseConfirmationOpen:true} activeDictation)
+            {e.Handled=true;activeDictation.CancelCloseConfirmation();return;}
             if(e.Key==Key.Escape&&PageScroll.Content is Voice.VoiceNote{DiscardConfirmationOpen:true} dictation)
             {e.Handled=true;dictation.CancelDiscardButton?.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));return;}
             if (e.Key != Key.Escape || !PageOpen || HasPopup(Page)) return;
@@ -268,6 +270,7 @@ public partial class Capsule : Window
     void ToggleCore(CompactTab? explicitTab)
     {
         if(Expanded&&(CurrentWidget is Widgets.AgendaPage{IsDialogOpen:true}||PageScroll.Content is Options{IsSaving:true}))return;
+        if(Expanded&&!AllowDictationNavigation(()=>ToggleCore(explicitTab)))return;
         if (Expanded && PageOpen) ClosePage();
         if (Expanded){shelf?.CancelDeletion();transfer?.Clipboard.CancelClear();}
         toast.Stop();
@@ -314,7 +317,10 @@ public partial class Capsule : Window
 
     void OpenContent(string title, FrameworkElement content, bool utility)
     {
-        if (gameActive || sliding || CurrentWidget is Widgets.AgendaPage{IsDialogOpen:true} || PageScroll.Content is Options{IsSaving:true}) return;
+        if(ReferenceEquals(PageScroll.Content,content)&&PageOpen)return;
+        void Abandon(){if(content is IDisposable disposable)disposable.Dispose();}
+        if (gameActive || sliding || CurrentWidget is Widgets.AgendaPage{IsDialogOpen:true} || PageScroll.Content is Options{IsSaving:true}) {Abandon();return;}
+        if(!AllowDictationNavigation(()=>OpenContent(title,content,utility),Abandon))return;
         if (PageOpen) ClosePage();
         if (!Expanded) Toggle();
         preview = false;
@@ -329,7 +335,7 @@ public partial class Capsule : Window
         if(parallelNotes&&content is Widgets.NoteBook note){note.AttachBack(ClosePage);note.SectionHeightChanged+=RefitInlineTool;}
         inlineTool = compactMode && compactContent!=null && (utility && compactTab==CompactTab.Tools||sonyDetail||parallelSettings);
         if(parallelSettings&&content is Options draft)draft.SectionHeightChanged+=RefitInlineTool;
-        if(sectionFirst&&content is Voice.VoiceNote{ParallelPresentation:true} voice)voice.SectionHeightChanged+=RefitInlineTool;
+        if(sectionFirst&&content is Voice.VoiceNote{ParallelPresentation:true} voice)voice.SectionHeightChanged+=()=>{RefitInlineTool();QueueDeferredDictationTransitions();};
         if (inlineTool)
         {
             var host = compactContent!;
@@ -455,6 +461,7 @@ public partial class Capsule : Window
     internal void ClosePage()
     {
         if (!PageOpen || PageScroll.Content is Options{IsSaving:true}) return;
+        if(!AllowDictationNavigation(ClosePage))return;
         if (PageScroll.Content is IDisposable disposable) disposable.Dispose();
         bool wide=PageScroll.Content is Widgets.SonyPage;
         bool settings=InlineSettings;
@@ -479,6 +486,7 @@ public partial class Capsule : Window
         }
         Page.Visibility = Visibility.Collapsed;
         if(settings)RefreshCompactNavigation();
+        QueueDeferredDictationTransitions();
         Panel.Visibility = Visibility.Visible;
         if (!inline) Transition(workspace!, -18);
         Host.Input(this, false);
@@ -532,6 +540,7 @@ public partial class Capsule : Window
         if(shelf?.DialogOpen==true){shelf.CancelDeletion();return;}
         if(transfer?.Clipboard.ClearDialogOpen==true){transfer.Clipboard.CancelClear();return;}
         if(PageScroll.Content is Widgets.NoteBook{DeleteConfirmationOpen:true} noteBook){noteBook.CancelDeleteConfirmation();return;}
+        if(PageScroll.Content is Voice.VoiceNote{CloseConfirmationOpen:true} activeDictation){activeDictation.CancelCloseConfirmation();return;}
         if(PageScroll.Content is Voice.VoiceNote{DiscardConfirmationOpen:true} dictation){dictation.CancelDiscardButton?.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));return;}
         if (PageScroll.Content is Widgets.ImageReader or Widgets.ParallelImageReader or Widgets.PickerPreview or Widgets.ParallelQrPage{IsBusy:true} || HasPopup(Panel)) return;
         if (Expanded && dockStart == null && !dragging && !preview && !HasPopup(Page)) Toggle();
@@ -639,7 +648,7 @@ public partial class Capsule : Window
 
     void DragFiles(object sender, DragEventArgs e)
     {
-        if (PageScroll.Content is Widgets.ImageReader || shelf?.Exporting == true) return;
+        if (PageScroll.Content is Widgets.ImageReader || shelf?.Exporting == true || DictationBlocksImplicitClose) return;
         if (gameActive || sliding || !e.Data.GetDataPresent(DataFormats.FileDrop)) return;
         dragLeave.Stop();
         ShowDropTarget();
@@ -649,7 +658,7 @@ public partial class Capsule : Window
 
     internal void ShowDropTarget()
     {
-        if (dragging) return;
+        if (dragging||DictationBlocksImplicitClose) return;
         openedForDrop = !Expanded;
         dragging = true;
         dwell.Stop();
