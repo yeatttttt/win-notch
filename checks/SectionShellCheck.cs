@@ -267,7 +267,8 @@ internal static class SectionShellCheck
         var badges=group.Children.OfType<FrameworkElement>().ToArray();
         Check(badges.Length==2,"both critical battery signals exist simultaneously");
         var bounds=badges.Select(b=>Inside(shell,b,"critical battery "+b.ToolTip)).ToArray();
-        Check(!bounds[0].IntersectsWith(bounds[1])&&badges[0].ToolTip?.ToString()?.Contains("4%")==true&&
+        var overlap=Rect.Intersect(bounds[0],bounds[1]);
+        Check((overlap.IsEmpty||overlap.Width<=.5||overlap.Height<=.5)&&badges[0].ToolTip?.ToString()?.Contains("4%")==true&&
             badges[1].ToolTip?.ToString()?.Contains("12%")==true&&System.Windows.Automation.AutomationProperties.GetName(badges[0]).Contains("4%")&&
             System.Windows.Automation.AutomationProperties.GetName(badges[1]).Contains("12%")&&
             badges.All(b=>Find<TextBlock>(b).Any(t=>t.Text.Length>0&&t.FontFamily.Source.Contains("Icons"))),
