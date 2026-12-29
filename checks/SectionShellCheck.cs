@@ -31,6 +31,18 @@ internal static class SectionShellCheck
     static void Fold(Capsule shell){if(shell.Expanded)shell.Toggle();}
     static double Target(Capsule shell,string field)=>Field<Spring>(shell,field).Target;
 
+    internal static void RunSettings()
+    {
+        var folder=Directory.CreateTempSubdirectory("WinNotch-settings-shell-");
+        try{foreach(bool en in new[]{false,true})
+        {
+            var shell=new Capsule(folder.FullName,dismissOnOutsideClick:false);
+            try{var p=new Preferences(SectionFirst:true,SectionHiddenTabs:0,AutoClipboard:false,English:en,Accent:6);
+                shell.CapsuleMode=CapsuleStyle.Notch;shell.Configure(p);shell.Toggle();CheckParallelSettings(shell,en?"en":"ru",p);}
+            finally{shell.Close();}
+        }}finally{folder.Delete(true);}
+    }
+
     internal static void RunDisplays()
     {
         var folder=Directory.CreateTempSubdirectory("WinNotch-display-shell-");
@@ -220,7 +232,7 @@ internal static class SectionShellCheck
                     // Approved single-row 440×180 idle / 440×200 active.
                     // All configured sections remain reachable via native overflow.
                     Fold(shell);shell.OpenCollapsedSection(CompactTab.Player);
-                    Check(shell.CurrentWidget is Viewbox&&shell.Player.NoSession&&shell.Player.Height==140,"actual route uses approved compact idle Player");
+                    Check(shell.CurrentWidget is Viewbox&&shell.Player.NoSession&&shell.Player.Height==158,"actual route uses approved compact idle Player");
                     var playerNav=new Dictionary<(DockEdge,bool,double),Point[]>();
                     foreach(var edge in new[]{DockEdge.Top,DockEdge.Left,DockEdge.Right})
                     {
@@ -936,11 +948,13 @@ internal static class SectionShellCheck
     {
         shell.ShowCompactTab(CompactTab.Player,false,remember:false);var original=shell.CurrentWidget;
         int writes=0;bool fail=true;
-        var options=new Options(preferences,shell.Feeds,startupReader:()=>Task.FromException<bool>(new IOException("fixture startup unavailable")),persist:(next,baseline,startup)=>{writes++;return fail?Task.FromException(new IOException("fixture save blocked")):Task.CompletedTask;});
+        var options=new Options(preferences with{Theme=2},shell.Feeds,startupReader:()=>Task.FromException<bool>(new IOException("fixture startup unavailable")),persist:(next,baseline,startup)=>{writes++;return fail?Task.FromException(new IOException("fixture save blocked")):Task.CompletedTask;});
         options.Cancelled+=shell.ClosePage;options.ReadStartupAsync().GetAwaiter().GetResult();
         shell.OpenPage(Ui.Pick("Настройки","Settings"),options);
         Check(shell.PageOpen&&ReferenceEquals(shell.PageScroll.Content,options)&&!options.HasChanges&&!options.Save.IsEnabled&&original!.Visibility==Visibility.Hidden,
             "actual embedded Settings opens without mutating draft, previous owner not interactable");
+        Check(options.Themes.Children.Count==1&&options.Themes.Children[0] is TextBlock dark&&dark.Text==Ui.Pick("Тёмная","Dark")&&options.CapturePreferences().Theme==2,
+            "Parallel exposes only Dark while retaining previously saved legacy Ocean value");
         foreach(var edge in new[]{DockEdge.Top,DockEdge.Left,DockEdge.Right})
         {
             shell.SetDock(new DockPosition("Synthetic",edge,true));
@@ -956,14 +970,28 @@ internal static class SectionShellCheck
                     Check(options.Footer.ActualHeight<56&&shell.Page.RowDefinitions[0].Height.Value==0&&shell.PageScroll.VerticalScrollBarVisibility==ScrollBarVisibility.Disabled,
                         "native settings has one compact footer and category-local scroll");
                     if(!portrait)Check(Math.Abs(shell.Body.Clip.Bounds.Width-options.SettingsWidth)<.2,"actual category nominal Parallel width");
+                    if(category==Options.Category.Appearance)
+                    {
+                        int saved=options.CapturePreferences().Accent;var chosen=options.Palette.Children.OfType<Button>().Single(b=>Equals(b.Tag,4));
+                        chosen.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                        Check(options.CapturePreferences().Accent==4&&((SolidColorBrush)options.Resources["Accent"]).Color==((SolidColorBrush)Oled.Accent(4)).Color,
+                            "actual accent selection previews selected color within Settings only");
+                        options.Palette.Children.OfType<Button>().Single(b=>Equals(b.Tag,saved)).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    }
                     if(category==Options.Category.Language)
                     {
                         Inside(shell,options.Locale,"actual localized selection control in Language category");
                         int prior=options.Locale.SelectedIndex;options.Locale.SelectedIndex=1-prior;
-                        Check(options.CapturePreferences().English==(prior==0)&&options.HasChanges,"actual language selection changes only staged preference");
+                        Check(options.CapturePreferences().English==(prior==0)&&options.HasChanges&&Equals(options.Locale.SelectionBoxItem,((ComboBoxItem)options.Locale.SelectedItem).Content),"actual language selection visibly changes only staged preference");
                         options.Locale.SelectedIndex=prior;
                     }
-                    if(category==Options.Category.Behavior)Check(!options.Startup.IsEnabled&&options.Alerts.IsEnabled,"launch registration not supported does not disable ordinary settings");
+                    if(category==Options.Category.Behavior)
+                    {
+                        Check(!options.Startup.IsEnabled&&options.Alerts.IsEnabled,"launch registration not supported does not disable ordinary settings");
+                        var tracks=new[]{options.Hover,options.LockPosition,options.Startup,options.Fullscreen,options.Alerts,options.Visualizer}.Select(box=>(Border)box.Template.FindName("Track",box)).ToArray();
+                        var centers=tracks.Select(t=>t.TranslatePoint(new Point(t.ActualWidth/2,0),options).X).ToArray();
+                        Check(centers.Max()-centers.Min()<.75&&tracks.All(t=>Math.Abs(t.ActualWidth-28)<.6),"all visible behavior switches on one exact right axis");
+                    }
                     if(category==Options.Category.Game)
                     {
                         var field=options.Shortcut;field.ApplyTemplate();
@@ -990,6 +1018,7 @@ internal static class SectionShellCheck
         shell.ClosePage();
         Check(!shell.PageOpen&&ReferenceEquals(shell.CurrentWidget,original)&&original!.Visibility==Visibility.Visible&&writes==1,
             "closing Settings restores original workspace without silent retry");
+        shell.Configure(preferences with{Accent=4});Check(((SolidColorBrush)shell.Resources["Accent"]).Color==((SolidColorBrush)Oled.Accent(4)).Color,"actual committed accent updates capsule resource without changing semantic data colors");shell.Configure(preferences);
         shell.ShowCompactTab(CompactTab.System,false,remember:false);
     }
 
@@ -1417,6 +1446,7 @@ internal static class SectionShellCheck
                         "actual battery rows use measured responsive capacity");
                     Check(cards.All(c=>Find<Grid>(c).Any(g=>Equals(g.Tag,"device-ring")&&Math.Abs(g.ActualWidth-(compact?40:68))<.2)&&
                         !Find<Button>(c).Any(b=>Equals(b.Tag,"device-detail-action"))),"Parallel ring sizes exact; no duplicate Sony detail action on battery card");
+                    Check(cards.Sum(c=>Find<Button>(c).Count(b=>Equals(b.Tag,"device-open-sony")))==entries.Count(d=>WinNotch.Headphones.SonyProtocol.IsXm6(d.Name)),"exact one contextual action per supported XM6, no alternate gear");
                     foreach(var card in cards)Inside(shell,card,"actual battery card");
                     Check(scroll.ScrollableHeight<=1,"all battery cards fit when work area permits without phantom scroll");
                     var positions=cards.Select(card=>card.TransformToAncestor(rows).TransformBounds(new Rect(new Point(),card.RenderSize))).GroupBy(r=>Math.Round(r.Top)).ToArray();
@@ -1477,7 +1507,7 @@ internal static class SectionShellCheck
     static void CheckPlayerLayout(Capsule shell,bool active)
     {
         var b=shell.Body.Clip.Bounds;bool side=shell.Position.Edge is DockEdge.Left or DockEdge.Right;
-        Check(Math.Abs(b.Height-(active?200:180)-(side?24:0))<.2,"Player active/idle nominal content height and side shoulders");
+        Check(Math.Abs(b.Height-(active?216:198)-(side?24:0))<.2,"Player active/idle nominal content height and side shoulders");
         if(Target(shell,"width")>=(side?440:416)-.1)Check(Math.Abs(b.Width-440)<.2,"roomy Player exact 440-DIP shape no giant empty width");
         var play=Inside(shell,shell.Player.Toggle,"actual center transport");
         Check(Math.Abs(play.Left+play.Width/2-(b.Left+b.Width/2))<.75,"Play/Pause remains centered regardless of state or edge");

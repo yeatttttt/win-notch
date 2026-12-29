@@ -67,19 +67,19 @@ public partial class Options
         <Style xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" TargetType="CheckBox">
           <Setter Property="Foreground" Value="#F5F5F7"/>
           <Setter Property="FontSize" Value="12"/>
-          <Setter Property="MinHeight" Value="27"/>
+          <Setter Property="MinHeight" Value="27"/><Setter Property="FocusVisualStyle" Value="{DynamicResource SectionNavFocus}"/><Setter Property="HorizontalAlignment" Value="Stretch"/>
           <Setter Property="Cursor" Value="Hand"/>
           <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="CheckBox">
            <Grid Background="Transparent">
             <TextBlock Text="{TemplateBinding Content}" TextWrapping="Wrap" Foreground="{TemplateBinding Foreground}" Margin="0,3,40,3" VerticalAlignment="Center"/>
-            <Border x:Name="Track" Background="#323232" Width="28" Height="16" CornerRadius="8" HorizontalAlignment="Right" VerticalAlignment="Center">
+            <Border x:Name="Track" Background="#323232" Width="28" Height="16" CornerRadius="8" HorizontalAlignment="Right" VerticalAlignment="Center" BorderThickness="1" BorderBrush="Transparent">
              <Ellipse x:Name="Thumb" Height="12" Width="12" Fill="#BFC0C6" Margin="2,0" HorizontalAlignment="Left"/>
             </Border>
            </Grid>
            <ControlTemplate.Triggers>
             <Trigger Property="IsChecked" Value="True"><Setter TargetName="Track" Property="Background" Value="{DynamicResource Accent}"/><Setter TargetName="Thumb" Property="HorizontalAlignment" Value="Right"/><Setter TargetName="Thumb" Property="Fill" Value="White"/></Trigger>
             <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".48"/></Trigger>
-            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Track" Property="BorderBrush" Value="#F5F5F7"/><Setter TargetName="Track" Property="BorderThickness" Value="1"/></Trigger>
+            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Track" Property="BorderBrush" Value="#929298"/></Trigger>
            </ControlTemplate.Triggers>
           </ControlTemplate></Setter.Value></Setter>
         </Style>
@@ -98,7 +98,7 @@ public partial class Options
     Style? parallelToggle;
     void Toggle(Panel panel,CheckBox box)
     {
-        box.Style=parallelToggle??=ToggleStyle();box.MinWidth=0;box.Width=double.NaN;
+        box.Style=parallelToggle??=ToggleStyle();box.MinWidth=0;box.Width=double.NaN;box.HorizontalAlignment=HorizontalAlignment.Stretch;box.HorizontalContentAlignment=HorizontalAlignment.Stretch;
         Move(panel,box,new Thickness(0,1,0,2));
     }
 
@@ -163,7 +163,7 @@ public partial class Options
         var behavior=CategoryPanel(Category.Behavior);
         Toggle(behavior,Hover);Toggle(behavior,LockPosition);Toggle(behavior,Startup);Toggle(behavior,Fullscreen);Toggle(behavior,Alerts);Toggle(behavior,Visualizer);
         var dockCaption=Parallel.Text((position??new()).Edge switch{DockEdge.Top=>Ui.Pick("Сверху","Top"),DockEdge.Left=>Ui.Pick("Слева","Left"),DockEdge.Right=>Ui.Pick("Справа","Right"),_=>Ui.Pick("Снизу","Bottom")},12,Parallel.Muted);
-        AddRow(behavior,Ui.Pick("Край экрана","Dock edge"),dockCaption);
+        AddRow(behavior,Ui.Pick("Положение капсулы","Capsule position"),dockCaption);
         behavior.Children.Add(Caption(Ui.Pick("Перетащите капсулу к другому краю экрана.","Drag the capsule to another screen edge.")));
 
         var game=CategoryPanel(Category.Game);

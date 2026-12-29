@@ -1,6 +1,7 @@
 using System.Windows.Controls;
 using System.Windows.Automation;
 using WinNotch.Widgets;
+using Parallel=WinNotch.Widgets.Parallel;
 
 namespace WinNotch.Settings;
 
@@ -149,7 +150,14 @@ public partial class Options : System.Windows.Controls.UserControl
     {
         theme = Math.Clamp(value, 0, 2);
         Themes.Children.Clear();
-        string[] labels = [Ui.Pick("OLED", "OLED"), Ui.Pick("Сумерки", "Dusk"), Ui.Pick("Океан", "Ocean")];
+        if(ParallelPresentation)
+        {
+            // Parallel is currently black/Dark only. Do not normalize the old
+            // saved theme: returning to legacy still restores the user's choice.
+            Themes.Children.Add(Parallel.Text(Ui.Pick("Тёмная","Dark"),12,Parallel.Muted));
+            RefreshDirty();return;
+        }
+        string[] labels = [Ui.Pick("Тёмная", "Dark"), Ui.Pick("Сумерки", "Dusk"), Ui.Pick("Океан", "Ocean")];
         for (int i = 0; i < labels.Length; i++)
         {
             int choice = i;
@@ -180,6 +188,9 @@ public partial class Options : System.Windows.Controls.UserControl
     void ChooseAccent(int value)
     {
         accent = Math.Clamp(value, 0, Oled.Accents.Length - 1);
+        // Preview the draft inside Settings only; the actual capsule changes
+        // only after the durable settings commit applies it.
+        if(ParallelPresentation)Oled.Apply(Resources,accent);
         Palette.Children.Clear();
         for (int index = 0; index < Oled.Accents.Length; index++)
         {
@@ -193,7 +204,8 @@ public partial class Options : System.Windows.Controls.UserControl
                     Text = "✓", Foreground = Brushes.Black, HorizontalAlignment = HorizontalAlignment.Center
                 } : null
             };
-            var button = new Button { Content = circle, ToolTip = name, Margin = new(0,0,4,0), Padding = new(4) };
+            var button = new Button { Content = circle, Tag=index, ToolTip = name, Margin = new(0,0,4,0), Padding = new(4) };
+            AutomationProperties.SetItemStatus(button,index==accent?Ui.Pick("Выбран","Selected"):"");
             AutomationProperties.SetName(button, index == accent ? Ui.Pick($"{name}, выбран", $"{name}, selected") : name);
             button.Click += (_,_) => ChooseAccent(choice);
             Palette.Children.Add(button);

@@ -4,7 +4,7 @@
  <UserControl.Resources>
   <Style x:Key="LocaleFocusCue" TargetType="Control">
    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Control">
-    <Border BorderBrush="{DynamicResource Accent}" BorderThickness="1" CornerRadius="7" IsHitTestVisible="False"/>
+    <Rectangle Margin="1" RadiusX="6" RadiusY="6" Stroke="{DynamicResource LinearNavFocus}" StrokeThickness="1" StrokeDashArray="2,2" IsHitTestVisible="False"/>
    </ControlTemplate></Setter.Value></Setter>
   </Style>
   <!-- Full visible field is the interactive toggle; keep the presentation inside it. -->
@@ -21,7 +21,7 @@
       </DockPanel>
      </Border>
      <ControlTemplate.Triggers>
-      <Trigger Property="IsSelected" Value="True"><Setter TargetName="SelectedMark" Property="Visibility" Value="Visible"/></Trigger>
+      <Trigger Property="IsSelected" Value="True"><Setter TargetName="SelectedMark" Property="Visibility" Value="Visible"/><Setter TargetName="Row" Property="Background" Value="{DynamicResource LinearPressed}"/></Trigger>
       <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="Row" Property="Background" Value="{DynamicResource LinearHover}"/></Trigger>
      </ControlTemplate.Triggers>
     </ControlTemplate></Setter.Value></Setter>
@@ -36,6 +36,7 @@
        </Border>
        <ControlTemplate.Triggers>
         <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Field" Property="Background" Value="{DynamicResource LinearHover}"/></Trigger>
+        <Trigger Property="IsChecked" Value="True"><Setter TargetName="Field" Property="Background" Value="{DynamicResource LinearPressed}"/></Trigger>
         
        </ControlTemplate.Triggers>
       </ControlTemplate></ToggleButton.Template>
@@ -61,14 +62,14 @@
   <Style x:Key="DensityRadio" TargetType="RadioButton">
    <Setter Property="Foreground" Value="{DynamicResource LinearMuted}"/>
    <Setter Property="Height" Value="32"/><Setter Property="Margin" Value="0,0,4,0"/>
-   <Setter Property="Cursor" Value="Hand"/><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="RadioButton">
+   <Setter Property="Cursor" Value="Hand"/><Setter Property="FocusVisualStyle" Value="{StaticResource LocaleFocusCue}"/><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="RadioButton">
     <Border x:Name="Face" Background="{DynamicResource LinearSurface}" BorderBrush="{DynamicResource LinearBorder}" BorderThickness="1" CornerRadius="6" Padding="5,2">
      <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center" TextElement.Foreground="{TemplateBinding Foreground}"/>
     </Border>
     <ControlTemplate.Triggers>
      <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Face" Property="Background" Value="{DynamicResource LinearHover}"/></Trigger>
      <Trigger Property="IsChecked" Value="True"><Setter TargetName="Face" Property="BorderBrush" Value="{DynamicResource Accent}"/><Setter Property="Foreground" Value="{DynamicResource LinearText}"/></Trigger>
-     <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Face" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
+
      <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".45"/></Trigger>
     </ControlTemplate.Triggers>
    </ControlTemplate></Setter.Value></Setter>
