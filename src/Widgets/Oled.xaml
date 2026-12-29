@@ -17,6 +17,14 @@
  <SolidColorBrush x:Key="LinearStorage" Color="#A6B4BF"/>
  <SolidColorBrush x:Key="LinearFocus" Color="#AD7BFF"/>
  <SolidColorBrush x:Key="LinearNavFocus" Color="#B6B6BA"/>
+ <!-- Keyboard focus visuals are WPF adorners, shown by keyboard navigation,
+      not by a mouse click. Section selection itself is the one underline. -->
+ <Style x:Key="SectionNavFocus" TargetType="Control">
+  <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Control">
+   <Rectangle Margin="1" RadiusX="5" RadiusY="5" Stroke="{DynamicResource LinearNavFocus}" StrokeThickness="1" StrokeDashArray="2,2" IsHitTestVisible="False"/>
+  </ControlTemplate></Setter.Value></Setter>
+ </Style>
+ <widgets:ControlSurfaceConverter x:Key="ControlSurfaceConverter"/>
  <Style x:Key="LinearBody" TargetType="TextBlock">
   <Setter Property="FontFamily" Value="Segoe UI"/><Setter Property="FontSize" Value="13"/>
   <Setter Property="Foreground" Value="{DynamicResource LinearText}"/>
@@ -35,28 +43,47 @@
   <Setter Property="CaretBrush" Value="White"/><Setter Property="FontSize" Value="13"/>
   <Setter Property="Padding" Value="8,4"/><Setter Property="BorderThickness" Value="1"/>
   <Setter Property="VerticalContentAlignment" Value="Center"/>
+  <Setter Property="FocusVisualStyle" Value="{StaticResource SectionNavFocus}"/>
   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="TextBox">
-   <Border x:Name="Input" Background="{TemplateBinding Background}" BorderBrush="{DynamicResource LinearBorder}" BorderThickness="{TemplateBinding BorderThickness}" Padding="{TemplateBinding Padding}" CornerRadius="6">
-    <ScrollViewer x:Name="PART_ContentHost" VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
+   <!-- TextBox applies its Padding to PART_ContentHost itself. Padding
+        this border as well reduced a 29-DIP field to an 11-DIP viewport. -->
+   <Border x:Name="Input" Background="{TemplateBinding Background}" BorderBrush="{DynamicResource LinearBorder}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="6">
+    <Grid>
+     <ScrollViewer x:Name="PART_ContentHost" Focusable="False" VerticalAlignment="Stretch" HorizontalAlignment="Stretch"/>
+     <Grid Margin="{TemplateBinding Padding}" IsHitTestVisible="False">
+      <TextBlock x:Name="Watermark" Margin="2,0,2,0" Text="{Binding RelativeSource={RelativeSource TemplatedParent},Path=(widgets:InputField.Placeholder)}"
+       FontFamily="{TemplateBinding FontFamily}" FontSize="{TemplateBinding FontSize}" FontWeight="{TemplateBinding FontWeight}"
+       Foreground="{DynamicResource LinearMuted}" TextWrapping="{TemplateBinding TextWrapping}"
+       Visibility="Collapsed" VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
+     </Grid>
+    </Grid>
    </Border>
-   <ControlTemplate.Triggers><Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="Input" Property="BorderBrush" Value="{DynamicResource LinearFocus}"/></Trigger></ControlTemplate.Triggers>
+   <ControlTemplate.Triggers>
+    <Trigger Property="Text" Value=""><Setter TargetName="Watermark" Property="Visibility" Value="Visible"/></Trigger>
+    <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Input" Property="BorderBrush" Value="{DynamicResource LinearRail}"/></Trigger>
+    <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Input" Property="Opacity" Value=".55"/></Trigger>
+   </ControlTemplate.Triggers>
   </ControlTemplate></Setter.Value></Setter>
   <Style.Triggers>
-   <Trigger Property="AcceptsReturn" Value="False"><Setter Property="Height" Value="29"/></Trigger>
+   <Trigger Property="AcceptsReturn" Value="False"><Setter Property="MinHeight" Value="29"/></Trigger>
    <Trigger Property="AcceptsReturn" Value="True"><Setter Property="VerticalContentAlignment" Value="Stretch"/></Trigger>
   </Style.Triggers>
  </Style>
  <Style TargetType="Button">
   <Setter Property="Background" Value="{DynamicResource LinearSurface}"/><Setter Property="Foreground" Value="{DynamicResource LinearText}"/>
-  <Setter Property="BorderBrush" Value="{DynamicResource LinearBorder}"/><Setter Property="BorderThickness" Value="1"/><Setter Property="Padding" Value="8,3"/><Setter Property="Cursor" Value="Hand"/>
+  <Setter Property="BorderBrush" Value="{DynamicResource LinearBorder}"/><Setter Property="BorderThickness" Value="1"/><Setter Property="Padding" Value="8,3"/><Setter Property="Cursor" Value="Hand"/><Setter Property="HorizontalContentAlignment" Value="Center"/><Setter Property="VerticalContentAlignment" Value="Center"/>
+  <Setter Property="FocusVisualStyle" Value="{StaticResource SectionNavFocus}"/>
   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
-   <Grid><Border x:Name="Face" Background="{TemplateBinding Background}" CornerRadius="6" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" Padding="{TemplateBinding Padding}">
-    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-   </Border><Border x:Name="KeyFocus" BorderBrush="{DynamicResource LinearFocus}" CornerRadius="6" BorderThickness="1" Visibility="Hidden" IsHitTestVisible="False"/></Grid>
+   <Border x:Name="Face" CornerRadius="6" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" Padding="{TemplateBinding Padding}">
+    <Border.Background><MultiBinding Converter="{StaticResource ControlSurfaceConverter}">
+      <Binding Path="Background" RelativeSource="{RelativeSource TemplatedParent}"/>
+      <Binding Path="IsMouseOver" RelativeSource="{RelativeSource TemplatedParent}"/>
+      <Binding Path="IsPressed" RelativeSource="{RelativeSource TemplatedParent}"/>
+      <Binding Path="IsEnabled" RelativeSource="{RelativeSource TemplatedParent}"/>
+    </MultiBinding></Border.Background>
+    <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
+   </Border>
    <ControlTemplate.Triggers>
-    <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Face" Property="Background" Value="{DynamicResource LinearHover}"/></Trigger>
-    <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="KeyFocus" Property="Visibility" Value="Visible"/></Trigger>
-    <Trigger Property="IsPressed" Value="True"><Setter TargetName="Face" Property="Background" Value="{DynamicResource LinearPressed}"/></Trigger>
     <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Face" Property="Opacity" Value=".45"/></Trigger>
    </ControlTemplate.Triggers>
   </ControlTemplate></Setter.Value></Setter>
@@ -64,13 +91,6 @@
  <Style x:Key="LinearNav" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
   <Setter Property="Background" Value="Transparent"/><Setter Property="Foreground" Value="{DynamicResource LinearMuted}"/>
   <Setter Property="BorderThickness" Value="0"/><Setter Property="Padding" Value="0"/>
- </Style>
- <!-- Keyboard focus visuals are WPF adorners, shown by keyboard navigation,
-      not by a mouse click. Section selection itself is the one underline. -->
- <Style x:Key="SectionNavFocus" TargetType="Control">
-  <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Control">
-   <Rectangle Margin="1" RadiusX="5" RadiusY="5" Stroke="{DynamicResource LinearNavFocus}" StrokeThickness="1" StrokeDashArray="2,2" IsHitTestVisible="False"/>
-  </ControlTemplate></Setter.Value></Setter>
  </Style>
  <Style x:Key="SectionNav" TargetType="Button" BasedOn="{StaticResource LinearNav}">
   <Setter Property="FocusVisualStyle" Value="{StaticResource SectionNavFocus}"/>
@@ -89,7 +109,7 @@
   <Setter Property="Foreground" Value="{DynamicResource LinearText}"/>
   <Setter Property="Background" Value="{DynamicResource LinearSurface}"/>
   <Setter Property="BorderBrush" Value="{DynamicResource LinearBorder}"/>
-  <Setter Property="Cursor" Value="Hand"/><Setter Property="MinHeight" Value="30"/>
+  <Setter Property="Cursor" Value="Hand"/><Setter Property="MinHeight" Value="30"/><Setter Property="FocusVisualStyle" Value="{StaticResource SectionNavFocus}"/>
   <Setter Property="ItemContainerStyle"><Setter.Value><Style TargetType="ComboBoxItem">
    <Setter Property="Foreground" Value="{DynamicResource LinearText}"/>
    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ComboBoxItem">
@@ -120,13 +140,13 @@
    </Grid>
    <ControlTemplate.Triggers>
     <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Field" Property="Background" Value="{DynamicResource LinearHover}"/></Trigger>
-    <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="Field" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
+    <Trigger Property="IsDropDownOpen" Value="True"><Setter TargetName="Field" Property="Background" Value="{DynamicResource LinearPressed}"/></Trigger>
     <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".45"/></Trigger>
    </ControlTemplate.Triggers>
   </ControlTemplate></Setter.Value></Setter>
  </Style>
  <Style TargetType="CheckBox">
-  <Setter Property="Foreground" Value="White"/><Setter Property="Margin" Value="0,4,0,4"/>
+  <Setter Property="Foreground" Value="White"/><Setter Property="Margin" Value="0,4,0,4"/><Setter Property="FocusVisualStyle" Value="{StaticResource SectionNavFocus}"/>
   <Setter Property="Cursor" Value="Hand"/>
   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="CheckBox">
    <DockPanel Background="Transparent">
@@ -137,13 +157,13 @@
    </DockPanel>
    <ControlTemplate.Triggers>
     <Trigger Property="IsChecked" Value="True"><Setter TargetName="Box" Property="Background" Value="{DynamicResource Accent}"/><Setter TargetName="Tick" Property="Visibility" Value="Visible"/></Trigger>
-    <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
-    <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
+    <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource LinearMuted}"/></Trigger>
     <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".48"/></Trigger>
    </ControlTemplate.Triggers>
   </ControlTemplate></Setter.Value></Setter>
  </Style>
  <Style TargetType="Slider">
+  <Setter Property="FocusVisualStyle" Value="{StaticResource SectionNavFocus}"/>
   <Setter Property="Cursor" Value="Hand"/><Setter Property="ForceCursor" Value="True"/>
   <Setter Property="Height" Value="23"/><Setter Property="IsMoveToPointEnabled" Value="False"/><Setter Property="widgets:TrackDrag.Enabled" Value="True"/>
   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Slider">

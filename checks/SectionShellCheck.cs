@@ -194,12 +194,18 @@ internal static class SectionShellCheck
                     Capture(shell,$"{lang}-wide-parallel-calendar-detail-100",false,1);
                     var editAction=Find<Button>(calendar).Single(b=>System.Windows.Automation.AutomationProperties.GetName(b)==Ui.Pick("Редактировать событие","Edit event"));
                     editAction.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                    Capture(shell,$"{lang}-wide-parallel-calendar-edit-100",false,1);
+                    Capture(shell,$"{lang}-wide-parallel-calendar-edit-100",false,1);CheckCalendarEditorText(calendar);
                     Check(calendar.IsDialogOpen&&Find<System.Windows.Controls.TextBox>(calendar).Any(t=>t.Text==timed.Title),"actual edit form uses existing event data");
                     Capture(shell,$"{lang}-portrait-parallel-calendar-edit-150",true,1.5);CheckCalendarEditorText(calendar);
                     shell.CloseFromOutside();Check(!calendar.IsDialogOpen,"outside click cancels edit without storage mutation");
                     calendar.Edit();Capture(shell,$"{lang}-portrait-parallel-calendar-add-150",true,1.5);
                     Check(calendar.IsDialogOpen&&Find<System.Windows.Controls.TextBox>(calendar).Any(t=>t.Text.Length==0),"actual add form remains distinct from edit");CheckCalendarEditorText(calendar);
+                    foreach(var edge in new[]{DockEdge.Top,DockEdge.Left,DockEdge.Right})foreach(double dpi in new[]{1d,1.25,1.5})
+                    {
+                        shell.SetDock(new DockPosition("Synthetic",edge,true));
+                        Capture(shell,$"{lang}-portrait-{edge.ToString().ToLowerInvariant()}-parallel-calendar-input-{dpi*100:0}",true,dpi);
+                        CheckCalendarEditorText(calendar);
+                    }
                     Check(calendar.TryCloseDialog(),"explicit cancellation leaves calendar accessible");
                     shell.ShowCompactTab(CompactTab.Tools,false);
                     Check(shell.Tools.DevicesButton.Visibility==Visibility.Collapsed&&shell.Tools.DisplayButton.Visibility==Visibility.Collapsed&&shell.Tools.SettingsButton.Visibility==Visibility.Collapsed,
@@ -775,6 +781,16 @@ internal static class SectionShellCheck
             }
         }
         Matrix("ready");
+        // Actual native destination field, synthetic path only, never persisted.
+        Field<Button>(voice,"vaultToggle").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        voice.VaultPath.Text=@"C:\Synthetic\Vault";
+        foreach(var edge in new[]{DockEdge.Top,DockEdge.Left,DockEdge.Right})foreach(double dpi in new[]{1d,1.25,1.5})
+        {
+            shell.SetDock(new DockPosition("Synthetic",edge,true));
+            Capture(shell,$"{lang}-portrait-{edge.ToString().ToLowerInvariant()}-parallel-dictation-vault-input-{dpi*100:0}",true,dpi);
+            Inside(shell,voice.VaultPath,"actual Obsidian input");CheckInputLane(voice.VaultPath,"dictation vault path");
+        }
+        voice.VaultPath.Text="";Field<Button>(voice,"vaultToggle").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         voice.PresentStage(WinNotch.Voice.VoiceNote.DictationVisualStage.Recording);voice.Record.IsEnabled=true;
         voice.PresentElapsed(TimeSpan.FromSeconds(17));voice.PresentTranscript("Fixture partial transcript");Matrix("partial");
         voice.PresentStage(WinNotch.Voice.VoiceNote.DictationVisualStage.Finishing);
@@ -1350,8 +1366,18 @@ internal static class SectionShellCheck
         }
     }
 
+    static void CheckInputLane(System.Windows.Controls.TextBox box,string label)
+    {
+        var host=box.Template.FindName("PART_ContentHost",box) as ScrollViewer;
+        var caret=box.GetRectFromCharacterIndex(0);
+        Check(host!=null&&host.ViewportHeight>=caret.Height-.5&&host.ScrollableHeight<.5&&caret.Top>=0&&caret.Bottom<=box.ActualHeight+.5,
+            $"actual {label} full input/caret vertical viewport {host?.ViewportHeight:F2}/{caret.Height:F2}");
+    }
     static void CheckCalendarEditorText(AgendaPage calendar)
     {
+        var realized=Find<System.Windows.Controls.TextBox>(calendar).Where(t=>t.Visibility==Visibility.Visible&&t.Text.Length>0&&t.ActualHeight>1&&t.Template?.FindName("PART_ContentHost",t) is ScrollViewer{ViewportHeight:>0}).ToArray();
+        Check(realized.Length>=2,"actual populated calendar input controls realized");
+        foreach(var box in realized)CheckInputLane(box,"calendar field");
         foreach(var box in Find<System.Windows.Controls.TextBox>(calendar).Where(t=>t.ToolTip?.ToString()=="YYYY-MM-DD HH:mm"))
         {
             var host=box.Template.FindName("PART_ContentHost",box) as FrameworkElement;
@@ -1595,6 +1621,13 @@ internal static class SectionShellCheck
         // ever saving a city or invoking actual weather network activity.
         Find<Button>(page).Single(b=>b.Name=="WeatherChangeCity").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Check(shell.PageOpen&&shell.PageScroll.Content is FrameworkElement editor&&Find<System.Windows.Controls.TextBox>(editor).Any(),"actual city selector opens the current native editor");
+        var cityInput=Find<System.Windows.Controls.TextBox>((FrameworkElement)shell.PageScroll.Content).Single();cityInput.Text=Ui.Pick("Казань, Россия","Kazan, Russia");
+        foreach(var edge in new[]{DockEdge.Top,DockEdge.Left,DockEdge.Right})foreach(double dpi in new[]{1d,1.25,1.5})
+        {
+            shell.SetDock(new DockPosition("Synthetic",edge,true));
+            Capture(shell,$"{lang}-portrait-{edge.ToString().ToLowerInvariant()}-parallel-city-input-{dpi*100:0}",true,dpi);
+            CheckInputLane(cityInput,"forecast city");
+        }
         shell.ClosePage();
         page.RenderParallelState(forecast,false,"Fixture city",DateTime.Now);
     }
