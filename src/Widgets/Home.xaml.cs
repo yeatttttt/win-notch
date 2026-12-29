@@ -32,8 +32,7 @@ public partial class Home : UserControl
         data = source;
         FontFamily=Instrument.Font;
         QuotaCaption.Text=Ui.Pick("Codex осталось","Codex left"); TimerCaption.Text=Ui.Pick("Таймер","Timer");
-        if (!SystemParameters.ClientAreaAnimation)
-            Quota.Style = Timer.Style = Forecast.Style = (Style)Resources["Bare"];
+
         HomeGrid.SizeChanged += (_,_) => FitWidth(HomeGrid.ActualWidth);
         var pet = new PetView(data.Pets,20);
         if (sony != null && openSony != null)
@@ -273,7 +272,9 @@ public partial class Home : UserControl
         Track.FontSize = 16;
         Track.ToolTip = Track.Text;
         Artist.ToolTip = Artist.Text;
-        PlayGlyph.Data = player.Toggle.Content is "\uE769" ? PauseShape : PlayShape;
+        bool playing=player.Toggle.Content is "\uE769";
+        PlayGlyph.Data = playing ? PauseShape : PlayShape;
+        PlayGlyph.RenderTransform = playing ? Transform.Identity : new TranslateTransform(2,0);
         Play.ToolTip = player.Toggle.ToolTip;
         Play.IsEnabled = !empty && player.Toggle.IsEnabled;
         Next.IsEnabled = player.Next.IsEnabled;
