@@ -7,15 +7,32 @@
  <SolidColorBrush x:Key="LinearSurface" Color="#121214"/>
  <SolidColorBrush x:Key="LinearHover" Color="#202023"/>
  <SolidColorBrush x:Key="LinearPressed" Color="#29292D"/>
+ <SolidColorBrush x:Key="LinearCpu" Color="#75BCFF"/>
+ <SolidColorBrush x:Key="LinearRam" Color="#C7A4FF"/>
+ <SolidColorBrush x:Key="LinearGpu" Color="#E9B878"/>
+ <Style x:Key="LinearBody" TargetType="TextBlock">
+  <Setter Property="FontFamily" Value="Segoe UI"/><Setter Property="FontSize" Value="13"/>
+  <Setter Property="Foreground" Value="{DynamicResource LinearText}"/>
+ </Style>
+ <Style x:Key="LinearCaption" TargetType="TextBlock" BasedOn="{StaticResource LinearBody}">
+  <Setter Property="FontSize" Value="11"/><Setter Property="Foreground" Value="{DynamicResource LinearMuted}"/>
+ </Style>
+ <Style x:Key="LinearTitle" TargetType="TextBlock" BasedOn="{StaticResource LinearBody}">
+  <Setter Property="FontSize" Value="16"/><Setter Property="FontWeight" Value="SemiBold"/>
+ </Style>
+ <Style x:Key="LinearValue" TargetType="TextBlock" BasedOn="{StaticResource LinearTitle}">
+  <Setter Property="FontSize" Value="18"/><Setter Property="Typography.NumeralAlignment" Value="Tabular"/>
+ </Style>
  <Style TargetType="TextBox">
   <Setter Property="Background" Value="{DynamicResource LinearSurface}"/><Setter Property="Foreground" Value="White"/>
   <Setter Property="CaretBrush" Value="White"/><Setter Property="FontSize" Value="13"/>
-  <Setter Property="Padding" Value="9,4"/><Setter Property="BorderThickness" Value="0"/>
+  <Setter Property="Padding" Value="8,4"/><Setter Property="BorderThickness" Value="1"/>
   <Setter Property="VerticalContentAlignment" Value="Center"/>
   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="TextBox">
-   <Border Background="{TemplateBinding Background}" CornerRadius="8">
+   <Border x:Name="Input" Background="{TemplateBinding Background}" BorderBrush="{DynamicResource LinearBorder}" BorderThickness="{TemplateBinding BorderThickness}" Padding="{TemplateBinding Padding}" CornerRadius="6">
     <ScrollViewer x:Name="PART_ContentHost" VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
    </Border>
+   <ControlTemplate.Triggers><Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="Input" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger></ControlTemplate.Triggers>
   </ControlTemplate></Setter.Value></Setter>
   <Style.Triggers>
    <Trigger Property="AcceptsReturn" Value="False"><Setter Property="Height" Value="29"/></Trigger>
@@ -24,14 +41,14 @@
  </Style>
  <Style TargetType="Button">
   <Setter Property="Background" Value="{DynamicResource LinearSurface}"/><Setter Property="Foreground" Value="{DynamicResource LinearText}"/>
-  <Setter Property="BorderThickness" Value="1"/><Setter Property="Padding" Value="10,6"/><Setter Property="Cursor" Value="Hand"/>
+  <Setter Property="BorderBrush" Value="{DynamicResource LinearBorder}"/><Setter Property="BorderThickness" Value="1"/><Setter Property="Padding" Value="8,3"/><Setter Property="Cursor" Value="Hand"/>
   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
-   <Border x:Name="Face" Background="{TemplateBinding Background}" CornerRadius="7" BorderBrush="{DynamicResource LinearBorder}" BorderThickness="{TemplateBinding BorderThickness}" Padding="{TemplateBinding Padding}">
+   <Grid><Border x:Name="Face" Background="{TemplateBinding Background}" CornerRadius="6" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" Padding="{TemplateBinding Padding}">
     <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-   </Border>
+   </Border><Border x:Name="KeyFocus" BorderBrush="{DynamicResource Accent}" CornerRadius="6" BorderThickness="1" Visibility="Hidden" IsHitTestVisible="False"/></Grid>
    <ControlTemplate.Triggers>
     <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Face" Property="Background" Value="{DynamicResource LinearHover}"/></Trigger>
-    <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Face" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
+    <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="KeyFocus" Property="Visibility" Value="Visible"/></Trigger>
     <Trigger Property="IsPressed" Value="True"><Setter TargetName="Face" Property="Background" Value="{DynamicResource LinearPressed}"/></Trigger>
     <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Face" Property="Opacity" Value=".45"/></Trigger>
    </ControlTemplate.Triggers>
@@ -87,7 +104,7 @@
   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="CheckBox">
    <DockPanel Background="Transparent">
     <Border x:Name="Box" DockPanel.Dock="Left" Width="17" Height="17" Background="{DynamicResource LinearSurface}" BorderThickness="1" BorderBrush="#4B4B50" CornerRadius="5" Margin="0,0,9,0">
-     <TextBlock x:Name="Tick" Text="✓" Visibility="Hidden" Foreground="Black" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="12"/>
+     <Path x:Name="Tick" Visibility="Hidden" Stroke="#101010" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Data="M 1,4.5 L 3.5,7 L 9,1" HorizontalAlignment="Center" VerticalAlignment="Center"/>
     </Border>
     <ContentPresenter VerticalAlignment="Center"/>
    </DockPanel>

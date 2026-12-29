@@ -27,6 +27,15 @@ internal static class Oled
         Text = value, FontSize = size, TextWrapping = TextWrapping.Wrap
     };
 
+    // Bind the style at run time, so content created before it joins the shell
+    // picks up its theme and the active window's resource dictionary.
+    internal static TextBlock Label(string value, string role = "LinearBody")
+    {
+        var label = new TextBlock { Text = value };
+        label.SetResourceReference(FrameworkElement.StyleProperty, role);
+        return label;
+    }
+
     internal static ScrollViewer Scroll(FrameworkElement child)
     {
         var view = new ScrollViewer
