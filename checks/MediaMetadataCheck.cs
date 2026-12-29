@@ -249,6 +249,7 @@ internal static class MediaMetadataCheck
             Check(player.Cover.ImageSource==null&&player.ParallelCoverFallback.Visibility==Visibility.Visible&&player.Title.Text==a.Title,
                 "actual WPF player clears only proven different presentation before new cover "+dpi);
         }
+        Console.WriteLine("OK "+checks+" media metadata checks (synthetic provider and detached WPF; no actual media/transport)");
         Console.WriteLine("Media metadata passed: "+checks+" (synthetic provider and detached WPF; no actual media/transport)");
     }
 }

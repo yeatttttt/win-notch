@@ -91,6 +91,7 @@ internal static class TransferCheck
             string hostileLabel=FileShelf.CopyLabel("C:/fixture/first\u2028second\u2029third\u202E.txt");
             Check(hostileLabel=="firstsecondthird.txt"&&hostileLabel.IndexOfAny(['\u2028','\u2029','\u202E','\n','\r'])<0,
                 "shelf failure basename strips Unicode line and paragraph separators as well as bidi formatting");
+            Console.WriteLine("OK shelf failure basename strips Unicode line and paragraph separators as well as bidi formatting");
             System.IO.File.WriteAllText(busy,"owned fixture busy");
             System.IO.File.WriteAllText(good,"owned fixture good");
             var shelf=new FileShelf(target);
