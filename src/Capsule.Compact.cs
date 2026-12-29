@@ -300,7 +300,11 @@ public partial class Capsule
         double availableWidth = dockScreen is { } display ? display.WorkArea.Width / dpi.DpiScaleX - 18 : 952;
         double availableHeight = dockScreen is { } screen ? screen.WorkArea.Height / dpi.DpiScaleY - 64 : 540;
         var (w,h,split) = CompactDimensions(compactTab,availableWidth,Primary.Count(VisibleTab),availableHeight);
-        if (compactTab == CompactTab.Player) h = Math.Min(availableHeight, Math.Max(h, Player.Height + 44 + (split ? HeaderHeight : 0)));
+        if (compactTab == CompactTab.Player)
+        {
+            Player.Width = Math.Clamp(w - 56, 320, 620);
+            h = Math.Min(availableHeight, Math.Max(h, Player.Height + 44 + (split ? HeaderHeight : 0)));
+        }
         if (compactTabs != null) Grid.SetRow(compactTabs, split ? 1 : 0);
         if (workspace != null && compactMode)
         {

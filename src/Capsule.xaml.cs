@@ -461,6 +461,7 @@ public partial class Capsule : Window
         workspace.ColumnDefinitions.Add(new ColumnDefinition());
 
         Card(0, calendar);
+        Player.Width = 416;
         playerHost = new Viewbox { Child = Player, Width = 350, StretchDirection = StretchDirection.DownOnly };
         Card(1, playerHost);
 
