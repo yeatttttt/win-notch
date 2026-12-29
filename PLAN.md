@@ -419,3 +419,6 @@ Windows Event1026 / NullReferenceException после отключения се�
 - [x] Clipboard Parallel: one 3x15 DIP semantic left rail in All rows regardless of stored Classic/Impulse, tab dots remain true 6 DIP independent color action, category/favorite/metadata and legacy retained. Release 0/0, targeted native LivePolish 227/227 and Clipboard metadata UI 36/36. Actual narrow and wide RU/EN @100/150 no physical clipboard.
 
 - [x] Color Picker: Choose/Retry and Copy use visible high-contrast white primary, actual sampling Cancel stays neutral, same nominal 27 DIP action, keyboard focus and actual injected route. Existing preview/capture/session unchanged. Release 0/0, 252 native synthetic checks @100/125/150 RU/EN, no screen sampling/local clipboard.
+
+## OCR: отказ внешнего провайдера изображения
+Синтетический IDataObject воспроизвёл прежнее необработанное COMException 0x800401D0 в DragOver. Ограниченная проверка доступности формата/чтения до нового OCR защищает DragOver, Drop и Pasting; недоступный Drop/Paste показывает локальную ошибку, сохраняет предыдущий результат и возможность копирования, не запускает распознавание. Следующий настоящий routed ввод работает. --ocr-input-boundary (также в --section-ui) проверяет отказы, отмену native command и восстановление RU/EN без системного буфера, HWND или файлов пользователя.

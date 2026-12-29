@@ -112,23 +112,67 @@ internal sealed class ParallelImageReader : StackPanel
         AttachPasteRoute(this,()=>this);
         DataObject.AddPastingHandler(this,(_,e)=>
         {
-            if(!e.SourceDataObject.GetDataPresent(DataFormats.Bitmap)&&!e.SourceDataObject.GetDataPresent("PNG"))return;
+            // The input provider is external and may already have expired.
+            // Admission happens before ReadAsync owns a new image/result.
+            try
+            {
+                if(!e.SourceDataObject.GetDataPresent(DataFormats.Bitmap)&&!e.SourceDataObject.GetDataPresent("PNG"))return;
+            }
+            catch(Exception ex) when(InputProviderUnavailable(ex))
+            {
+                e.CancelCommand();ReportInputProviderFailure(ex);return;
+            }
             e.CancelCommand();_=ReadAsync(ops.PasteImage);
         });
-        DragOver+=(_,e)=>{e.Handled=true;e.Effects=!busy&&(e.Data.GetDataPresent(DataFormats.FileDrop)||e.Data.GetDataPresent(DataFormats.Bitmap))?DragDropEffects.Copy:DragDropEffects.None;};
+        DragOver+=(_,e)=>
+        {
+            e.Handled=true;e.Effects=DragDropEffects.None;
+            if(busy)return;
+            try
+            {
+                if(e.Data.GetDataPresent(DataFormats.FileDrop)||e.Data.GetDataPresent(DataFormats.Bitmap))
+                    e.Effects=DragDropEffects.Copy;
+            }
+            // An unavailable provider is not an allowed drop. Avoid logging
+            // or repainting on every pointer movement over the same object.
+            catch(Exception ex) when(InputProviderUnavailable(ex)){}
+        };
         Drop+=async(_,e)=>
         {
-            e.Handled=true;
+            e.Handled=true;e.Effects=DragDropEffects.None;
             if(busy)return;
-            if(e.Data.GetData(DataFormats.FileDrop) is string[] paths&&paths.Length>0)
-                await ReadAsync(async()=>await ops.LoadImage(paths[0]));
-            else if(e.Data.GetData(DataFormats.Bitmap) is BitmapSource image)
-                await ReadAsync(()=>Task.FromResult<BitmapSource?>(Normalize(image)));
+            string? path=null;BitmapSource? image=null;
+            try
+            {
+                // Never request a format the provider did not advertise.
+                if(e.Data.GetDataPresent(DataFormats.FileDrop)&&e.Data.GetData(DataFormats.FileDrop) is string[] paths&&paths.Length>0)
+                    path=paths[0];
+                else if(e.Data.GetDataPresent(DataFormats.Bitmap)&&e.Data.GetData(DataFormats.Bitmap) is BitmapSource supplied)
+                    image=supplied;
+            }
+            catch(Exception ex) when(InputProviderUnavailable(ex))
+            {
+                ReportInputProviderFailure(ex);return;
+            }
+            if(path!=null){e.Effects=DragDropEffects.Copy;await ReadAsync(async()=>await ops.LoadImage(path));}
+            else if(image!=null){e.Effects=DragDropEffects.Copy;await ReadAsync(()=>Task.FromResult<BitmapSource?>(Normalize(image)));}
         };
         SizeChanged+=(_,e)=>{if(e.WidthChanged)Fit(e.NewSize.Width);};
         Unloaded+=(_,_)=>CancelPending();
         IsVisibleChanged+=(_,e)=>{if(e.NewValue is false)CancelPending();};
         Fit(596);SetStage(Stage.Idle);
+    }
+
+    // Only the external data-object boundary is guarded here. Decoder and
+    // OCR failures remain owned by ReadAsync, with their existing semantics.
+    static bool InputProviderUnavailable(Exception ex)=>ex is System.Runtime.InteropServices.ExternalException or
+        InvalidOperationException or ArgumentException or IOException or UnauthorizedAccessException or NotSupportedException or
+        InvalidCastException or FormatException or System.Security.SecurityException or OperationCanceledException;
+
+    void ReportInputProviderFailure(Exception ex)
+    {
+        if(!busy)Report(Ui.Pick("Не удалось получить изображение. Попробуйте ещё раз.","Could not read the image. Try again."),true);
+        Trace.TraceWarning("OCR image provider unavailable: {0}",ex.GetType().Name);
     }
 
     static BitmapSource Normalize(BitmapSource source)
