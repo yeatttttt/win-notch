@@ -92,18 +92,20 @@ internal sealed class AgendaPage : Grid
         }
     }
 
-    void Edit()
+    internal void Edit()
     {
         var day = selected;
-        var panel = new StackPanel();
+        var panel = new StackPanel { Margin = new(0,4,0,4) };
         panel.Children.Add(Oled.Text(Ui.Pick("Название", "Title")));
-        var title = new TextBox { MaxLength = 100, Margin = new(0,5,0,12) };
+        var title = Editor(100, Ui.Pick("Название события", "Event title"));
         panel.Children.Add(title);
         panel.Children.Add(Oled.Text(Ui.Pick("Время", "Time")));
-        var time = new TextBox { Text = DateTime.Now.ToString("HH:mm", CultureInfo.InvariantCulture), MaxLength = 5, Margin = new(0,5,0,12) };
+        var time = Editor(5, Ui.Pick("Время (ЧЧ:ММ)", "Time (HH:mm)"));
+        time.Text = DateTime.Now.ToString("HH:mm", CultureInfo.InvariantCulture);
         panel.Children.Add(time);
-        var save = new Button { Content = Ui.Pick("Добавить", "Add") };
+        var save = new Button { Content = Ui.Pick("Добавить", "Add"), MinHeight = 32, IsDefault = true };
         var status = Oled.Text("");
+        status.Margin = new(0,6,0,0);
         panel.Children.Add(save);
         panel.Children.Add(status);
         save.Click += async (_,_) =>
@@ -122,6 +124,15 @@ internal sealed class AgendaPage : Grid
             }
             catch { save.IsEnabled = true; status.Text = Ui.Pick("Не удалось сохранить.", "Could not save."); }
         };
-        open(date.Text, panel);
+        open(day.ToString("D", CultureInfo.GetCultureInfo(Ui.English ? "en-US" : "ru-RU")), panel);
+    }
+    static TextBox Editor(int maxLength,string name)
+    {
+        var box = new TextBox { MaxLength = maxLength, Height = 38, Padding = new(8,3,8,3),
+            FontSize = 14, Margin = new(0,4,0,10), VerticalContentAlignment = VerticalAlignment.Center,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden };
+        System.Windows.Automation.AutomationProperties.SetName(box,name);
+        box.GotKeyboardFocus += (_,_) => box.BringIntoView();
+        return box;
     }
 }
