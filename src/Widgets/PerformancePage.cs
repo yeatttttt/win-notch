@@ -1,6 +1,5 @@
 using System.Collections.Generic;
 using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
 using System.Windows.Shapes;
 using WinNotch.Integration;
 
@@ -8,106 +7,106 @@ namespace WinNotch.Widgets;
 
 internal sealed class PerformancePage : Grid
 {
-    static readonly string[] Names = ["CPU", "GPU", "RAM"];
+    // Match historical metric indexes (0 CPU, 1 GPU, 2 RAM), regardless of display order.
+    static readonly string[] Names = ["CPU","GPU","RAM"];
+    static readonly string[] Keys = ["LinearCpu","LinearGpu","LinearRam"];
+    static readonly string[] Colors = ["#75BCFF","#E9B878","#C7A4FF"];
     readonly Button[] selectors = new Button[3];
-    readonly TextBlock[] totals = new TextBlock[3];
-    readonly TextBlock number = Oled.Text("—", 32);
-    readonly TextBlock statistics = Oled.Text("", 11);
-    readonly Polyline graph = new() { StrokeThickness = 1.65, StrokeLineJoin = PenLineJoin.Round, IsHitTestVisible = false };
+    readonly TextBlock[] totals = new TextBlock[3], stats = new TextBlock[3];
+    readonly Grid[] plots = new Grid[3];
+    readonly Polyline[] traces = new Polyline[3];
+    readonly Polygon[] fills = new Polygon[3];
     readonly LiveData data;
-    readonly Grid plot = new() { ClipToBounds = true };
     bool subscribed;
     int selected;
 
-    internal string CpuLabel { get; private set; } = "—";
-    internal int CpuPointCount { get; private set; }
+    internal string CpuLabel => totals[0].Text;
+    internal int CpuPointCount => Consecutive(data.PerformanceHistory, 0);
     internal int SelectedMetric => selected;
-    internal string SelectedValue => number.Text;
-    internal int VisiblePointCount => graph.Points.Count;
+    internal string SelectedValue => totals[selected].Text;
+    internal int VisiblePointCount => traces[selected].Points.Count;
+    internal int GraphCount => traces.Length;
 
     internal PerformancePage(LiveData source)
     {
         data = source;
-        Margin = new(8,4,8,2);
-        RowDefinitions.Add(new() { Height = new GridLength(35) });
-        RowDefinitions.Add(new() { Height = new GridLength(54) });
+        Margin = new(0,2,0,2);
+        RowDefinitions.Add(new() { Height = new GridLength(29) });
         RowDefinitions.Add(new());
-        RowDefinitions.Add(new() { Height = new GridLength(36) });
-
+        RowDefinitions.Add(new() { Height = new GridLength(22) });
         var header = new DockPanel();
-        var segments = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-        DockPanel.SetDock(segments, Dock.Right);
-        header.Children.Add(segments);
-        for (int i = 0; i < Names.Length; i++)
-        {
-            int metric = i;
-            var button = new Button { Content = Names[i], FontWeight = FontWeights.SemiBold, FontSize = 11,
-                MinWidth = 39, Padding = new(8,3,8,3), Margin = new(3,0,0,0) };
-            button.Click += (_, _) => SelectMetric(metric);
-            segments.Children.Add(selectors[i] = button);
-        }
-        var title = Oled.Text(Ui.Pick("Система", "System"), 17);
+        var context = Oled.Text(Ui.Pick("Последняя минута","Last minute"),11);
+        context.VerticalAlignment = VerticalAlignment.Center;
+        context.SetResourceReference(TextBlock.ForegroundProperty,"LinearMuted");
+        DockPanel.SetDock(context,Dock.Right);
+        header.Children.Add(context);
+        var title = Oled.Text(Ui.Pick("Система","System"),15);
         title.VerticalAlignment = VerticalAlignment.Center;
         title.FontWeight = FontWeights.SemiBold;
         header.Children.Add(title);
         Children.Add(header);
 
-        var summary = new DockPanel { LastChildFill = false };
-        number.VerticalAlignment = statistics.VerticalAlignment = VerticalAlignment.Center;
-        number.FontWeight = FontWeights.SemiBold;
-        number.SetResourceReference(TextBlock.ForegroundProperty, "Accent");
-        statistics.SetResourceReference(TextBlock.ForegroundProperty, "LinearMuted");
-        DockPanel.SetDock(statistics, Dock.Right);
-        summary.Children.Add(number);
-        summary.Children.Add(statistics);
-        SetRow(summary, 1);
-        Children.Add(summary);
-
-        var chart = new DockPanel { Margin = new(0,0,0,8) };
-        var axis = new Grid { Margin = new(8,0,0,0), Width = 35 };
-        DockPanel.SetDock(axis, Dock.Right);
-        chart.Children.Add(axis);
-        foreach (var (caption, position) in new[] { ("100%", VerticalAlignment.Top), ("50%", VerticalAlignment.Center), ("0%", VerticalAlignment.Bottom) })
+        var metrics = new Grid();
+        for (int i = 0; i < 3; i++) metrics.ColumnDefinitions.Add(new());
+        SetRow(metrics,1);
+        Children.Add(metrics);
+        foreach (var (metric, column) in new[] { (0,0), (2,1), (1,2) })
         {
-            var label = Oled.Text(caption, 10);
-            label.VerticalAlignment = position;
-            label.HorizontalAlignment = HorizontalAlignment.Right;
-            label.SetResourceReference(TextBlock.ForegroundProperty, "LinearMuted");
-            axis.Children.Add(label);
-        }
-        var rules = new UniformGrid { Rows = 4, Columns = 1 };
-        for (int i = 0; i < 4; i++)
-        {
-            var rule = new Border { BorderThickness = new(0, i == 0 ? 1 : 0, 0, 1) };
-            rule.SetResourceReference(Border.BorderBrushProperty, "LinearBorder");
-            rules.Children.Add(rule);
-        }
-        plot.Children.Add(rules);
-        graph.SetResourceReference(Shape.StrokeProperty, "Accent");
-        plot.Children.Add(graph);
-        chart.Children.Add(plot);
-        SetRow(chart, 2);
-        Children.Add(chart);
-
-        var footer = new Border { BorderThickness = new(0,1,0,0) };
-        footer.SetResourceReference(Border.BorderBrushProperty, "LinearBorder");
-        var cells = new UniformGrid { Rows = 1 };
-        footer.Child = cells;
-        for (int i = 0; i < Names.Length; i++)
-        {
-            var cell = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-            var label = Oled.Text(Names[i], 11);
-            label.SetResourceReference(TextBlock.ForegroundProperty, "LinearMuted");
-            cell.Children.Add(label);
-            var total = totals[i] = Oled.Text("—", 12);
-            total.Margin = new(7,0,0,0);
+            var card = new Grid { Margin = new(column == 0 ? 0 : 10,0,column == 2 ? 0 : 10,0) };
+            card.RowDefinitions.Add(new() { Height = new GridLength(26) });
+            card.RowDefinitions.Add(new() { Height = new GridLength(34) });
+            card.RowDefinitions.Add(new());
+            card.RowDefinitions.Add(new() { Height = new GridLength(19) });
+            var selector = new Button { Content = Names[metric], FontSize = 11, FontWeight = FontWeights.SemiBold,
+                HorizontalAlignment = HorizontalAlignment.Left, Padding = new(7,0,7,0), Height = 23 };
+            selector.Click += (_,_) => SelectMetric(metric);
+            card.Children.Add(selectors[metric] = selector);
+            var total = totals[metric] = Oled.Text("—", 24);
             total.FontWeight = FontWeights.SemiBold;
-            cell.Children.Add(total);
-            cells.Children.Add(cell);
+            SetRow(total,1);
+            card.Children.Add(total);
+
+            var plot = plots[metric] = new Grid { ClipToBounds = true, Margin = new(0,1,0,4) };
+            for (int i = 0; i < 4; i++) plot.RowDefinitions.Add(new());
+            for (int i = 0; i < 4; i++)
+            {
+                var rule = new Border { BorderThickness = new(0,i == 0 ? 1 : 0,0,1), IsHitTestVisible = false };
+                rule.SetResourceReference(Border.BorderBrushProperty,"LinearBorder");
+                SetRow(rule,i);
+                plot.Children.Add(rule);
+            }
+            var fill = fills[metric] = new Polygon { Opacity = .12, IsHitTestVisible = false };
+            var trace = traces[metric] = new Polyline { StrokeThickness = 1.65, StrokeLineJoin = PenLineJoin.Round, IsHitTestVisible = false };
+            SetRowSpan(fill,4);
+            SetRowSpan(trace,4);
+            plot.Children.Add(fill);
+            plot.Children.Add(trace);
+            plot.SizeChanged += (_,_) => Render();
+            SetRow(plot,2);
+            card.Children.Add(plot);
+            var stat = stats[metric] = Oled.Text("", 10);
+            stat.TextTrimming = TextTrimming.CharacterEllipsis;
+            stat.SetResourceReference(TextBlock.ForegroundProperty,"LinearMuted");
+            SetRow(stat,3);
+            card.Children.Add(stat);
+            SetColumn(card,column);
+            metrics.Children.Add(card);
+            if (column > 0)
+            {
+                var rule = new Border { Width = 1, HorizontalAlignment = HorizontalAlignment.Left, IsHitTestVisible = false };
+                rule.SetResourceReference(Border.BackgroundProperty,"LinearBorder");
+                SetColumn(rule,column);
+                metrics.Children.Add(rule);
+            }
         }
-        SetRow(footer, 3);
+
+        var footer = Oled.Text(Ui.Pick("Данные Windows • обновляются раз в секунду","Windows readings • sampled once a second"),10);
+        footer.VerticalAlignment = VerticalAlignment.Bottom;
+        footer.SetResourceReference(TextBlock.ForegroundProperty,"LinearMuted");
+        SetRow(footer,2);
         Children.Add(footer);
 
+        ApplyColors();
         SelectMetric(0);
         void Subscribe()
         {
@@ -116,51 +115,89 @@ internal sealed class PerformancePage : Grid
             else if (!show && subscribed) { data.MetricsChanged -= Render; subscribed = false; }
             if (show) Render();
         }
-        Loaded += (_, _) => Subscribe();
-        Unloaded += (_, _) => { if (subscribed) { data.MetricsChanged -= Render; subscribed = false; } };
-        IsVisibleChanged += (_, _) => Subscribe();
-        plot.SizeChanged += (_, _) => Render();
+        Loaded += (_,_) => { ApplyColors(); Subscribe(); };
+        Unloaded += (_,_) => { if (subscribed) { data.MetricsChanged -= Render; subscribed = false; } };
+        IsVisibleChanged += (_,_) => Subscribe();
+    }
+
+    void ApplyColors()
+    {
+        for (int i = 0; i < 3; i++)
+        {
+            var fallback = Oled.BrushFrom(Colors[i]);
+            if (TryFindResource(Keys[i]) is Brush)
+            {
+                totals[i].SetResourceReference(TextBlock.ForegroundProperty,Keys[i]);
+                traces[i].SetResourceReference(Shape.StrokeProperty,Keys[i]);
+                fills[i].SetResourceReference(Shape.FillProperty,Keys[i]);
+            }
+            else
+            {
+                totals[i].Foreground = fallback;
+                traces[i].Stroke = fallback;
+                fills[i].Fill = fallback;
+            }
+        }
+        Highlight();
     }
 
     internal void SelectMetric(int metric)
     {
         selected = Math.Clamp(metric, 0, Names.Length - 1);
+        Highlight();
+        Render();
+    }
+
+    void Highlight()
+    {
         for (int i = 0; i < selectors.Length; i++)
         {
-            selectors[i].SetResourceReference(Control.ForegroundProperty, i == selected ? "Accent" : "LinearMuted");
-            selectors[i].SetResourceReference(Control.BackgroundProperty, i == selected ? "LinearPressed" : "LinearSurface");
-            System.Windows.Automation.AutomationProperties.SetItemStatus(selectors[i], i == selected ? Ui.Pick("Выбрано", "Selected") : "");
+            if (i == selected)
+            {
+                if (TryFindResource(Keys[i]) is Brush) selectors[i].SetResourceReference(Control.ForegroundProperty,Keys[i]);
+                else selectors[i].Foreground = Oled.BrushFrom(Colors[i]);
+            }
+            else selectors[i].SetResourceReference(Control.ForegroundProperty,"LinearMuted");
+            selectors[i].SetResourceReference(Control.BackgroundProperty,i == selected ? "LinearPressed" : "LinearSurface");
+            System.Windows.Automation.AutomationProperties.SetItemStatus(selectors[i],i == selected ? Ui.Pick("Выбрано","Selected") : "");
         }
-        Render();
     }
 
     static double? Value(PerformanceSample.Values values, int metric) =>
         metric switch { 0 => values.Cpu, 1 => values.Gpu, _ => values.Ram };
-    static string Percent(double? value) => value is double n ? $"{n:0}%" : "—";
 
     internal void Render()
     {
         var history = data.PerformanceHistory;
         var current = history.Count == 0 ? default : history[history.Count - 1];
-        for (int i = 0; i < totals.Length; i++) totals[i].Text = Percent(Value(current, i));
-        CpuLabel = totals[0].Text;
-        CpuPointCount = Consecutive(history, 0);
-        number.Text = Percent(Value(current, selected));
-        int count = Consecutive(history, selected);
-        double width = plot.ActualWidth, height = plot.ActualHeight;
-        var points = new PointCollection(count);
-        double sum = 0, max = 0;
-        for (int i = history.Count - count; i < history.Count; i++)
+        for (int metric = 0; metric < 3; metric++)
         {
-            var n = Math.Clamp(Value(history[i], selected)!.Value, 0, 100);
-            sum += n;
-            max = Math.Max(max, n);
-            points.Add(new Point((60 - history.Count + i) * width / 59, Math.Max(0, height - 2) * (1 - n / 100) + 1));
+            totals[metric].Text = Value(current,metric) is double value ? $"{value:0}%" : "—";
+            int count = Consecutive(history,metric);
+            double width = plots[metric].ActualWidth, height = plots[metric].ActualHeight;
+            var points = new PointCollection(count);
+            double sum = 0, peak = 0;
+            for (int i = history.Count - count; i < history.Count; i++)
+            {
+                var n = Math.Clamp(Value(history[i],metric)!.Value,0,100);
+                sum += n;
+                peak = Math.Max(peak,n);
+                points.Add(new((60 - history.Count + i) * width / 59, Math.Max(0,height - 2) * (1 - n / 100) + 1));
+            }
+            var area = new PointCollection(count + 2);
+            if (count > 1)
+            {
+                area.Add(new(points[0].X,height));
+                foreach (var point in points) area.Add(point);
+                area.Add(new(points[count - 1].X,height));
+            }
+            points.Freeze();
+            area.Freeze();
+            traces[metric].Points = points;
+            fills[metric].Points = area;
+            stats[metric].Text = count == 0 ? Ui.Pick("Нет данных","No readings")
+                : $"{Ui.Pick("Ср.","Avg")} {sum / count:0}%  ·  {Ui.Pick("Пик","Peak")} {peak:0}%";
         }
-        points.Freeze();
-        graph.Points = points;
-        statistics.Text = count == 0 ? Ui.Pick("Нет данных", "No readings")
-            : $"{Ui.Pick("Средняя", "Avg")} {sum / count:0}%   ·   {Ui.Pick("Пик", "Peak")} {max:0}%";
     }
 
     static int Consecutive(IReadOnlyList<PerformanceSample.Values> history, int metric)
