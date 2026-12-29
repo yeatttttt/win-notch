@@ -136,7 +136,7 @@ internal sealed partial class WeatherPage
     internal void RenderParallelState(Forecast? weather,bool failed,string city,DateTime updated,bool fetching=false)
     {
         if(!parallel)return;
-        StopWeatherMotion();weatherArtwork=null;weatherMotion=null;
+        StopWeatherMotion();weatherArtwork=null;weatherMotion=null;currentHeroButton=null;
         // Keep the existing inline editor in its own stable slot. Forecast
         // changes must not destroy the draft, caret, error or active save.
         while(currentWeather.Children.Count>1)currentWeather.Children.RemoveAt(currentWeather.Children.Count-1);
@@ -174,7 +174,7 @@ internal sealed partial class WeatherPage
                 weatherArtwork=ParallelIllustration(weather.Code,120,78,true);
                 weatherArtwork.HorizontalAlignment=HorizontalAlignment.Right;weatherArtwork.VerticalAlignment=VerticalAlignment.Top;
                 weatherArtwork.Margin=new(0,0,2,0);weatherArtwork.Opacity=.72;
-                weatherArtwork.IsHitTestVisible=false;
+                weatherArtwork.IsHitTestVisible=false;weatherArtwork.Tag="weather-hero-art";
                 weatherMotion=new TranslateTransform();weatherArtwork.RenderTransform=weatherMotion;
                 hero.Children.Add(weatherArtwork);
             }
@@ -210,6 +210,8 @@ internal sealed partial class WeatherPage
             currentHeroButton.SetResourceReference(FocusVisualStyleProperty,"SectionNavFocus");
             AutomationProperties.SetName(currentHeroButton,currentHeroButton.ToolTip.ToString());
             currentHeroButton.Click+=(_,_)=>OpenWeatherDetail();
+            currentHeroButton.MouseEnter+=(sender,_)=>{if(ReferenceEquals(sender,currentHeroButton)&&IsLoaded&&IsVisible)PresentWeatherHover(true,SystemParameters.ClientAreaAnimation);};
+            currentHeroButton.MouseLeave+=(sender,_)=>{if(ReferenceEquals(sender,currentHeroButton)&&IsLoaded&&IsVisible)PresentWeatherHover(false,SystemParameters.ClientAreaAnimation);};
             currentWeather.Children.Add(currentHeroButton);
             currentWeather.Children.Add(new Border{Height=1,Background=Parallel.Hairline,Margin=new(0,0,0,8)});
             var metrics=new StackPanel{Orientation=Orientation.Horizontal};
@@ -264,7 +266,7 @@ internal sealed partial class WeatherPage
         // Old/general route may still use the separate editor. The Parallel
         // shell attaches the durable, expected-query city callback.
         if(SaveCityRequested==null){enterCity();return;}
-        CityEditing=true;expectedCityQuery=lastCityQuery;cityEditGeneration++;if(currentHeroButton!=null)currentHeroButton.IsEnabled=false;
+        CityEditing=true;StopWeatherMotion();expectedCityQuery=lastCityQuery;cityEditGeneration++;if(currentHeroButton!=null)currentHeroButton.IsEnabled=false;
         cityDraft=new TextBox{Tag="weather-city-draft",Text=expectedCityQuery,MaxLength=100,MinHeight=30,
             FontFamily=Parallel.Font,FontSize=12,Margin=new(0,0,0,5),HorizontalAlignment=HorizontalAlignment.Stretch};
         AutomationProperties.SetName(cityDraft,Ui.Pick("Город и страна","City and country"));
@@ -339,7 +341,7 @@ internal sealed partial class WeatherPage
     void EndInlineCity(bool restoreFocus)
     {
         if(!CityEditing||CitySaving)return;
-        CityEditing=false;cityEditGeneration++;if(currentHeroButton!=null)currentHeroButton.IsEnabled=true;
+        CityEditing=false;cityEditGeneration++;if(currentHeroButton!=null)currentHeroButton.IsEnabled=true;SyncWeatherMotion();
         cityDraft=null;citySave=null;cityCancel=null;cityEditStatus=null;
         cityHeaderSlot.Content=ParallelCity(lastParallelForecast?.Place??lastCityQuery);
         FitParallelWeather(ActualWidth>0?ActualWidth:712);SectionHeightChanged?.Invoke();
@@ -367,8 +369,7 @@ internal sealed partial class WeatherPage
             <ContentPresenter HorizontalAlignment="Stretch" VerticalAlignment="Stretch"/>
           </Border>
           <ControlTemplate.Triggers>
-            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Face" Property="Background" Value="#07FFFFFF"/></Trigger>
-            <Trigger Property="IsPressed" Value="True"><Setter TargetName="Face" Property="Background" Value="#12FFFFFF"/></Trigger>
+            <Trigger Property="IsPressed" Value="True"><Setter TargetName="Face" Property="Opacity" Value="0.94"/></Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
         """);
@@ -529,8 +530,9 @@ internal sealed partial class WeatherPage
                         (wind/3.6).ToString("0.#",culture)+Ui.Pick(" м/с"," m/s"):"—");
                 cell.ToolTip=full;AutomationProperties.SetName(cell,full);rail.Children.Add(cell);
             }
-            hourlyScroller=Oled.Scroll(rail);hourlyScroller.VerticalScrollBarVisibility=ScrollBarVisibility.Disabled;
-            hourlyScroller.HorizontalScrollBarVisibility=ScrollBarVisibility.Auto;hourlyScroller.Focusable=true;
+            hourlyScroller=new WeatherHourlyRail{Content=rail,VerticalScrollBarVisibility=ScrollBarVisibility.Disabled,
+                HorizontalScrollBarVisibility=ScrollBarVisibility.Auto,Focusable=true};
+            hourlyScroller.SetResourceReference(StyleProperty,"OledScroll");
             AutomationProperties.SetName(hourlyScroller,Ui.Pick("Почасовой прогноз, прокрутка по горизонтали","Hourly forecast, horizontal scrolling"));
             var scroller=hourlyScroller;
             void UpdateScroll(){previous.IsEnabled=scroller.HorizontalOffset>.5;next.IsEnabled=scroller.HorizontalOffset<scroller.ScrollableWidth-.5;}
@@ -637,18 +639,60 @@ internal sealed partial class WeatherPage
         Grid.SetColumn(range,1);lane.Children.Add(range);return lane;
     }
 
+    // Only the hourly rail translates wheel movement; at either boundary leave
+    // the event unhandled so a containing vertical scroller can still move.
+    internal sealed class WeatherHourlyRail:ScrollViewer
+    {
+        double? wheelTarget;
+        internal bool TryScrollWheel(int delta)
+        {
+            if(delta==0||ScrollableWidth<=.5)return false;
+            double from=Math.Clamp(wheelTarget??HorizontalOffset,0,ScrollableWidth);
+            double to=Math.Clamp(from-delta*84d/120,0,ScrollableWidth);
+            if(Math.Abs(to-from)<.5)return false;
+            wheelTarget=to;ScrollToHorizontalOffset(to);return true;
+        }
+        protected override void OnMouseWheel(MouseWheelEventArgs e)
+        {if(!e.Handled&&TryScrollWheel(e.Delta))e.Handled=true;}
+        protected override void OnScrollChanged(ScrollChangedEventArgs e)
+        {if(e.HorizontalChange!=0||e.ExtentWidthChange!=0||e.ViewportWidthChange!=0)wheelTarget=null;base.OnScrollChanged(e);}
+    }
+
     void StopWeatherMotion()
     {
-        if(weatherMotion==null)return;
-        weatherMotion.BeginAnimation(TranslateTransform.XProperty,null);weatherMotion.X=0;
+        if(weatherMotion!=null)
+        {
+            weatherMotion.BeginAnimation(TranslateTransform.XProperty,null);weatherMotion.X=0;
+            weatherMotion.BeginAnimation(TranslateTransform.YProperty,null);weatherMotion.Y=0;
+        }
+        if(weatherArtwork!=null){weatherArtwork.BeginAnimation(OpacityProperty,null);weatherArtwork.Opacity=.72;}
     }
     void SyncWeatherMotion()
     {
         StopWeatherMotion();
-        if(!HasFreshAmbient||weatherMotion==null||!IsLoaded||!IsVisible||!SystemParameters.ClientAreaAnimation)return;
-        var drift=new DoubleAnimation(-2,2,TimeSpan.FromSeconds(12)){AutoReverse=true,RepeatBehavior=RepeatBehavior.Forever,
-            EasingFunction=new SineEase{EasingMode=EasingMode.EaseInOut}};
-        weatherMotion.BeginAnimation(TranslateTransform.XProperty,drift);
+        if(IsLoaded&&IsVisible&&currentHeroButton?.IsMouseOver==true)
+            PresentWeatherHover(true,SystemParameters.ClientAreaAnimation);
+    }
+    // Animate only the existing frozen illustration, not its hitbox or layout.
+    // Reduced motion gets the same static hover feedback without a clock.
+    internal void PresentWeatherHover(bool hovered,bool animationsEnabled)
+    {
+        if(!HasFreshAmbient||CityEditing||weatherMotion==null||weatherArtwork==null){StopWeatherMotion();return;}
+        void Move(Animatable target,DependencyProperty property,double value)
+        {
+            double from=(double)target.GetValue(property);
+            target.BeginAnimation(property,null);target.SetCurrentValue(property,value);
+            if(animationsEnabled&&Math.Abs(from-value)>.001)
+                target.BeginAnimation(property,Transition(from,value));
+        }
+        DoubleAnimation Transition(double from,double to)=>new(from,to,TimeSpan.FromMilliseconds(180))
+        {FillBehavior=FillBehavior.Stop,EasingFunction=new CubicEase{EasingMode=EasingMode.EaseOut}};
+        Move(weatherMotion,TranslateTransform.XProperty,hovered?-2:0);
+        Move(weatherMotion,TranslateTransform.YProperty,hovered?-1:0);
+        double opacity=weatherArtwork.Opacity,targetOpacity=hovered?.90:.72;
+        weatherArtwork.BeginAnimation(OpacityProperty,null);weatherArtwork.Opacity=targetOpacity;
+        if(animationsEnabled&&Math.Abs(opacity-targetOpacity)>.001)
+            weatherArtwork.BeginAnimation(OpacityProperty,Transition(opacity,targetOpacity));
     }
 
     // All geometry is original local vector artwork from simple ellipses and

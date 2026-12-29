@@ -4,6 +4,7 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Input;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using WinNotch;
@@ -133,7 +134,18 @@ internal static class ParallelWeatherDetailCheck
             var heroBounds=hero.TransformToAncestor(page).TransformBounds(new Rect(new Point(),hero.RenderSize));
             var cityBounds=city.TransformToAncestor(page).TransformBounds(new Rect(new Point(),city.RenderSize));
             Check(hero.Focusable&&city.Focusable&&heroBounds.Height==76&&heroBounds.Top>=cityBounds.Bottom-.5&&!page.DetailOpen&&!page.CityEditing,label+" actual hero and inline city are distinct accessible targets");
+            var art=Tagged<System.Windows.Controls.Image>(page,"weather-hero-art");var motion=(TranslateTransform)art.RenderTransform;
+            var heroSize=hero.RenderSize;var height=page.HeightAt(width-20);
+            page.PresentWeatherHover(true,false);Layout(root,page,width,dpi,"hover-"+label);
+            Check(art.Opacity==.90&&motion.X==-2&&motion.Y==-1&&!motion.HasAnimatedProperties&&hero.RenderSize==heroSize&&
+                Math.Abs(page.HeightAt(width-20)-height)<.01,label+" reduced-motion hover changes only frozen artwork, no layout or ambient background shift");
+            page.PresentWeatherHover(false,false);Layout(root,page,width,dpi,"hover-released-"+label);
+            Check(art.Opacity==.72&&motion.X==0&&motion.Y==0&&!motion.HasAnimatedProperties,label+" leave returns to exact approved idle artwork");
+            page.PresentWeatherHover(true,true);
+            Check(motion.HasAnimatedProperties&&art.HasAnimatedProperties,label+" enabled motion finite transition admitted");
             Click(hero);Layout(root,page,width,dpi,"hours-"+label);
+            Check(!motion.HasAnimatedProperties&&!art.HasAnimatedProperties&&motion.X==0&&motion.Y==0&&art.Opacity==.72,
+                label+" detail navigation cancels all artwork clocks");
             var cells=Find<StackPanel>(page).Where(x=>Equals(x.Tag,"weather-hour")).ToArray();
             var times=detail.Next24Hours(now);
             Check(page.DetailOpen&&!page.HasFreshAmbient&&cells.Length==times.Count&&times.Count==24&&writes==0&&cityFallback==0&&!data.WeatherFetching,
@@ -142,6 +154,18 @@ internal static class ParallelWeatherDetailCheck
                 cells.Any(x=>Find<TextBlock>(x).Any(t=>t.Text.Contains("30"))),label+" actual unknown values and city-midnight dates remain visible");
             var scroller=Find<ScrollViewer>(page).Single(s=>AutomationProperties.GetName(s).Contains(en?"Hourly forecast":"Почасовой прогноз"));
             Check(scroller.ScrollableWidth>120&&scroller.ViewportWidth>250&&Tagged<Button>(page,"weather-hour-next").IsEnabled,label+" horizontal real hours scroll without reducing reachability");
+            var rail=(WeatherPage.WeatherHourlyRail)scroller;
+            var outer=Find<ScrollViewer>(page).First();double outerOffset=outer.VerticalOffset;
+            Check(!rail.TryScrollWheel(120),label+" initial left boundary does not swallow parent wheel");
+            var wheel=new MouseWheelEventArgs(Mouse.PrimaryDevice,0,-120){RoutedEvent=Mouse.MouseWheelEvent};
+            rail.RaiseEvent(wheel);Layout(root,page,width,dpi);
+            Check(wheel.Handled&&rail.HorizontalOffset>=80&&outer.VerticalOffset==outerOffset,label+" actual routed wheel moves hourly rail only");
+            Check(rail.TryScrollWheel(-120)&&rail.TryScrollWheel(-120),label+" rapid wheel increments queue without waiting for layout");
+            Layout(root,page,width,dpi);
+            Check(rail.HorizontalOffset>=240,label+" both rapid wheel increments preserved");
+            rail.ScrollToHorizontalOffset(rail.ScrollableWidth);Layout(root,page,width,dpi);
+            Check(!rail.TryScrollWheel(-120)&&rail.TryScrollWheel(120),label+" right boundary bubbles, reverse wheel can still move");
+            Layout(root,page,width,dpi);rail.ScrollToHorizontalOffset(0);Layout(root,page,width,dpi);
             Click(Tagged<Button>(page,"weather-hour-next"));Layout(root,page,width,dpi);
             double prior=scroller.HorizontalOffset;
             Check(prior>0,label+" explicit next hours actually scrolls");
