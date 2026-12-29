@@ -35,21 +35,34 @@ internal sealed class GameStrip : StackPanel, IDisposable
     internal void Run(GameMetrics requested)
     {
         if (metrics == requested) return;
-        metrics = requested;
-        Children.Clear();
-        labels.Clear();
         StopSampling();
+        BuildCells(requested);
         if (requested == 0) return;
-        Add(GameMetrics.Cpu, "CPU");
-        Add(GameMetrics.Gpu, "GPU");
-        Add(GameMetrics.Ram, "RAM");
-        Add(GameMetrics.Clock, Ui.Pick("CPU · ГГц", "CPU · GHz"));
         if (labels.Count > 0)
         {
             source = new();
             timer.Start();
             _ = Update();
         }
+        if (requested.HasFlag(GameMetrics.Battery))
+        {
+            batteryTimer.Start();
+            _ = ReadBatteries();
+        }
+    }
+
+    // Building the actual visuals is independent of native sampling. This also
+    // permits detached screenshots with controlled sample data.
+    void BuildCells(GameMetrics requested)
+    {
+        metrics = requested;
+        Children.Clear();
+        labels.Clear();
+        if (requested == 0) return;
+        Add(GameMetrics.Cpu, "CPU");
+        Add(GameMetrics.Gpu, "GPU");
+        Add(GameMetrics.Ram, "RAM");
+        Add(GameMetrics.Clock, Ui.Pick("CPU · ГГц", "CPU · GHz"));
         if (requested.HasFlag(GameMetrics.Battery))
         {
             var value = new TextBlock { Text = lastBattery, FontSize = 17,
@@ -62,8 +75,6 @@ internal sealed class GameStrip : StackPanel, IDisposable
             cell.Children.Add(value);
             batteryValue = value;
             Children.Add(cell);
-            batteryTimer.Start();
-            _ = ReadBatteries();
         }
     }
 

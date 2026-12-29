@@ -133,8 +133,53 @@ internal static class ParallelLivePolishCheck
         }
     }
 
+    static void GameOverlay()
+    {
+        const BindingFlags hidden=BindingFlags.Instance|BindingFlags.NonPublic;
+        foreach(bool english in new[]{false,true})
+        {
+            // Actual native capsule and GameStrip: no HWND shown, no SetGameActive,
+            // no Run(metrics), no game process, no sensor or battery collector.
+            var shell=new Capsule(Path.Combine("artifacts","game-overlay-fixture-storage"),dismissOnOutsideClick:false);
+            try
+            {
+                shell.CapsuleMode=WinNotch.Settings.CapsuleStyle.Notch;
+                shell.Configure(new WinNotch.Settings.Preferences(SectionFirst:true,AutoClipboard:false,English:english,Accent:6,GameOverlay:false));
+                var strip=(GameStrip)typeof(Capsule).GetField("gameStrip",hidden)!.GetValue(shell)!;
+                var type=typeof(GameStrip);
+                type.GetField("lastBattery",hidden)!.SetValue(strip,"48%");
+                type.GetMethod("BuildCells",hidden)!.Invoke(strip,[WinNotch.Settings.GameMetrics.All]);
+                foreach(var (metric,value) in new[]{(WinNotch.Settings.GameMetrics.Cpu,"36%"),(WinNotch.Settings.GameMetrics.Gpu,"89%"),
+                    (WinNotch.Settings.GameMetrics.Ram,"64%"),(WinNotch.Settings.GameMetrics.Clock,"4.10")})
+                    type.GetMethod("Set",hidden)!.Invoke(strip,[metric,value]);
+                Check(!shell.IsVisible&&type.GetField("source",hidden)!.GetValue(strip)==null&&
+                    !((System.Windows.Threading.DispatcherTimer)type.GetField("timer",hidden)!.GetValue(strip)!).IsEnabled&&
+                    !((System.Windows.Threading.DispatcherTimer)type.GetField("batteryTimer",hidden)!.GetValue(strip)!).IsEnabled,
+                    "game overlay evidence uses only actual WPF presentation; native sampling never starts");
+                foreach(var element in shell.Body.Children.OfType<FrameworkElement>())element.Visibility=Visibility.Collapsed;
+                shell.GameHost.Visibility=Visibility.Visible;
+                shell.Body.Background=(Brush)typeof(Capsule).GetField("GameBackground",BindingFlags.Static|BindingFlags.NonPublic)!.GetValue(null)!;
+                void SetSpring(string field,double target){var spring=(WinNotch.Animation.Spring)typeof(Capsule).GetField(field,hidden)!.GetValue(shell)!;spring.Target=target;spring.Advance(2);}
+                SetSpring("width",strip.StripWidth+22);SetSpring("height",62);SetSpring("radius",10);SetSpring("attachment",0);
+                typeof(Capsule).GetMethod("DrawMask",hidden)!.Invoke(shell,null);
+                var body=shell.Body;body.RenderTransform=Transform.Identity;
+                double dpi=english?1.5:1;VisualTreeHelper.SetRootDpi((Visual)shell.Content,new DpiScale(dpi,dpi));
+                body.Measure(new Size(952,376));body.Arrange(new Rect(0,0,952,376));body.UpdateLayout();
+                var bounds=body.Clip.Bounds;Check(Math.Abs(bounds.Width-(strip.StripWidth+22))<.1&&Math.Abs(bounds.Height-62)<.1,
+                    "game preview uses exact current capsule geometry");
+                var image=new RenderTargetBitmap((int)Math.Ceiling(952*dpi),(int)Math.Ceiling(376*dpi),dpi*96,dpi*96,PixelFormats.Pbgra32);
+                image.Render(body);
+                var cropped=new CroppedBitmap(image,new Int32Rect((int)Math.Floor((bounds.Left-5)*dpi),
+                    (int)Math.Max(0,Math.Floor((bounds.Top-3)*dpi)),(int)Math.Ceiling((bounds.Width+10)*dpi),(int)Math.Ceiling((bounds.Height+6)*dpi)));
+                var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(cropped));
+                using var output=File.Create($"artifacts/live-polish-game-overlay-{(english?"en":"ru")}-{dpi*100:0}.png");png.Save(output);
+            }
+            finally{shell.Close();}
+        }
+    }
+
     internal static void Run()
     {
-        checks=0;ClipboardFiles();Devices();Quotas();Console.WriteLine("Parallel live polish passed: "+checks+" (synthetic only)");
+        checks=0;ClipboardFiles();Devices();Quotas();GameOverlay();Console.WriteLine("Parallel live polish passed: "+checks+" (synthetic only)");
     }
 }
