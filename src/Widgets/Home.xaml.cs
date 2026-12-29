@@ -100,10 +100,10 @@ public partial class Home : UserControl
         var menu = new ContextMenu { Style = (Style)menuStyles["ClipboardMenu"] };
         var widgets = new (HomeWidgets Widget,string Label)[]
         {
-            (HomeWidgets.Music, Ui.Pick("Музыка", "Music")),
+            (HomeWidgets.Music, Ui.Pick("Плеер", "Player")),
             (HomeWidgets.Volume, Ui.Pick("Громкость", "Volume")),
             (HomeWidgets.Brightness, Ui.Pick("Яркость", "Brightness")),
-            (HomeWidgets.Sony, Ui.Pick("Наушники Sony", "Sony headphones")),
+            (HomeWidgets.Sony, Ui.Pick("Управление звуком (Sony)", "Sound control (Sony)")),
             (HomeWidgets.Codex, "Codex"),
             (HomeWidgets.Timer, Ui.Pick("Таймер", "Timer")),
             (HomeWidgets.Weather, Ui.Pick("Погода", "Weather")),
