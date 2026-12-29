@@ -298,10 +298,15 @@
       "scope": "timer,tools",
       "suite": "section-ui",
       "markers": [
-        "explicit quick 30 sec preset starts actual timer"
+        "explicit quick 30 sec preset starts actual timer",
+        "timer route stopwatch-collapse-reopen-Timer fits without forced refit",
+        "timer route one visible time field, no duplicated clock and mm:ss label",
+        "timer route single native editable 30s duration returns after mode change"
       ],
       "frames": [
-        "section-shell-en-wide-top-parallel-tools-timer-100.png"
+        "section-shell-en-wide-top-parallel-tools-timer-100.png",
+        "section-shell-timer-route-ru-portrait-150-returned.png",
+        "section-shell-timer-route-ru-portrait-150-stopwatch-reopened.png"
       ]
     },
     {
@@ -357,10 +362,183 @@
         "actual user Settings has neither legacy mode toggle in its accessible visual tree",
         "even stale hidden controls cannot restore legacy mode or create a write",
         "actual migrated UI navigates directly to AI Usage without old header",
-        "strict subsequent settings patch still rejects corrupted existing bytes"
+        "strict subsequent settings patch still rejects corrupted existing bytes",
+        "both saved clipboard palettes project one canonical appearance without retired user choice",
+        "unrelated checked settings patch retains raw retired palette for rollback",
+        "both saved palettes use the same compact row rail"
       ],
       "frames": [
-        "section-shell-canonical-mode-ru-False-False-150.png"
+        "section-shell-canonical-mode-ru-False-False-150.png",
+        "live-polish-clipboard-ru-portrait-classic-150.png"
+      ]
+    },
+    {
+      "id": "navigation-mode-lifecycle",
+      "scope": "settings,shell,navigation,rollback",
+      "suite": "section-ui",
+      "markers": [
+        "explicit opt-out then actual AI navigation succeeds",
+        "inline explicit opt-out to both flags OFF leaves no stale tab workspace",
+        "retired header and overflow callbacks cannot act on replacement workspace",
+        "synchronous reentrant Configure applies latest coherent preferences without retired route action",
+        "synchronous route callback can rebuild header without stale host use"
+      ],
+      "frames": []
+    },
+    {
+      "id": "pinned-notes-input",
+      "scope": "tools,notes,input,persistence",
+      "suite": "section-ui",
+      "markers": [
+        "pointer selection after an empty new note works without a keyboard-focus lease",
+        "shared watermark and typed caret use matching native text lane",
+        "nonempty unsaved draft restored exactly after selection change",
+        "durable synthetic file contains exactly preserved drafts"
+      ],
+      "frames": [
+        "section-shell-pinned-notes-ru-portrait-150-new-empty.png",
+        "section-shell-pinned-notes-ru-portrait-150-draft-text.png",
+        "section-shell-pinned-notes-en-wide-100-return-draft.png"
+      ]
+    },
+    {
+      "id": "pinned-ocr-input",
+      "scope": "tools,ocr,input,clipboard",
+      "suite": "section-ui",
+      "markers": [
+        "actual pinned Tools Paste command reachable from shortcut focus",
+        "repeated Ctrl+V route accepts next image without copying or choosing",
+        "pending OCR prevents a duplicate Paste command",
+        "non-OCR pin cannot accidentally consume Paste",
+        "failing drag format probe declines without crashing or mutating previous OCR result",
+        "failing drop data read preserves result, reports error and starts no second OCR",
+        "failing pasted IDataObject cancels native command and preserves previous result",
+        "valid Paste after provider failure runs exactly one recognition"
+      ],
+      "frames": [
+        "section-shell-pinned-ocr-ru-portrait-150-result.png",
+        "section-shell-pinned-ocr-en-wide-100-reopen.png"
+      ]
+    },
+    {
+      "id": "utility-control-states",
+      "scope": "tools,controls,focus,accent",
+      "suite": "section-ui",
+      "markers": [
+        "Timer and Pin actions use shared keyboard-only focus without pointer border",
+        "Pin selection check uses chosen non-blue accent",
+        "timer refresh cannot overwrite hover tint while active",
+        "press feedback doesn't call action",
+        "leave restores semantic idle without stale clocks"
+      ],
+      "frames": [
+        "parallel-tools-ru-portrait-tile-hover-150.png",
+        "parallel-tools-en-wide-tile-pressed-100.png"
+      ]
+    },
+    {
+      "id": "calendar-editor-layout",
+      "scope": "calendar,controls,layout",
+      "suite": "section-ui",
+      "markers": [
+        "calendar editor layout selecting a different localized color never moves or resizes palette targets",
+        "calendar editor layout normal work area fully fits custom editor without phantom scroll",
+        "calendar editor layout short monitor scroll reaches actual Save control rather than clipping it",
+        "calendar editor layout invalid duration has readable status and reachable stable disabled Save"
+      ],
+      "frames": [
+        "section-shell-calendar-editor-layout-ru-right-150-duration.png",
+        "section-shell-calendar-editor-layout-en-left-150-allday.png"
+      ]
+    },
+    {
+      "id": "picker-primary-action",
+      "scope": "tools,picker,controls,focus",
+      "suite": "section-ui",
+      "markers": [
+        "Choose is visibly primary with high contrast on hover/press and keyboard focus",
+        "explicit Choose starts injected session and becomes neutral Cancel retains same nominal height",
+        "cancelled state restores discoverable Choose",
+        "mounted pinned color tool never automatically samples desktop"
+      ],
+      "frames": [
+        "parallel-color-en-wide-idle-100.png",
+        "parallel-color-ru-portrait-waiting-150.png"
+      ]
+    },
+    {
+      "id": "keyboard-input-lease",
+      "scope": "shell,input,focus,calendar,tools",
+      "suite": "section-ui",
+      "markers": [
+        "foreground refusal restores passive style and never grants logical ownership",
+        "actual Calendar Add editor command acquires scoped host before textbox focus (fake native adapter)",
+        "pinned Notes keyboard target now owns fake native foreground",
+        "late pin selection after external app switch cannot steal keyboard",
+        "old menu completion cannot transfer a newer same-owner keyboard lease",
+        "intentional collapse restores current original fake app; no stale hidden input",
+        "game/pass-through transition clears, never activates editor",
+        "programmatic collapsed Tools expansion remains passive",
+        "actual collapsed Tools dock click grants pinned editor lease without second click",
+        "actual Settings rebuild retains exact still-current lease",
+        "replacement Settings receives transfer without foreground flicker",
+        "rebuilt Settings close restores original foreground",
+        "async Settings save/reload after external focus change reopens passively"
+      ],
+      "frames": []
+    },
+    {
+      "id": "player-accent-feedback",
+      "scope": "player,media,accent,controls",
+      "suite": "section-ui",
+      "markers": [
+        "actual seek rail dynamically follows the chosen green accent without moving or resetting playback",
+        "actual seek rail dynamically follows the chosen blue accent without moving or resetting playback"
+      ],
+      "frames": [
+        "section-player-ru-portrait-accent-green-150.png"
+      ]
+    },
+    {
+      "id": "sony-confirmation-feedback",
+      "scope": "audio,device,sony,layout",
+      "suite": "section-ui",
+      "markers": [
+        "pending hardware state remains in fixed header and never shifts control, viewport, extent or scroll offset",
+        "failed confirmation retained in same accessible header with no layout jump",
+        "disconnect cancels pending ambient requests and hides stale command groups"
+      ],
+      "frames": [
+        "parallel-sony-ru-portrait-waiting-150.png",
+        "parallel-sony-ru-portrait-waiting-failed-150.png"
+      ]
+    },
+    {
+      "id": "weather-wheel-artwork",
+      "scope": "weather,input,animation",
+      "suite": "section-ui",
+      "markers": [
+        "reduced-motion hover changes only frozen artwork, no layout or ambient background shift",
+        "detail navigation cancels all artwork clocks",
+        "actual routed wheel moves hourly rail only",
+        "both rapid wheel increments preserved",
+        "right boundary bubbles, reverse wheel can still move"
+      ],
+      "frames": [
+        "parallel-weather-detail-hover-ru-portrait-150.png"
+      ]
+    },
+    {
+      "id": "dictation-feedback",
+      "scope": "voice,recording,animation",
+      "suite": "section-ui",
+      "markers": [
+        "blue and teal recording glow uses exact purpose-specific stops",
+        "whole genuine ASR revision replaces old partial, never appends simulated typing",
+        "other active session never shows a false own Stop or recording glow"
+      ],
+      "frames": [
+        "parallel-dictation-ru-portrait-partial-150.png"
       ]
     }
   ]
