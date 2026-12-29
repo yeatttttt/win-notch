@@ -27,6 +27,12 @@ internal static class DesignSystemCheck
         foreach (var scale in new[] { 1.0, 1.25, 1.5 })
         {
             using var source = new LiveData();
+            var monitor = new PerformancePage(source);
+            Capture("monitor-empty", monitor, 680, 280);
+            for(int i=0;i<60;i++) source.RecordMetrics(new(24+((i*11)%23),32+((i*7)%27),46+(i%5),4400));
+            monitor.RenderDetails(new MonitorDetails.Snapshot(8UL<<30,16UL<<30,3.8*1048576,240000,210L<<30,480L<<30,Enumerable.Range(0,20).Select(i=>(double?)((i+1)*17%100)).ToArray(),Enumerable.Range(0,9).Select(i=>new MonitorDetails.App($"Example app {i+1}",9.5-i,610000000-i*42000000)).ToArray()));
+            monitor.Render();
+            Capture("monitor", monitor, 680, 280);
             var usage = new UsagePage(source);
             usage.RenderLimits([new(82,300,new DateTimeOffset(2026,12,29,14,30,0,TimeSpan.Zero)),new(54,10080,new DateTimeOffset(2026,12,31,14,30,0,TimeSpan.Zero))],DateTime.Now,false);
             Capture("usage", usage, 508, 208);
