@@ -83,7 +83,7 @@
    <Button x:Name="RecordingStop" Visibility="Collapsed" HorizontalAlignment="Left" VerticalAlignment="Top"
            Style="{StaticResource Action}" Cursor="Hand" Focusable="False" Padding="0" Width="26" Height="26"
            Background="#59202C" AutomationProperties.Name="{DynamicResource Ui.StopRecording}">
-    <Border Background="#FF6379" Width="10" Height="10" CornerRadius="2"/>
+    <Border x:Name="RecordingStopGlyph" Background="#FF6379" Width="10" Height="10" CornerRadius="2"/>
    </Button>
    <Border x:Name="RecordingIndicator" Visibility="Collapsed" HorizontalAlignment="Left" VerticalAlignment="Top"
            Height="26" Padding="6,0" CornerRadius="6" Background="#59202C" IsHitTestVisible="False" Focusable="False">
@@ -98,10 +98,11 @@
    <Button x:Name="SavedClip" Style="{StaticResource Action}" Visibility="Collapsed"
            HorizontalAlignment="Center" VerticalAlignment="Top" Focusable="False"
            Height="28" Width="216" Padding="6,0" Background="#20242B">
-    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-     <TextBlock Text="&#xE73E;" FontFamily="Segoe Fluent Icons" Foreground="#69E4B2" VerticalAlignment="Center"/>
-     <TextBlock x:Name="SavedClipLabel" FontSize="13" FontWeight="SemiBold" Margin="9,0,12,0"/>
-     <TextBlock Text="&#xE8B7;" FontFamily="Segoe Fluent Icons" VerticalAlignment="Center"/>
+    <StackPanel x:Name="SavedClipContent" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Center">
+     <StackPanel.LayoutTransform><RotateTransform x:Name="SavedClipRotation"/></StackPanel.LayoutTransform>
+     <TextBlock Text="&#xE73E;" FontFamily="Segoe Fluent Icons" Foreground="#69E4B2" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+     <TextBlock x:Name="SavedClipLabel" FontSize="13" FontWeight="SemiBold" Margin="9,0,12,0" HorizontalAlignment="Center"/>
+     <TextBlock Text="&#xE8B7;" FontFamily="Segoe Fluent Icons" VerticalAlignment="Center" HorizontalAlignment="Center"/>
     </StackPanel>
    </Button>
   </Grid>

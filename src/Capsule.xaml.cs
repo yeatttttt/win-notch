@@ -51,18 +51,26 @@ public partial class Capsule : Window
     internal event Action? RecordRequested;
     readonly DispatcherTimer savedTimeout = new() { Interval = TimeSpan.FromSeconds(6) };
     Action? revealClip;
+    static readonly Brush LegacyRecordingStopFill=Widgets.Oled.BrushFrom("#59202C"), LegacySavedClipFill=Widgets.Oled.BrushFrom("#20242B");
 
     internal void RecordingSaved(Action reveal)
     {
         if (!IsVisible) return;
+        PresentRecordingSaved(reveal);
+        savedTimeout.Start();
+        UpdateShape();
+    }
+
+    // Only the already confirmed result supplies this action. The detached
+    // presentation can be verified without a real recording or desktop HWND.
+    void PresentRecordingSaved(Action reveal)
+    {
         dwell.Stop();
         savedTimeout.Stop();
         revealClip = reveal;
         SavedClipLabel.Text = Ui.Pick("Запись завершена","Recording complete");
         SavedClip.ToolTip = Ui.Pick("Показать видео в Проводнике","Show video in File Explorer");
         System.Windows.Automation.AutomationProperties.SetName(SavedClip,SavedClipLabel.Text + " · " + SavedClip.ToolTip);
-        savedTimeout.Start();
-        UpdateShape();
     }
 
     void ClearSavedClip()
@@ -765,6 +773,9 @@ public partial class Capsule : Window
         bool passiveRecording=showRecording&&(gameActive||sliding);
         RecordingStop.Visibility=showRecording&&!passiveRecording?Visibility.Visible:Visibility.Collapsed;
         RecordingStop.IsHitTestVisible=!passiveRecording;
+        RecordingStop.Background=parallel?Brushes.Transparent:LegacyRecordingStopFill;
+        SavedClip.Background=parallel?Brushes.Transparent:LegacySavedClipFill;
+        RecordingStopGlyph.Width=RecordingStopGlyph.Height=parallel?14:10;
         RecordingIndicator.Visibility=passiveRecording?Visibility.Visible:Visibility.Collapsed;
         double recordingSlot=showRecording?32:0;
         if(passiveRecording)
@@ -892,20 +903,41 @@ public partial class Capsule : Window
             height.Target = parallel&&Side?CollapsedLayout.SideDepth(sectionPreferences.Density):toast.IsEnabled ? 48 : 32;
         }
         if(parallel&&!Expanded&&!game&&!banner&&!column&&!toast.IsEnabled)height.Target=32;
-        if (banner)
-        {
-            width.Target = 228;
-            height.Target = notch ? 34 : 40;
-        }
         if (saved)
-            SavedClip.Margin = new(0,Expanded ? height.Target - 40 : (notch ? 3 : 14),0,0);
+        {
+            bool sideBanner=parallel&&Side&&!Expanded;
+            bool labelFits=sectionPreferences.Density!=CollapsedDensity.Compact;
+            SavedClipContent.Orientation=sideBanner?Orientation.Vertical:Orientation.Horizontal;
+            SavedClipRotation.Angle=sideBanner?CounterAngle:0;
+            SavedClipLabel.Visibility=sideBanner&&!labelFits?Visibility.Collapsed:Visibility.Visible;
+            SavedClipLabel.Text=sideBanner?Ui.Pick("Готово","Saved"):Ui.Pick("Запись завершена","Recording complete");
+            SavedClipLabel.FontSize=sideBanner?10.5:13;
+            SavedClipLabel.Margin=sideBanner?new(0,4,0,4):new(9,0,12,0);
+            SavedClip.Padding=sideBanner?new(0):new(6,0,6,0);
+            SavedClip.Width=sideBanner?(labelFits?70:54):216;
+            SavedClip.Height=sideBanner?CollapsedLayout.SideDepth(sectionPreferences.Density)-4:28;
+            if(banner)
+            {
+                width.Target=sideBanner?SavedClip.Width+12:228;
+                height.Target=sideBanner?SavedClip.Height+4:notch?34:40;
+            }
+            SavedClip.Margin=new(0,sideBanner?(notch?2:10):Expanded?height.Target-40:notch?3:14,0,0);
+        }
         GameHost.Margin=new(0,8,showRecording&&game?recordingSlot:0,0);
         if (showRecording)
         {
             width.Target += recordingSlot;
             var margin=new Thickness((Body.Width+width.Target)/2-recordingSlot-4,
                 (readings?.Margin.Top??(notch?2:8))+2,0,0);
-            if(passiveRecording)RecordingIndicator.Margin=margin; else RecordingStop.Margin=margin;
+            if(passiveRecording)RecordingIndicator.Margin=margin;
+            else if(parallel)
+            {
+                // Compact visible Stop with its whole 26 DIP hit target centered
+                // in the actual outer silhouette; no extra right/depth inset.
+                RecordingStop.Margin=new Thickness((Body.Width+width.Target)/2-recordingSlot+3,
+                    Math.Max(0,(height.Target-RecordingStop.Height)/2+(style==CapsuleStyle.Island?8:0)),0,0);
+            }
+            else RecordingStop.Margin=margin;
             if(readings!=null)readings.Margin=readings.Margin with { Right=recordingSlot };
             Mini.Margin=Mini.Margin with { Right=Mini.Margin.Right+recordingSlot };
             Live.Margin=Live.Margin with { Right=Live.Margin.Right+recordingSlot };

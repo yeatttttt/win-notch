@@ -45,8 +45,6 @@ internal sealed partial class RecordingSetup
         hover.Setters.Add(new Setter(Border.BackgroundProperty,Oled.BrushFrom("#E2E2E5"),"Face"));template.Triggers.Add(hover);
         var pressed=new Trigger{Property=Button.IsPressedProperty,Value=true};
         pressed.Setters.Add(new Setter(Border.BackgroundProperty,Oled.BrushFrom("#C9C9CD"),"Face"));template.Triggers.Add(pressed);
-        var focus=new Trigger{Property=UIElement.IsKeyboardFocusedProperty,Value=true};
-        focus.Setters.Add(new Setter(Border.BorderBrushProperty,Parallel.Cpu,"Face"));template.Triggers.Add(focus);
         var disabled=new Trigger{Property=UIElement.IsEnabledProperty,Value=false};
         disabled.Setters.Add(new Setter(UIElement.OpacityProperty,.45,"Face"));template.Triggers.Add(disabled);
         return template;
@@ -78,8 +76,6 @@ internal sealed partial class RecordingSetup
         checkedTrigger.Setters.Add(new Setter(System.Windows.Shapes.Shape.FillProperty,Parallel.Ink,"Thumb"));
         checkedTrigger.Setters.Add(new Setter(FrameworkElement.HorizontalAlignmentProperty,HorizontalAlignment.Right,"Thumb"));
         template.Triggers.Add(checkedTrigger);
-        var focus=new Trigger{Property=UIElement.IsKeyboardFocusedProperty,Value=true};
-        focus.Setters.Add(new Setter(Border.BorderBrushProperty,Parallel.Ink,"Track"));template.Triggers.Add(focus);
         var disabled=new Trigger{Property=UIElement.IsEnabledProperty,Value=false};
         disabled.Setters.Add(new Setter(UIElement.OpacityProperty,.45));template.Triggers.Add(disabled);
         return template;
@@ -89,7 +85,7 @@ internal sealed partial class RecordingSetup
     {
         var box=new CheckBox{Content=label,IsChecked=value,Foreground=Parallel.Ink,FontSize=11.5,FontFamily=Parallel.Font,
             MinHeight=24,Margin=new(0,0,0,1),Padding=new(0),Cursor=Cursors.Hand,Template=RecordingSwitch()};
-        AutomationProperties.SetName(box,label);return box;
+        box.SetResourceReference(FocusVisualStyleProperty,"SectionNavFocus");AutomationProperties.SetName(box,label);return box;
     }
 
     FrameworkElement Segments(string title,int[] values,int current,Func<int,string> format,Action<int> update)
@@ -170,7 +166,7 @@ internal sealed partial class RecordingSetup
         startParallel=new Button{Content=Ui.Pick("Начать запись","Start recording"),Background=Parallel.Ink,Foreground=Brushes.Black,
             FontFamily=Parallel.Font,FontSize=11.5,MinHeight=28,Padding=new(5,3,5,3),Template=PrimaryRecordingButton(),
             IsEnabled=false};
-        AutomationProperties.SetName(startParallel,Ui.Pick("Начать запись выбранного источника","Start recording selected source"));
+        startParallel.SetResourceReference(FocusVisualStyleProperty,"SectionNavFocus");AutomationProperties.SetName(startParallel,Ui.Pick("Начать запись выбранного источника","Start recording selected source"));
         startParallel.Click+=async (_,_)=>await RequestParallelRecordingAsync();options.Children.Add(startParallel);
         parallelOptions=new Border{Child=options,BorderBrush=Parallel.Hairline,BorderThickness=new(1,0,0,0),Padding=new(12,0,0,0)};
         Grid.SetColumn(parallelOptions,1);parallelGrid.Children.Add(parallelOptions);
@@ -189,9 +185,9 @@ internal sealed partial class RecordingSetup
         {
             parallelGrid.ColumnDefinitions[0].Width=new(1,GridUnitType.Star);parallelGrid.ColumnDefinitions[1].Width=new(0);
             parallelGrid.RowDefinitions[1].Height=GridLength.Auto;
-            Grid.SetRow(sourceChooser,0);Grid.SetColumn(sourceChooser,0);sourceChooser.Height=184;sourceChooser.Margin=new(0,0,0,10);
+            Grid.SetRow(sourceChooser,0);Grid.SetColumn(sourceChooser,0);sourceChooser.Height=174;sourceChooser.Margin=new(0,0,0,8);
             Grid.SetRow(parallelOptions,1);Grid.SetColumn(parallelOptions,0);parallelOptions.BorderThickness=new(0,1,0,0);
-            parallelOptions.Padding=new(0,7,0,0);
+            parallelOptions.Padding=new(0,8,0,0);
         }
         else
         {

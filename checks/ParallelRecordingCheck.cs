@@ -142,6 +142,10 @@ internal static class ParallelRecordingCheck
                 Check(firstTile.ActualWidth>80&&secondTile.ActualWidth>80&&firstTile.ActualHeight>=78&&
                     firstTile.TranslatePoint(new Point(),picker).X<secondTile.TranslatePoint(new Point(),picker).X,
                     "two honest equal source tiles remain reachable with no fake screenshots");
+                var sourceScroll=Field<ScrollViewer>(picker,"scroll");
+                Check(sourceScroll.ScrollableHeight<=1&&sourceScroll.ViewportHeight>=firstTile.ActualHeight&&
+                    firstTile.Margin.Left==secondTile.Margin.Right,
+                    "two-source setup has balanced tile insets and no phantom source scroll");
                 Click(firstTile);Layout("display-selected");
                 Check(start.IsEnabled&&picker.SelectedSource==displays[0]&&opened==0&&
                     firstTile.BorderBrush==Parallel.Cpu,"explicit source selection alone never opens item or starts recording");

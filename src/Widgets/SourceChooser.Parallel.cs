@@ -159,7 +159,7 @@ internal sealed partial class SourceChooser
             var detail=Parallel.Text(source.Detail,10,Parallel.Muted);detail.TextAlignment=TextAlignment.Center;
             detail.MaxWidth=172;detail.Margin=new(0,2,0,0);content.Children.Add(detail);
         }
-        var tile=new Button{Content=content,MinHeight=80,Margin=new(1,1,5,5),Padding=new(5,5,5,5),
+        var tile=new Button{Content=content,MinHeight=80,Margin=new(2,0,2,6),Padding=new(5,5,5,5),
             HorizontalContentAlignment=HorizontalAlignment.Stretch,VerticalContentAlignment=VerticalAlignment.Center,
             BorderThickness=new(1),BorderBrush=Parallel.Hairline,Background=Brushes.Transparent,ToolTip=source.Name};
         AutomationProperties.SetName(tile,source.Name);
