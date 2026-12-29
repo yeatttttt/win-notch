@@ -56,7 +56,8 @@ internal sealed class Batteries : StackPanel, IDisposable
         busy = true;
         try
         {
-            var levels = await Task.Run(Collect);
+            var charging = new HashSet<string>();
+            var levels = await Task.Run(() => Collect(charging));
             var types = await Task.Run(DeviceCard.Load);
             if (closed) return;
             if (sony?.State.Seen == true && !System.Linq.Enumerable.Any(levels.Values, v => Headphones.SonyProtocol.IsXm6(v.Name)))
@@ -71,7 +72,7 @@ internal sealed class Batteries : StackPanel, IDisposable
             {
                 if (info.Level != null) Reported++;
                 bool xm6 = Headphones.SonyProtocol.IsXm6(info.Name) && sony != null && openSony != null;
-                cards.Children.Add(new DeviceCard(id,info.Name,info.Level,types,xm6 ? openSony : null,xm6 ? (sony!.State.Connected ? Ui.Pick("Подключены", "Connected") : Ui.Pick("Не подключены", "Disconnected")) : null));
+                cards.Children.Add(new DeviceCard(id,info.Name,info.Level,types,xm6 ? openSony : null,xm6 ? (sony!.State.Connected ? Ui.Pick("Подключены", "Connected") : Ui.Pick("Не подключены", "Disconnected")) : null,charging.Contains(id)));
             }
             FitCards();
         }
@@ -79,13 +80,14 @@ internal sealed class Batteries : StackPanel, IDisposable
         finally { busy = false; }
     }
 
-    void FitCards() => cards.Columns = Math.Max(1, Math.Min(cards.Children.Count, Math.Clamp((int)(ActualWidth / 122), 1, 5)));
+    void FitCards() => cards.Columns = Math.Max(1, Math.Min(cards.Children.Count, Math.Clamp((int)(ActualWidth / 100), 1, 5)));
 
-    internal static async Task<Dictionary<string,(string Name, int? Level)>> Collect()
+    internal static async Task<Dictionary<string,(string Name, int? Level)>> Collect(ISet<string>? charging = null)
     {
         var result = new Dictionary<string,(string, int?)>();
         if (GetSystemPowerStatus(out var power) && power.Percent <= 100 && (power.Flags & 128) == 0)
             result["pc"] = (power.Ac == 1 ? Ui.Pick("Компьютер · от сети", "PC · plugged in") : Ui.Pick("Компьютер", "PC"), power.Percent);
+        if (result.ContainsKey("pc") && power.Flags != 255 && (power.Flags & 8) != 0) charging?.Add("pc");
         foreach (bool le in new[] { false, true })
         {
             try

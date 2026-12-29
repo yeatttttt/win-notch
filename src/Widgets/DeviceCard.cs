@@ -44,9 +44,12 @@ internal sealed class DeviceCard : Border
         return 0;
     }
 
-    internal DeviceCard(string id, string name, int? level, Dictionary<string,int> types, Action? open = null, string? connection = null)
+    internal static Brush ChargeColor(int? level, bool charging)
+        => Oled.BrushFrom(charging ? "#45D88C" : level switch { < 20 => "#FF6775", < 50 => "#F2C45D", _ => "#F2F2F3" });
+
+    internal DeviceCard(string id, string name, int? level, Dictionary<string,int> types, Action? open = null, string? connection = null, bool charging = false)
     {
-        Margin = new(3); Padding = new(4,4,4,8);
+        Margin = new(1); Padding = new(3,3,3,4); VerticalAlignment = VerticalAlignment.Top;
         Background = Brushes.Transparent;
         Focusable = true;
         System.Windows.Automation.AutomationProperties.SetName(this, name);
@@ -54,33 +57,27 @@ internal sealed class DeviceCard : Border
         var root = new Grid();
         Child = root;
         root.Children.Add(panel);
-        var dial = new Grid { Height = 62, Width = 62, Margin = new(0,0,0,2) };
+        var dial = new Grid { Height = 52, Width = 52, Margin = new(0,0,0,2) };
         panel.Children.Add(dial);
-        var color = level switch
-        {
-            null => Oled.BrushFrom("#8F949F"),
-            <= 10 => Oled.BrushFrom("#F08087"),
-            <= 20 => Oled.BrushFrom("#EFC27A"),
-            _ => Oled.BrushFrom("#E7EAF0")
-        };
+        var color = ChargeColor(level,charging);
         void Arc(double fraction, Brush brush)
         {
             if (fraction <= 0) return;
-            dial.Children.Add(new Ellipse { Width = 52, Height = 52, Stroke = brush, StrokeThickness = 4,
-                StrokeDashCap = PenLineCap.Round, StrokeDashArray = new DoubleCollection { Math.PI * 48 / 4 * .76 * fraction, 60 },
+            dial.Children.Add(new Ellipse { Width = 46, Height = 46, Stroke = brush, StrokeThickness = 3,
+                StrokeDashCap = PenLineCap.Round, StrokeDashArray = new DoubleCollection { Math.PI * 43 / 3 * .76 * fraction, 60 },
                 RenderTransformOrigin = new(.5,.5), RenderTransform = new RotateTransform(133.2) });
         }
-        Arc(1, Oled.BrushFrom("#343441")); Arc((level ?? 0)/100d, color);
-        var glyph = new TextBlock { FontFamily = new("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 20,
+        Arc(1, Oled.BrushFrom("#343441")); Arc(Math.Clamp(level ?? 0,0,100)/100d, color);
+        var glyph = new TextBlock { FontFamily = new("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 17,
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
             Text = Icons[Kind(id,name,types)] };
         dial.Children.Add(glyph);
-        var percent = new TextBlock { Text = level is int p ? $"{p}%" : "—", Foreground = color, FontSize = 19,
+        var percent = new TextBlock { Text = level is int p ? $"{p}%" : "—", Foreground = color, FontSize = 16,
             FontWeight = FontWeights.SemiBold, TextAlignment = TextAlignment.Center };
-        if (level == null) percent.ToolTip = Ui.Pick("Нет данных о заряде","Battery level unavailable");
+        if (charging) percent.ToolTip = Ui.Pick("Заряжается","Charging"); else if (level == null) percent.ToolTip = Ui.Pick("Нет данных о заряде","Battery level unavailable");
         panel.Children.Add(percent);
         var caption = new TextBlock { Text = name, TextAlignment = TextAlignment.Center, ToolTip = name,
-            TextTrimming = TextTrimming.CharacterEllipsis, FontSize = 12, Margin = new(0,2,0,0) };
+            TextTrimming = TextTrimming.CharacterEllipsis, FontSize = 11, Margin = new(0,2,0,0) };
         panel.Children.Add(caption);
         if (connection != null)
         {
