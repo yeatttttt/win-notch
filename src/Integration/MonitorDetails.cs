@@ -1,0 +1,94 @@
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Net.NetworkInformation;
+using System.Runtime.InteropServices;
+
+namespace WinNotch.Integration;
+
+// Expensive details are requested only by the visible monitor, at a slow cadence.
+// The existing shared sampler continues owning the 60-point CPU/GPU/RAM history.
+internal sealed class MonitorDetails
+{
+    internal record App(string Name, double? Cpu, long Memory);
+    internal record Snapshot(ulong? UsedRam, ulong? TotalRam, double? Download, double? Upload,
+        long? DiskUsed, long? DiskTotal, double?[] Cores, App[] Apps);
+    readonly Dictionary<int,(DateTime Started, TimeSpan Cpu)> processes = new();
+    readonly Dictionary<string,(long Read,long Sent)> networks = new(StringComparer.Ordinal);
+    CoreTimes[] previous = [];
+    long last;
+
+    internal Snapshot Read()
+    {
+        long now = Stopwatch.GetTimestamp();
+        double elapsed = last == 0 ? 0 : Stopwatch.GetElapsedTime(last,now).TotalSeconds;
+        last = now;
+        var memory = new Memory { Size = (uint)Marshal.SizeOf<Memory>() };
+        bool gotMemory = GlobalMemoryStatusEx(ref memory);
+        double? read = null, sent = null;
+        try
+        {
+            var next = new Dictionary<string,(long Read,long Sent)>(StringComparer.Ordinal);
+            foreach(var nic in NetworkInterface.GetAllNetworkInterfaces())
+            {
+                if(nic.OperationalStatus != OperationalStatus.Up || nic.NetworkInterfaceType is NetworkInterfaceType.Loopback or NetworkInterfaceType.Tunnel) continue;
+                try {
+                    var n = nic.GetIPStatistics();
+                    next[nic.Id] = (n.BytesReceived,n.BytesSent);
+                    if(elapsed>0 && networks.TryGetValue(nic.Id,out var prior) && n.BytesReceived>=prior.Read && n.BytesSent>=prior.Sent)
+                    { read=(read??0)+(n.BytesReceived-prior.Read)/elapsed; sent=(sent??0)+(n.BytesSent-prior.Sent)/elapsed; }
+                } catch(NetworkInformationException) { }
+            }
+            networks.Clear(); foreach(var item in next) networks[item.Key]=item.Value;
+        } catch(NetworkInformationException) { }
+        long? total=null, used=null;
+        try {
+            var drive = new DriveInfo(Path.GetPathRoot(Environment.SystemDirectory)!);
+            if(drive.IsReady) { total=drive.TotalSize; used=total-drive.TotalFreeSpace; }
+        } catch(IOException) { } catch(UnauthorizedAccessException) { }
+        var apps = new List<App>();
+        var clocks = new Dictionary<int,(DateTime Started,TimeSpan Cpu)>();
+        foreach(var p in Process.GetProcesses())
+        using(p)
+        {
+            try {
+                string name=p.ProcessName;
+                var rss=p.WorkingSet64;
+                double? cpu=null;
+                try {
+                    var started=p.StartTime; var time=p.TotalProcessorTime;
+                    clocks[p.Id]=(started,time);
+                    if(elapsed>0 && processes.TryGetValue(p.Id,out var prior) && prior.Started==started && time>=prior.Cpu)
+                        cpu=Math.Clamp((time-prior.Cpu).TotalSeconds*100/(elapsed*Environment.ProcessorCount),0,100);
+                } catch(System.ComponentModel.Win32Exception) {} catch(InvalidOperationException) {}
+                if(p.Id!=0) apps.Add(new(name,cpu,rss));
+            } catch(System.ComponentModel.Win32Exception) {} catch(InvalidOperationException) {}
+        }
+        processes.Clear(); foreach(var p in clocks) processes[p.Key]=p.Value;
+        var grouped=apps.GroupBy(a=>a.Name,StringComparer.OrdinalIgnoreCase).Select(g=>new App(g.Key,g.Any(a=>a.Cpu.HasValue)?Math.Clamp(g.Sum(a=>a.Cpu??0),0,100):null,g.Sum(a=>a.Memory))).ToArray();
+        return new(gotMemory?memory.Total-memory.Available:null,gotMemory?memory.Total:null,read,sent,used,total,Cores(),grouped);
+    }
+
+    // NT class 8 returns one cumulative time record per logical processor.
+    // Kernel time includes idle; subtract idle from total interval.
+    double?[] Cores()
+    {
+        var current = new CoreTimes[Math.Max(1,Environment.ProcessorCount)];
+        if(NtQuerySystemInformation(8,current, (uint)(current.Length*Marshal.SizeOf<CoreTimes>()),out uint actual)!=0 ||
+            actual==0 || actual/(uint)Marshal.SizeOf<CoreTimes>() != current.Length) return [];
+        var result=new double?[current.Length];
+        if(previous.Length==current.Length)
+            for(int i=0;i<current.Length;i++) {
+                long idle=current[i].Idle-previous[i].Idle;
+                long total=current[i].Kernel-previous[i].Kernel+current[i].User-previous[i].User;
+                if(idle>=0 && total>0) result[i]=Math.Clamp(100d*(total-idle)/total,0,100);
+            }
+        previous=current;
+        return result;
+    }
+
+    [StructLayout(LayoutKind.Sequential)] struct CoreTimes { public long Idle,Kernel,User,Dpc,Interrupt; public uint InterruptCount; }
+    [StructLayout(LayoutKind.Sequential)] struct Memory { public uint Size,Load;public ulong Total,Available,Page,PageAvailable,Virtual,VirtualAvailable,Extended; }
+    [DllImport("kernel32.dll")] static extern bool GlobalMemoryStatusEx(ref Memory data);
+    [DllImport("ntdll.dll")] static extern int NtQuerySystemInformation(int type,[Out] CoreTimes[] data,uint bytes,out uint returned);
+}
