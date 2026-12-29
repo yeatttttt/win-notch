@@ -19,7 +19,7 @@ internal sealed class NotificationInbox : IDisposable
     internal bool Supported { get; private set; } = true;
     internal bool Connected => listener != null;
     internal string Status => status();
-    Func<string> status = () => Ui.Pick("Таймер, громкость и смена аудиовыхода уже в ленте. Подключите Windows для уведомлений приложений.", "Connect Windows notifications to see them alongside WinNotch alerts.");
+    Func<string> status = () => Ui.Pick("Подключите уведомления Windows или используйте ленту WinNotch.", "Connect Windows notifications or use the WinNotch feed.");
     internal IEnumerable<Entry> Entries => local.Concat(system.Values).OrderByDescending(e => e.Time).Take(100);
 
     internal void Add(string title)

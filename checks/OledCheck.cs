@@ -254,6 +254,21 @@ internal static class OledCheck
                 var weatherScroll=(ScrollViewer)weatherPage.Children[1];
                 Check(weatherScroll.ScrollableHeight<=.01,"today card and four following days fit expanded weather tab at DPI "+zoom);
             }
+            // No WinRT access request: emulate an unavailable listener and show a real local alert.
+            typeof(WinNotch.Integration.NotificationInbox).GetProperty("Supported",
+                System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic)!.SetValue(shell.Inbox,false);
+            shell.Inbox.Add("Synthetic local alert");
+            shell.ShowCompactTab(Capsule.CompactTab.Notifications,false);
+            var feed=(InboxPage)shell.CurrentWidget!;
+            feed.RaiseEvent(new RoutedEventArgs(FrameworkElement.LoadedEvent));
+            foreach(double zoom in new[]{1d,1.25,1.5})
+            {
+                Draw(shell,$"notifications-fit-{zoom:0.00}",zoom:zoom);
+                var feedScroll=(ScrollViewer)feed.Children[1];
+                Check(feedScroll.ViewportHeight>80 && feedScroll.ScrollableHeight<=.01,
+                    "actual expanded notification tab prioritizes the first local alert at DPI "+zoom);
+            }
+            feed.RaiseEvent(new RoutedEventArgs(FrameworkElement.UnloadedEvent));
             // Use the real size calculator before and after the same-display dock change.
             // No pointer capture or physical window movement is necessary.
             foreach(var tab in new[]{Capsule.CompactTab.Home,Capsule.CompactTab.System,Capsule.CompactTab.Devices})

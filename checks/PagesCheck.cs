@@ -120,6 +120,8 @@ internal static class PagesCheck
                     Check(ranges.Length==4&&ranges.All(t=>t.TranslatePoint(new Point(),viewport).Y+t.ActualHeight<=viewport.ViewportHeight+1),"four daily ranges visible within weather viewport");
                 });
                 using var inbox=new NotificationInbox();
+                // Simulate the unsupported WinRT listener state without asking the OS for permission.
+                typeof(NotificationInbox).GetProperty(nameof(NotificationInbox.Supported),System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic)!.SetValue(inbox,false);
                 inbox.Add("Synthetic battery alert");
                 var feed=new InboxPage(inbox);
                 feed.RaiseEvent(new RoutedEventArgs(FrameworkElement.LoadedEvent));
@@ -127,6 +129,15 @@ internal static class PagesCheck
                 {
                     Check(Find<TextBlock>(root).Any(t=>t.Text=="Synthetic battery alert"&&t.ActualHeight>10),"notification actual feed is readable");
                     Check(Find<ScrollViewer>(root).Any(),"notification feed owns a scroll viewport");
+                    var viewport=Find<ScrollViewer>(root).Single();
+                    var first=Find<TextBlock>(viewport).Single(t=>t.Text=="Synthetic battery alert");
+                    Check(viewport.ViewportHeight>height*.55 && first.TranslatePoint(new Point(),viewport).Y+first.ActualHeight<=viewport.ViewportHeight,
+                        "unsupported Windows listener still leaves the feed dominant and the first alert fully visible");
+                    Check(Find<Button>(root).Count(b=>b.Visibility==Visibility.Visible)==1 &&
+                        Find<TextBlock>(root).Single(t=>t.Text.Contains("unavailable in this build")).Text.Contains("WinNotch alerts still work"),
+                        "unavailable listener shows explanation and only actionable local test");
+                    Find<Button>(root).Single(b=>b.Visibility==Visibility.Visible).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                    Check(inbox.Entries.Any(e=>e.Title=="WinNotch feed is working"),"local test creates a notification via its actual button");
                 });
                 feed.RaiseEvent(new RoutedEventArgs(FrameworkElement.UnloadedEvent));
                 using var tools=new ToolsPanel();
