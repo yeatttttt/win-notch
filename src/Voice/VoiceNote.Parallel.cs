@@ -10,7 +10,7 @@ public partial class VoiceNote
 {
     internal enum DictationVisualStage { Loading, Ready, Preparing, Recording, WaitingOther, Finishing, Saved, NoSpeech, FailedSave, Error, Cancelling, Cancelled }
     readonly bool parallel;
-    TextBlock? parallelTitle, elapsed, listenPlaceholder, activityGlyph;
+    TextBlock? parallelTitle, elapsed, activityGlyph;
     Grid? transcriptFrame,progressTrack;
     Border? progressSegment;GradientStop? glowBand;
     TranslateTransform? progressMotion;
@@ -110,10 +110,7 @@ public partial class VoiceNote
         Result.BorderThickness=new(1);Result.IsReadOnly=true;Result.AcceptsReturn=true;Result.TextWrapping=TextWrapping.Wrap;
         Result.VerticalScrollBarVisibility=ScrollBarVisibility.Auto;Result.HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled;
         transcriptFrame.Children.Add(Glow);transcriptFrame.Children.Add(Result);
-        listenPlaceholder=VoiceLabel(Ui.Pick("Ожидаем первые слова…","Waiting for the first words…"),12.5,ParallelStyle.Muted);
-        listenPlaceholder.Margin=new(12,11,10,0);listenPlaceholder.VerticalAlignment=VerticalAlignment.Top;
-        listenPlaceholder.IsHitTestVisible=false;listenPlaceholder.Visibility=Visibility.Collapsed;
-        transcriptFrame.Children.Add(listenPlaceholder);body.Children.Add(transcriptFrame);
+        body.Children.Add(transcriptFrame);
         Result.TextChanged+=(_,_)=>UpdatePlaceholder();
 
         Status.FontFamily=ParallelStyle.Font;Status.FontSize=11;Status.FontWeight=FontWeights.Normal;
@@ -201,8 +198,8 @@ public partial class VoiceNote
 
     void UpdatePlaceholder()
     {
-        if(listenPlaceholder!=null)listenPlaceholder.Visibility=PresentationStage==DictationVisualStage.Recording&&string.IsNullOrWhiteSpace(Result.Text)
-            ?Visibility.Visible:Visibility.Collapsed;
+        if(parallel)WinNotch.Widgets.InputField.SetPlaceholder(Result,PresentationStage==DictationVisualStage.Recording
+            ?Ui.Pick("Ожидаем первые слова…","Waiting for the first words…"):"");
     }
 
     // Same projection for each real recognizer revision and detached synthetic
