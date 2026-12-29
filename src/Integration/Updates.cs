@@ -32,7 +32,22 @@ internal sealed class Updates
     ];
     static readonly Version Current = typeof(Updates).Assembly.GetName().Version!;
     static readonly HttpClient Client = new() { Timeout = TimeSpan.FromSeconds(30) };
-    static string Staging => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WinNotch", "Updates");
+    static string? Staging=>ResolveStagingRoot(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
+    internal static string? ResolveStagingRoot(string? localAppData)
+    {
+        var root=AbsolutePath(localAppData);
+        return root==null?null:Path.Combine(root,"WinNotch","Updates");
+    }
+
+    internal static string? ResolveStagingChild(string? root,string? candidate)
+    {
+        var staging=AbsolutePath(root);
+        var path=AbsolutePath(candidate);
+        if(staging==null||path==null)return null;
+        path=Path.TrimEndingDirectorySeparator(path);
+        return string.Equals(Path.GetDirectoryName(path),Path.TrimEndingDirectorySeparator(staging),StringComparison.OrdinalIgnoreCase)&&
+            Guid.TryParseExact(Path.GetFileName(path),"N",out _)?path:null;
+    }
 
     readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromSeconds(45) };
     bool busy;
@@ -176,7 +191,8 @@ internal sealed class Updates
 
     static async Task<string> Download(Version version, string target, bool installed)
     {
-        var staging = Directory.CreateDirectory(Path.Combine(Staging, Guid.NewGuid().ToString("N"))).FullName;
+        var root=Staging??throw new IOException(Ui.Pick("Локальная папка обновлений недоступна.","Local update folder unavailable."));
+        var staging=Directory.CreateDirectory(Path.Combine(root,Guid.NewGuid().ToString("N"))).FullName;
         try
         {
             var baseUrl = Releases + "v" + version.ToString(3) + "/";
@@ -232,8 +248,9 @@ internal sealed class Updates
 
         var target=AbsolutePath(args[2]);
         if(target==null)return 1;
-        var staging = AppContext.BaseDirectory;
-        if (!string.Equals(Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(staging)), Staging, StringComparison.OrdinalIgnoreCase))
+        var stagingRoot=Staging;
+        var staging=ResolveStagingChild(stagingRoot,AppContext.BaseDirectory);
+        if(stagingRoot==null||staging==null)
             return 1;
 
         var restart = new RestartAdmission();
@@ -287,7 +304,7 @@ internal sealed class Updates
         }
         catch (Exception ex)
         {
-            try { File.AppendAllText(Path.Combine(Staging, "errors.log"), $"{DateTimeOffset.Now:O} {ex}{Environment.NewLine}"); }
+            try { File.AppendAllText(Path.Combine(stagingRoot,"errors.log"), $"{DateTimeOffset.Now:O} {ex}{Environment.NewLine}"); }
             catch (IOException) { }
             catch (UnauthorizedAccessException) { }
             Show(Ui.Pick($"Не удалось установить обновление. {ex.Message}", $"Update failed. {ex.Message}"));
@@ -463,19 +480,26 @@ internal sealed class Updates
             throw new InvalidDataException(Ui.Pick($"Ожидалась версия {expected.ToString(3)}, на диске осталась {info.FileVersion}.", $"Expected version {expected.ToString(3)}, found {info.FileVersion}."));
     }
 
-    static void CleanUp()
+    static void CleanUp()=>CleanUpFromLocalAppData(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        Directory.Exists,Directory.EnumerateDirectories,Directory.GetLastWriteTimeUtc,path=>Directory.Delete(path,true),DateTime.UtcNow);
+
+    internal static void CleanUpFromLocalAppData(string? localAppData,Func<string,bool> exists,
+        Func<string,IEnumerable<string>> directories,Func<string,DateTime> lastWrite,Action<string> delete,DateTime now)
     {
-        if (!Directory.Exists(Staging)) return;
-        foreach (var dir in Directory.EnumerateDirectories(Staging))
+        var root=ResolveStagingRoot(localAppData);
+        if(root==null||!exists(root))return;
+        foreach(var entry in directories(root))
         {
-            if (!Guid.TryParseExact(Path.GetFileName(dir), "N", out _)) continue;
+            // Refuse a relative, out-of-root or nested candidate before any
+            // metadata read or deletion callback. Only direct GUID children.
+            var dir=ResolveStagingChild(root,entry);
+            if(dir==null)continue;
             try
             {
-                if (DateTime.UtcNow - Directory.GetLastWriteTimeUtc(dir) > TimeSpan.FromDays(1))
-                    Directory.Delete(dir, true);
+                if(now-lastWrite(dir)>TimeSpan.FromDays(1))delete(dir);
             }
-            catch (IOException) { }
-            catch (UnauthorizedAccessException) { }
+            catch(IOException){}
+            catch(UnauthorizedAccessException){}
         }
     }
 
