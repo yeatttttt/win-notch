@@ -18,6 +18,7 @@ internal static class DesignSystemCheck
     // window, accounts, clipboard, network, notification permissions or input hooks.
     internal static void Run()
     {
+        VideoMemoryCheck.Run();
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         app.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("/WinNotch;component/Widgets/Oled.xaml", UriKind.Relative) });
         Ui.Apply(app.Resources, false);
@@ -39,7 +40,7 @@ internal static class DesignSystemCheck
             if(second.Cores.Any(v=>v is < 0 or > 100)) throw new Exception("Core utilization out of range");
             var cheapCpu=current.TotalProcessorTime;long privateBefore=current.PrivateMemorySize64;
             var cheapWatch=System.Diagnostics.Stopwatch.StartNew();
-            for(int i=0;i<8;i++){var cheap=sampler.Read(false);if(!ReferenceEquals(cheap.Apps,second.Apps)||cheap.Vram!=second.Vram)throw new Exception("Hidden sampling enumerated heavy details");System.Threading.Thread.Sleep(125);}
+            for(int i=0;i<8;i++){var cheap=sampler.Read(false);if(!ReferenceEquals(cheap.Apps,second.Apps)||cheap.Vram!=second.Vram||cheap.VramTotal!=second.VramTotal)throw new Exception("Hidden sampling enumerated heavy details");System.Threading.Thread.Sleep(125);}
             current.Refresh();
             Console.WriteLine($"OK 8 background samples: CPU {(current.TotalProcessorTime-cheapCpu).TotalMilliseconds:F0} ms over {cheapWatch.ElapsedMilliseconds} ms; private delta {(current.PrivateMemorySize64-privateBefore)/1024} KiB");
             Console.WriteLine($"OK live detail sample: {second.Apps.Length} executable groups, {second.Cores.Count(v=>v.HasValue)} measured logical processors, VRAM sensor {(second.Vram.HasValue?"available":"unavailable")}, CPU {(current.TotalProcessorTime-startCpu).TotalMilliseconds:F0} ms over {start.ElapsedMilliseconds} ms; private working set not isolated");
@@ -52,9 +53,10 @@ internal static class DesignSystemCheck
             var monitor = new PerformancePage(source);
             Capture("monitor-empty", monitor, 680, 292);
             for(int i=0;i<60;i++) source.RecordMetrics(new(24+((i*11)%23),32+((i*7)%27),46+(i%5),4400));
-            for(int j=0;j<16;j++)monitor.RenderDetails(new MonitorDetails.Snapshot(8UL<<30,16UL<<30,(1+j%7*.5)*1048576,100000+j%4*130000,210L<<30,480L<<30,Enumerable.Range(0,20).Select(i=>(double?)((i+1)*17%100)).ToArray(),Enumerable.Range(0,9).Select(i=>new MonitorDetails.App($"Example app {i+1}",9.5-i,610000000-i*42000000)).ToArray(), 3UL<<30, ProcessesAt:DateTimeOffset.Now));
+            for(int j=0;j<16;j++)monitor.RenderDetails(new MonitorDetails.Snapshot(8UL<<30,16UL<<30,(1+j%7*.5)*1048576,100000+j%4*130000,210L<<30,480L<<30,Enumerable.Range(0,20).Select(i=>(double?)((i+1)*17%100)).ToArray(),Enumerable.Range(0,9).Select(i=>new MonitorDetails.App($"Example app {i+1}",9.5-i,610000000-i*42000000)).ToArray(), 3UL<<30, ProcessesAt:DateTimeOffset.Now,VramTotal:16UL<<30));
             monitor.Render();
             Capture("monitor", monitor, 680, 292);
+            if(!Find<TextBlock>(monitor).Any(t=>t.Text==PerformancePage.FormatVram(3UL<<30,16UL<<30)))throw new Exception("Known VRAM capacity missing from WPF meter");
             var latest=source.MonitorSnapshot! with { Download=1234567, Cores=[4,12,25,67] };
             source.RecordMonitor(latest);
             var resumed=new PerformancePage(source);

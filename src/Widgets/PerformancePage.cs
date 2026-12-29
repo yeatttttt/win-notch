@@ -33,9 +33,9 @@ internal sealed class PerformancePage : Grid
     readonly TextBlock[] totals=new TextBlock[3];
     readonly LiveData data;
     readonly StackPanel cores=new(), apps=new();
-    readonly TextBlock vram=Oled.Label(Ui.Pick("Видеопамять · занято —", "VRAM · used —"),"LinearCaption");
+    readonly TextBlock vram=Oled.Label("—","LinearBody");
     readonly TextBlock memory=Oled.Label("—","LinearBody"), disk=Oled.Label("—","LinearBody"), network=Oled.Label("↓ —     ↑ —","LinearBody");
-    readonly Grid memoryBar=new(), diskBar=new();
+    readonly Grid memoryBar=new(), diskBar=new(), vramBar=new();
 
     MonitorDetails.Snapshot? detail;
     bool subscribed,sortMemory;
@@ -130,7 +130,9 @@ internal sealed class PerformancePage : Grid
         left.Children.Add(cores);
         AddMeter(left,"RAM",memory,memoryBar);
         AddMeter(left,Ui.Pick("Системный диск · ёмкость","System drive · capacity"),disk,diskBar);
-        vram.Margin=new(0,4,0,0);left.Children.Add(vram);
+        AddMeter(left,"VRAM",vram,vramBar);
+        vramBar.Visibility=Visibility.Collapsed;
+        vram.ToolTip=Ui.Pick("Выделенная видеопамять адаптеров по данным драйвера","Dedicated adapter video memory as reported by the driver");
         var netHead=Oled.Label(Ui.Pick("Сеть","Network"),"LinearCaption");netHead.VerticalAlignment=VerticalAlignment.Center;
         var netLine=new DockPanel{Margin=new(0,3,0,0)};DockPanel.SetDock(netHead,Dock.Left);netHead.Margin=new(0,0,8,0);netLine.Children.Add(netHead);network.HorizontalAlignment=HorizontalAlignment.Right;netLine.Children.Add(network);left.Children.Add(netLine);
         var traffic=new UniformGrid{Columns=2,Margin=new(0,2,0,0)};
@@ -191,7 +193,10 @@ internal sealed class PerformancePage : Grid
         memory.Text=snapshot.UsedRam is ulong u && snapshot.TotalRam is ulong t?$"{Bytes(u)} / {Bytes(t)}":"—";
         disk.Text=snapshot.DiskUsed is long d && snapshot.DiskTotal is long total?$"{Bytes(d)} / {Bytes(total)}":"—";
         network.Text=$"↓ {Rate(snapshot.Download)}    ↑ {Rate(snapshot.Upload)}";
-        vram.Text=Ui.Pick("Видеопамять · занято ", "VRAM · used ")+(snapshot.Vram is ulong video?Bytes(video):"—");
+        vram.Text=FormatVram(snapshot.Vram,snapshot.VramTotal);
+        bool knownVram=snapshot.Vram is ulong usedVideo && snapshot.VramTotal is ulong totalVideo && totalVideo>0 && usedVideo<=totalVideo;
+        vramBar.Visibility=knownVram?Visibility.Visible:Visibility.Collapsed;
+        Bar(vramBar,knownVram?(double?)snapshot.Vram/snapshot.VramTotal:null,Colors[1]);
         var rx=data.MonitorHistory.Select(v=>v.Download).ToArray();
         var tx=data.MonitorHistory.Select(v=>v.Upload).ToArray();
         double max=Math.Max(rx.Concat(tx).DefaultIfEmpty().Max(v=>v??0),1024);
@@ -215,6 +220,10 @@ internal sealed class PerformancePage : Grid
         }
         RenderApps();
     }
+
+    internal static string FormatVram(ulong? used,ulong? total) => used is ulong value
+        ? total is ulong capacity && capacity>0 && value<=capacity ? $"{Bytes(value)} / {Bytes(capacity)}" : Ui.Pick($"занято {Bytes(value)}",$"used {Bytes(value)}")
+        : "—";
 
     static void Traffic(UniformGrid grid,double?[] samples,double scale,string color)
     {
