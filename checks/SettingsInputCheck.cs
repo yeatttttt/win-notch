@@ -71,9 +71,10 @@ internal static class SettingsInputCheck
             var selectedRow=(Border)selected.Template.FindName("Row",selected);
             var hoveredRow=(Border)hovered.Template.FindName("Row",hovered);
             Check(selectedMark.Visibility==Visibility.Visible && hoveredMark.Visibility==Visibility.Hidden &&
-                selectedRow.Background is SolidColorBrush selectedBg && selectedBg.Color==Colors.Transparent &&
-                hoveredRow.Background is SolidColorBrush hoveredBg && hoveredBg.Color!=Colors.Transparent,
-                "selected locale uses check only; hovered unselected item uses single subtle fill");
+                selectedRow.Background is SolidColorBrush selectedBg && selectedBg.Color!=Colors.Transparent &&
+                hoveredRow.Background is SolidColorBrush hoveredBg && hoveredBg.Color!=Colors.Transparent && selectedBg.Color!=hoveredBg.Color &&
+                selectedRow.BorderThickness==new Thickness(0)&&hoveredRow.BorderThickness==new Thickness(0),
+                "selected locale has distinct subtle fill and check, hovered unselected has fill only; neither has focus outline");
             int w=(int)Math.Ceiling(140*zoom),h=(int)Math.Ceiling(60*zoom);
             var bitmap=new System.Windows.Media.Imaging.RenderTargetBitmap(w,h,96*zoom,96*zoom,PixelFormats.Pbgra32);
             bitmap.Render(root);var pixels=new byte[w*h*4];bitmap.CopyPixels(pixels,w*4,0);
@@ -122,7 +123,8 @@ internal static class SettingsInputCheck
             var locale=settings.Locale;
             locale.ApplyTemplate(); locale.UpdateLayout();
             var toggle=(ToggleButton)locale.Template.FindName("LocaleToggle",locale);
-            Check(locale.FocusVisualStyle!=null && toggle.FocusVisualStyle==null && locale.Template.FindName("KeyboardFocus",locale)==null && !toggle.Template.Triggers.OfType<Trigger>().Any(t=>t.Property==ToggleButton.IsCheckedProperty),"language selector has one keyboard-only focus cue, no duplicate checked outline");
+            Check(locale.FocusVisualStyle!=null && toggle.FocusVisualStyle==null && locale.Template.FindName("KeyboardFocus",locale)==null && toggle.Template.Triggers.OfType<Trigger>().Where(t=>t.Property==ToggleButton.IsCheckedProperty).SelectMany(t=>t.Setters.OfType<Setter>()).All(t=>t.Property==Border.BackgroundProperty)&&
+                toggle.Template.Triggers.OfType<Trigger>().Any(t=>t.Property==ToggleButton.IsCheckedProperty),"language selector has one keyboard-only focus cue and checked background feedback only, no duplicate outline");
             CheckPopupRows(locale);
             // A never-shown Window has IsVisible=false, so InputHitTest returns
             // null by design. Traverse actual rendered visual geometry with the
