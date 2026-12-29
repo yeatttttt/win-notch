@@ -525,6 +525,7 @@ public partial class Capsule
         if(sectionFirst&&tab!=CompactTab.Calendar&&CurrentWidget is AgendaPage{IsDialogOpen:true})return;
         bool focusFiles = tab == CompactTab.Files;
         if (tab == CompactTab.Clipboard) tab = CompactTab.Files;
+        if(PageScroll.Content is Options{IsSaving:true})return;
         if (inlineTool) ClosePage();
         EnsureWorkspace();
         if (tab == compactTab && compactContent!.Child != null)

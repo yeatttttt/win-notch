@@ -25,6 +25,14 @@ public partial class Options : System.Windows.Controls.UserControl
     readonly Preferences previous;
     int accent, theme;
     VisualPalette visualPalette;
+    readonly Func<Task<bool>> startupReader;
+    readonly Func<Preferences,Preferences,bool?,Task> persist;
+    Preferences? initialDraft;
+    bool? startupBaseline;
+    bool startupAttempted;
+    internal bool IsSaving {get;private set;}
+    internal bool HasChanges=>initialDraft!=null&&(CapturePreferences()!=initialDraft||startupBaseline is bool prior&&Startup.IsChecked!=prior);
+    internal event Action? DraftChanged;
 
     async void OpenCodex(object sender, RoutedEventArgs args)
     {
@@ -38,10 +46,12 @@ public partial class Options : System.Windows.Controls.UserControl
 
     internal void ShowCodexOptions(bool? installed) => RefreshCodexChoices(installed);
 
-    internal Options(Preferences current, Integration.LiveData? feeds = null)
+    internal Options(Preferences current, Integration.LiveData? feeds = null,Func<Task<bool>>? startupReader=null,Func<Preferences,Preferences,bool?,Task>? persist=null)
     {
         InitializeComponent();
         previous = current;
+        this.startupReader=startupReader??(()=>Task.Run(Preferences.Startup));
+        this.persist=persist??(async (next,baseline,startup)=>{await next.SaveOptionsAsync(baseline,startup);});
         Locale.SelectedIndex = current.English ? 1 : 0;
         city = current.City;
         position = current.Position;
@@ -99,11 +109,39 @@ public partial class Options : System.Windows.Controls.UserControl
         Hover.IsChecked = current.HoverToOpen;
         Visualizer.IsChecked = current.Visualizer;
         Alerts.IsChecked = current.Alerts;
-        Loaded += async (_,_) =>
+        initialDraft=CapturePreferences();
+        AddHandler(System.Windows.Controls.Primitives.ToggleButton.CheckedEvent,new RoutedEventHandler((_,_)=>RefreshDirty()));
+        AddHandler(System.Windows.Controls.Primitives.ToggleButton.UncheckedEvent,new RoutedEventHandler((_,_)=>RefreshDirty()));
+        AddHandler(System.Windows.Controls.Primitives.Selector.SelectionChangedEvent,new SelectionChangedEventHandler((_,_)=>RefreshDirty()));
+        AddHandler(System.Windows.Controls.Primitives.RangeBase.ValueChangedEvent,new RoutedPropertyChangedEventHandler<double>((_,_)=>RefreshDirty()));
+        AddHandler(TextBox.TextChangedEvent,new TextChangedEventHandler((_,_)=>RefreshDirty()));
+        Loaded+=async (_,_)=>await ReadStartupAsync();
+        RefreshDirty();
+    }
+
+    internal async Task ReadStartupAsync()
+    {
+        if(startupAttempted)return;startupAttempted=true;
+        try
         {
-            try { Startup.IsChecked = await Task.Run(Preferences.Startup); Save.IsEnabled = true; Startup.IsEnabled = true; }
-            catch (Exception ex) { Error.Text = ex.Message; Startup.IsEnabled = false; }
-        };
+            bool enabled=await startupReader();startupBaseline=enabled;Startup.IsChecked=enabled;Startup.IsEnabled=true;
+        }
+        catch(Exception ex)
+        {
+            // A restricted registry affects just its one setting. Do not
+            // turn an unavailable read into a write of "false" or block the editor.
+            startupBaseline=null;Startup.IsEnabled=false;
+            Startup.Content=Ui.Pick("Запуск с Windows (недоступно)","Launch with Windows (unavailable)");
+            Startup.ToolTip=ex.Message;
+        }
+        RefreshDirty();
+    }
+
+    void RefreshDirty()
+    {
+        if(initialDraft==null)return;
+        Save.IsEnabled=!IsSaving&&HasChanges;
+        DraftChanged?.Invoke();
     }
 
     void ChooseTheme(int value)
@@ -118,6 +156,7 @@ public partial class Options : System.Windows.Controls.UserControl
             button.Click += (_,_) => ChooseTheme(choice);
             Themes.Children.Add(button);
         }
+        RefreshDirty();
     }
 
     void ChooseVisualPalette(VisualPalette value)
@@ -134,6 +173,7 @@ public partial class Options : System.Windows.Controls.UserControl
             button.ToolTip=choice==VisualPalette.Impulse?Ui.Pick("Тестовая палитра только для системы и буфера. Акцент и данные не изменяются.","Optional vivid Clipboard colors. Layout, accent and data stay unchanged."):Ui.Pick("Вернуть прежние цвета","Use approved Parallel colors");
             button.Click+=(_,_)=>ChooseVisualPalette(choice);VisualPaletteChoices.Children.Add(button);
         }
+        RefreshDirty();
     }
 
     void ChooseAccent(int value)
@@ -157,30 +197,41 @@ public partial class Options : System.Windows.Controls.UserControl
             button.Click += (_,_) => ChooseAccent(choice);
             Palette.Children.Add(button);
         }
+        RefreshDirty();
     }
 
-    private void Cancel(object sender, RoutedEventArgs e) => Cancelled?.Invoke();
+    private void Cancel(object sender, RoutedEventArgs e) {if(!IsSaving)Cancelled?.Invoke();}
 
-    private async void Apply(object sender, RoutedEventArgs e)
+    private async void Apply(object sender,RoutedEventArgs e)=>await SaveDraftAsync();
+
+    internal async Task<bool> SaveDraftAsync()
     {
-        string shortcut = Shortcut.Text.Trim();
-        if (!Windowing.ShortcutKeys.TryParse(shortcut, out _))
+        if(IsSaving||!HasChanges)return false;
+        string shortcut=Shortcut.Text.Trim();
+        if(shortcut!=initialDraft!.GameShortcut&&!Windowing.ShortcutKeys.TryParse(shortcut,out _))
         {
-            Error.Text = Ui.Pick("Укажите сочетание с Alt или Ctrl и клавишей, например Alt+=.", "Use Alt or Ctrl with a key, for example Alt+=.");
-            Shortcut.Focus();
-            return;
+            Error.Text=Ui.Pick("Укажите сочетание Alt или Ctrl с клавишей, например Alt+=.","Use Alt or Ctrl with a key, for example Alt+=.");
+            Shortcut.Focus();return false;
         }
-        Error.Text = "";
+        Error.Text="";
         var next=CapturePreferences();
-        bool auto = Startup.IsChecked == true;
-        Save.IsEnabled = false;
+        bool? auto=startupBaseline is bool baseline&&Startup.IsChecked!=baseline?Startup.IsChecked:null;
+        IsSaving=true;IsEnabled=false;RefreshDirty();
         try
         {
             Saving?.Invoke();
-            await next.SaveOptionsAsync(previous,auto);
-            Saved?.Invoke(next);
+            await persist(next,previous,auto);
+            if(auto.HasValue)startupBaseline=auto;
+            initialDraft=next;
         }
-        catch (Exception ex) { Error.Text = ex.Message; Save.IsEnabled = true; }
+        catch(Exception ex)
+        {
+            Error.Text=Ui.Pick("Не удалось сохранить настройки.","Could not save settings.");
+            Error.ToolTip=ex.Message;
+            IsSaving=false;IsEnabled=true;RefreshDirty();return false;
+        }
+        IsSaving=false;IsEnabled=true;RefreshDirty();
+        Saved?.Invoke(next);return true;
     }
 
     // Pure snapshot for the editor and synthetic tests: applying a layout choice

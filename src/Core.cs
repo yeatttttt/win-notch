@@ -35,7 +35,7 @@ internal sealed partial class Core : IDisposable
         var options = new Options(baseline, window.Feeds);
         options.Saving+=()=>lockRevisionAtSave=dockLockRevision;
         options.Cancelled += window.ClosePage;
-        options.Saved += value => { preferences=Preferences.MergeOptions(preferences,baseline,value,dockLockRevision==lockRevisionAtSave); Apply(); window.ClosePage(); };
+        options.Saved += value => { preferences=Preferences.MergeOptions(preferences,baseline,value,dockLockRevision==lockRevisionAtSave); window.ClosePage(); Apply(); };
         window.OpenPage(Ui.Pick("Настройки", "Settings"), options);
     }
 

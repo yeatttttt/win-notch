@@ -19,6 +19,7 @@ internal static class SectionOptionsCheck
     internal static void Run()
     {
         Directory.CreateDirectory("artifacts");
+        CheckSaveDraft();
         int Bit(Capsule.CompactTab page)=>1<<(int)page;
         foreach(bool english in new[]{false,true})
         {
@@ -102,6 +103,37 @@ internal static class SectionOptionsCheck
             }
             root.Child=null;
         }
+    }
+    static void CheckSaveDraft()
+    {
+        int writes=0;bool? lastStartup=true;bool fail=true;
+        var source=new Preferences(English:false,SectionFirst:true,Position:null);
+        var view=new Options(source,startupReader:()=>Task.FromException<bool>(new IOException("fixture startup unavailable")),persist:(next,baseline,startup)=>
+        {
+            writes++;lastStartup=startup;
+            Check(baseline==source&&next.Alerts!=source.Alerts,"save captures intended ordinary edit against real baseline");
+            return fail?Task.FromException(new IOException("fixture write blocked")):Task.CompletedTask;
+        });
+        Check(!view.HasChanges&&!view.Save.IsEnabled&&!view.SaveDraftAsync().GetAwaiter().GetResult()&&writes==0,"no-op editor cannot write settings");
+        view.ReadStartupAsync().GetAwaiter().GetResult();
+        Check(!view.Startup.IsEnabled&&!view.Save.IsEnabled,"restricted registry disables only launch option");
+        view.Alerts.IsChecked=!source.Alerts;
+        Check(view.HasChanges&&view.Save.IsEnabled,"ordinary setting still editable and saveable after registry read fails");
+        Check(!view.SaveDraftAsync().GetAwaiter().GetResult()&&lastStartup==null&&writes==1&&view.HasChanges&&view.Save.IsEnabled&&view.Error.Text.Length>0,
+            "failed save retains dirty controls and does not write unavailable startup");
+        fail=false;Check(view.SaveDraftAsync().GetAwaiter().GetResult()&&writes==2&&lastStartup==null&&!view.HasChanges&&!view.Save.IsEnabled,"retry writes only intended ordinary edit and clears dirty");
+        var available=new Options(source,startupReader:()=>Task.FromResult(true),persist:(_,_,startup)=>{lastStartup=startup;return Task.CompletedTask;});
+        available.ReadStartupAsync().GetAwaiter().GetResult();
+        Check(available.Startup.IsEnabled&&available.Startup.IsChecked==true&&!available.HasChanges,"actual startup read initializes without a write");
+        available.Alerts.IsChecked=false;
+        Check(available.SaveDraftAsync().GetAwaiter().GetResult()&&lastStartup==null,"unchanged startup is never unnecessarily rewritten");
+        available.Startup.IsChecked=false;
+        Check(available.SaveDraftAsync().GetAwaiter().GetResult()&&lastStartup==false,"explicit startup change passes the exact requested value");
+        var blocked=new TaskCompletionSource();var pending=new Options(source,startupReader:()=>Task.FromResult(false),persist:(_,_,_)=>blocked.Task);
+        pending.Alerts.IsChecked=false;var saving=pending.SaveDraftAsync();
+        Check(pending.IsSaving&&!pending.Save.IsEnabled&&!pending.IsEnabled&&!pending.SaveDraftAsync().GetAwaiter().GetResult(),"pending save disables duplicate edits and submit");
+        blocked.SetResult();while(!saving.IsCompleted)Thread.Sleep(1);
+        Check(saving.GetAwaiter().GetResult()&&!pending.IsSaving,"confirmed save releases editor");
     }
     static IEnumerable<T> Descendants<T>(DependencyObject root) where T:DependencyObject
     {

@@ -263,7 +263,7 @@ public partial class Capsule : Window
     internal void OpenCollapsedSection(CompactTab tab)=>ToggleCore(tab);
     void ToggleCore(CompactTab? explicitTab)
     {
-        if(Expanded&&CurrentWidget is Widgets.AgendaPage{IsDialogOpen:true})return;
+        if(Expanded&&(CurrentWidget is Widgets.AgendaPage{IsDialogOpen:true}||PageScroll.Content is Options{IsSaving:true}))return;
         if (Expanded && PageOpen) ClosePage();
         if (Expanded){shelf?.CancelDeletion();transfer?.Clipboard.CancelClear();}
         toast.Stop();
@@ -307,7 +307,7 @@ public partial class Capsule : Window
 
     void OpenContent(string title, FrameworkElement content, bool utility)
     {
-        if (gameActive || sliding || CurrentWidget is Widgets.AgendaPage{IsDialogOpen:true}) return;
+        if (gameActive || sliding || CurrentWidget is Widgets.AgendaPage{IsDialogOpen:true} || PageScroll.Content is Options{IsSaving:true}) return;
         if (PageOpen) ClosePage();
         if (!Expanded) Toggle();
         preview = false;
@@ -441,7 +441,7 @@ public partial class Capsule : Window
 
     internal void ClosePage()
     {
-        if (!PageOpen) return;
+        if (!PageOpen || PageScroll.Content is Options{IsSaving:true}) return;
         if (PageScroll.Content is IDisposable disposable) disposable.Dispose();
         bool wide=PageScroll.Content is Widgets.SonyPage;
         PageScroll.Content = null;

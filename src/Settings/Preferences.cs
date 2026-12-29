@@ -130,7 +130,7 @@ internal sealed record Preferences(bool Fullscreen = true, bool Visualizer = tru
     internal static Preferences PatchRecording(Preferences p,bool system,bool microphone,int height,int fps,int mbps)=>
         p with{RecordSystem=system,RecordMic=microphone,VideoHeight=height,VideoFps=fps,VideoMbps=mbps};
 
-    internal Task<Preferences> SaveOptionsAsync(Preferences baseline,bool startup)=>
+    internal Task<Preferences> SaveOptionsAsync(Preferences baseline,bool? startup)=>
         QueueUpdate(current=>MergeOptions(current,baseline,this),startup);
 
     // Compatibility for the separately compiled legacy Options source.
