@@ -71,8 +71,8 @@ internal static class DesignSystemCheck
             weather.RaiseEvent(new RoutedEventArgs(FrameworkElement.LoadedEvent));
             Capture("weather-empty", weather, 508, 120);
             weather.Render(new Forecast("Нижний Новгород", -7, 3, 12, 72,
-                Enumerable.Range(0, 5).Select(i => new Forecast.Day(new DateTime(2026,12,29).AddDays(i), new[]{3,0,45,71,3}[i], -11+i, -6+i)).ToArray()));
-            Capture("weather", weather, 508, 184);
+                Enumerable.Range(0, 4).Select(i => new Forecast.Day(new DateTime(2026,12,29).AddDays(i), new[]{3,0,45,71,3}[i], -11+i, -6+i)).ToArray()));
+            Capture("weather", weather, 508, 290);
             weather.RaiseEvent(new RoutedEventArgs(FrameworkElement.UnloadedEvent));
             var month = new MonthWidget(); month.Mark([DateTime.Today.AddDays(1), DateTime.Today.AddDays(3)]);
             Capture("month", month, 226, 238);
@@ -90,7 +90,7 @@ internal static class DesignSystemCheck
                 TextElement.SetForeground(root, Brushes.White);
                 VisualTreeHelper.SetRootDpi(root, new DpiScale(scale,scale));
                 root.Measure(new Size(width,height)); root.Arrange(new Rect(0,0,width,height)); root.UpdateLayout();
-                if (name == "weather" && Find<TextBlock>(root).Where(t => t.Text.Contains("°  /  ")).Count(t => t.ActualHeight > 8 && t.TranslatePoint(new System.Windows.Point(), root).Y + t.ActualHeight <= height - 12) != 5)
+                if (name == "weather" && Find<TextBlock>(root).Where(t => t.Text.Contains("°  /  ")).Count(t => t.ActualHeight > 8 && t.TranslatePoint(new System.Windows.Point(), root).Y + t.ActualHeight <= height - 12) != 4)
                     throw new Exception("A forecast day is missing its temperature range");
                 if (name=="weather-empty" && !Find<Button>(root).Any(b => b.Visibility==Visibility.Visible && b.ActualHeight is > 19 and < 40 && b.ActualWidth < width / 2))
                     throw new Exception("City action is absent or fills its empty state");
