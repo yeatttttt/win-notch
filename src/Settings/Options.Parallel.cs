@@ -173,7 +173,10 @@ public partial class Options
         foreach(var metric in new[]{Cpu,Gpu,Ram})Move(flags,metric,new Thickness(0,2,12,2));
         game.Children.Add(flags);
         Toggle(game,Clock);Toggle(game,Battery);
-        Shortcut.Width=126;AddRow(game,Ui.Pick("Комбинация клавиш","Activation shortcut"),Shortcut);
+        // The historical fixed-height single-line template clipped the text at high DPI.
+        Shortcut.Width=154;Shortcut.Height=34;Shortcut.Padding=new(7,4,7,4);
+        Shortcut.FontFamily=Parallel.Font;Shortcut.FontSize=12;Shortcut.VerticalContentAlignment=VerticalAlignment.Stretch;
+        AddRow(game,Ui.Pick("Комбинация клавиш","Activation shortcut"),Shortcut);
         var shortcutHint=Caption(Ui.Pick("Alt или Ctrl + клавиша.","Alt or Ctrl + key."));shortcutHint.TextWrapping=TextWrapping.Wrap;game.Children.Add(shortcutHint);
 
         var language=CategoryPanel(Category.Language);

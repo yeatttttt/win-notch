@@ -832,6 +832,19 @@ internal static class SectionShellCheck
                         options.Locale.SelectedIndex=prior;
                     }
                     if(category==Options.Category.Behavior)Check(!options.Startup.IsEnabled&&options.Alerts.IsEnabled,"launch registration not supported does not disable ordinary settings");
+                    if(category==Options.Category.Game)
+                    {
+                        var field=options.Shortcut;field.ApplyTemplate();
+                        var host=(ScrollViewer)field.Template.FindName("PART_ContentHost",field);
+                        string prior=field.Text;
+                        Check(host.ViewportHeight>=14&&host.ScrollableHeight<.5,"activation shortcut full text and caret viewport at actual DPI");
+                        field.Text="Ctrl+Alt+Shift+F12";field.CaretIndex=field.Text.Length;
+                        Capture(shell,$"{lang}-{Layout(portrait)}-{edge.ToString().ToLowerInvariant()}-parallel-settings-long-shortcut-{dpi*100:0}",portrait,dpi);
+                        Check(host.ViewportHeight>=14&&host.ScrollableHeight<.5&&host.ScrollableWidth<.5&&
+                            field.GetRectFromCharacterIndex(field.Text.Length-1,true).Bottom<=field.ActualHeight+.5,
+                            "longer shortcut full character and caret lane, no vertical clipping");
+                        field.Text=prior;
+                    }
                 }
             }
         }
