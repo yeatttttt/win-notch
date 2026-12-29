@@ -119,8 +119,20 @@ public partial class Capsule : Window
         if (dismissOnOutsideClick) outside.Outside += CloseFromOutside;
         outside.GameDoubleClick += () => { if (gameActive && !sliding) GameDismissed?.Invoke(); };
         AddHandler(ButtonBase.ClickEvent, new RoutedEventHandler(AnimateClick), true);
+        PreviewMouseDown += (_,e) =>
+        {
+            if(shelf?.DialogOpen==true && !shelf.IsConfirmationSource(e.OriginalSource as DependencyObject))
+            { e.Handled=true;shelf.CancelDeletion(); }
+        };
         PreviewKeyDown += (_, e) =>
         {
+            if(shelf?.DialogOpen==true)
+            {
+                if(e.Key==Key.Escape) { e.Handled=true;shelf.CancelDeletion(); }
+                else if(!shelf.IsConfirmationSource(e.OriginalSource as DependencyObject))
+                { e.Handled=true;if(e.Key==Key.Enter)shelf.CancelDeletion(); }
+                return;
+            }
             if (e.Key != Key.Escape || !PageOpen || HasPopup(Page)) return;
             e.Handled = true;
             BackTool();
@@ -164,7 +176,7 @@ public partial class Capsule : Window
         {
             leave.Stop();
             if (hovering || !preview || dockStart != null) return;
-            if (HasPopup(Panel) || !previewOrigin.IsEmpty && Host.PointerInside(previewOrigin)) leave.Start();
+            if (shelf?.DialogOpen==true || HasPopup(Panel) || !previewOrigin.IsEmpty && Host.PointerInside(previewOrigin)) leave.Start();
             else Toggle();
         };
         IsVisibleChanged += (_,_) =>
@@ -207,7 +219,7 @@ public partial class Capsule : Window
 
     private void Pressed(object sender, MouseButtonEventArgs e)
     {
-        if (gameActive || sliding || PageOpen || dragging) return;
+        if (gameActive || sliding || PageOpen || dragging || shelf?.DialogOpen==true) return;
         for (var node = e.OriginalSource as DependencyObject; node != null && node != Body; node = InputTree.Parent(node))
             if (node is ButtonBase or RangeBase or ListBoxItem or TextBox or ScrollBar) return;
         BeginDock(e);
@@ -228,6 +240,7 @@ public partial class Capsule : Window
     internal void Toggle()
     {
         if (Expanded && PageOpen) ClosePage();
+        if (Expanded) shelf?.CancelDeletion();
         toast.Stop();
         dwell.Stop();
         leave.Stop();
@@ -424,7 +437,8 @@ public partial class Capsule : Window
 
     internal void CloseFromOutside()
     {
-        if (PageScroll.Content is Widgets.ImageReader or Widgets.PickerPreview || HasPopup(Panel) || shelf?.DialogOpen == true) return;
+        if(shelf?.DialogOpen==true){shelf.CancelDeletion();return;}
+        if (PageScroll.Content is Widgets.ImageReader or Widgets.PickerPreview || HasPopup(Panel)) return;
         if (Expanded && dockStart == null && !dragging && !preview && !HasPopup(Page)) Toggle();
     }
 

@@ -218,6 +218,7 @@ internal static class OledCheck
                 "link preview makes the domain prominent without changing the saved URL");
             Check(ClipBoardPage.Preview(new("#86C9FF",0,false)) is StackPanel,
                 "valid clipboard color gets a swatch");
+            CheckShelfConfirmation(shell,transfer,local.FullName);
             shell.ShowCompactTab(Capsule.CompactTab.Devices,false);
             var devices = (Batteries)((ScrollViewer)shell.CurrentWidget!).Content;
             var cards = (DeviceRows)devices.Children[1];
@@ -359,6 +360,8 @@ internal static class OledCheck
             shell.EnsureWorkspace();
             shell.ShowCompactTab(Capsule.CompactTab.Home,false);
             CheckNarrowFacts(shell,(Home)shell.CurrentWidget!,"facts-en-narrow-long");
+            shell.ShowCompactTab(Capsule.CompactTab.Files,false);
+            CheckShelfConfirmation(shell,(TransferPage)shell.CurrentWidget!,local.FullName);
             shell.ShowCompactTab(Capsule.CompactTab.Devices,false);
             var englishScroll=(ScrollViewer)shell.CurrentWidget!;
             var englishRows=(DeviceRows)((Batteries)englishScroll.Content).Children[1];
@@ -466,6 +469,83 @@ internal static class OledCheck
         }
         scene.Freeze();
         return new DrawingImage(scene);
+    }
+
+    static void CompleteUiTask(Task task)
+    {
+        var dispatcher=System.Windows.Threading.Dispatcher.CurrentDispatcher;
+        var until=DateTime.UtcNow.AddSeconds(10);
+        while(!task.IsCompleted && DateTime.UtcNow<until)
+        {
+            var frame=new System.Windows.Threading.DispatcherFrame();
+            dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background,new Action(()=>frame.Continue=false));
+            System.Windows.Threading.Dispatcher.PushFrame(frame);
+            System.Threading.Thread.Sleep(5);
+        }
+        Check(task.IsCompleted,"synthetic asynchronous action completed");
+        task.GetAwaiter().GetResult();
+    }
+
+    static void CheckShelfConfirmation(Capsule shell, TransferPage transfer, string folder)
+    {
+        var flags=System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic;
+        var files=transfer.Files;
+        var list=(System.Windows.Controls.ListBox)typeof(FileShelf).GetField("list",flags)!.GetValue(files)!;
+        string prefix=Ui.English?"same-en":"same-ru";
+        var originals=Enumerable.Range(0,5).Select(i=>
+        {
+            var sub=Directory.CreateDirectory(Path.Combine(folder,prefix+"-original-"+i)).FullName;
+            string path=Path.Combine(sub,prefix+".txt");
+            File.WriteAllText(path,$"source {i}");
+            return path;
+        }).ToArray();
+        Check(FileShelf.CopyFiles(folder,originals)==(5,0),"same-name originals have five separate shelf copies");
+        var copies=Directory.GetFiles(folder,prefix+"*.txt").Select(p=>FileShelf.Tile.From(new FileInfo(p))!).ToArray();
+        list.ItemsSource=copies;
+        var display=typeof(Capsule).GetField("dockScreen",flags)!;
+        var originalDisplay=display.GetValue(shell);
+        display.SetValue(shell,new WinNotch.Windowing.Display("Wide shelf",new System.Drawing.Rectangle(0,0,1240,900),true));
+        Draw(shell,prefix+"-shelf-confirm-before");
+        var remove=Buttons(files).Single(b=>b.ToolTip?.ToString() is "Удалить с полки" or "Remove from shelf");
+        void Click(System.Windows.Controls.Button b)=>b.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        Click(remove);
+        Check(!files.DialogOpen,"no selected files does not show confirmation");
+        foreach(var tile in copies.Take(4))list.SelectedItems.Add(tile);
+        Click(remove);
+        foreach(bool portrait in new[]{false,true})
+        {
+            display.SetValue(shell,new WinNotch.Windowing.Display("Shelf fixture",new System.Drawing.Rectangle(0,0,portrait?510:1240,1180),true));
+            foreach(double zoom in new[]{1d,1.25,1.5})
+            {
+            Draw(shell,$"shelf-confirm-{prefix}-{(portrait?"portrait":"wide")}-{zoom*100:0}",1920,1080,zoom,portrait:portrait);
+            var cancel=Buttons(files).Single(b=>b.Content?.ToString()==Ui.Pick("Отмена","Cancel"));
+            var yes=Buttons(files).Single(b=>b.Content?.ToString()==Ui.Pick("Удалить","Remove"));
+            Check(files.DialogOpen && !list.IsEnabled && cancel.Focusable&&yes.Focusable&&
+                files.IsConfirmationSource(cancel)&&!files.IsConfirmationSource(list),"custom confirmation owns keyboard and blocks the file list");
+            foreach(var b in new[]{cancel,yes})
+            {
+                var point=b.TranslatePoint(new Point(b.ActualWidth/2,b.ActualHeight/2),shell.Body);
+                Check(b.ActualHeight>14 && b.ActualWidth>40 && shell.Body.Clip.FillContains(point),"confirmation button inside actual mask");
+            }
+        }
+        }
+        display.SetValue(shell,originalDisplay);
+        Draw(shell,prefix+"-shelf-confirm-end",1920,1080);
+        var cancelButton=Buttons(files).Single(b=>b.Content?.ToString()==Ui.Pick("Отмена","Cancel"));
+        Click(cancelButton);
+        Check(!files.DialogOpen && copies.All(t=>File.Exists(t.FullName)),"Cancel preserves every copy");
+        Click(remove); shell.CloseFromOutside();
+        Check(!files.DialogOpen && copies.All(t=>File.Exists(t.FullName)),"outside click cancels without deleting");
+        Click(remove);
+        var confirmButton=Buttons(files).Single(b=>b.Content?.ToString()==Ui.Pick("Удалить","Remove"));
+        var prior=System.Threading.SynchronizationContext.Current;
+        System.Threading.SynchronizationContext.SetSynchronizationContext(new System.Windows.Threading.DispatcherSynchronizationContext());
+        try { Click(confirmButton); Click(confirmButton); CompleteUiTask(files.DeleteCompletion); }
+        finally { System.Threading.SynchronizationContext.SetSynchronizationContext(prior); }
+        Check(!files.DialogOpen && copies.Take(4).All(t=>!File.Exists(t.FullName))&&File.Exists(copies[4].FullName)&&
+            originals.Select((p,i)=>File.ReadAllText(p)==$"source {i}").All(x=>x),"confirmed four copies removed exactly once; every original intact");
+        try { FileShelf.RemoveCopies(folder,new[]{copies[4].FullName,originals[0]}); throw new InvalidOperationException("unsafe path accepted"); }
+        catch(IOException) { Check(File.Exists(copies[4].FullName)&&File.Exists(originals[0]),"entire path snapshot validated before any deletion"); }
     }
 
     static void CheckNarrowFacts(Capsule shell, Home home, string name)

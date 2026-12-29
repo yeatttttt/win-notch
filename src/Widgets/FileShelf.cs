@@ -12,36 +12,81 @@ internal sealed class FileShelf : DockPanel
     readonly ListBox list = new() { SelectionMode = SelectionMode.Extended };
     readonly TextBlock message = new() { TextWrapping = TextWrapping.Wrap, Foreground = Brushes.Silver, Margin = new(0,0,0,8) };
     bool busy, compactList;
-    internal bool DialogOpen { get; private set; }
+    readonly DockPanel bar = new() { Margin = new(0,0,0,7), LastChildFill = false };
+    readonly Border confirmation = new() { Visibility=Visibility.Collapsed, Padding=new(10), CornerRadius=new(8), BorderThickness=new(1) };
+    readonly TextBlock confirmationHeading = Oled.Label("", "LinearTitle"), explanation=Oled.Label("", "LinearBody");
+    readonly Button cancelDelete = new(), confirmDelete = new();
+    string[]? pendingDelete;
+    internal bool DialogOpen => pendingDelete != null || busy;
+    internal Task DeleteCompletion { get; private set; } = Task.CompletedTask;
     internal bool Exporting { get; private set; }
     string[] Selection() => list.SelectedItems.Cast<Tile>().Select(t => t.FullName).ToArray();
 
-    async Task DeleteSelection()
+    void DeleteSelection()
     {
-        if (busy) return;
+        if (DialogOpen) return;
         var paths = Selection();
         if (paths.Length == 0) return;
-        busy = DialogOpen = true;
+        ResetGesture();
+        pendingDelete=paths;
+        confirmationHeading.Text=Ui.Pick($"Удалить копии ({paths.Length})?", $"Remove copies ({paths.Length})?");
+        explanation.Text=Ui.Pick("Только с полки. Исходные файлы останутся на месте.","Only from the shelf. Original files will remain.");
+        cancelDelete.Content=Ui.Pick("Отмена","Cancel");
+        confirmDelete.Content=Ui.Pick("Удалить","Remove");
+        System.Windows.Automation.AutomationProperties.SetName(confirmation,Ui.Pick("Подтверждение удаления копий","Confirm shelf copy removal"));
+        list.IsEnabled=bar.IsEnabled=false;
+        confirmation.Visibility=Visibility.Visible;
+        if (Window.GetWindow(this) is Capsule capsule && !capsule.IsActive) Windowing.Host.Input(capsule,true);
+        if(!cancelDelete.Focus()) Dispatcher.BeginInvoke(()=>
+        {
+            if(pendingDelete!=null) cancelDelete.Focus();
+        },DispatcherPriority.Input);
+    }
+
+    internal bool IsConfirmationSource(DependencyObject? source) => IsInside(source,confirmation);
+
+    static bool IsInside(DependencyObject? source, DependencyObject target)
+    {
+        for(var node=source;node!=null;node=Windowing.InputTree.Parent(node))
+            if(ReferenceEquals(node,target)) return true;
+        return false;
+    }
+
+    internal void CancelDeletion()
+    {
+        if (busy || pendingDelete == null) return;
+        pendingDelete=null;
+        CloseConfirmation();
+    }
+    void CloseConfirmation()
+    {
+        confirmation.Visibility=Visibility.Collapsed;
+        list.IsEnabled=bar.IsEnabled=cancelDelete.IsEnabled=confirmDelete.IsEnabled=true;
+        if(IsVisible) list.Focus();
+    }
+    async Task ConfirmDeletion()
+    {
+        if (busy || pendingDelete is not { } paths) return;
+        pendingDelete=null;
+        busy=true;
+        cancelDelete.IsEnabled=confirmDelete.IsEnabled=false;
         try
         {
-            if (MessageBox.Show(Window.GetWindow(this), Ui.Pick($"Удалить с полки копии ({paths.Length})? Исходные файлы останутся на месте.",
-                $"Delete {paths.Length} shelf copies? The original files will remain."), "WinNotch", MessageBoxButton.YesNo,
-                MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
             await Task.Run(() => RemoveCopies(directory, paths));
             await Refresh();
         }
         catch (Exception ex) { await Refresh(); message.Text = ex.Message; }
-        finally { busy = DialogOpen = false; }
+        finally { busy=false; CloseConfirmation(); }
     }
 
     internal static void RemoveCopies(string directory, IEnumerable<string> paths)
     {
-        foreach (var path in paths)
-        {
-            if (!string.Equals(Path.GetDirectoryName(Path.GetFullPath(path)), Path.GetFullPath(directory), StringComparison.OrdinalIgnoreCase))
-                throw new IOException("Outside shelf");
-            File.Delete(path);
-        }
+        // Validate the entire captured selection before removing any shelf copy.
+        string root=Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory));
+        var copies=paths.Select(Path.GetFullPath).ToArray();
+        if(copies.Any(path=>!string.Equals(Path.GetDirectoryName(path),root,StringComparison.OrdinalIgnoreCase)))
+            throw new IOException("Outside shelf");
+        foreach(var path in copies) File.Delete(path);
     }
 
     internal FileShelf(string? storage = null)
@@ -54,7 +99,6 @@ internal sealed class FileShelf : DockPanel
         list.SetResourceReference(ItemsControl.ItemsPanelProperty, "FileGrid");
         ScrollViewer.SetHorizontalScrollBarVisibility(list, ScrollBarVisibility.Disabled);
         ScrollViewer.SetVerticalScrollBarVisibility(list, ScrollBarVisibility.Auto);
-        var bar = new DockPanel { Margin = new(0,0,0,7), LastChildFill = false };
         SetDock(bar, Dock.Top);
         Children.Add(bar);
         var all = new Button { Content = Ui.Pick("Выбрать все","Select all") };
@@ -67,7 +111,7 @@ internal sealed class FileShelf : DockPanel
         count.Margin = new(12,0,0,0);
         bar.Children.Add(count);
         all.Click += (_,_) => { Activate(); list.SelectAll(); };
-        delete.Click += async (_,_) => await DeleteSelection();
+        delete.Click += (_,_) => DeleteSelection();
         list.SelectionChanged += (_,_) =>
         {
             int n = list.SelectedItems.Count;
@@ -77,10 +121,34 @@ internal sealed class FileShelf : DockPanel
         var surface = new Grid { ClipToBounds = true };
         surface.Children.Add(list);
         surface.Children.Add(box);
+        confirmation.SetResourceReference(Border.BackgroundProperty,"LinearSurface");
+        confirmation.SetResourceReference(Border.BorderBrushProperty,"LinearBorder");
+        KeyboardNavigation.SetTabNavigation(confirmation,KeyboardNavigationMode.Cycle);
+        KeyboardNavigation.SetControlTabNavigation(confirmation,KeyboardNavigationMode.Cycle);
+        confirmationHeading.TextWrapping=TextWrapping.Wrap;
+        var dialog=new StackPanel { VerticalAlignment=VerticalAlignment.Center };
+        dialog.Children.Add(confirmationHeading);
+        explanation.TextWrapping=TextWrapping.Wrap;
+        explanation.Margin=new(0,6,0,8);
+        dialog.Children.Add(explanation);
+        var actions=new WrapPanel { HorizontalAlignment=HorizontalAlignment.Center };
+        cancelDelete.Margin=new(0,0,5,4);
+        confirmDelete.Margin=new(0,0,0,4);
+        confirmDelete.Foreground=Oled.BrushFrom("#FF8994");
+        actions.Children.Add(cancelDelete);actions.Children.Add(confirmDelete);
+        dialog.Children.Add(actions);
+        confirmation.Child=Oled.Scroll(dialog);
+        cancelDelete.Click+=(_,_)=>CancelDeletion();
+        confirmDelete.Click+=(_,_)=> { if(pendingDelete!=null && !busy) DeleteCompletion=ConfirmDeletion(); };
+        confirmation.PreviewKeyDown+=(_,e)=>
+        {
+            if(e.Key==Key.Escape){ e.Handled=true;CancelDeletion(); }
+        };
+        surface.Children.Add(confirmation);
         Children.Add(surface);
         list.Padding = new(5);
         ScrollViewer.SetCanContentScroll(list,false);
-        list.PreviewKeyDown += async (_,e) =>
+        list.PreviewKeyDown += (_,e) =>
         {
             if (e.Key == Key.A && Keyboard.Modifiers == ModifierKeys.Control)
             {
@@ -90,7 +158,7 @@ internal sealed class FileShelf : DockPanel
             else if (e.Key == Key.Delete && !e.IsRepeat && Keyboard.Modifiers == ModifierKeys.None)
             {
                 e.Handled = true;
-                await DeleteSelection();
+                DeleteSelection();
             }
         };
         list.PreviewMouseLeftButtonDown += Press;
@@ -102,9 +170,11 @@ internal sealed class FileShelf : DockPanel
         {
             if (IsVisible) return;
             ResetGesture();
+            CancelDeletion();
             if (owner is { IsVisible:true, PageOpen:false }) Windowing.Host.Input(owner,false);
             owner = null;
         };
+        Unloaded += (_,_) => CancelDeletion();
         Loaded += async (_,_) =>
         {
             if (list.ReadLocalValue(ItemsControl.ItemContainerStyleProperty) == DependencyProperty.UnsetValue)
@@ -190,7 +260,7 @@ internal sealed class FileShelf : DockPanel
 
     void Press(object sender, MouseButtonEventArgs e)
     {
-        if (busy || e.OriginalSource is not DependencyObject source ||
+        if (DialogOpen || e.OriginalSource is not DependencyObject source ||
             Ancestor<System.Windows.Controls.Primitives.ScrollBar>(source) != null) return;
         e.Handled = true;
         Activate();
