@@ -328,7 +328,11 @@ internal static class SonyCheck
         home.Measure(new System.Windows.Size(450,304));
         home.Arrange(new Rect(0,0,450,304));
         Check(home.SonyControl.Content is SonyQuick { Visibility:Visibility.Visible } && home.HomeGrid.RowDefinitions[5].ActualHeight>=23,"home retains volume and brightness with Ambient controls");
-        Check(home.VolumeCaption.Visibility==Visibility.Visible&&home.BrightnessCaption.Visibility==Visibility.Visible&&home.VolumeCaption.Text.Length>0&&home.BrightnessCaption.Text.Length>0,"home separates system slider captions from transparency");
+        home.UpdateLayout();
+        var sonyBounds = new Rect(home.SonyBlock.TranslatePoint(new System.Windows.Point(),home),new System.Windows.Size(home.SonyBlock.ActualWidth,home.SonyBlock.ActualHeight));
+        var volumeBounds = new Rect(home.SoundRow.TranslatePoint(new System.Windows.Point(),home),new System.Windows.Size(home.SoundRow.ActualWidth,home.SoundRow.ActualHeight));
+        var lightBounds = new Rect(home.LightRow.TranslatePoint(new System.Windows.Point(),home),new System.Windows.Size(home.LightRow.ActualWidth,home.LightRow.ActualHeight));
+        Check(home.Mixer.ActualWidth>=24&&home.Light.ActualWidth>=24&&home.Mixer.ToolTip!=null&&home.Light.ToolTip!=null&&home.Volume.ActualWidth>50&&home.Brightness.ActualWidth>50&&volumeBounds.Top>=sonyBounds.Bottom-.5&&lightBounds.Top>=volumeBounds.Bottom-.5,"compact Home separates labeled system slider icons from the Sony control");
         // Screenshot the actual compact/player entry points with synthetic data,
         // along with the detached settings sections.
         void Capture(FrameworkElement element,string filename,int width,int height)
