@@ -152,11 +152,15 @@
       "suite": "oled-ui",
       "markers": [
         "actual rendered semantic hover pixels are tinted and reading pixels are neutral",
-        "hover has a real intermediate hue"
+        "hover has a real intermediate hue",
+        "reduced motion semantic hover uses immediate tint without animation clock",
+        "reduced motion leave restores neutral immediately without animation clock",
+        "detached fact motion policy restores actual OS choice"
       ],
       "frames": [
         "oled-hover-en-codex-100.png",
-        "oled-hover-ru-weather-150.png"
+        "oled-hover-ru-weather-150.png",
+        "oled-hover-reduced-ru-codex-150.png"
       ]
     },
     {
@@ -393,12 +397,14 @@
         "pointer selection after an empty new note works without a keyboard-focus lease",
         "shared watermark and typed caret use matching native text lane",
         "nonempty unsaved draft restored exactly after selection change",
-        "durable synthetic file contains exactly preserved drafts"
+        "durable synthetic file contains exactly preserved drafts",
+        "120 pinned Notes selected viewport checks (synthetic WPF after dispatcher layout)"
       ],
       "frames": [
         "section-shell-pinned-notes-ru-portrait-150-new-empty.png",
         "section-shell-pinned-notes-ru-portrait-150-draft-text.png",
-        "section-shell-pinned-notes-en-wide-100-return-draft.png"
+        "section-shell-pinned-notes-en-wide-100-return-draft.png",
+        "section-shell-pinned-notes-ru-portrait-150-return-draft.png"
       ]
     },
     {
@@ -539,6 +545,66 @@
       ],
       "frames": [
         "parallel-dictation-ru-portrait-partial-150.png"
+      ]
+    },
+    {
+      "id": "media-metadata-lifecycle",
+      "scope": "player,media,background,seek,bounded-retention",
+      "suite": "section-ui",
+      "markers": [
+        "same presentation keeps visible cover while native metadata thumbnail is pending",
+        "same title but changed album/track clears previous cover and advances content generation before art arrives",
+        "temporary missing thumbnail gets exactly one retry without blanking known cover",
+        "confirmed unavailable thumbnail eventually renders honest fallback, bounded retry",
+        "held provider read plus 500 events keeps one in-flight and one latest pending only",
+        "latest A replaces all queued B metadata; stale delayed response never publishes",
+        "seek beginning during cover decode also retains current cover until bounded readback",
+        "publication admitted before provider event linearizes entirely before event invalidation",
+        "provider event admitted first rejects older projection and publication across forced interleave",
+        "queued old-generation UI delivery is rejected immediately after provider invalidation",
+        "two successful wholly unidentified metadata replies settle to honest unavailable title and art",
+        "unidentified response followed by failed retry does not retain prior title indefinitely",
+        "anonymous verified thumbnail is usable without falsely inventing item title",
+        "blocked UI retains one dispatcher callback for 1000 updates",
+        "dispose cancels fake provider and suppresses late publication",
+        "actual WPF player retains cover while same presentation is pending",
+        "actual WPF player clears only proven different presentation before new cover",
+        "44 media metadata checks (synthetic provider and detached WPF; no actual media/transport)"
+      ],
+      "frames": [
+        "parallel-media-metadata-ru-held-same-150.png",
+        "parallel-media-metadata-en-changed-100.png"
+      ]
+    },
+    {
+      "id": "picker-sampler-lifetime",
+      "scope": "picker,tools,background,retention,input",
+      "suite": "section-ui",
+      "markers": [
+        "100 cursor updates coalesce into one pending latest point",
+        "exact mouse-up reserves final before dispatch, drops preview mailbox",
+        "one final request, no duplicate",
+        "old mouse-up continuation stamped before restart cannot select new session",
+        "read/cleanup failure retires final without false pick",
+        "cancel while one capture runs drops late completion and disposes once",
+        "1200-frame ownership: one worker, bounded buffers, fully retired resources",
+        "real Task.Run + Dispatcher serialized memory raster owns one GDI pair, 160 exact frames then retires",
+        "reused raster+buffer+image lower managed allocations on the same workload",
+        "30 color sampler checks (synthetic only)"
+      ],
+      "frames": []
+    },
+    {
+      "id": "shelf-import-outcome",
+      "scope": "file-shelf,storage,privacy,partial-failure",
+      "suite": "oled-ui",
+      "markers": [
+        "file import typed outcomes, sharing failure, partial retry and detached locale/DPI feedback",
+        "shelf failure basename strips Unicode line and paragraph separators as well as bidi formatting"
+      ],
+      "frames": [
+        "oled-shelf-import-ru-150.png",
+        "oled-shelf-import-en-100.png"
       ]
     }
   ]
