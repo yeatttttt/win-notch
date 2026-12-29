@@ -271,7 +271,8 @@ public partial class Capsule
         {
             CompactTab.Home => CompactHeight + (width < 560 ? 34 : 0),
             CompactTab.Clipboard or CompactTab.Files or CompactTab.Calendar => 302,
-            CompactTab.Player or CompactTab.System => 300,
+            CompactTab.Player => 266,
+            CompactTab.System => 252,
             CompactTab.Tools => 278,
             CompactTab.Devices => 220,
             CompactTab.Notifications => 242,
@@ -288,6 +289,7 @@ public partial class Capsule
         double availableWidth = dockScreen is { } display ? display.WorkArea.Width / dpi.DpiScaleX - 18 : 952;
         double availableHeight = dockScreen is { } screen ? screen.WorkArea.Height / dpi.DpiScaleY - 64 : 540;
         var (w,h,split) = CompactDimensions(compactTab,availableWidth,Primary.Count(VisibleTab),availableHeight);
+        if (compactTab == CompactTab.Player) h = Math.Min(availableHeight, Math.Max(h, Player.Height + 44 + (split ? HeaderHeight : 0)));
         if (compactTabs != null) Grid.SetRow(compactTabs, split ? 1 : 0);
         if (workspace != null && compactMode)
         {
