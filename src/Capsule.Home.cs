@@ -111,6 +111,7 @@ public partial class Capsule
         var result = new Home(data, tools!, Player, Navigate, level => SetMaster?.Invoke(level), Sony, OpenSony);
         result.SetPinned(pinnedHome);
         result.PinsChanged += pins => { pinnedHome = pins; HomePinsChanged?.Invoke(pins); UpdateShape(); };
+        result.LayoutRequested += UpdateShape;
         result.UpdateVolume(volume);
         result.ShowSonyCodec(Sony.OutputCodec);
         return result;

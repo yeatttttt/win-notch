@@ -51,6 +51,8 @@ public partial class Capsule
     Grid? compactHeader;
     StackPanel? compactTabs;
     TextBlock? compactClock;
+    Button? compactCustomize;
+    TextBlock? compactCustomizeLabel;
     TransferPage? transfer;
     DispatcherTimer? clockTimer;
 
@@ -170,7 +172,7 @@ public partial class Capsule
         workspace!.Margin = new(0,0,0,0);
         workspace.RowDefinitions.Add(new() { Height = GridLength.Auto });
         workspace.RowDefinitions.Add(new());
-        compactHeader = new Grid { Margin = new(PanelInset,0,PanelInset,4) };
+        compactHeader = new Grid { Margin = new(PanelInset,0,PanelInset,0) };
         compactHeader.RowDefinitions.Add(new() { Height = new GridLength(HeaderHeight) });
         compactHeader.RowDefinitions.Add(new() { Height = GridLength.Auto });
         var separator = new Border { BorderThickness = new(0,0,0,1), VerticalAlignment = VerticalAlignment.Bottom,
@@ -180,6 +182,7 @@ public partial class Capsule
         compactHeader.Children.Add(separator);
 
         compactClock = Oled.Text("", 12);
+        compactClock.FontFamily=Instrument.Font; compactClock.FontWeight=FontWeights.SemiBold;
         compactClock.HorizontalAlignment = HorizontalAlignment.Center;
         compactClock.VerticalAlignment = VerticalAlignment.Center;
         compactClock.SetResourceReference(TextBlock.ForegroundProperty, "LinearMuted");
@@ -212,6 +215,11 @@ public partial class Capsule
                 }
                 ShowCompactTab(tab == CompactTab.Files && VisibleTab(CompactTab.Clipboard) ? CompactTab.Clipboard : tab);
             };
+            var nav = new Grid { Width=22, Height=22 };
+            nav.Children.Add(new TextBlock{Text=(string)button.Content, FontFamily=button.FontFamily, FontSize=16, HorizontalAlignment=HorizontalAlignment.Center, VerticalAlignment=VerticalAlignment.Center});
+            var underline=new Border{Width=10,Height=2,CornerRadius=new(1),HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Bottom,Margin=new(0,0,0,-1),Visibility=Visibility.Collapsed};
+            underline.SetResourceReference(Border.BackgroundProperty,"Accent");
+            nav.Children.Add(underline);button.Content=nav;
             compactButtons[(int)tab] = button;
             button.Margin = new(0,0,TabGap,0);
             compactTabs.Children.Add(button);
@@ -221,6 +229,14 @@ public partial class Capsule
         settings.HorizontalAlignment = HorizontalAlignment.Right;
         settings.Click += (_,_) => SettingsRequested?.Invoke();
         compactHeader.Children.Add(settings);
+        compactCustomizeLabel = new TextBlock { Text=Ui.Pick("Виджеты","Widgets"),FontFamily=Instrument.Font,FontSize=11,VerticalAlignment=VerticalAlignment.Center,Foreground=Instrument.Muted,Margin=new(6,0,0,0) };
+        var widgetContent=new StackPanel { Orientation=Orientation.Horizontal,VerticalAlignment=VerticalAlignment.Center };
+        widgetContent.Children.Add(new TextBlock { Text="+",FontFamily=Instrument.Font,FontSize=18,VerticalAlignment=VerticalAlignment.Center,Foreground=Instrument.Muted });
+        widgetContent.Children.Add(compactCustomizeLabel);
+        compactCustomize=CompactNavButton("",Ui.Pick("Настроить главную","Customize Home"));
+        compactCustomize.Width=100;compactCustomize.Content=widgetContent;compactCustomize.HorizontalAlignment=HorizontalAlignment.Right;compactCustomize.Margin=new(0,0,38,0);
+        compactCustomize.Click+=(_,_)=>home?.ShowWidgetMenu(compactCustomize);
+        compactHeader.Children.Add(compactCustomize);
         workspace.Children.Add(compactHeader);
 
         compactContent = new Border { ClipToBounds = true, Padding = new(PanelInset,0,PanelInset,0) };
@@ -266,6 +282,7 @@ public partial class Capsule
 
     void RefreshCompactNavigation()
     {
+        if(compactCustomize!=null) compactCustomize.Visibility=compactTab==CompactTab.Home?Visibility.Visible:Visibility.Collapsed;
         foreach (var tab in Primary)
         {
             var button = compactButtons[(int)tab];
@@ -274,6 +291,7 @@ public partial class Capsule
             button.SetResourceReference(Control.ForegroundProperty, active ? "Accent" : "LinearMuted");
             if (active) button.SetResourceReference(Control.BackgroundProperty,"LinearPressed");
             else button.ClearValue(Control.BackgroundProperty);
+            if(button.Content is Grid nav && nav.Children[1] is Border underline) underline.Visibility=active?Visibility.Visible:Visibility.Collapsed;
             System.Windows.Automation.AutomationProperties.SetItemStatus(button, active ? Ui.Pick("Выбрано","Selected") : "");
         }
     }
@@ -308,8 +326,8 @@ public partial class Capsule
         var (w,h,split) = CompactDimensions(compactTab,availableWidth,Primary.Count(HeaderTab),availableHeight);
         if (compactTab == CompactTab.Home && home != null)
         {
-            home.FitWidth(w - 52);
-            h = Math.Min(availableHeight, Math.Max(92,home.DesiredHeight(w-52) + 44 + (split ? HeaderHeight : 0)));
+            home.FitWidth(w - 48);
+            h = Math.Min(availableHeight, Math.Max(92,home.DesiredHeight(w-48) + 36 + (split ? HeaderHeight : 0)));
         }
         if (compactTab == CompactTab.Player)
         {
@@ -318,6 +336,7 @@ public partial class Capsule
         }
         // An edge move changes screen placement, never the expanded content size.
         if (compactTabs != null) Grid.SetRow(compactTabs, split ? 1 : 0);
+        if(compactCustomize!=null && compactCustomizeLabel!=null){ compactCustomize.Width=w<400?24:100; compactCustomizeLabel.Visibility=w<400?Visibility.Collapsed:Visibility.Visible; }
         if (compactClock != null) TickCompactClock(null, EventArgs.Empty);
         if (workspace != null && compactMode)
         {
@@ -363,6 +382,7 @@ public partial class Capsule
             CompactTab.Mixer => new SoundAndDisplay(),
             _ => new InboxPage(inbox)
         };
+        if(tab==CompactTab.Home && compactCustomize!=null) compactCustomize.ContextMenu=home?.WidgetMenu;
         if (tab == CompactTab.Files) transfer!.SelectFiles(focusFiles);
         if (animate && compactContent.Child is FrameworkElement view) Transition(view, direction * 24);
         UpdateShape();

@@ -44,9 +44,9 @@ internal sealed class Meter : FrameworkElement
 
     internal void SetHomeLayout(bool home)
     {
-        Width = home ? 92 : 24;
-        Height = home ? 40 : 22;
-        Margin = home ? new(28,0,0,0) : new(0);
+        Width = home ? 64 : 24;
+        Height = home ? 30 : 22;
+        Margin = new(0);
     }
 
     internal void Run(bool on)
@@ -57,7 +57,7 @@ internal sealed class Meter : FrameworkElement
 
     protected override void OnRender(DrawingContext dc)
     {
-        if (Width == 92)
+        if (Width == 64)
         {
             // Mirror the five measured bands, interpolating between adjacent envelopes.
             for (int i = -5; i <= 5; i++)
@@ -65,9 +65,9 @@ internal sealed class Meter : FrameworkElement
                 double position = Math.Abs(i) * .8;
                 int band = (int)position;
                 double level = bars[band] + (bars[Math.Min(4, band + 1)] - bars[band]) * (position - band);
-                double height = 4 + level * 36;
+                double height = 4 + level * 26;
                 dc.DrawRoundedRectangle(Math.Abs(i) <= 2 ? AccentBrush : Brushes.DimGray, null,
-                    new(44 + i * 8.6, 20 - height / 2, 3.4, height), 1.7, 1.7);
+                    new(31 + i * 5.9, 15 - height / 2, 2.4, height), 1.2, 1.2);
             }
             return;
         }
