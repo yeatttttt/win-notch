@@ -153,6 +153,7 @@ internal sealed partial class Core : IDisposable
         {
             if (fullMeterHost != null) fullMeterHost.Content = null;
             fullMeterHost = meterHost;
+            full.SetHomeLayout(meterHost == window.HomeSignal);
             fullMeterHost.Content = full;
         }
         full.Run(enabled && window.Expanded);
