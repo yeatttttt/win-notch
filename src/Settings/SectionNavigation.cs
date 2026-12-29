@@ -8,7 +8,7 @@ namespace WinNotch.Settings;
 internal static class SectionNavigation
 {
     internal static readonly CompactTab[] Order = [CompactTab.Codex,CompactTab.Player,CompactTab.System,
-        CompactTab.Files,CompactTab.Devices,CompactTab.Calendar,CompactTab.Weather,CompactTab.Notifications,
+        CompactTab.Files,CompactTab.Devices,CompactTab.Weather,CompactTab.Notifications,CompactTab.Calendar,
         CompactTab.Tools,CompactTab.Mixer,CompactTab.Brightness];
 
     internal static bool IsRoute(CompactTab tab) => tab==CompactTab.Clipboard || Order.Contains(tab);

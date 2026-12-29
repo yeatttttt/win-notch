@@ -31,7 +31,7 @@ public partial class Capsule
         _ => Ui.Pick("Микшер", "Mixer")
     };
 
-    internal static string SectionTabName(CompactTab tab)=>tab==CompactTab.Codex?Ui.Pick("Использование ИИ","AI Usage"):TabName(tab);
+    internal static string SectionTabName(CompactTab tab)=>tab==CompactTab.Mixer?Ui.Pick("Звук","Sound"):tab==CompactTab.Codex?Ui.Pick("Использование ИИ","AI Usage"):TabName(tab);
 
     internal static bool Optional(CompactTab tab) => tab is not (CompactTab.Home or CompactTab.Tools or CompactTab.Files);
     ClipboardGroupCatalog clipGroups=ClipboardGroupCatalog.Memory();
@@ -301,13 +301,13 @@ public partial class Capsule
         else ShowCompactTab(!filesSelected && compactTab == CompactTab.Files && VisibleTab(CompactTab.Clipboard) ? CompactTab.Clipboard : VisibleTab(compactTab) ? compactTab : CompactTab.Home, false);
     }
 
-    // Original small provider-neutral bars + four-point sparkle. Uses the
-    // same active/muted ink as all other square navigation targets.
+    // Original provider-neutral rising chart silhouette, matching the
+    // approved compact Parallel navigation grammar without external assets.
     static FrameworkElement AiUsageGlyph(Button owner)
     {
         var path=new System.Windows.Shapes.Path
         {
-            Data=Geometry.Parse("M 2,16 L 2,12 M 6,16 L 6,9 M 10,16 L 10,12 M 13,1 L 14.5,4.5 L 18,6 L 14.5,7.5 L 13,11 L 11.5,7.5 L 8,6 L 11.5,4.5 Z"),
+            Data=Geometry.Parse("M 3,16 L 3,12 M 7,16 L 7,10 M 11,16 L 11,7 M 15,16 L 15,5 M 2,9 L 6,6 L 9,8 L 15,2 M 12,2 L 15,2 L 15,5"),
             Width=18,Height=18,Stretch=Stretch.Uniform,StrokeThickness=1.2,
             StrokeStartLineCap=PenLineCap.Round,StrokeEndLineCap=PenLineCap.Round,StrokeLineJoin=PenLineJoin.Round,
             HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center

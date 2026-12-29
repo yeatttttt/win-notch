@@ -134,6 +134,9 @@ internal static class SectionCoreCheck
     {
         CheckPreferenceRace();
         ClipboardGroupMetadataCheck.RunModel();
+        Check(SectionNavigation.Order.SequenceEqual(new[]{CompactTab.Codex,CompactTab.Player,CompactTab.System,CompactTab.Files,
+            CompactTab.Devices,CompactTab.Weather,CompactTab.Notifications,CompactTab.Calendar,CompactTab.Tools,CompactTab.Mixer,CompactTab.Brightness}),
+            "Parallel header uses approved section order without changing persisted enum IDs");
         AiUsageProviderCheck.Run();
         var old=JsonSerializer.Deserialize<Preferences>("""{"Compact":false,"ShowPlayerTab":false,"ShowCodexTab":false,"PinnedHome":17}""")!;
         Check(old.SectionFirst&&old.PinnedHome==(HomeWidgets.Music|HomeWidgets.Codex)&&
