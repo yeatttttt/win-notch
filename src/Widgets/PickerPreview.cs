@@ -145,7 +145,8 @@ internal sealed class PickerPreview : Grid, IDisposable
 
     void SetColor(string value,Color color)
     {
-        swatch.Background=new SolidColorBrush(color);
+        if(swatch.Background is SolidColorBrush brush&&brush.Color==color&&hex.Text==value)return;
+        var next=new SolidColorBrush(color);next.Freeze();swatch.Background=next;
         hex.Text=value.ToUpperInvariant();rgb.Text=$"RGB  {color.R} {color.G} {color.B}";
     }
     void ClearPreview()
@@ -207,9 +208,10 @@ internal sealed class PickerPreview : Grid, IDisposable
         if(disposed||State!=Stage.Picking||!TryColor(value,out Color color))return;
         // The transparency-free native 13×13 sample is displayed exactly, not
         // sampled again by this presentation.
-        pixels.Source=bitmap;previewHex=value.ToUpperInvariant();
-        pixels.Visibility=blackRing.Visibility=whiteRing.Visibility=Visibility.Visible;placeholder.Visibility=Visibility.Collapsed;
-        SetColor(previewHex,color);
+        if(!ReferenceEquals(pixels.Source,bitmap))pixels.Source=bitmap;
+        var next=value.ToUpperInvariant();
+        if(pixels.Visibility!=Visibility.Visible){pixels.Visibility=blackRing.Visibility=whiteRing.Visibility=Visibility.Visible;placeholder.Visibility=Visibility.Collapsed;}
+        if(previewHex!=next){previewHex=next;SetColor(next,color);}
     }
 
     void ApplyPicked(string value)
@@ -284,7 +286,7 @@ internal sealed class PickerPreview : Grid, IDisposable
         }
         again.Click += (_,_) => Start();
         picker.Inside = IsInside;
-        picker.Preview += (image,hex) => { pixels.Source = image; color.Background = Oled.BrushFrom(hex); code.Text = hex; };
+        picker.Preview += (image,hex) => { if(!ReferenceEquals(pixels.Source,image))pixels.Source=image; if(code.Text!=hex){color.Background=Oled.BrushFrom(hex);code.Text=hex;} };
         picker.Picked += async value =>
         {
             color.Background = Oled.BrushFrom(value);
