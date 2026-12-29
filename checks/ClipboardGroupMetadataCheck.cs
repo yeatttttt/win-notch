@@ -21,8 +21,83 @@ internal static class ClipboardGroupMetadataCheck
         if(root is T item)yield return item;
         for(int i=0;i<VisualTreeHelper.GetChildrenCount(root);i++)foreach(var child in Find<T>(VisualTreeHelper.GetChild(root,i)))yield return child;
     }
+    // Real detached WPF page with synthetic, deliberately retained bitmap
+    // references. Never access the system clipboard or depend on forcing GC.
+    internal static void RunRetention()
+    {
+        bool prior=WinNotch.Ui.English;
+        try
+        {
+            foreach(bool parallel in new[]{true,false})
+            {
+                string mode=parallel?"Parallel":"legacy";
+                BitmapSource Bitmap(byte color)
+                {
+                    const int width=128,height=128,stride=width*4;
+                    var pixels=new byte[stride*height];
+                    for(int i=0;i<pixels.Length;i+=4){pixels[i]=color;pixels[i+3]=255;}
+                    var bitmap=BitmapSource.Create(width,height,96,96,PixelFormats.Bgra32,null,pixels,stride);
+                    bitmap.Freeze();return bitmap;
+                }
+                var oldBitmap=Bitmap(32);
+                var newBitmap=Bitmap(96);
+                var previous=new ClipBoardPage.Snippet("synthetic-old-image",0,false,oldBitmap);
+                var next=new ClipBoardPage.Snippet("synthetic-new-image",0,false,newBitmap);
+                var favorite=new ClipBoardPage.Snippet("synthetic favorite",5,true);
+                var grouped=new ClipBoardPage.Snippet("synthetic grouped",5,false);
+                var catalog=ClipboardGroupCatalog.Memory(["Project"]);
+                var clips=new List<ClipBoardPage.Snippet>{favorite,grouped};
+                for(int i=0;i<47;i++)clips.Add(new("synthetic history "+i,0,false));
+                clips.Add(previous); // oldest unprotected entry, evicted by normal 50-item budget
+                var root=new System.Windows.Controls.Border{Background=Brushes.Black,UseLayoutRounding=true};
+                root.Resources.MergedDictionaries.Add(new ResourceDictionary{Source=new Uri("/WinNotch;component/Widgets/Oled.xaml",UriKind.Relative)});
+                WinNotch.Ui.Apply(root.Resources,true);Oled.Apply(root.Resources,1);
+                var page=new ClipBoardPage(clips,true,catalog,parallel:parallel);
+                root.Child=page;
+                void Layout(){root.Measure(new Size(620,260));root.Arrange(new Rect(0,0,620,260));root.UpdateLayout();}
+                void Load()=>page.RaiseEvent(new RoutedEventArgs(FrameworkElement.LoadedEvent,page));
+                void Unload()=>page.RaiseEvent(new RoutedEventArgs(FrameworkElement.UnloadedEvent,page));
+                Button Tab(int id)=>Find<Button>(page).Single(b=>Equals(b.Tag,id));
+                void Select(int id){Tab(id).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Layout();}
+                bool Selected(int id)=>System.Windows.Automation.AutomationProperties.GetItemStatus(Tab(id))=="Selected";
+                var rows=(StackPanel)typeof(ClipBoardPage).GetField("rows",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic)!.GetValue(page)!;
+                bool HasBitmap(BitmapSource bitmap)=>LogicalImages(rows).Any(image=>ReferenceEquals(image.Source,bitmap));
+                Load();Layout();Select(4);
+                Check(HasBitmap(oldBitmap)&&Selected(4)&&clips.Count==50,mode+" visible image filter renders exact old payload without duplicate data");
+                Find<Button>(page).Single(b=>Equals(b.Tag,"clear-category")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Check(clips.Contains(previous)&&clips.Count==50,mode+" clear confirmation does not alter history");
+                Unload();
+                Check(clips.Count==50&&clips.Contains(previous)&&rows.Children.Count==0&&!HasBitmap(oldBitmap),
+                    mode+" detached cached view releases row visuals and bitmap references without deleting history");
+                Check(ClipBoardPage.Remember(clips,next)&&clips.Count==50&&!clips.Contains(previous)&&clips.Contains(next)&&
+                    clips.Contains(favorite)&&clips.Contains(grouped),mode+" normal auto-capture evicts old unprotected image; preserves favorites/group");
+                page.Render(); // late notification/async metadata continuation while detached
+                Check(rows.Children.Count==0&&!HasBitmap(oldBitmap)&&!HasBitmap(newBitmap),mode+" detached late Render cannot rebuild payload rows");
+                Load();Layout();
+                Check(Selected(4)&&HasBitmap(newBitmap)&&!HasBitmap(oldBitmap)&&rows.Children.Count==1,
+                    mode+" reattach restores prior image filter and fresh snapshot only");
+                Check(clips.Contains(favorite)&&favorite.Favorite&&favorite.Group==5&&clips.Contains(grouped)&&
+                    grouped.Group==5&&catalog.Label(5)=="Project",mode+" lifecycle preserves underlying group IDs and favorites");
+                Select(5);
+                Check(Selected(5)&&rows.Children.Count==2&&!LogicalImages(rows).Any(),
+                    mode+" custom group selection still works normally");
+                Unload();
+                Check(rows.Children.Count==0&&clips.Count==50,mode+" repeated detach releases rows and preserves store");
+                root.Child=null;
+            }
+        }
+        finally{WinNotch.Ui.Apply(new ResourceDictionary(),prior);}
+    }
+
+    static IEnumerable<System.Windows.Controls.Image> LogicalImages(DependencyObject root)
+    {
+        if(root is System.Windows.Controls.Image image)yield return image;
+        foreach(var child in LogicalTreeHelper.GetChildren(root).OfType<DependencyObject>())
+            foreach(var item in LogicalImages(child))yield return item;
+    }
     internal static void RunUi()
     {
+        RunRetention();
         var folder=Directory.CreateTempSubdirectory("WinNotch-clip-group-ui-");
         try
         {

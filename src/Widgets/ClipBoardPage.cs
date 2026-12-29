@@ -146,6 +146,7 @@ internal sealed partial class ClipBoardPage : DockPanel
     internal static ClipboardGroupCatalog LoadGroups()=>ClipboardGroupCatalog.LoadDefault();
 
     readonly bool automatic,impulse,parallel;
+    bool detached;
     internal static bool Remember(List<Snippet> clips, string text) => Remember(clips, new Snippet(text,0,false));
     internal static bool Remember(List<Snippet> clips, Snippet incoming)
     {
@@ -205,7 +206,18 @@ internal sealed partial class ClipBoardPage : DockPanel
         };
         top.Children.Add(categories);
         create.Click+=(_,_)=>{if(inlineEditor!=null&&editedId==null)CancelGroupEdit(true);else BeginGroupEdit(null);};
-        Unloaded+=(_,_)=>{CancelClear();foreach(var tab in groupTabs.Values)if(tab.ContextMenu?.IsOpen==true)tab.ContextMenu.IsOpen=false;CancelGroupEdit();openGroupMenus=0;ReleaseGroupInput();};
+        Loaded+=(_,_)=>{detached=false;Render();};
+        Unloaded+=(_,_)=>
+        {
+            // The transfer page is cached after leaving its section. Drop
+            // old row/menu closures and full bitmap references, not history.
+            detached=true;
+            foreach(var row in rows.Children.OfType<FrameworkElement>())CloseDetachedRowMenus(row);
+            rows.Children.Clear();
+            CancelClear();
+            foreach(var tab in groupTabs.Values)if(tab.ContextMenu?.IsOpen==true)tab.ContextMenu.IsOpen=false;
+            CancelGroupEdit();openGroupMenus=0;ReleaseGroupInput();
+        };
         foreach(int id in parallel?groups.FilterIds.OrderBy(id=>id switch{0=>0,1=>1,2=>2,3=>3,_=>4}).ToArray():groups.FilterIds)AddFilter(id);
         SetGroup(ClipboardGroupCatalog.All);
         status.SetResourceReference(TextBlock.ForegroundProperty,"LinearMuted");
@@ -446,11 +458,24 @@ internal sealed partial class ClipBoardPage : DockPanel
         return result.Task;
     }
 
+    static void CloseDetachedRowMenus(DependencyObject node)
+    {
+        if(node is FrameworkElement {ContextMenu:{} menu})
+        {
+            if(menu.IsOpen)menu.IsOpen=false;
+            menu.PlacementTarget=null;
+        }
+        foreach(var child in LogicalTreeHelper.GetChildren(node).OfType<DependencyObject>().ToArray())
+            CloseDetachedRowMenus(child);
+    }
     internal void Render()
     {
         rows.Children.Clear();
         status.Text = metadataError??(automatic ? Ui.Pick("Автосбор · до выхода", "Auto capture · until exit") : Ui.Pick("Только до выхода из WinNotch", "Kept until you quit WinNotch"));
         RefreshClear();
+        // An asynchronous metadata/capture continuation may arrive after
+        // Unloaded. Keep state, but do not rebuild hidden payload rows.
+        if(detached)return;
         foreach (var clip in clips.Where(c => MatchesFilter(c,group)))
         {
             var row = new DockPanel { Margin = parallel?new(0):new(0,1,0,1), MinHeight = parallel?26:28 };

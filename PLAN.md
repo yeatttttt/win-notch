@@ -379,3 +379,6 @@ Windows 11 x64, SDK 10.0.405 из .tools, Release win-x64, Rust GNU. Сборк�
 
 
 - AI Usage: removed only the orphan global Reset in / До сброса caption, as it had no common value. Genuine individual quota-window countdowns, absent-reset handling and stale warning retained. Pre-fix detached fixture failed on 90ce3f1; Release x64 0/0, --section-core 112 OK including 8 new RU/EN exact detached presentation assertions; --section-ui 56696 OK. No live CLI/limits/account/WinNotch.
+
+- Clipboard lifecycle: pre-fix actual detached Legacy and Parallel rows on 90ce3f1 retained synthetic old BitmapSource after Unloaded. Cached transfer rows now clear on Unloaded (row menus closed, existing clear/group edit cancellation retained), late detached Render cannot recreate payload; Loaded rebuilds current history/selected filter. No change to 50-item/64MiB history policy, favorites/group/capture revision or collector. New detached 18/18 assertions confirm normal eviction, no stale row references and fresh reopen, no real clipboard or GC/RSS claims. See docs/clipboard-detached-retention.md.
+- Final clipboard lifecycle Release x64 0/0, --headless 260, --oled-ui 2469, --section-ui 56706 OK (includes 18 new lifecycle assertions).
