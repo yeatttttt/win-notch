@@ -93,13 +93,16 @@ internal sealed class DeviceCard : Border
             bool offline = connected == false;
             var action = new Button
             {
-                Content = offline ? Ui.Pick("Подробнее ›", "Details ›") : Ui.Pick("Управление ›", "Controls ›"),
-                FontSize = 10.5, Height = 20, MinHeight = 0, Padding = new(7,0,7,0),
+                Content="\uE76C", Tag="device-detail-action", FontFamily=new("Segoe Fluent Icons, Segoe MDL2 Assets"),
+                FontSize=14, Width=24, Height=24, MinHeight=0, Padding=new(0),
                 HorizontalAlignment = HorizontalAlignment.Center, Margin = new(0,1,0,0),
                 ToolTip = offline ? Ui.Pick("Сведения Sony и локальные пресеты. Для управления подключите наушники.",
                     "Sony details and local presets. Connect headphones for live controls.") :
                     Ui.Pick("Управление звуком Sony", "Sony headphone controls")
             };
+            // A small right-facing context action belongs to this single card;
+            // it is not another Settings gear or a wide secondary button.
+            action.SetResourceReference(StyleProperty,"LinearNav");
             System.Windows.Automation.AutomationProperties.SetName(action, offline ? Ui.Pick("Сведения о наушниках Sony", "Sony headphone details") :
                 Ui.Pick("Управление звуком Sony", "Sony headphone controls"));
             action.Click += (_,_) => open();

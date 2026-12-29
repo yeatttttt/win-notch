@@ -227,6 +227,10 @@ internal static class OledCheck
             cards.Children.Add(new DeviceCard("demo-keyboard","Desk keyboard",61,[]));
             cards.Children.Add(new DeviceCard("demo-mouse","Wireless mouse",12,[]));
             Draw(shell, "devices");
+            var connectedAction=Buttons((DeviceCard)cards.Children[0]).Single(b=>Equals(b.Tag,"device-detail-action"));
+            Check(connectedAction.Width==24&&connectedAction.Height==24&&connectedAction.Content?.ToString()=="\uE76C"&&
+                !cards.Children.Cast<DeviceCard>().Skip(1).SelectMany(Buttons).Any(b=>Equals(b.Tag,"device-detail-action")),
+                "only compatible device has the compact contextual chevron");
             Check(cards.Columns == 3 && cards.Children.Cast<DeviceCard>().All(c => c.Background == System.Windows.Media.Brushes.Transparent),
                 "device grid fits the exact number of entries without gray tiles");
             var deviceScroll = (ScrollViewer)shell.CurrentWidget!;
@@ -244,12 +248,12 @@ internal static class OledCheck
                 Check(cards.Columns==5 && deviceScroll.ScrollableHeight<=.01 &&
                     deviceScroll.ComputedVerticalScrollBarVisibility==Visibility.Collapsed,
                     "five battery cards fit actual expanded device page at DPI "+zoom);
-                var action=Buttons(sonyCard).Single(b=>b.Content?.ToString()==Ui.Pick("Подробнее ›","Details ›"));
+                var action=Buttons(sonyCard).Single(b=>Equals(b.Tag,"device-detail-action"));
                 var actionLocal=action.TranslatePoint(new Point(),sonyCard);
                 Check(actionLocal.X>=0&&actionLocal.Y>60&&actionLocal.X+action.ActualWidth<=sonyCard.ActualWidth+1&&
                     actionLocal.Y+action.ActualHeight<=sonyCard.ActualHeight+1&&Math.Abs(actionLocal.X+action.ActualWidth/2-sonyCard.ActualWidth/2)<=1,
                     "rightmost disconnected Sony action is centered inside its card below the battery/name");
-                Check(action.Focusable && action.ToolTip?.ToString()?.Contains(Ui.Pick("подключите наушники","Connect headphones")) == true && action.IsEnabled,
+                Check(action.Width==24&&action.Height==24&&action.Content?.ToString()==connectedAction.Content?.ToString()&&action.Focusable && action.ToolTip?.ToString()?.Contains(Ui.Pick("подключите наушники","Connect headphones")) == true && action.IsEnabled,
                     "disconnected Sony details action honestly describes local vs live controls");
                 action.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
             }
@@ -341,7 +345,7 @@ internal static class OledCheck
                 var start=fourth.TranslatePoint(new Point(),cards);
                 Check(Math.Abs(start.Y-bottom.Y)<=1 && bottom.Y>50 && Math.Abs(start.X-(cards.ActualWidth-bottom.X-sonyCard.ActualWidth))<=2,
                     "partial final row stays centered with two real cards");
-                var action=Buttons(sonyCard).Single(b=>b.Content?.ToString()==Ui.Pick("Подробнее ›","Details ›"));
+                var action=Buttons(sonyCard).Single(b=>Equals(b.Tag,"device-detail-action"));
                 var actionPosition=action.TranslatePoint(new Point(),deviceScroll);
                 Check(actionPosition.Y>=-1 && actionPosition.Y+action.ActualHeight<=deviceScroll.ViewportHeight+1,
                     "all of the Sony details action is visible without scrolling");
@@ -377,7 +381,7 @@ internal static class OledCheck
                 foreach(double zoom in new[]{1d,1.25,1.5})
                 {
                     Draw(shell,$"devices-en-{(narrow?"portrait":"wide")}-{zoom:0.00}",zoom:zoom,portrait:narrow);
-                    var action=Buttons(englishSony).Single(b=>b.Content?.ToString()=="Details \u203a");
+                    var action=Buttons(englishSony).Single(b=>Equals(b.Tag,"device-detail-action"));
                     var y=action.TranslatePoint(new Point(),englishScroll).Y;
                     Check(englishRows.Columns==(narrow?3:5) && englishScroll.ScrollableHeight<=.01 &&
                         y>=0 && y+action.ActualHeight<=englishScroll.ViewportHeight+1,"full English Sony details action fits");
