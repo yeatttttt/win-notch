@@ -104,6 +104,7 @@ class Checks
         if(args.Contains("--settings-auto-ui")){SectionShellCheck.RunSettingsAuto();return 0;}
         if(args.Contains("--settings-shell")){SectionShellCheck.RunSettings();return 0;}
         if(args.Contains("--controls-ui")){ParallelControlCheck.Run();return 0;}
+        if(args.Contains("--collapsed-quota-alignment")){SectionShellCheck.RunCollapsedQuotaAlignment();return 0;}
         if(args.Contains("--tools-pin-shell")){SectionShellCheck.RunToolsPin();return 0;}
         if(args.Contains("--recording-shell")){SectionShellCheck.RunRecording();return 0;}
         if(args.Contains("--display-shell")){SectionShellCheck.RunDisplays();return 0;}
@@ -117,7 +118,7 @@ class Checks
         if (args.Contains("--monitor-history-retention")) { MonitorHistoryRetentionCheck.Run(); return 0; }
         if(args.Contains("--antigravity-usage")){AntigravityUsageCheck.Run();return 0;}
         if (args.Contains("--section-core")) { SectionCoreCheck.Run(); return 0; }
-        if (args.Contains("--section-ui")) { SectionCoreCheck.Run(SectionShellCheck.Run,SectionOptionsCheck.Run,SectionPlayerCheck.Run,ClipboardGroupMetadataCheck.RunUi,ParallelInboxCheck.Run,CalendarPresentationCheck.Run,ParallelQrCheck.Run,ParallelOcrCheck.Run,ParallelColorCheck.Run,ParallelSonyCheck.Run,ParallelToolsCheck.Run,ParallelDictationCheck.Run,DictationNavigationCheck.Run,ParallelNotesCheck.Run,ParallelMonitorLayoutCheck.Run,ParallelRecordingCheck.Run,ParallelControlCheck.Run,ParallelLivePolishCheck.Run,PreciseTimerCheck.Run,ParallelWeatherDetailCheck.Run); return 0; }
+        if (args.Contains("--section-ui")) { SectionCoreCheck.Run(SectionShellCheck.Run,SectionOptionsCheck.Run,SectionPlayerCheck.Run,ClipboardGroupMetadataCheck.RunUi,ParallelInboxCheck.Run,CalendarPresentationCheck.Run,ParallelQrCheck.Run,ParallelOcrCheck.Run,ParallelColorCheck.Run,ParallelSonyCheck.Run,ParallelToolsCheck.Run,ParallelDictationCheck.Run,DictationNavigationCheck.Run,ParallelNotesCheck.Run,ParallelMonitorLayoutCheck.Run,ParallelRecordingCheck.Run,ParallelControlCheck.Run,ParallelLivePolishCheck.Run,PreciseTimerCheck.Run,ParallelWeatherDetailCheck.Run,SectionShellCheck.RunCollapsedQuotaAlignment); return 0; }
         if(args.Contains("--monitor-layout")){MonitorLayoutCheck.Run();return 0;}
         if(args.Contains("--monitor-discover")){MonitorLayoutCheck.Discover();return 0;}
         if(args.Contains("--monitor-geometry")){foreach(var row in WindowsMonitorLayoutAdapter.GeometryDiagnostic())Console.WriteLine(row);return 0;}

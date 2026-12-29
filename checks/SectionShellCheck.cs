@@ -1917,6 +1917,83 @@ internal static class SectionShellCheck
             ExactBrush(Parallel.Provider(AiUsageProviders.Cursor),"#D4D5DF")&&ExactBrush(Parallel.Positive,"#6CC892")&&ExactBrush(Parallel.Danger,"#E78284"),
             "other providers and green/red shared semantics unchanged");
     }
+    // Real detached capsule, not the isolated quota pair: the reset label is
+    // owned by Readings and its text baseline can diverge from both quota labels.
+    internal static void RunCollapsedQuotaAlignment()
+    {
+        var folder=Directory.CreateTempSubdirectory("WinNotch-quota-alignment-");
+        var failures=new List<string>();
+        try{foreach(bool en in new[]{false,true})
+        {
+            string lang=en?"en":"ru";var shell=new Capsule(folder.FullName,dismissOnOutsideClick:false);
+            try
+            {
+                shell.CapsuleMode=CapsuleStyle.Notch;
+                var p=new Preferences(SectionFirst:true,SectionHiddenTabs:0,AutoClipboard:false,English:en,Accent:6,
+                    Strip:StripWidgets.Codex|StripWidgets.Clock,CollapsedQuotaReset:true);
+                shell.Configure(p);
+                var readings=new Readings(shell.Feeds){Height=32,VerticalAlignment=VerticalAlignment.Top};
+                typeof(Capsule).GetField("readings",Hidden)!.SetValue(shell,readings);shell.Body.Children.Insert(0,readings);
+                SetProperty(shell.Feeds,"CodexInstalled",true);
+                var reset=DateTimeOffset.UtcNow.AddDays(6).AddHours(10).AddMinutes(5);
+                foreach(var edge in new[]{DockEdge.Top,DockEdge.Left,DockEdge.Right})
+                foreach(var density in new[]{CollapsedDensity.Compact,CollapsedDensity.Standard,CollapsedDensity.Detailed})
+                foreach(double dpi in new[]{1d,1.25,1.5})
+                {
+                    bool side=edge!=DockEdge.Top;int percentage=density==CollapsedDensity.Compact?12:69;
+                    SetProperty(shell.Feeds,"Limits",new CodexLimits.Window[]{new(84,300,DateTimeOffset.UtcNow.AddHours(4)),new(percentage,10080,reset)});
+                    shell.SetDock(new DockPosition("Synthetic",edge,true));
+                    shell.Configure(p with{Density=density});readings.Update();
+                    string label=$"{lang}-{edge.ToString().ToLowerInvariant()}-{density.ToString().ToLowerInvariant()}-{dpi*100:0}";
+                    Capture(shell,$"quota-reset-alignment-{label}",side,dpi);
+                    var pair=Field<QuotaPair>(readings,side?"sidePair":"pair");
+                    var time=Field<TextBlock>(readings,side?"sideReset":"countdown");
+                    var quotaValue=(TextBlock)pair.Children[2];var quotaName=(TextBlock)pair.Children[1];
+                    Check(time.Visibility==Visibility.Visible&&time.Text==(en?(side?"6d\n10h":"6d 10h"):(side?"6д\n10ч":"6д 10ч")),"actual long reset text "+label);
+                    Inside(shell,time,"actual long reset hit and text target "+label);
+                    var root=(FrameworkElement)shell.Content;
+                    var bmp=new RenderTargetBitmap((int)Math.Ceiling(root.ActualWidth*dpi),(int)Math.Ceiling(root.ActualHeight*dpi),96*dpi,96*dpi,PixelFormats.Pbgra32);
+                    bmp.Render(root);byte[] pixels=new byte[bmp.PixelWidth*bmp.PixelHeight*4];bmp.CopyPixels(pixels,bmp.PixelWidth*4,0);
+                    Rect Ink(TextBlock t)
+                    {
+                        var b=t.TransformToAncestor(root).TransformBounds(new Rect(new Point(),t.RenderSize));
+                        int l=Math.Max(0,(int)Math.Floor(b.Left*dpi)),r=Math.Min(bmp.PixelWidth,(int)Math.Ceiling(b.Right*dpi));
+                        int a=Math.Max(0,(int)Math.Floor(b.Top*dpi)),z=Math.Min(bmp.PixelHeight,(int)Math.Ceiling(b.Bottom*dpi));
+                        int x0=r,y0=z,x1=-1,y1=-1;
+                        for(int y=a;y<z;y++)for(int x=l;x<r;x++)
+                        {
+                            int i=(y*bmp.PixelWidth+x)*4;
+                            if(Math.Min(pixels[i],Math.Min(pixels[i+1],pixels[i+2]))<65||pixels[i+3]<120)continue;
+                            x0=Math.Min(x0,x);y0=Math.Min(y0,y);x1=Math.Max(x1,x);y1=Math.Max(y1,y);
+                        }
+                        return x1<x0?Rect.Empty:new Rect(x0,y0,x1-x0+1,y1-y0+1);
+                    }
+                    var resetInk=Ink(time);Check(!resetInk.IsEmpty,"actual rendered reset ink "+label);
+                    if(density==CollapsedDensity.Compact){Check(quotaValue.Visibility==Visibility.Collapsed,"critical S reset without fake percentage "+label);continue;}
+                    var valueInk=Ink(quotaValue);Check(!valueInk.IsEmpty&&quotaValue.Text=="69%","rendered actual minimum "+label);
+                    double Baseline(TextBlock t)=>t.TransformToAncestor(root).Transform(new Point(0,t.BaselineOffset)).Y*dpi;
+                    double Center(Rect ink,bool alongX)=>alongX?ink.Left+ink.Width/2:ink.Top+ink.Height/2;
+                    double inkDelta=Math.Abs(Center(resetInk,side)-Center(valueInk,side));
+                    double baselineDelta=side?0:Math.Abs(Baseline(time)-Baseline(quotaValue));
+                    // Side labels are upright in successive rows; constrain their
+                    // actual optical x-centre, not their different row baselines.
+                    // Top labels share a real line baseline and near optical centre.
+                    string metrics=$"{label} baseline delta={baselineDelta:F2}px ink-centre delta={inkDelta:F2}px reset={resetInk} quota={valueInk} fonts={time.FontSize:F1}/{quotaValue.FontSize:F1}";
+                    Console.WriteLine("MEASURE "+metrics);
+                    if((!side&&baselineDelta>.15)||inkDelta>Math.Max(1.5,1.2*dpi))failures.Add(metrics);
+                    if(density==CollapsedDensity.Detailed)
+                    {
+                        var nameInk=Ink(quotaName);Check(!nameInk.IsEmpty&&quotaName.Text=="Codex","rendered actual detailed label "+label);
+                        if(!side&&Math.Abs(Baseline(time)-Baseline(quotaName))>.15)failures.Add(label+" reset/name baseline differs");
+                    }
+                }
+            }
+            finally{shell.StopFeeds();shell.Close();}
+        }}
+        finally{folder.Delete(true);}
+        Check(failures.Count==0,"reset ink and baseline alignment: "+string.Join(" | ",failures));
+    }
+
     static void CheckCollapsedQuotaInk(Capsule shell,QuotaPair pair,int blue,int amber)
     {
         var fills=Field<Border[]>(pair,"fill");

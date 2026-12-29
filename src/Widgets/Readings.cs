@@ -316,7 +316,12 @@ internal sealed class Readings : Grid
         bool show = text.Length > 0;
         countdown.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
         sideReset.Text = text.Replace(' ', '\n');
-        if(parallel){sideReset.FontSize=10;sideReset.Height=25;countdown.FontSize=10.5;countdown.Foreground=Parallel.Muted;}
+        if(parallel){
+            sideReset.FontSize=10;sideReset.Height=25;
+            // Top reset shares the actual quota labels' font metrics and baseline.
+            // The smaller upright side label is a separate stacked row.
+            countdown.FontFamily=Parallel.Font;countdown.FontSize=11.5;countdown.Foreground=Parallel.Muted;
+        }else{countdown.ClearValue(TextBlock.FontFamilyProperty);countdown.FontSize=13;countdown.Foreground=Oled.BrushFrom("#E6E6E9");}
         countdown.Text = text;
         if (show) countdown.Measure(new Size(double.PositiveInfinity,30));
         countdownWidth = !show ? 0 : vertical ? 33 : countdown.DesiredSize.Width;
