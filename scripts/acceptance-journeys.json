@@ -17,7 +17,8 @@
     "sony-ui",
     "design-ui-synthetic",
     "pages-ui",
-    "section-ui"
+    "section-ui",
+    "lifecycle-retention-soak"
   ],
   "journeys": [
     {
@@ -234,7 +235,9 @@
         "actual mounted pinned dictation, no placeholder route",
         "same timer still paused after all swaps",
         "Stay never launches competing Screenshot overlay",
-        "source failure truthfully blocks capture"
+        "source failure truthfully blocks capture",
+        "post-hide resize/refit and late feed never recreate hidden pin",
+        "second collapse retains zero owner/subscriber roots"
       ],
       "frames": [
         "section-shell-en-wide-top-parallel-tools-recording-pin-100.png",
@@ -272,10 +275,16 @@
       "scope": "ai,shell",
       "suite": "section-ui",
       "markers": [
-        "empty provider overview has no unbound reset label or fake timer"
+        "empty provider overview has no unbound reset label or fake timer",
+        "reset ink and baseline alignment:",
+        "no all-active target overlaps on narrow monitor",
+        "automatic wide restoration without preference rewrite"
       ],
       "frames": [
-        "section-shell-en-portrait-usage-absent-150.png"
+        "section-shell-en-portrait-usage-absent-150.png",
+        "section-shell-quota-reset-alignment-ru-top-detailed-150.png",
+        "section-shell-quota-spacing-en-portrait-all-active-150.png",
+        "section-shell-quota-spacing-ru-detailed-150-restored.png"
       ]
     },
     {
@@ -288,6 +297,49 @@
       "frames": [
         "section-shell-en-wide-top-parallel-tools-timer-100.png"
       ]
+    },
+    {
+      "id": "overlay-shared-demand",
+      "scope": "game,telemetry,background,privacy",
+      "suite": "headless",
+      "markers": [
+        "fresh overlay off, core four metric choices and independent top-center anchor",
+        "ordinary auto-save cannot activate or change explicit game settings",
+        "one shared in-flight sample, VRAM-only detail, one shared battery read; no process/network details",
+        "hide immediately clears snapshot and schedules no further game work",
+        "late pre-hide completion cannot republish game or fabricate normal history"
+      ],
+      "frames": []
+    },
+    {
+      "id": "overlay-passive-settings-and-layout",
+      "scope": "game,settings,shell,device",
+      "suite": "section-ui",
+      "markers": [
+        "all game changes are explicit drafts; unrelated dock untouched",
+        "unsuccessful explicit persistence retains draft, never applies game settings",
+        "native game shell is real compact 360x30 and passive; ordinary side dock unchanged",
+        "missing actual values stay unknown with stable width",
+        "only actual low battery creates a compact identified badge"
+      ],
+      "frames": [
+        "compact-game-overlay-native-ru-150.png",
+        "compact-game-overlay-settings-draft-en-portrait-150.png",
+        "compact-game-overlay-settings-failed-ru-portrait-150.png"
+      ]
+    },
+    {
+      "id": "lifecycle-retention-soak",
+      "scope": "clipboard,pinned-tools,ocr,lifecycle,storage,bounded-retention",
+      "suite": "lifecycle-retention-soak",
+      "markers": [
+        "exact bounded mixed schedule including 10 warmup, alternate legacy and periodic rebuilds",
+        "temp group metadata and shelf source files preserved",
+        "final bounded history and zero retained pinned owners",
+        "soak measured=100 warmup=10",
+        "subscriptions=0"
+      ],
+      "frames": []
     }
   ]
 }
