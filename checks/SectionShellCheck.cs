@@ -1994,7 +1994,8 @@ internal static class SectionShellCheck
         Check(failures.Count==0,"reset ink and baseline alignment: "+string.Join(" | ",failures));
     }
 
-    internal static void RunCollapsedSpacing()
+    internal static void RunCollapsedSpacing()=>RunCollapsedSpacing(false);
+    internal static void RunCollapsedSpacing(bool compareOption)
     {
         var folder=Directory.CreateTempSubdirectory("WinNotch-quota-spacing-");
         try{foreach(bool en in new[]{false,true})
@@ -2057,6 +2058,17 @@ internal static class SectionShellCheck
                     Check(Math.Abs(shell.Body.Clip.Bounds.Width-wideWidth)<.2&&Field<int>(readings,"topFit")==0,"automatic wide restoration without preference rewrite "+label);
                     if(density==CollapsedDensity.Detailed&&dpi==1.5)
                     {
+                        if(compareOption)
+                        {
+                            Capture(shell,$"quota-spacing-{lang}-option-current-8-150",false,dpi);
+                            var actualPreset=Field<CollapsedLayout.Preset>(readings,"density");
+                            void SetGroup(CollapsedLayout.Preset preset)
+                            {typeof(Readings).GetField("density",Hidden)!.SetValue(readings,preset);typeof(Readings).GetMethod("RecalculateLeading",Hidden)!.Invoke(readings,null);typeof(Readings).GetMethod("UpdateGaps",Hidden)!.Invoke(readings,null);typeof(Readings).GetMethod("UpdateTrailing",Hidden)!.Invoke(readings,[true]);}
+                            SetGroup(actualPreset with{Group=10});Capture(shell,$"quota-spacing-{lang}-option-concept-10-150",false,dpi);
+                            Console.WriteLine($"OPTION {lang} actual wide 8={wideWidth:F1} vs concept 10={shell.Body.Clip.Bounds.Width:F1} DIP; fixed outer and intra details");
+                            Check(Math.Abs(Gap(cpu,gpu)-10)<.2&&Math.Abs(Gap(ram,batteries)-10)<.2&&Math.Abs(Gap(weather,clock)-10)<.2,"option renders actual 10-DIP module gaps without changing production preset");
+                            SetGroup(actualPreset);
+                        }
                         Capture(shell,$"quota-spacing-{lang}-portrait-detailed-side-transition-150",true,dpi);
                         shell.SetDock(new DockPosition("Synthetic",DockEdge.Right,true));Capture(shell,$"quota-spacing-{lang}-right-detailed-restored-150",true,dpi);
                         Check(Field<QuotaPair>(readings,"sidePair").Density==CollapsedDensity.Detailed&&Field<TextBlock>(readings,"sideReset").Text.Contains("10"+Ui.Pick("ч","h")),"side restores actual upright detail after top responsive projection");

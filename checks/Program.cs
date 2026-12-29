@@ -104,6 +104,7 @@ class Checks
         if(args.Contains("--settings-auto-ui")){SectionShellCheck.RunSettingsAuto();return 0;}
         if(args.Contains("--settings-shell")){SectionShellCheck.RunSettings();return 0;}
         if(args.Contains("--controls-ui")){ParallelControlCheck.Run();return 0;}
+        if(args.Contains("--collapsed-spacing-option")){SectionShellCheck.RunCollapsedSpacing(true);return 0;}
         if(args.Contains("--collapsed-spacing")){SectionShellCheck.RunCollapsedSpacing();return 0;}
         if(args.Contains("--collapsed-quota-alignment")){SectionShellCheck.RunCollapsedQuotaAlignment();return 0;}
         if(args.Contains("--tools-pin-shell")){SectionShellCheck.RunToolsPin();return 0;}
