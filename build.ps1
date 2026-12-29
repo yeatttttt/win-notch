@@ -32,7 +32,7 @@ try {
         if ($Headless -or $Package) {
             # Common release gate, regardless of workflow event or target branch.
             # --headless already runs note-storage and fake Sony protocol checks.
-            foreach ($suite in '--headless','--calendar-spans','--monitor-layout','--antigravity-usage') {
+            foreach ($suite in '--headless','--note-shutdown','--calendar-spans','--monitor-layout','--antigravity-usage') {
                 Invoke-BuildStep $checks @($suite)
             }
             if ($Package) {
