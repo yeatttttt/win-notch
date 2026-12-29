@@ -161,6 +161,7 @@ internal static class SectionShellCheck
                     Capture(shell,$"canonical-mode-{(en?"en":"ru")}-{section}-{compact}-150",true,1.5);
                     options.SelectCategory(Options.Category.Behavior);Capture(shell,$"canonical-audio-label-{(en?"en":"ru")}-{section}-{compact}-150",true,1.5);
                     Check(options.Alerts.Content?.ToString()==Ui.Pick("Уведомления об изменениях звука","Audio change notifications")&&System.Windows.Automation.AutomationProperties.GetHelpText(options.Alerts).Contains(Ui.Pick("При свёрнутой капсуле","When collapsed"))&&options.CapturePreferences().Alerts==stored.Alerts,"audio alert label/help describes actual collapsed-volume and output notification without changing preference");
+                    Check(Find<TextBlock>(options).Any(t=>t.Text.Contains(Ui.Pick("закройте настройки","close Settings"))),"actual Behavior explains close-first drag without suggesting an unsafe editor move");
                     options.SelectCategory(Options.Category.Appearance);
                     Check(options.ParallelPresentation&&options.SectionFirstMode.Visibility==Visibility.Collapsed&&options.Compact.Visibility==Visibility.Collapsed&&
                         !Find<System.Windows.Controls.CheckBox>(options).Contains(options.SectionFirstMode)&&!Find<System.Windows.Controls.CheckBox>(options).Contains(options.Compact),
