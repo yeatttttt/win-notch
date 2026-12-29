@@ -251,11 +251,16 @@
       "markers": [
         "native auto-applied visual Settings ordinary footer has no manual buttons",
         "runtime retry never re-enables externally revoked durable history capture or rewrites settings",
-        "independent city success updates forecast once; local vault preference untouched"
+        "independent city success updates forecast once; local vault preference untouched",
+        "ordinary destination editing does not expose distracting reload actions",
+        "explicit saved-path reread reports new confirmed baseline, retains user draft",
+        "explicit saved-city reread aligns runtime with confirmed durable value and retains user draft"
       ],
       "frames": [
         "section-shell-en-portrait-right-parallel-settings-auto-failed-150.png",
-        "section-shell-ru-portrait-right-parallel-settings-destinations-150.png"
+        "section-shell-ru-portrait-right-parallel-settings-destinations-150.png",
+        "section-shell-ru-portrait-right-parallel-settings-vault-recovery-150.png",
+        "section-shell-en-portrait-right-parallel-settings-city-recovery-150.png"
       ]
     },
     {

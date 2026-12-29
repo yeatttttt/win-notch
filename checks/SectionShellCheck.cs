@@ -50,12 +50,12 @@ internal static class SectionShellCheck
         string file=Path.Combine(folder,$"settings-destinations-{lang}.json"),vaultFile=Path.Combine(folder,$"fixture-vault-{lang}.txt");
         var memory=preferences with{City="Fixture city",AutoClipboard=false};
         AwaitFixture(Preferences.QueueFileUpdate(file,_=>memory));
-        int vaultWrites=0,cityWrites=0;Options view=null!;
+        int vaultWrites=0,cityWrites=0;bool vaultReadFailure=false;Options view=null!;
         void Open(Options.ReopenState? state=null)
         {
             var options=new Options(memory,shell.Feeds,startupReader:()=>Task.FromResult(false),autoApply:true,
                 checkedPersist:(desired,before)=>Preferences.QueueFileUpdate(file,p=>Preferences.MergeOptions(p,before,desired,rejectConflicts:true)),
-                vaultReader:()=>Task.Run(()=>WinNotch.Voice.ObsidianNotes.ReadVaultSetting(vaultFile)),
+                vaultReader:()=>vaultReadFailure?Task.FromException<WinNotch.Voice.ObsidianNotes.VaultSettingSnapshot>(new IOException("fixture read failure")):Task.Run(()=>WinNotch.Voice.ObsidianNotes.ReadVaultSetting(vaultFile)),
                 vaultPersist:(expected,path)=>Task.Run(()=>{vaultWrites++;return WinNotch.Voice.ObsidianNotes.SaveVaultIfUnchanged(expected,path);}),
                 cityReader:async()=>{var latest=await Task.Run(()=>Preferences.LoadFile(file));memory=memory with{City=latest.City};shell.ApplyForecastCity(latest.City);return latest.City;},
                 cityPersist:async(expected,desired)=>
@@ -71,12 +71,16 @@ internal static class SectionShellCheck
         }
         try
         {
-            shell.ApplyForecastCity(memory.City);Open();
+            shell.ApplyForecastCity(memory.City);vaultReadFailure=true;Open();
+            Check(Field<Button>(view,"vaultReload").Visibility==Visibility.Visible&&view.VaultInput?.IsEnabled==false,"failed independent vault read exposes recovery only");
+            vaultReadFailure=false;var recovered=view.ReadDestinationsAsync(true);AwaitFixture(recovered);
+            Check(recovered.Result&&Field<Button>(view,"vaultReload").Visibility==Visibility.Collapsed&&Field<Button>(view,"cityReload").Visibility==Visibility.Collapsed,"successful re-read hides both recovery controls in normal state");
             Check(view.VaultInput?.IsEnabled==true&&view.VaultInput.Text==""&&!File.Exists(vaultFile)&&view.CityInput?.Text=="Fixture city"&&vaultWrites==0&&cityWrites==0,
                 "real Settings shows local Notes and saved forecast query without writing either independent store");
             view.VaultInput!.Text=@"C:\Synthetic\Vault";view.CityInput!.Text=Ui.Pick("Казань, Россия","Kazan, Russia");string cityDraft=view.CityInput.Text;
             Check(view.HasDestinationDraft&&view.BlocksNavigation&&!view.ReadyForShutdown&&view.VaultApply?.IsEnabled==true&&view.CityApply?.IsEnabled==true&&
                 !File.Exists(vaultFile)&&Preferences.LoadFile(file).City=="Fixture city","independent input edits never implicitly commit or permit discard through navigation");
+            Check(Field<Button>(view,"vaultReload").Visibility==Visibility.Collapsed&&Field<Button>(view,"cityReload").Visibility==Visibility.Collapsed,"ordinary destination editing does not expose distracting reload actions");
             foreach(var edge in new[]{DockEdge.Top,DockEdge.Left,DockEdge.Right})foreach(double dpi in new[]{1d,1.25,1.5})
             {
                 shell.SetDock(new DockPosition("Synthetic",edge,true));
@@ -95,8 +99,10 @@ internal static class SectionShellCheck
             WinNotch.Voice.ObsidianNotes.SaveVaultIfUnchanged(WinNotch.Voice.ObsidianNotes.ReadVaultSetting(vaultFile),@"C:\Other\Vault");
             var bytes=File.ReadAllBytes(vaultFile);var badVault=view.ApplyVaultAsync();AwaitFixture(badVault);
             Check(!badVault.Result&&File.ReadAllBytes(vaultFile).SequenceEqual(bytes)&&view.VaultInput!.Text==@"C:\Synthetic\Vault","vault exact external conflict preserves durable bytes and local draft");
+            Check(Field<Button>(view,"vaultReload").Visibility==Visibility.Visible&&view.VaultApply?.IsEnabled==false,"vault conflict alone exposes clear recovery action and disables stale Apply");
+            Capture(shell,$"{lang}-portrait-right-parallel-settings-vault-recovery-150",true,1.5);
             var reload=view.ReadDestinationsAsync(true);AwaitFixture(reload);
-            Check(reload.Result&&view.VaultInput.Text==@"C:\Other\Vault","explicit Reload reads current path without creating/moving target data");
+            Check(reload.Result&&view.VaultInput.Text==@"C:\Synthetic\Vault"&&Field<TextBlock>(view,"vaultStatus").Text.Contains(@"C:\Other\Vault")&&view.HasDestinationDraft&&Field<Button>(view,"vaultReload").Visibility==Visibility.Collapsed,"explicit saved-path reread reports new confirmed baseline, retains user draft, and hides recovery");
             view.VaultInput.Text=@"C:\Synthetic\Vault";var goodVault=view.ApplyVaultAsync();AwaitFixture(goodVault);
             Check(goodVault.Result&&WinNotch.Voice.ObsidianNotes.ReadVaultSetting(vaultFile).Value==@"C:\Synthetic\Vault"&&Preferences.LoadFile(file).City=="Fixture city",
                 "explicit path applies only its sidecar, no city/notes change");
@@ -106,10 +112,12 @@ internal static class SectionShellCheck
             var invalid=view.ApplyCityAsync();AwaitFixture(invalid);
             Check(!invalid.Result&&Preferences.LoadFile(file).City=="Newer fixture city"&&shell.Feeds.City=="Fixture city"&&view.HasDestinationDraft,"city conflict never changes old active forecast query or newer durable query");
             // Actual Reload callback is isolated; user chooses whether to reload explicit stored city.
+            Check(Field<Button>(view,"cityReload").Visibility==Visibility.Visible&&view.CityApply?.IsEnabled==false,"city conflict exposes its own recovery action and disables stale Apply");
+            Capture(shell,$"{lang}-portrait-right-parallel-settings-city-recovery-150",true,1.5);
             Field<Button>(view,"cityReload").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             var stop=System.Diagnostics.Stopwatch.StartNew();
             while(view.IsSaving&&stop.ElapsedMilliseconds<10000){shell.Dispatcher.Invoke(()=>{},System.Windows.Threading.DispatcherPriority.ApplicationIdle);System.Threading.Thread.Sleep(1);}
-            Check(view.CityInput!.Text=="Newer fixture city"&&shell.Feeds.City=="Newer fixture city","explicit city Reload aligns runtime with confirmed durable value");
+            Check(view.CityInput!.Text==cityDraft&&shell.Feeds.City=="Newer fixture city"&&Field<TextBlock>(view,"cityStatus").Text.Contains("Newer fixture city")&&Field<Button>(view,"cityReload").Visibility==Visibility.Collapsed,"explicit saved-city reread aligns runtime with confirmed durable value and retains user draft");
             view.CityInput.Text="Berlin, Germany";var success=view.ApplyCityAsync();AwaitFixture(success);
             Check(success.Result&&Preferences.LoadFile(file).City=="Berlin, Germany"&&shell.Feeds.City=="Berlin, Germany"&&view.ReadyForShutdown&&
                 WinNotch.Voice.ObsidianNotes.ReadVaultSetting(vaultFile).Value=="","independent city success updates forecast once; local vault preference untouched");
