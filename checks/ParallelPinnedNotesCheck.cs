@@ -21,10 +21,12 @@ using Point=System.Windows.Point;
 internal static class ParallelPinnedNotesCheck
 {
     const BindingFlags Hidden=BindingFlags.Instance|BindingFlags.NonPublic;
-    static int checks;
+    static int checks,geometryChecks;
     static T Field<T>(NoteBook book,string name)=>(T)typeof(NoteBook).GetField(name,Hidden)!.GetValue(book)!;
     static void Check(bool success,string label)
     {if(!success)throw new InvalidOperationException("Pinned Notes: "+label);checks++;Console.WriteLine("OK pinned Notes "+label);}
+    static void CheckGeometry(bool success,string label)
+    {if(!success)throw new InvalidOperationException("Pinned Notes viewport: "+label);geometryChecks++;Console.WriteLine("OK pinned Notes viewport "+label);}
     static void Wait(Task task)
     {
         var bounded=task.WaitAsync(TimeSpan.FromSeconds(15));var dispatcher=Dispatcher.CurrentDispatcher;
@@ -35,22 +37,49 @@ internal static class ParallelPinnedNotesCheck
     }
     static void Idle()=>Wait(Dispatcher.CurrentDispatcher.InvokeAsync(()=>{},DispatcherPriority.ApplicationIdle).Task);
     static void Click(Button b)=>b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent,b));
-    static void Capture(Capsule shell,string phase,bool portrait,double dpi)
+    static T? Descendant<T>(DependencyObject root) where T:DependencyObject
+    {
+        if(root is T match)return match;
+        for(int i=0;i<VisualTreeHelper.GetChildrenCount(root);i++)
+            if(Descendant<T>(VisualTreeHelper.GetChild(root,i)) is {} result)return result;
+        return null;
+    }
+    static void CheckSelectionVisible(ListBox index,string label)
+    {
+        // Check the real content viewport once the actual deferred reveal and
+        // layout have settled. Selection alone is not evidence that the new
+        // row was scrolled into the visible region.
+        Idle();index.UpdateLayout();Idle();index.UpdateLayout();
+        var viewport=Descendant<ScrollContentPresenter>(index)??throw new InvalidOperationException("Missing note viewport");
+        var row=index.ItemContainerGenerator.ContainerFromIndex(index.SelectedIndex) as FrameworkElement;
+        CheckGeometry(row!=null,"selected row container generated "+label);
+        var bounds=row!.TransformToAncestor(viewport).TransformBounds(new Rect(row.RenderSize));
+        CheckGeometry(bounds.Top>=-1&&bounds.Bottom<=viewport.ActualHeight+1,
+            $"selected row completely inside actual list viewport {label}: {bounds.Top:0.##}/{bounds.Bottom:0.##} of {viewport.ActualHeight:0.##}");
+    }
+    static void Render(Capsule shell,string phase,bool portrait,double dpi)
     {
         typeof(SectionShellCheck).GetMethod("Capture",BindingFlags.Static|BindingFlags.NonPublic)!.Invoke(
             null,[shell,"pinned-notes-"+phase,portrait,dpi,null]);
+    }
+    static void Capture(Capsule shell,string phase,bool portrait,double dpi)
+    {
+        // The first pass arranges the detached shell at the actual DPI.
+        // Selection reveal is intentionally queued until layout; preserve only
+        // a second image after the dispatcher has completed that request.
+        Render(shell,phase,portrait,dpi);Idle();Render(shell,phase,portrait,dpi);
         Idle();
     }
     static void PointerSelect(ListBox list,int target,Capsule shell,string phase,bool portrait,double dpi)
     {
         // Generate the real row at the desired scroll position. The
         // actual routed preview pointer event originates at its content.
-        list.ScrollIntoView(list.Items[target]);Capture(shell,phase,portrait,dpi);
+        list.ScrollIntoView(list.Items[target]);Render(shell,phase,portrait,dpi);Idle();
         list.UpdateLayout();
         var row=(ListBoxItem)(list.ItemContainerGenerator.ContainerFromIndex(target)??throw new InvalidOperationException("Missing native note row"));
         var content=(UIElement)row.Content;
         content.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice,0,MouseButton.Left){RoutedEvent=Mouse.PreviewMouseDownEvent,Source=content});
-        Idle();
+        Idle();Capture(shell,phase,portrait,dpi);
     }
     static void Load(NoteBook book)
     {
@@ -59,7 +88,7 @@ internal static class ParallelPinnedNotesCheck
     }
     internal static void Run()
     {
-        checks=0;bool oldLanguage=Ui.English;
+        checks=geometryChecks=0;bool oldLanguage=Ui.English;
         var application=System.Windows.Application.Current;
         var oldShutdown=application?.ShutdownMode;
         if(application!=null)application.ShutdownMode=ShutdownMode.OnExplicitShutdown;
@@ -92,6 +121,7 @@ internal static class ParallelPinnedNotesCheck
                     Click(add);Capture(shell,key+"-new-empty",portrait,dpi);
                     Check(index.Items.Count==3&&index.SelectedIndex==2&&editor.Text==""&&editor.IsEnabled&&!editor.IsReadOnly,
                         "New note selects empty editable row without changing earlier content "+key);
+                    CheckSelectionVisible(index,key+"-new-empty");
                     var watermark=(TextBlock)editor.Template.FindName("Watermark",editor);
                     Check(watermark.Visibility==Visibility.Visible&&watermark.Text==InputField.GetPlaceholder(editor)&&watermark.Text.Length>0,
                         "native shared watermark is visible for new note "+key);
@@ -99,8 +129,10 @@ internal static class ParallelPinnedNotesCheck
                     PointerSelect(index,0,shell,key+"-select-old",portrait,dpi);
                     Check(index.SelectedIndex==0&&editor.Text==first,
                         "pointer selection after an empty new note works without a keyboard-focus lease "+key);
+                    CheckSelectionVisible(index,key+"-select-old");
                     PointerSelect(index,2,shell,key+"-return-empty",portrait,dpi);
                     Check(index.SelectedIndex==2&&editor.Text=="","empty note can be revisited rather than forcing deletion "+key);
+                    CheckSelectionVisible(index,key+"-return-empty");
                     editor.AppendText(inserted);Capture(shell,key+"-draft-text",portrait,dpi);
                     var firstCaret=editor.GetRectFromCharacterIndex(0);
                     Check(watermark.Visibility==Visibility.Collapsed&&!firstCaret.IsEmpty&&
@@ -110,12 +142,14 @@ internal static class ParallelPinnedNotesCheck
                     Check(index.SelectedIndex==1&&editor.Text==second,"switch preserves selected prior text + staged new draft "+key);
                     PointerSelect(index,2,shell,key+"-return-draft",portrait,dpi);
                     Check(editor.Text==inserted,"nonempty unsaved draft restored exactly after selection change "+key);
+                    CheckSelectionVisible(index,key+"-return-draft");
                     Click(delete);Check(book.DeleteConfirmationOpen,"real delete requires confirmation "+key);
                     PointerSelect(index,0,shell,key+"-cancel-delete-select",portrait,dpi);
                     Check(!book.DeleteConfirmationOpen&&index.SelectedIndex==0&&index.Items.Count==3&&editor.Text==first,
                         "selecting another row cancels previous delete; no unintended deletion "+key);
                     PointerSelect(index,1,shell,key+"-delete-second",portrait,dpi);Click(delete);Click(confirm);
                     Check(index.Items.Count==2&&index.SelectedIndex==1&&editor.Text==inserted,"confirmed delete picks valid surviving row "+key);
+                    CheckSelectionVisible(index,key+"-after-delete");
                     PointerSelect(index,0,shell,key+"-after-delete",portrait,dpi);
                     Check(index.SelectedIndex==0&&editor.Text==first,"selection still works immediately after delete "+key);
                     Wait(NoteBook.Flush(book));Wait(LocalNoteStore.Flush());
@@ -137,5 +171,6 @@ internal static class ParallelPinnedNotesCheck
             if(application!=null&&oldShutdown.HasValue)application.ShutdownMode=oldShutdown.Value;
         }
         Console.WriteLine($"OK {checks} pinned Notes actual route checks (synthetic WPF event, not native keyboard focus)");
+        Console.WriteLine($"OK {geometryChecks} pinned Notes selected viewport checks (synthetic WPF after dispatcher layout)");
     }
 }
