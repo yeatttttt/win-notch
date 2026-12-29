@@ -69,9 +69,10 @@ internal static class OledCheck
         const int width = 952, height = 376;
         shell.Panel.Visibility = Visibility.Visible;
         shell.Panel.Opacity = 1;
-        shell.Body.Clip = Capsule.AttachedNotch(154, 644, 365, 18, 1);
-        Check(shell.Body.Clip.FillContains(new Point(476, .1)) && shell.Body.Clip.FillContains(new Point(143, .1)) &&
-            !shell.Body.Clip.FillContains(new Point(143, 75)) && !shell.Body.Clip.FillContains(new Point(154.5, 364.5)),
+        ((TranslateTransform)shell.Panel.RenderTransform).Y = 0;
+        shell.Body.Clip = Capsule.AttachedNotch(66, Capsule.CompactWidth, Capsule.CompactHeight + 8, Capsule.NotchRadius, 1);
+        Check(shell.Body.Clip.FillContains(new Point(476, .1)) && shell.Body.Clip.FillContains(new Point(48, .1)) &&
+            !shell.Body.Clip.FillContains(new Point(48, 120)) && !shell.Body.Clip.FillContains(new Point(66.5, 339.5)),
             "notch touches the top edge, with shaped shoulders and rounded lower corners");
         shell.Body.Measure(new Size(width, height));
         shell.Body.Arrange(new Rect(0, 0, width, height));
@@ -84,7 +85,7 @@ internal static class OledCheck
         bitmap.CopyPixels(new Int32Rect(20, 45, 1, 1), pixel, 4, 0);
         Check(pixel[3] == 0, "backdrop outside the notch stays transparent");
         var png = new PngBitmapEncoder();
-        png.Frames.Add(BitmapFrame.Create(new CroppedBitmap(bitmap, new Int32Rect(114,0,724,height))));
+        png.Frames.Add(BitmapFrame.Create(new CroppedBitmap(bitmap, new Int32Rect(0,0,width,height))));
         using var output = File.Create($"artifacts/oled-{page}.png");
         png.Save(output);
     }

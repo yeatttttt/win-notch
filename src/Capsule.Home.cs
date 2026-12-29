@@ -70,7 +70,6 @@ public partial class Capsule
         {
             if (!VisibleTab(compactTab)) ShowCompactTab(CompactTab.Home, false);
             var tabs = Enum.GetValues<CompactTab>();
-            rowHeight = Math.Min(38, workspace!.Height / Array.FindAll(tabs, VisibleTab).Length);
             foreach (var tab in tabs)
             {
                 var button = compactButtons[(int)tab];

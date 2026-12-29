@@ -6,7 +6,7 @@ internal static class Oled
 {
     internal static readonly (string Name, string Hex)[] Accents =
     [
-        ("Фиолетовый", "#AD7BFF"), ("Салатовый", "#CBFF3D"), ("Синий", "#4285FF"),
+        ("Фиолетовый", "#AD7BFF"), ("Салатовый", "#B9EA69"), ("Синий", "#4285FF"),
         ("Зелёный", "#24F29A"), ("Розовый", "#FF46BC"), ("Белый", "#FFFFFF")
     ];
     internal static Brush Accent(int index) => BrushFrom(Accents[Math.Clamp(index, 0, Accents.Length - 1)].Hex);

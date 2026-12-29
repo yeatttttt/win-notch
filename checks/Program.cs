@@ -555,7 +555,7 @@ class Checks
                     w.Configure(new(Compact: true, GameOverlay: true));
                     w.Toggle();
                     await Task.Delay(850);
-                    Check(w.Mask.Rect.Width == 644 && w.SelectedTab == Capsule.CompactTab.Home, "home first");
+                    Check(w.Mask.Rect.Width == WinNotch.Capsule.CompactWidth && w.SelectedTab == Capsule.CompactTab.Home, "home first");
                     CompactShot("home");
                     w.ShowCompactTab(Capsule.CompactTab.Player);
                     await Task.Delay(400);
@@ -568,7 +568,7 @@ class Checks
                     Check(w.Player.NowPlaying.IsVisible && !w.Player.Toggle.IsEnabled, "empty player");
                     w.ShowCompactTab(Capsule.CompactTab.Calendar);
                     await Task.Delay(650);
-                    Check(w.Mask.Rect.Width == 644 && !w.PlayerVisible, "fixed navigation across tabs");
+                    Check(w.Mask.Rect.Width == WinNotch.Capsule.CompactWidth && !w.PlayerVisible, "fixed navigation across tabs");
                     CompactShot("compact-calendar");
                     w.Configure(new(Compact: true, Theme: 2, HiddenTabs: 1 << (int)Capsule.CompactTab.Files));
                     w.ShowCompactTab(Capsule.CompactTab.System);

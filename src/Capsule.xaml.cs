@@ -636,7 +636,7 @@ public partial class Capsule : Window
         var extra = hovering && !Expanded;
         DropZone.Width = compactMode ? 450 : 910;
         width.Target = Expanded ? (dragging ? (compactMode ? 478 : 942) : PageOpen && !inlineTool ? 460 : compactMode ? CompactWidth : 942) : game ? gameStrip.StripWidth + 22 : bar ? stripWidth : (toast.IsEnabled ? 268 : live ? (details ? 352 : 144) : details ? 246 : style == CapsuleStyle.Notch ? 190 : 104) + (extra ? 12 : 0);
-        height.Target = Expanded ? (PageOpen && !inlineTool ? 342 : compactMode ? 332 : 298) : game ? 62 : (toast.IsEnabled ? 48 : bar || live || details ? 42 : 30) + (extra ? 4 : 0);
+        height.Target = Expanded ? (PageOpen && !inlineTool ? 342 : compactMode ? CompactHeight : 298) : game ? 62 : (toast.IsEnabled ? 48 : bar || live || details ? 42 : 30) + (extra ? 4 : 0);
         if(Expanded&&!dragging&&PageOpen&&!inlineTool&&PageScroll.Content is Widgets.SonyPage)
         {
             width.Target=Page.Width+44;
@@ -669,7 +669,7 @@ public partial class Capsule : Window
         LayoutDock();
         Live.Opacity = Math.Max(0, 1 - reveal.Value * 3);
         if (details) Mini.Visibility = Visibility.Visible;
-        radius.Target = style == CapsuleStyle.Notch ? (Expanded ? 18 : 10) : Expanded ? 32 : Side ? 13 : height.Target / 2;
+        radius.Target = style == CapsuleStyle.Notch ? (Expanded ? compactMode && !PageOpen ? NotchRadius : 18 : 10) : Expanded ? 32 : Side ? 13 : height.Target / 2;
         reveal.Target = Expanded ? 1 : 0;
         compact.Target = details ? 1 : 0;
         UpdateReveal();
@@ -736,7 +736,7 @@ public partial class Capsule : Window
     {
         r = Math.Min(r, h / 2);
         double shoulder = Math.Min(Math.Max(0, x), Math.Min(r * (.7 + .95 * reveal), h * .22));
-        double shoulderDepth = Math.Min(h - r, shoulder * 1.45);
+        double shoulderDepth = Math.Min(h - r, shoulder * 1.62);
         var shape = new StreamGeometry();
         using (var ctx = shape.Open())
         {
