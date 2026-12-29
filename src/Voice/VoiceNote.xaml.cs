@@ -155,6 +155,7 @@ public partial class VoiceNote : UserControl, IDisposable
     {
         if (closed) return;
         closed=true;
+        AbandonCloseConfirmation();
         session.Changed-=SessionChanged;
         StopParallelVisualMotion();
         GlowRecording(false);

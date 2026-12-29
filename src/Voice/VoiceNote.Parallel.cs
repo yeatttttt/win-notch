@@ -8,7 +8,7 @@ namespace WinNotch.Voice;
 
 public partial class VoiceNote
 {
-    internal enum DictationVisualStage { Loading, Ready, Preparing, Recording, WaitingOther, Finishing, Saved, NoSpeech, FailedSave, Error }
+    internal enum DictationVisualStage { Loading, Ready, Preparing, Recording, WaitingOther, Finishing, Saved, NoSpeech, FailedSave, Error, Cancelling, Cancelled }
     readonly bool parallel;
     TextBlock? parallelTitle, elapsed, listenPlaceholder, activityGlyph;
     Grid? transcriptFrame,progressTrack;
@@ -150,7 +150,13 @@ public partial class VoiceNote
         cancelDiscard.Click+=(_,_)=>CancelParallelDiscard();
         confirmDiscard.Click+=(_,_)=>ConfirmParallelDiscard();
         confirmation.Visibility=Visibility.Collapsed;
-        PreviewKeyDown+=(_,e)=>{if(e.Key==Key.Escape&&discardId.HasValue){e.Handled=true;CancelParallelDiscard();}};
+        BuildCloseConfirmation(body);
+        PreviewKeyDown+=(_,e)=>
+        {
+            if(e.Key!=Key.Escape)return;
+            if(CloseConfirmationOpen){e.Handled=true;CancelCloseConfirmation();}
+            else if(discardId.HasValue){e.Handled=true;CancelParallelDiscard();}
+        };
         IsVisibleChanged+=(_,e)=>
         {
             if(e.NewValue is false){ApplyParallelGlow(false);ApplyProgress(false);}
@@ -166,6 +172,7 @@ public partial class VoiceNote
         {
             PresentationStage=stage;presentedSave=saved;showSavedText=false;
             if(stage!=DictationVisualStage.FailedSave)discardId=null;
+            if(stage is not (DictationVisualStage.Preparing or DictationVisualStage.Recording))AbandonCloseConfirmation();
         }
         ApplyParallelPresentation();
         if(changed)SectionHeightChanged?.Invoke();
@@ -209,7 +216,7 @@ public partial class VoiceNote
         if(!parallel||parallelTitle==null||transcriptFrame==null||activity==null||activityGlyph==null||
             visitVault==null||footer==null||elapsedRow==null||vaultToggle==null||openNotes==null||showTranscript==null||confirmation==null)return;
         bool recording=PresentationStage==DictationVisualStage.Recording;
-        bool preparing=PresentationStage is DictationVisualStage.Preparing or DictationVisualStage.Loading or DictationVisualStage.WaitingOther;
+        bool preparing=PresentationStage is DictationVisualStage.Preparing or DictationVisualStage.Loading or DictationVisualStage.WaitingOther or DictationVisualStage.Cancelling;
         bool finalizing=PresentationStage==DictationVisualStage.Finishing;
         bool saved=PresentationStage==DictationVisualStage.Saved;
         bool failedSave=PresentationStage==DictationVisualStage.FailedSave;
@@ -223,6 +230,8 @@ public partial class VoiceNote
             DictationVisualStage.Recording=>Ui.Pick("Слушаю","Listening"),
             DictationVisualStage.WaitingOther=>Ui.Pick("Ожидаем предыдущую запись","Waiting for previous recording"),
             DictationVisualStage.Finishing=>Ui.Pick("Завершение и сохранение…","Finishing and saving…"),
+            DictationVisualStage.Cancelling=>Ui.Pick("Отмена диктовки…","Cancelling dictation…"),
+            DictationVisualStage.Cancelled=>Ui.Pick("Диктовка отменена","Dictation cancelled"),
             DictationVisualStage.Saved=>Ui.Pick("Готово","Saved"),
             DictationVisualStage.NoSpeech=>Ui.Pick("Речь не обнаружена","No speech detected"),
             DictationVisualStage.FailedSave=>Ui.Pick("Не удалось сохранить","Could not save"),
@@ -256,6 +265,7 @@ public partial class VoiceNote
         confirmation.Visibility=failedSave&&discardId.HasValue?Visibility.Visible:Visibility.Collapsed;
         footer.Visibility=recording||readyToStart||failedSave&&!discardId.HasValue?Visibility.Visible:Visibility.Collapsed;
         footerActions!.HorizontalAlignment=saved?HorizontalAlignment.Center:HorizontalAlignment.Right;
+        RefreshCloseConfirmation();
     }
 
     void ApplyParallelGlow(bool activeGlow)
