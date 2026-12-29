@@ -140,7 +140,7 @@ function Get-SectionEvidence {
             }
             foreach ($layout in 'wide','portrait') {
                 foreach ($edge in 'left','right') { "section-shell-$locale-$layout-$edge-codex-$scale.png"; "section-shell-$locale-$layout-$edge-parallel-system-$scale.png"; foreach ($phase in 'player-idle','player-active') { "section-shell-$locale-$layout-$edge-$phase-$scale.png" } }
-                foreach ($edge in 'top','left','right') { "section-shell-$locale-$layout-$edge-parallel-weather-$scale.png" }
+                foreach ($edge in 'top','left','right') { "section-shell-$locale-$layout-$edge-parallel-weather-$scale.png"; "section-shell-$locale-$layout-$edge-parallel-weather-today-$scale.png" }
                 foreach ($edge in 'top','left','right') { "section-shell-$locale-$layout-$edge-parallel-sony-detail-$scale.png" }
                 foreach ($edge in 'top','left','right') { foreach ($category in 'appearance','collapsed','sections','behavior','game','language','updates') { "section-shell-$locale-$layout-$edge-parallel-settings-$category-$scale.png" } }
                 foreach ($edge in 'top','left','right') { foreach ($state in 'timer','dictation-pinned-timer-paused') { "section-shell-$locale-$layout-$edge-parallel-tools-$state-$scale.png" } }
@@ -163,7 +163,8 @@ function Get-SectionEvidence {
                 if ($layout -eq 'portrait' -and $scale -eq 150) { "section-shell-$locale-portrait-right-parallel-notes-delete-confirm-150.png" }
                 if ($layout -eq 'wide' -and $scale -eq 100) { "section-shell-$locale-wide-top-parallel-dictation-saved-100.png" }
                 if ($layout -eq 'portrait' -and $scale -eq 150) { "section-shell-$locale-portrait-right-parallel-dictation-finishing-150.png"; "section-shell-$locale-portrait-top-parallel-dictation-discard-confirm-150.png"; "section-shell-$locale-portrait-right-parallel-dictation-leave-confirm-150.png" }
-                if ($layout -eq 'portrait' -and $scale -eq 150) { "section-shell-$locale-portrait-right-parallel-tools-pin-failure-150.png" }
+                if ($layout -eq 'portrait' -and $scale -eq 150) { "section-shell-$locale-portrait-right-parallel-tools-pin-failure-150.png"; "section-shell-$locale-portrait-right-parallel-tools-recording-pin-150.png"; "section-shell-$locale-portrait-right-parallel-weather-today-back-150.png" }
+                if ($layout -eq 'wide' -and $scale -eq 100) { foreach ($state in 'recording-pin','color-pin','color-pin-reopen','ocr-pin','ocr-pin-reopen') { "section-shell-$locale-wide-top-parallel-tools-$state-100.png" } }
                 if ($layout -eq 'wide' -and $scale -eq 100) { "section-shell-$locale-wide-top-parallel-settings-pending-100.png" }
                 if ($layout -eq 'portrait' -and $scale -eq 150) { "section-shell-$locale-portrait-top-parallel-settings-error-150.png" }
                 if (($layout -eq 'wide' -and $scale -eq 100) -or ($layout -eq 'portrait' -and $scale -eq 150)) {
