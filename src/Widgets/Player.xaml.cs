@@ -38,46 +38,58 @@ public partial class Player : UserControl
         if(sectionFirst)
         {
             bool active=!NoSession;
-            MediaRow.Height=new(active?58:48);SeekRow.Height=new(active?20:0);TimeRow.Height=new(active?13:0);
+            // Compact real media: retain all controls and readable hit targets, remove
+            // redundant padding and exaggerated transport reserve across display sizes.
+            PlayerLayout.Margin=new(8,4,8,4);
+            MediaRow.Height=new(active?44:34);SeekRow.Height=new(active?14:0);TimeRow.Height=new(active?12:0);
             TransportRow.Height=VolumeRow.Height=SonyRow.Height=new(0);
             Grid.SetRow(TransportStrip,0);
             TransportStrip.HorizontalAlignment=HorizontalAlignment.Right;
-            TransportStrip.Width=132;
+            TransportStrip.Width=98;
             TransportStrip.Visibility=active?Visibility.Visible:Visibility.Collapsed;
             TransportButtons.VerticalAlignment=VerticalAlignment.Top;
-            NowPlaying.Margin=new(0,0,active?142:0,0);
-            CoverColumn.Width=new(58);CoverTile.Width=CoverTile.Height=46;
+            NowPlaying.Margin=new(0,0,active?106:0,0);
+            CoverColumn.Width=new(44);CoverTile.Width=CoverTile.Height=active?36:30;
+            CoverTile.VerticalAlignment=VerticalAlignment.Center;
             Record.Visibility=Visibility.Collapsed;
             EmptyMusicGlyph.Visibility=track.Art==null?Visibility.Visible:Visibility.Collapsed;
-            Title.FontSize=16;Artist.FontSize=12;Artist.Margin=new(0,2,0,0);
-            SourceName.Margin=new(0,2,0,0);SonyCodec.Margin=new(6,2,0,0);
-            Seek.Height=20;TimeStrip.Margin=new(0,-2,0,0);
+            Title.FontSize=13.5;Artist.FontSize=11;Artist.Margin=new(0,0,0,0);
+            SourceName.FontSize=SonyCodec.FontSize=10.5;
+            SourceName.Margin=new(0,0,0,0);SonyCodec.Margin=new(4,0,0,0);
+            EmptyMusicGlyph.FontSize=18;
+            Seek.Height=14;Seek.Tag="section-first";TimeStrip.Margin=new(0,0,0,0);
+            System.Windows.Documents.TextElement.SetFontSize(TimeStrip,10.5);
             Seek.Visibility=TimeStrip.Visibility=active?Visibility.Visible:Visibility.Collapsed;
             Meter.HorizontalAlignment=HorizontalAlignment.Center;Meter.VerticalAlignment=VerticalAlignment.Bottom;
-            Meter.Height=18;Meter.MaxWidth=104;Meter.Margin=new(0);
-            Previous.Width=Previous.Height=Next.Width=Next.Height=28;
-            Toggle.Width=Toggle.Height=32;Toggle.Margin=new(6,0,6,0);
+            Meter.Height=12;Meter.MaxWidth=92;Meter.Margin=new(0);
+            Previous.Width=Previous.Height=Next.Width=Next.Height=24;
+            Previous.FontSize=Next.FontSize=14;Toggle.FontSize=16;
+            Toggle.Width=Toggle.Height=28;Toggle.Margin=new(6,0,6,0);
             VolumeStrip.Visibility=SonyControl.Visibility=Visibility.Collapsed;
             SonyCodec.Visibility=active&&SonyCodec.Text.Length>0?Visibility.Visible:Visibility.Collapsed;
-            Height=(active?58+20+13:48)+14;
+            Height=(active?44+14+12:34)+8;
         }
         else
         {
+            PlayerLayout.Margin=new(12,7,12,7);
             MediaRow.Height=new(80);SeekRow.Height=new(25);TimeRow.Height=new(13);TransportRow.Height=new(44);
             VolumeRow.Height=new(30);SonyRow.Height=GridLength.Auto;
             Grid.SetRow(TransportStrip,3);
             TransportStrip.HorizontalAlignment=HorizontalAlignment.Stretch;TransportStrip.Width=double.NaN;
             TransportStrip.Visibility=Seek.Visibility=TimeStrip.Visibility=VolumeStrip.Visibility=SonyControl.Visibility=Visibility.Visible;
             TransportButtons.VerticalAlignment=VerticalAlignment.Stretch;NowPlaying.Margin=new(0);
-            CoverColumn.Width=new(88);CoverTile.Width=CoverTile.Height=74;
+            CoverColumn.Width=new(88);CoverTile.Width=CoverTile.Height=74;CoverTile.VerticalAlignment=VerticalAlignment.Stretch;
             Record.Visibility=track.Art==null?Visibility.Visible:Visibility.Collapsed;
             EmptyMusicGlyph.Visibility=Visibility.Collapsed;
             Title.FontSize=19;Artist.FontSize=14;Artist.Margin=new(0,4,0,0);
             SourceName.Margin=new(0,6,0,0);SonyCodec.Margin=new(6,6,0,0);
-            Seek.ClearValue(HeightProperty);TimeStrip.Margin=new(0,-7,0,0);
+            SourceName.FontSize=SonyCodec.FontSize=11;EmptyMusicGlyph.FontSize=26;
+            Seek.ClearValue(HeightProperty);Seek.ClearValue(TagProperty);TimeStrip.Margin=new(0,-7,0,0);
+            System.Windows.Documents.TextElement.SetFontSize(TimeStrip,11);
             Meter.HorizontalAlignment=HorizontalAlignment.Right;Meter.VerticalAlignment=VerticalAlignment.Center;
             Meter.Height=double.NaN;Meter.MaxWidth=double.PositiveInfinity;Meter.Margin=new(0,0,6,0);
             Previous.Width=Previous.Height=Next.Width=Next.Height=34;
+            Previous.FontSize=Next.FontSize=17;Toggle.FontSize=18;
             Toggle.Width=Toggle.Height=37;Toggle.Margin=new(10,0,10,0);
             SonyCodec.Visibility=SonyCodec.Text.Length>0?Visibility.Visible:Visibility.Collapsed;
             var s=detailSony?.State;
@@ -97,6 +109,7 @@ public partial class Player : UserControl
     internal void ShowSonyCodec(string? codec)
     {
         SonyCodec.Text = codec ?? "";
+        SonyCodec.ToolTip=SonyCodec.Text;
         SonyCodec.Visibility = codec != null && (!sectionFirst || !NoSession) ? Visibility.Visible : Visibility.Collapsed;
     }
 }

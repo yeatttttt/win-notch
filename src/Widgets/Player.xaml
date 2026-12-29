@@ -69,6 +69,7 @@
       </Grid>
       <ControlTemplate.Triggers>
 
+       <Trigger Property="Tag" Value="section-first"><Setter TargetName="ValueRail" Property="Thickness" Value="2.5"/></Trigger>
        <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".45"/></Trigger>
       </ControlTemplate.Triggers>
      </ControlTemplate>

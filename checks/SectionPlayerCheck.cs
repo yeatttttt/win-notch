@@ -40,13 +40,13 @@ internal static class SectionPlayerCheck
                     using var output=File.Create($"artifacts/section-player-{(english?"en":"ru")}-{(portrait?"portrait":"wide")}-{phase}-{dpi*100:0}.png");png.Save(output);
                 }
                 Layout("active");
-                Check(player.Height<120&&player.Title.Text==title&&player.Previous.IsEnabled&&player.Toggle.IsEnabled&&player.Seek.IsEnabled&&
+                Check(player.Height<=78&&player.Title.Text==title&&player.Previous.IsEnabled&&player.Toggle.IsEnabled&&player.Seek.IsEnabled&&
                     player.Seek.Visibility==Visibility.Visible&&player.TransportStrip.Visibility==Visibility.Visible&&player.VolumeStrip.Visibility==Visibility.Collapsed&&
                     player.SonyControl.Visibility==Visibility.Collapsed,"actual media controls only, no duplicate quick controls");
                 var titleEnd=player.NowPlaying.TranslatePoint(new Point(player.NowPlaying.ActualWidth,0),player.PlayerLayout).X;
                 var transportStart=player.TransportStrip.TranslatePoint(new Point(),player.PlayerLayout).X;
-                Check(titleEnd+4<=transportStart&&player.Toggle.ActualHeight>=30&&
-                    player.CoverTile.ActualWidth<=48,"title and transport do not overlap; compact real cover");
+                Check(titleEnd+4<=transportStart&&player.Toggle.ActualHeight>=28&&player.Previous.ActualHeight>=24&&player.Next.ActualHeight>=24&&
+                    player.CoverTile.ActualWidth<=36&&player.Seek.ActualHeight>=14,"title and transport do not overlap; compact real cover");
                 foreach(var control in new FrameworkElement[]{player.Title,player.Artist,player.Seek,player.Toggle,player.Previous,player.Next})
                 {
                     var p=control.TranslatePoint(new Point(),player);
@@ -54,7 +54,7 @@ internal static class SectionPlayerCheck
                         "rendered "+control.Name+" inside real player bounds");
                 }
                 player.Display(new Track());Layout("idle");
-                Check(player.Height<80&&player.NoSession&&player.Title.Text==Ui.Pick("Нет воспроизведения","Nothing playing")&&
+                Check(player.Height<=44&&player.NoSession&&player.Title.Text==Ui.Pick("Нет воспроизведения","Nothing playing")&&
                     player.TransportStrip.Visibility==Visibility.Collapsed&&player.Seek.Visibility==Visibility.Collapsed&&
                     player.VolumeStrip.Visibility==Visibility.Collapsed,"concise honest idle state");
             }
