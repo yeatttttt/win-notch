@@ -52,17 +52,17 @@ internal sealed class FileShelf : DockPanel
         return false;
     }
 
-    internal void CancelDeletion()
+    internal void CancelDeletion(bool restoreFocus=true)
     {
         if (busy || pendingDelete == null) return;
         pendingDelete=null;
-        CloseConfirmation();
+        CloseConfirmation(restoreFocus);
     }
-    void CloseConfirmation()
+    void CloseConfirmation(bool restoreFocus=true)
     {
         confirmation.Visibility=Visibility.Collapsed;
         list.IsEnabled=bar.IsEnabled=cancelDelete.IsEnabled=confirmDelete.IsEnabled=true;
-        if(IsVisible) list.Focus();
+        if(IsVisible&&restoreFocus) list.Focus();
     }
     async Task ConfirmDeletion()
     {
@@ -169,12 +169,9 @@ internal sealed class FileShelf : DockPanel
         IsVisibleChanged += (_,_) =>
         {
             if (IsVisible) return;
-            ResetGesture();
-            CancelDeletion();
-            if (owner is { IsVisible:true, PageOpen:false }) Windowing.Host.Input(owner,false);
-            owner = null;
+            ResetSelectionOnLeave();
         };
-        Unloaded += (_,_) => CancelDeletion();
+        Unloaded += (_,_) => ResetSelectionOnLeave();
         Loaded += async (_,_) =>
         {
             if (list.ReadLocalValue(ItemsControl.ItemContainerStyleProperty) == DependencyProperty.UnsetValue)
@@ -187,6 +184,16 @@ internal sealed class FileShelf : DockPanel
             anchor = -1;
             await Refresh();
         };
+    }
+
+    // Selection belongs to the currently visible shelf session, never to the
+    // stored files. Cancel a pending confirmation; an already confirmed operation
+    // continues only on its captured paths. No deletion occurs when leaving.
+    internal void ResetSelectionOnLeave()
+    {
+        ResetGesture();CancelDeletion(restoreFocus:false);list.UnselectAll();anchor=-1;
+        if(owner is { IsVisible:true, PageOpen:false }) Windowing.Host.Input(owner,false);
+        owner=null;
     }
 
     internal void SetCompactList(bool value)

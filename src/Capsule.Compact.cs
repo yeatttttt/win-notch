@@ -478,6 +478,7 @@ public partial class Capsule
         }
         if (playerHost != null) playerHost.Child = null;
         if (calendar?.Parent is Border calendarHost) calendarHost.Child = null;
+        if(compactTab==CompactTab.Files)transfer?.Files.ResetSelectionOnLeave();
         compactContent!.Child = null;
         int direction = Math.Sign(Order(tab) - Order(compactTab));
         compactTab = tab;

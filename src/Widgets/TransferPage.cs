@@ -64,6 +64,7 @@ internal sealed class TransferPage : DockPanel
 
     internal void DetachShelf()
     {
+        Files.ResetSelectionOnLeave();
         if (filePane.Children.Contains(Files)) filePane.Children.Remove(Files);
         Files.SetCompactList(false);
     }
@@ -81,6 +82,7 @@ internal sealed class TransferPage : DockPanel
         System.Windows.Automation.AutomationProperties.SetItemStatus(active, Ui.Pick("Выбрано","Selected"));
         System.Windows.Automation.AutomationProperties.SetItemStatus(inactive, "");
         clipboardPane.Visibility = clipboardVisible ? Visibility.Visible : Visibility.Collapsed;
+        if(!filesVisible&&filePane.Visibility==Visibility.Visible)Files.ResetSelectionOnLeave();
         filePane.Visibility = filesVisible ? Visibility.Visible : Visibility.Collapsed;
         divider.Visibility = SplitColumns ? Visibility.Visible : Visibility.Collapsed;
         columns.ColumnDefinitions[0].Width = clipboardVisible ? new(2,GridUnitType.Star) : new(0);
