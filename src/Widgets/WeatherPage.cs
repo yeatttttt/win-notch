@@ -7,13 +7,13 @@ namespace WinNotch.Widgets;
 internal sealed class WeatherPage : DockPanel
 {
     readonly StackPanel body = new();
-    readonly TextBlock status = Oled.Text("", 13);
+    readonly TextBlock status = Oled.Label("", "LinearCaption");
     readonly LiveData source;
 
     internal WeatherPage(LiveData data, Action enterCity)
     {
         source = data;
-        Margin = new(8,10,8,8);
+        Margin = new(8);
         var footer = new DockPanel();
         SetDock(footer, Dock.Bottom);
         Children.Add(footer);
@@ -22,7 +22,7 @@ internal sealed class WeatherPage : DockPanel
         SetDock(change, Dock.Right);
         footer.Children.Add(change);
         status.VerticalAlignment = VerticalAlignment.Center;
-        status.Foreground = Brushes.Silver;
+        footer.Margin = new(0,8,0,0);
         footer.Children.Add(status);
         Children.Add(body);
         Loaded += (_,_) => { source.ForecastChanged += Update; Update(); };
@@ -34,12 +34,15 @@ internal sealed class WeatherPage : DockPanel
             if (source.Weather is { } forecast) Render(forecast);
             else if (source.City.Length == 0)
             {
-                var choose = new Button { Content = Ui.Pick("＋  Выбрать город", "＋  Choose a city"), Margin = new(40,70,40,12), FontSize = 18, Padding = new(16) };
+                body.Children.Add(Oled.Label(Ui.Pick("Местный прогноз", "Local forecast"), "LinearTitle"));
+                body.Children.Add(Oled.Label(Ui.Pick("Выберите город для прогноза.", "Choose a city to see its forecast."), "LinearBody"));
+                var choose = new Button { Content = Ui.Pick("Выбрать город", "Choose city"), Margin = new(0,8,0,0),
+                    HorizontalAlignment = HorizontalAlignment.Left, Padding = new(10,4,10,4) };
                 choose.Click += (_,_) => enterCity();
                 body.Children.Add(choose);
                 status.Text = "Open-Meteo · GeoNames";
             }
-            else body.Children.Add(Oled.Text(source.City, 21));
+            else body.Children.Add(Oled.Label(source.City, "LinearTitle"));
             if (source.WeatherFailed) status.Text = Ui.Pick("Проверьте город и сеть.", "Check city and connection.");
             else if (source.City.Length > 0 && source.Weather == null) status.Text = Ui.Pick("Загружаем прогноз…", "Loading forecast…");
         }
@@ -51,17 +54,19 @@ internal sealed class WeatherPage : DockPanel
     {
         status.Text = "Open-Meteo · GeoNames  " + source.ForecastTime.ToString("HH:mm");
         body.Children.Clear();
-        var head = new DockPanel { Margin = new(0,10,0,14) };
-        var temp = Oled.Text($"{Icon(weather.Code)}  {weather.Temperature:0}°C", 36);
+        var head = new DockPanel { Margin = new(0,2,0,8) };
+        var temp = Oled.Label($"{Icon(weather.Code)}  {weather.Temperature:0}°C", "LinearValue");
         temp.SetResourceReference(TextBlock.ForegroundProperty, "LinearText");
         SetDock(temp, Dock.Right);
         head.Children.Add(temp);
         var text = new StackPanel();
-        text.Children.Add(new TextBlock { Text = weather.Place, FontSize = 20, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis });
+        var place = Oled.Label(weather.Place, "LinearTitle");
+        place.TextTrimming = TextTrimming.CharacterEllipsis;
+        text.Children.Add(place);
         text.Children.Add(Oled.Text(Ui.Pick("Влажность ", "Humidity ") + $"{weather.Humidity}%  ·  " +
             Ui.Pick("Ветер ", "Wind ") + $"{weather.Wind:0}" + Ui.Pick(" км/ч", " km/h"), 12));
         head.Children.Add(text);
-        var header = new Border { BorderThickness = new(0,0,0,1), Margin = new(0,0,0,10), Child = head };
+        var header = new Border { BorderThickness = new(0,0,0,1), Margin = new(0,0,0,4), Child = head };
         header.SetResourceReference(Border.BorderBrushProperty, "LinearBorder");
         body.Children.Add(header);
         var days = new UniformGrid { Rows = 1 };
@@ -69,12 +74,14 @@ internal sealed class WeatherPage : DockPanel
         foreach (var day in weather.Days)
         {
             var panel = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
-            panel.Children.Add(Oled.Text(day.Date.ToString("ddd d", culture)));
-            panel.Children.Add(new TextBlock { Text = Icon(day.Code), FontSize = 25,
-                HorizontalAlignment = HorizontalAlignment.Center, Margin = new(0,6,0,6) });
+            var dayName = Oled.Label(day.Date.ToString("ddd d", culture), "LinearCaption");
+            dayName.HorizontalAlignment = HorizontalAlignment.Center;
+            panel.Children.Add(dayName);
+            panel.Children.Add(new TextBlock { Text = Icon(day.Code), FontSize = 19,
+                HorizontalAlignment = HorizontalAlignment.Center, Margin = new(0,4,0,4) });
             panel.Children.Add(Oled.Text($"{day.Low:0}°  /  {day.High:0}°", 14));
             var dayCell = new Border { BorderThickness = new(days.Children.Count == 0 ? 0 : 1,0,0,0),
-                Padding = new(4,10,4,10), Child = panel };
+                Padding = new(4,4,4,4), Child = panel };
             dayCell.SetResourceReference(Border.BorderBrushProperty, "LinearBorder");
             days.Children.Add(dayCell);
         }
