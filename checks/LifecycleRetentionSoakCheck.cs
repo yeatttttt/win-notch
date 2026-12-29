@@ -230,8 +230,11 @@ internal static class LifecycleRetentionSoakCheck
                     if(index>=0&&index%20==19)Sample(index+1,allocBase,retired,evicted);
                 }
                 Check(rebuilds==cycles/20-1&&measuredLegacy==cycles/2&&legacyCycles==(cycles+Warmup)/2,"exact bounded mixed schedule including 10 warmup, alternate legacy and periodic rebuilds");
+                Console.WriteLine("OK soak exact bounded mixed schedule including 10 warmup, alternate legacy and periodic rebuilds");
                 Check(File.ReadAllBytes(groupFile).SequenceEqual(groupBefore)&&Directory.GetFiles(shelfPath).Length==2,"temp group metadata and shelf source files preserved");
+                Console.WriteLine("OK soak temp group metadata and shelf source files preserved");
                 Check(history.Clips.Count==50&&legacyHistory.Clips.Count==50&&tracker.Created==tracker.Disposed&&tracker.Subscribers==0,"final bounded history and zero retained pinned owners");
+                Console.WriteLine("OK soak final bounded history and zero retained pinned owners");
                 Console.WriteLine($"OK soak measured={cycles} warmup={Warmup} legacyMeasured={measuredLegacy} rebuilds={rebuilds} probeCreated={tracker.Created} probeDisposed={tracker.Disposed} subscriptions={tracker.Subscribers} ocrCreated={tracker.OcrCreated} ocrFakeRuns={tracker.OcrRecognized} maxParallelRawBytes={history.MaxPayload} maxLegacyRawBytes={legacyHistory.MaxPayload} assertions={checks}");
             }
             finally {shell.Close();legacyRoot.Child=null;}
