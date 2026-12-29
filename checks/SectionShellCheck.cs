@@ -222,7 +222,7 @@ internal static class SectionShellCheck
                 "all three process columns share a vertically centered baseline");
             foreach(var reading in new[]{cpu,ram})
             {
-                var text=new FormattedText(reading.Text,System.Globalization.CultureInfo.CurrentUICulture,FlowDirection.LeftToRight,
+                var text=new FormattedText(reading.Text,System.Globalization.CultureInfo.CurrentUICulture,System.Windows.FlowDirection.LeftToRight,
                     new Typeface(reading.FontFamily,reading.FontStyle,reading.FontWeight,reading.FontStretch),reading.FontSize,System.Windows.Media.Brushes.White,VisualTreeHelper.GetDpi(reading).PixelsPerDip);
                 Check(reading.ActualWidth>=text.WidthIncludingTrailingWhitespace-1.6,"numeric process reading not clipped: "+reading.Text);
             }
