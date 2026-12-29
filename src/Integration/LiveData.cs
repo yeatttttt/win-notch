@@ -15,29 +15,42 @@ internal sealed class LiveData : IDisposable
     internal IReadOnlyCollection<MonitorDetails.Snapshot> MonitorHistory => monitorHistory;
     internal MonitorDetails.Snapshot? MonitorSnapshot {get; private set;}
     internal event Action? MonitorChanged;
+    internal DateTimeOffset? MonitorUpdatedAt {get; private set;}
+    internal DateTimeOffset? MetricsUpdatedAt {get; private set;}
     bool detailSampling, monitorVisible;
     long nextDetail;
     internal void SetMonitorVisible(bool show)
     {
         if(disposed||monitorVisible==show)return;
         monitorVisible=show;
-        if(show)nextDetail=0;
+        if(show)
+        {
+            nextDetail=0;
+            if(active && !detailSampling && NeedMetrics?.Invoke()==true) _=SampleMonitor();
+        }
     }
     internal void RecordMonitor(MonitorDetails.Snapshot sample)
     {
         if(disposed)return;
-        MonitorSnapshot=sample;
+        MonitorSnapshot=sample; MonitorUpdatedAt=DateTimeOffset.Now;
         if(monitorHistory.Count==16)monitorHistory.Dequeue();
         monitorHistory.Enqueue(sample);
         MonitorChanged?.Invoke();
     }
     async Task SampleMonitor()
     {
-        detailSampling=true;nextDetail=Environment.TickCount64+4000;
+        detailSampling=true;
         bool heavy=active&&monitorVisible;
+        nextDetail=Environment.TickCount64+(heavy?1800:4000);
         try{RecordMonitor(await Task.Run(()=>monitorDetails.Read(heavy)));}
         catch(Exception ex){Trace.TraceWarning(ex.Message);}
-        finally{detailSampling=false;}
+        finally
+        {
+            detailSampling=false;
+            // A visible page opened while a lightweight reading was in flight.
+            // Start one fresh heavy reading as soon as the previous task releases the sampler.
+            if(!disposed && !heavy && active && monitorVisible && NeedMetrics?.Invoke()==true) _=SampleMonitor();
+        }
     }
     long nextPet, nextLimits, nextWeather, nextCharge, nextSample;
     bool active, limitsVisible, forecasting, sampling, collecting, disposed;
@@ -63,7 +76,7 @@ internal sealed class LiveData : IDisposable
     internal void RecordMetrics(PerformanceSample.Values values)
     {
         if(disposed)return;
-        Load=values;
+        Load=values; MetricsUpdatedAt=DateTimeOffset.Now;
         if(performanceHistory.Count==60)performanceHistory.RemoveAt(0);
         performanceHistory.Add(values);
         MetricsChanged?.Invoke();

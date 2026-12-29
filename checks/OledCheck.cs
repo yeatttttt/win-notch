@@ -181,6 +181,7 @@ internal static class OledCheck
             shell.ShowCompactTab(Capsule.CompactTab.System, false);
             var system = (PerformancePage)shell.CurrentWidget!;
             Draw(shell, "system");
+            MonitorFeedbackCheck.Run();
             Check(system.GraphCount == 3 && system.MetricValue(1) == "55%" && system.MetricValue(2) == "48%" &&
                 Enumerable.Range(0,3).All(i=>system.PointCount(i)==60),"all metrics render simultaneously from retained samples");
             for(int i=0;i<16;i++)shell.Feeds.RecordMonitor(new(8UL<<30,16UL<<30,10000+i*1000,2000,210L<<30,480L<<30,[12,35,60,8],[],2UL<<30));

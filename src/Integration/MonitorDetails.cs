@@ -6,17 +6,18 @@ using System.Runtime.InteropServices;
 
 namespace WinNotch.Integration;
 
-// Expensive details are requested only by the visible monitor, at a slow cadence.
+// Process details are refreshed only while visible; slower disk/VRAM gauges are cached.
 // The existing shared sampler continues owning the 60-point CPU/GPU/RAM history.
 internal sealed class MonitorDetails
 {
-    internal record App(string Name, double? Cpu, long Memory);
+    internal record App(string Name, double? Cpu, long Memory, int Instances = 1);
     internal record Snapshot(ulong? UsedRam, ulong? TotalRam, double? Download, double? Upload,
-        long? DiskUsed, long? DiskTotal, double?[] Cores, App[] Apps, ulong? Vram = null);
+        long? DiskUsed, long? DiskTotal, double?[] Cores, App[] Apps, ulong? Vram = null, DateTimeOffset? ProcessesAt = null);
     readonly Dictionary<int,(DateTime Started, TimeSpan Cpu)> processes = new();
     readonly Dictionary<string,(long Read,long Sent)> networks = new(StringComparer.Ordinal);
     CoreTimes[] previous = [];
-    long last, lastProcesses;
+    long last, lastProcesses, lastCapacity;
+    DateTimeOffset? appsTime;
     long? cachedDiskUsed,cachedDiskTotal;
     ulong? cachedVram;
     App[] cachedApps=[];
@@ -48,15 +49,22 @@ internal sealed class MonitorDetails
         if(!includeHeavy)
         {
             processes.Clear();lastProcesses=0;
-            return new(gotMemory?memory.Total-memory.Available:null,gotMemory?memory.Total:null,read,sent,cachedDiskUsed,cachedDiskTotal,coreValues,cachedApps,cachedVram);
+            return new(gotMemory?memory.Total-memory.Available:null,gotMemory?memory.Total:null,read,sent,cachedDiskUsed,cachedDiskTotal,coreValues,cachedApps,cachedVram,appsTime);
         }
         double processElapsed=lastProcesses==0?0:Stopwatch.GetElapsedTime(lastProcesses,now).TotalSeconds;
         lastProcesses=now;
-        long? total=null, used=null;
-        try {
-            var drive = new DriveInfo(Path.GetPathRoot(Environment.SystemDirectory)!);
-            if(drive.IsReady) { total=drive.TotalSize; used=total-drive.TotalFreeSpace; }
-        } catch(IOException) { } catch(UnauthorizedAccessException) { }
+        // Capacity and dedicated memory are gauges, not process CPU deltas. Avoid
+        // reopening PDH and interrogating disk on each fast visible process sample.
+        if(lastCapacity==0 || Stopwatch.GetElapsedTime(lastCapacity,now).TotalSeconds>=10)
+        {
+            lastCapacity=now;
+            long? total=null, used=null;
+            try {
+                var drive = new DriveInfo(Path.GetPathRoot(Environment.SystemDirectory)!);
+                if(drive.IsReady) { total=drive.TotalSize; used=total-drive.TotalFreeSpace; }
+            } catch(IOException) { } catch(UnauthorizedAccessException) { }
+            cachedDiskUsed=used; cachedDiskTotal=total; cachedVram=DedicatedMemory();
+        }
         var apps = new List<App>();
         var clocks = new Dictionary<int,(DateTime Started,TimeSpan Cpu)>();
         foreach(var p in Process.GetProcesses())
@@ -76,9 +84,9 @@ internal sealed class MonitorDetails
             } catch(System.ComponentModel.Win32Exception) {} catch(InvalidOperationException) {}
         }
         processes.Clear(); foreach(var p in clocks) processes[p.Key]=p.Value;
-        var grouped=apps.GroupBy(a=>a.Name,StringComparer.OrdinalIgnoreCase).Select(g=>new App(g.Key,g.Any(a=>a.Cpu.HasValue)?Math.Clamp(g.Sum(a=>a.Cpu??0),0,100):null,g.Sum(a=>a.Memory))).ToArray();
-        cachedDiskUsed=used;cachedDiskTotal=total;cachedApps=grouped;cachedVram=DedicatedMemory();
-        return new(gotMemory?memory.Total-memory.Available:null,gotMemory?memory.Total:null,read,sent,used,total,coreValues,grouped,cachedVram);
+        var grouped=apps.GroupBy(a=>a.Name,StringComparer.OrdinalIgnoreCase).Select(g=>new App(g.Key,g.Any(a=>a.Cpu.HasValue)?Math.Clamp(g.Sum(a=>a.Cpu??0),0,100):null,g.Sum(a=>a.Memory),g.Count())).ToArray();
+        cachedApps=grouped;appsTime=DateTimeOffset.Now;
+        return new(gotMemory?memory.Total-memory.Available:null,gotMemory?memory.Total:null,read,sent,cachedDiskUsed,cachedDiskTotal,coreValues,grouped,cachedVram,appsTime);
     }
 
     // NT class 8 returns one cumulative time record per logical processor.
