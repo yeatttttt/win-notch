@@ -175,6 +175,12 @@ internal static class MonitorLayoutCheck
         nativeNames[1]=nativeNames[1] with {DevicePath="different-physical-device"};
         var changed=Native.Materialize(nativeRotatedPaths,nativeRotatedModes,nativeDraft.Tiles.Select(t=>new Display(t.DeviceName!,t.Bounds,t.Primary)).ToArray(),nativeNames,nativeHints);
         Check(!changed.Tiles[1].CanRotate,"different physical ID cannot inherit rotation hint");
+        bool unavailableGuard=false,changedGuard=false;
+        try {Native.RequireExpected(topology,rotated.Preview,new MonitorTopology(topology.Tiles,false,"transition"));}
+        catch(MonitorTopologyUnavailableException){unavailableGuard=true;}
+        try {Native.RequireExpected(topology,rotated.Preview,new MonitorTopology([topology.Tiles[0]]));}
+        catch(MonitorTopologyChangedException){changedGuard=true;}
+        Check(unavailableGuard && changedGuard,"native guard distinguishes unreadable transition from known changed target");
         modes[4].Desktop.Clip.Right=100;
         Check(!Native.Materialize(paths,modes,gdi,names).Editable,"custom cropped virtual mode read-only");
         modes[4].Desktop.Clip.Right=1080;
@@ -195,6 +201,7 @@ internal static class MonitorLayoutCheck
         internal int Validations;
         internal bool RejectValidate,RejectWrite,PartialWrite,RejectPersist,WrongTargetAfterWrite,RejectRollback,ChangeAfterValidate;
         internal int UnreadableReads,TransientAfterApply,TransientAfterRollback;
+        internal bool UnreadablePersistPreflight,UnreadableRecoveryPreflight,ChangeBeforePersist;
         public MonitorTopology Read()=>UnreadableReads-->0?new MonitorTopology(Current.Tiles,false,"fixture transition"):Current;
         void Expect(MonitorTopology expected)
         {if(!expected.SameLayout(Current))throw new MonitorTopologyChangedException("fixture changed");}
@@ -207,7 +214,13 @@ internal static class MonitorLayoutCheck
         }
         public void Apply(MonitorTopology expected,MonitorTopology desired,bool persist)
         {
-            Expect(expected);
+            if(persist && ChangeBeforePersist)Current=MoveExternally(Current);
+            if(persist && UnreadablePersistPreflight || !persist && Writes.Count==1 && UnreadableRecoveryPreflight)
+            {
+                UnreadablePersistPreflight=false;UnreadableRecoveryPreflight=false;
+                Native.RequireExpected(expected,desired,new MonitorTopology(Current.Tiles,false,"native pre-Set transient"));
+            }
+            Native.RequireExpected(expected,desired,Current);
             Writes.Add((desired,persist));
             if(RejectWrite || persist && RejectPersist || RejectRollback && Writes.Count>1)
                 throw new InvalidOperationException("fixture write failure");
@@ -308,6 +321,25 @@ internal static class MonitorLayoutCheck
         pending=await c.ApplyAsync(draft);f.Current=MoveExternally(f.Current);
         Check((await c.RevertAsync(pending.Token!.Value)).Status==MonitorApplyStatus.ExternalChange && f.Writes.Count==1,"external rearrangement is not overwritten");
 
+        f=new Fake(original){UnreadablePersistPreflight=true};timer=new ManualTimeout();c=new(f,wait:timer.Wait);
+        pending=await c.ApplyAsync(draft);
+        var unknownKeep=await c.ConfirmAsync(pending.Token!.Value);
+        Check(unknownKeep.Status==MonitorApplyStatus.RollbackPending && unknownKeep.Token==pending.Token &&
+            !unknownKeep.CanConfirm && f.Writes.Count==1,"native pre-Set unreadable confirmation retains rollback token and does not persist");
+        Check((await c.RevertAsync(pending.Token.Value)).Status==MonitorApplyStatus.Reverted && original.SameLayout(f.Current),
+            "confirmation recovery restores original when pre-Set read stabilizes");
+
+        f=new Fake(original){PartialWrite=true,UnreadableRecoveryPreflight=true};timer=new ManualTimeout();c=new(f,wait:timer.Wait);
+        var unknownRecovery=await c.ApplyAsync(draft);
+        Check(unknownRecovery.Status==MonitorApplyStatus.RollbackPending && unknownRecovery.Token.HasValue &&
+            f.Writes.Count==1,"native pre-Set unreadable immediate recovery still arms rollback");
+        Check((await c.RevertAsync(unknownRecovery.Token!.Value)).Status==MonitorApplyStatus.Reverted && original.SameLayout(f.Current),
+            "immediate recovery retry restores exact original, never saves temporary configuration");
+
+        f=new Fake(original){ChangeBeforePersist=true};timer=new ManualTimeout();c=new(f,wait:timer.Wait);
+        pending=await c.ApplyAsync(draft);
+        Check((await c.ConfirmAsync(pending.Token!.Value)).Status==MonitorApplyStatus.ExternalChange && f.Writes.Count==1,
+            "known external change before Keep is not persisted or overwritten");
         f=new Fake(original){RejectPersist=true};timer=new ManualTimeout();c=new(f,wait:timer.Wait);
         pending=await c.ApplyAsync(draft);
         Check((await c.ConfirmAsync(pending.Token!.Value)).Status==MonitorApplyStatus.ConfirmationFailed && original.SameLayout(f.Current) &&

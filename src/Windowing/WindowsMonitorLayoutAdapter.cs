@@ -318,11 +318,20 @@ internal sealed class WindowsMonitorLayoutAdapter : IMonitorLayoutAdapter
         return (paths,modes);
     }
 
+    // Pure guard shared with synthetic tests. A transient read-only fallback
+    // has no reliable native IDs/geometry and must not clear rollback state.
+    internal static void RequireExpected(MonitorTopology expected,MonitorTopology desired,MonitorTopology current)
+    {
+        if(!current.Editable)
+            throw new MonitorTopologyUnavailableException("Display state is temporarily unavailable; no native write performed.");
+        if(!expected.SameLayout(current) || !current.SameTargets(desired))
+            throw new MonitorTopologyChangedException("Display topology or configuration changed; refresh the preview.");
+    }
+
     void Set(MonitorTopology expected,MonitorTopology desired,uint operation)
     {
         var current=Read();
-        if(!current.Editable || !expected.SameLayout(current) || !current.SameTargets(desired))
-            throw new MonitorTopologyChangedException("Display topology or configuration changed; refresh the preview.");
+        RequireExpected(expected,desired,current);
         var (paths,modes)=BuildArrays(desired);
         // No real native mutation occurs on ValidateFlag. No fallback that
         // changes resolution, Hz, scaling, topology or selects another mode.

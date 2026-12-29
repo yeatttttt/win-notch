@@ -1,3 +1,4 @@
+using System.IO;
 using System.Threading;
 
 namespace WinNotch.Windowing;
@@ -9,6 +10,7 @@ internal interface IMonitorLayoutAdapter
     void Apply(MonitorTopology expected,MonitorTopology desired,bool persist);
 }
 internal sealed class MonitorTopologyChangedException(string message):InvalidOperationException(message);
+internal sealed class MonitorTopologyUnavailableException(string message):IOException(message);
 
 internal enum MonitorApplyStatus
 {
@@ -226,6 +228,14 @@ internal sealed class MonitorLayoutController
             if(!active.SameLayout(verified))
                 return RecoverAfterWrite(tx.Original,verified,"Windows did not confirm the exact configuration.",true);
             return Publish(new(MonitorApplyStatus.Confirmed));
+        }
+        catch(MonitorTopologyUnavailableException ex)
+        {
+            // The adapter did not reach SetDisplayConfig. This is not proof
+            // of changed hardware or successful persistence. Retain the
+            // original/temporary snapshots and block Keep until rollback.
+            tx=tx with {PersistenceUncertain=false};
+            return WaitRollback(tx,"Display state unavailable before confirmation; rollback pending. "+ex.Message);
         }
         catch(MonitorTopologyChangedException ex)
         {
