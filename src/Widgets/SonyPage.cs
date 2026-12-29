@@ -483,7 +483,6 @@ internal sealed class SonyPage : Grid, IDisposable
     readonly Button[] tabs = new Button[3];
     readonly Border[] tabMarks=new Border[3];
     readonly List<Button> soundActions=[],sourceActions=[];
-    readonly TextBlock? notice;
     readonly DockPanel ambientDetail=new();
     readonly Slider ambientLevel;
     readonly TextBlock ambientValue;
@@ -556,7 +555,7 @@ internal sealed class SonyPage : Grid, IDisposable
         var info = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         modelName=PageText("WH-1000XM6",parallel?16:19,"#FFFFFF");modelName.FontWeight=parallel?FontWeights.SemiBold:FontWeights.Normal;info.Children.Add(modelName);
         var metadata=new WrapPanel{Orientation=Orientation.Horizontal};
-        status = PageText("", parallel?11:13);if(parallel){status.TextWrapping=TextWrapping.NoWrap;status.TextTrimming=TextTrimming.CharacterEllipsis;info.Children.Add(status);}else metadata.Children.Add(status);
+        status = PageText("", parallel?11:13);if(parallel){status.TextWrapping=TextWrapping.NoWrap;status.TextTrimming=TextTrimming.CharacterEllipsis;status.Tag="sony-detail-status";info.Children.Add(status);}else metadata.Children.Add(status);
         firmware = PageText("",parallel?10.5:12); firmware.Margin=parallel?new(0):new(10,3,3,3);metadata.Children.Add(firmware);
         codec = PageText("",parallel?10.5:13,parallel?"#929298":"#F0F0F0"); codec.Margin=parallel?new(6,0,0,0):new(10,3,3,3);metadata.Children.Add(codec);
         info.Children.Add(metadata);
@@ -590,7 +589,6 @@ internal sealed class SonyPage : Grid, IDisposable
         {
             var stack=new StackPanel{Margin=new(0,0,0,6)};
             stack.Children.Add(nav);stack.Children.Add(new Border{Height=1,Background=Parallel.Hairline});
-            notice=Parallel.Text("",11,Parallel.Warning);notice.TextWrapping=TextWrapping.Wrap;notice.Margin=new(0,4,0,0);notice.Visibility=Visibility.Collapsed;stack.Children.Add(notice);
             navArea=stack;
         }
         Grid.SetRow(navArea,1);Children.Add(navArea);
@@ -793,6 +791,7 @@ internal sealed class SonyPage : Grid, IDisposable
                 toggle.Content=track;toggle.Background=Brushes.Transparent;toggle.BorderThickness=new(0);toggle.Padding=new(0);
                 toggle.Width=36;toggle.Height=24;toggle.HorizontalAlignment=HorizontalAlignment.Right;toggle.IsEnabled=allowed;
                 toggle.ToolTip=title+" · "+choices[current];System.Windows.Automation.AutomationProperties.SetItemStatus(toggle,choices[current]);
+                if(detail!=null){toggle.ToolTip=toggle.ToolTip+"\n"+detail;System.Windows.Automation.AutomationProperties.SetHelpText(toggle,detail);}
                 soundActions.Add(toggle);controls=toggle;
             }
             else
@@ -828,7 +827,7 @@ internal sealed class SonyPage : Grid, IDisposable
             int index=i;
             var column=new StackPanel{HorizontalAlignment=HorizontalAlignment.Center,Margin=new(1)};
             var b=SonyUi.Round(titles[i],icons[i],()=>choose(index),parallel?30:40);
-            if(parallel){b.Template=SonyUi.ModeCircle;b.Margin=new(0,0,0,1);b.HorizontalAlignment=HorizontalAlignment.Center;soundActions.Add(b);}
+            if(parallel){b.Template=SonyUi.ModeCircle;b.Margin=new(0,0,0,1);b.HorizontalAlignment=HorizontalAlignment.Center;soundActions.Add(b);if((icons[i] is "standard" or "music" or "cinema")&&b.Content is System.Windows.Shapes.Path glyph){glyph.Width=glyph.Height=16;glyph.Tag="sony-listening-mode-icon";}}
             b.IsEnabled=allowed;SelectButton(b,i==selected);
             column.Children.Add(b);
             var text=PageText(titles[i],parallel?10.5:12,i==selected?"#FFFFFF":parallel?"#929298":"#B9B9B9");text.TextAlignment=TextAlignment.Center;
@@ -865,12 +864,27 @@ internal sealed class SonyPage : Grid, IDisposable
         bool active = s.Ready && s.Connected && !s.Busy && !eqWriter.Busy && (!parallel||!ambientWriter.Busy);
         if(!s.Connected||!s.Ready){eqWriter.CancelPending();ambientWriter.CancelPending();}
         SetAmbientValue(s);
-        status.Text = SonyUi.Status(s);if(parallel){if(s.Connected&&s.Ready&&s.Busy&&ambientWriter.Busy)status.Text=Ui.Pick("Ожидает подтверждения","Awaiting confirmation");status.ToolTip=status.Text;modelName.Text=string.IsNullOrWhiteSpace(s.Model)?Ui.Pick("Наушники Sony","Sony headphones"):s.Model;modelName.ToolTip=modelName.Text;}
+        status.Text=SonyUi.Status(s);
+        if(parallel)
+        {
+            // Confirmation belongs to the existing one-line header. Never add
+            // or remove a notice row while the user is operating a control.
+            string description=status.Text;
+            if(s.Connected&&s.Ready&&s.Busy)
+            {
+                status.Text=Ui.Pick("Ожидаем ответ","Awaiting response");
+                description=Ui.Pick("Ожидаем ответ наушников. Изменение ещё не подтверждено.","Waiting for headphones. Change is not yet confirmed.");
+            }
+            else if(s.Connected&&s.Error=="confirm")
+                description=Ui.Pick("Изменение не подтверждено. Обновите состояние.","Change not confirmed. Refresh state.");
+            status.ToolTip=description;System.Windows.Automation.AutomationProperties.SetName(status,description);
+            modelName.Text=string.IsNullOrWhiteSpace(s.Model)?Ui.Pick("Наушники Sony","Sony headphones"):s.Model;modelName.ToolTip=modelName.Text;
+        }
         firmware.Text = s.Firmware is { } fw ? "FW " + fw : "";
         firmware.Visibility = firmware.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         codec.Text = CodecLabel(s,provider.OutputCodec);
         if(parallel){codec.Visibility=s.Ready&&(provider.OutputCodec!=null||s.Codec!=null)?Visibility.Visible:Visibility.Collapsed;firmware.Visibility=s.Ready&&s.Firmware!=null?Visibility.Visible:Visibility.Collapsed;status.Foreground=s.Connected&&s.Ready&&!s.Busy&&s.Error==null?Parallel.Muted:Parallel.Warning;
-            if(notice!=null){bool pending=s.Busy&&!ambientWriter.Busy&&!eqWriter.Busy;notice.Text=s.Error=="confirm"?Ui.Pick("Изменение не подтверждено. Обновите состояние.","Change not confirmed. Refresh state."):pending?Ui.Pick("Ожидаем ответ наушников…","Waiting for headphones…"):"";notice.Visibility=notice.Text.Length>0?Visibility.Visible:Visibility.Collapsed;}}
+        }
         retry.Visibility = s.Connected ? Visibility.Visible : Visibility.Collapsed;
         retry.IsEnabled = !s.Busy;
         retry.ToolTip = s.Ready ? Ui.Pick("Обновить состояние","Refresh state") : Ui.Pick("Повторить подключение","Retry control connection");
@@ -924,7 +938,7 @@ internal sealed class SonyPage : Grid, IDisposable
                     var caption=PageText(Ui.Pick("Уровень прозрачности","Ambient level"),11.5,"#F5F5F7");
                     group.Children.Add(new SonyFieldRow(caption,ambientDetail));SetAmbientValue(s);
                 }
-                Row(group,Ui.Pick("Фокус на голосе","Focus on Voice"),null,[off,on],n.Focus?1:0,
+                Row(group,Ui.Pick("Фокус на голосе","Focus on Voice"),parallel?Ui.Pick("Снижает часть шума, пропускает речь.","Reduces some noise, lets voices through."):null,[off,on],n.Focus?1:0,
                     async i=>{ambientWriter.CancelPending();await provider.Noise(NoiseMode.Ambient,n.Level,i==1);},active&&(!parallel||n.Level is>=1 and<=20),toggleSwitch:true);
             }
         }

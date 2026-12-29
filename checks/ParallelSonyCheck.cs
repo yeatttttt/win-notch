@@ -105,6 +105,12 @@ internal static class ParallelSonyCheck
                 Check(page.ParallelPresentation&&page.Header.Background==Brushes.Transparent&&Find<Border>(page).Count(b=>Equals(b.Tag,"sony-detail-tab-marker")&&Shown(b))==1,"native flat header and one selected secondary tab");
                 Check(page.AmbientLevel.Minimum==1&&page.AmbientLevel.Maximum==20&&page.AmbientLevel.Value==12&&page.AmbientValue.Text=="12 / 20"&&page.AmbientLevel.IsEnabled,"actual confirmed Ambient level 1–20 reachable");
                 Check(TextVisible(english?"Noise Canceling":"Шумоподавление")&&TextVisible("DSEE Extreme")&&TextVisible("Speak-to-Chat")&&TextVisible(english?"Room Size":"Размер комнаты"),"reported ANC, listening/room, DSEE and Speak features preserved");
+                var focus=Named(english?"Focus on Voice":"Фокус на голосе");
+                Check(TextVisible(english?"Reduces some noise, lets voices through.":"Снижает часть шума, пропускает речь.")&&
+                    AutomationProperties.GetHelpText(focus).Contains(english?"voices":"речь")&&focus.ToolTip!.ToString()!.Contains(english?"voices":"речь"),"Focus on Voice has real visible and accessible Ambient explanation, separate from Speak-to-Chat");
+                var listenIcons=Find<System.Windows.Shapes.Path>(page).Where(p=>Equals(p.Tag,"sony-listening-mode-icon")).ToArray();
+                Check(listenIcons.Length==3&&listenIcons.All(p=>p.Width==16&&p.Height==16&&p.ActualWidth<=16.5&&p.ActualHeight<=16.5)&&
+                    Named(english?"Background Music":"Фоновая музыка").ActualWidth==30&&Named(english?"Cinema":"Кино").ActualWidth==30,"listening glyphs fit circles without shrinking full click targets");
                 Check(page.AmbientLevel.ActualWidth>40&&page.AmbientLevel.ActualWidth<width&&page.AmbientValue.ActualWidth<=width,"ambient track and value bounded");
                 if(narrow)
                 {
@@ -135,8 +141,20 @@ internal static class ParallelSonyCheck
                 Check(!Shown(page.AmbientLevel)||page.AmbientLevel.Parent==null||!Find<Slider>(page).Contains(page.AmbientLevel),"non-Ambient mode has no visible level slider");
                 State(baseline with{Noise=baseline.Noise! with{Mode=NoiseMode.Ambient,Level=0}});
                 Layout("level-unknown");Check(!page.AmbientLevel.IsEnabled&&page.AmbientValue.Text=="—","unreported ambient level stays unknown and is not writable");
-                State(baseline with{Noise=baseline.Noise! with{Level=12},Busy=true});
-                Layout("waiting");Check(!page.AmbientLevel.IsEnabled&&TextVisible(english?"Waiting for headphones":"Ожидаем ответ наушников"),"other pending operations disable competing controls honestly");
+                State(baseline);Layout("waiting-before");
+                if(narrow){page.DetailScroller.ScrollToVerticalOffset(Math.Min(30,page.DetailScroller.ScrollableHeight));root.UpdateLayout();Layout("waiting-before");}
+                var yBefore=page.AmbientLevel.TranslatePoint(new Point(),root).Y;
+                var scrollerBefore=page.DetailScroller.TranslatePoint(new Point(),root).Y;
+                double viewport=page.DetailScroller.ViewportHeight,extent=page.DetailScroller.ExtentHeight,offset=page.DetailScroller.VerticalOffset;
+                bool Stable()=>Math.Abs(page.AmbientLevel.TranslatePoint(new Point(),root).Y-yBefore)<.6&&Math.Abs(page.DetailScroller.TranslatePoint(new Point(),root).Y-scrollerBefore)<.6&&
+                    Math.Abs(page.DetailScroller.ViewportHeight-viewport)<.6&&Math.Abs(page.DetailScroller.ExtentHeight-extent)<.6&&Math.Abs(page.DetailScroller.VerticalOffset-offset)<.6;
+                State(baseline with{Busy=true});Layout("waiting");
+                var notice=Find<TextBlock>(page).Single(x=>Equals(x.Tag,"sony-detail-status"));
+                Check(!page.AmbientLevel.IsEnabled&&notice.Text==(english?"Awaiting response":"Ожидаем ответ")&&AutomationProperties.GetName(notice).Contains(english?"not yet confirmed":"ещё не подтверждено")&&Stable(),"pending hardware state remains in fixed header and never shifts control, viewport, extent or scroll offset");
+                State(baseline with{Error="confirm"});Layout("waiting-failed");
+                Check(Stable()&&TextVisible(english?"Change not confirmed":"Изменение не подтверждено")&&AutomationProperties.GetName(notice).Contains(english?"Refresh state":"Обновите состояние"),"failed confirmation retained in same accessible header with no layout jump");
+                State(baseline);Layout("waiting-settled");Check(Stable()&&page.AmbientLevel.IsEnabled,"verified settled readback maintains all content geometry");
+                State(baseline with{Busy=true});
                 page.SelectSection(1);Layout("eq-waiting");Check(Find<Slider>(page).Where(x=>x.Orientation==System.Windows.Controls.Orientation.Vertical).All(x=>!x.IsEnabled),"busy hardware does not offer competing EQ live writes");
                 page.SelectSection(2);Layout("multipoint-waiting");Check(!Named(english?"Play here":"Выбрать звук").IsEnabled,"busy hardware disables concurrent source switching");
                 page.SelectSection(0);
