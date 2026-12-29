@@ -20,6 +20,8 @@ Parallel Clipboard/File Shelf uses the 760x240 DIP roomy shell, a measured 60/40
 
 Parallel Notifications uses a 620x250 DIP roomy shell and accessible bounded header overflow. Local-only feed consumes the available width rather than showing empty detail. Selected real supplied body opens detail, narrow layout grows only when necessary and retains scroll when capped. Permission status is factual with only supported explicit Windows actions; no inferred event routes or fake notifications.
 
+Parallel Sound uses 620x230 DIP with real master and sessions, 460x180 idle, and 760x240 with a recognized XM6 (narrow stacks and measures actual content). Neutral 4 DIP slider tracks and fixed numeric columns are independent of accent; supported controls retain click+drag/latest writes and failed writes re-read real values. The conditional Sony quick section opens existing full controls even while disconnected for local presets. No empty Sony reserve, fake battery/codec, unsupported endpoint selector, or new Bluetooth protocol.
+
 ## Native review and release gate
 - Actual WPF captures RU/EN, wide and narrow, 100/125/150%, top and side when implemented, synthetic fixtures only. Verify fixed sizing and hit targets, overflow accessibility, keyboard focus, motion, route transitions, unavailable/empty/long data, independent settings and rollback. Preserve all prior automated functional gates.
 - Do not use live clipboard, files, account tokens, microphone, monitors, or user preferences for fixtures. Do not claim physical hardware validation from a fixture.

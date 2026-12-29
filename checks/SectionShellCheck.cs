@@ -297,6 +297,7 @@ internal static class SectionShellCheck
                     CheckProcessColumns(system);
                     CheckImpulsePalette(shell,p,lang,folder.FullName);
                     CheckParallelInbox(shell,lang);
+                    CheckParallelSound(shell,lang,folder.FullName);
                     Fold(shell);
                     // The compact screenshots use the real reading graph and only synthetic sources.
                     var readings=new Readings(shell.Feeds){Height=30,VerticalAlignment=VerticalAlignment.Top};
@@ -395,6 +396,101 @@ internal static class SectionShellCheck
         page.RenderSnapshot([],false,false,"fixture-unavailable",now);
         Capture(shell,$"{lang}-wide-parallel-inbox-empty-100",false,1);
         Check(page.SelectedEntry==null,"actual empty inbox has no synthetic event or selection");
+        shell.ShowCompactTab(CompactTab.System,false,remember:false);
+    }
+
+
+    static void CheckParallelSound(Capsule shell,string lang,string folder)
+    {
+        var current=typeof(WinNotch.Headphones.SonyHeadphoneProvider).GetField("current",Hidden)!;
+        var old=(WinNotch.Headphones.SonyState)current.GetValue(shell.Sony)!;
+        var unknown=new WinNotch.Headphones.SonyState();
+        var connected=new WinNotch.Headphones.SonyState(Seen:true,Connected:true,Ready:true,
+            Noise:new(WinNotch.Headphones.NoiseMode.Ambient,12,false,0),Model:"WH-1000XM6");
+        var levels=new WinNotch.Audio.AppMixer.Row[]{new("master",Ui.Pick("Общая громкость","Master volume"),64),new("app:web","Web player",62),
+            new("app:browser","Fixture exceptionally long browser audio session name",45),new("app:voice","Voice call",80),new("system",Ui.Pick("Системные звуки","System sounds"),30)};
+        current.SetValue(shell.Sony,unknown);
+        shell.ShowCompactTab(CompactTab.Mixer,false,remember:false);var page=(SoundAndDisplay)shell.CurrentWidget!;
+        page.RenderLevels(levels);page.RenderSony();
+        foreach(var edge in new[]{DockEdge.Top,DockEdge.Left,DockEdge.Right})
+        {
+            shell.SetDock(new DockPosition("Synthetic",edge,true));
+            foreach(bool portrait in new[]{false,true})foreach(double dpi in new[]{1d,1.25,1.5})
+            {
+                current.SetValue(shell.Sony,unknown);page.RenderSony();
+                Capture(shell,$"{lang}-{Layout(portrait)}-{edge.ToString().ToLowerInvariant()}-parallel-sound-{dpi*100:0}",portrait,dpi);
+                CheckPlayerNav(shell,portrait,dpi,CompactTab.Mixer);
+                Check(!page.HasSony&&!page.SoundSplit,"no recognized device leaves no empty Sony pane");
+                Check(Find<Slider>(page).Count(s=>Equals(s.Tag,"master")&&s.Value==64)==1&&Field<Dictionary<string,int>>(page,"pending").Count==0,
+                    "actual rendered readings do not write audio on layout");
+                foreach(var slider in Find<Slider>(page).Where(s=>s.Tag is string id&&levels.Any(l=>l.Key==id)))
+                    Check(Inside(shell,slider,"actual mixer slider").Width>48&&slider.Cursor==System.Windows.Input.Cursors.Hand&&TrackDrag.GetEnabled(slider),"measured neutral rail is directly draggable");
+                if(!portrait)Check(Math.Abs(shell.Body.Clip.Bounds.Width-620)<.2&&Math.Abs(shell.Body.Clip.Bounds.Height-(edge==DockEdge.Top?230:254))<.2,"actual 620x230 roomy Sound geometry");
+                current.SetValue(shell.Sony,connected);page.RenderSony();
+                Capture(shell,$"{lang}-{Layout(portrait)}-{edge.ToString().ToLowerInvariant()}-parallel-sound-sony-{dpi*100:0}",portrait,dpi);
+                if(portrait)CheckPlayerNav(shell,portrait,dpi,CompactTab.Mixer);else CheckNav(shell,portrait,dpi,all:true);
+                Check(page.HasSony&&page.SoundSplit==!portrait,"supported actual Sony pane adapts to width");
+                var ambient=Find<Slider>(page).Single(s=>Equals(s.Tag,"sony-ambient"));
+                Check(ambient.Visibility==Visibility.Visible&&ambient.IsEnabled&&ambient.Value==12,"real reported ambient sound setting visible");
+                var mode=Find<Button>(page).Single(b=>Equals(b.Tag,WinNotch.Headphones.NoiseMode.Ambient));
+                var open=Find<Button>(page).Single(b=>Equals(b.Tag,"open-sony-sound"));
+                Check(System.Windows.Automation.AutomationProperties.GetItemStatus(mode).Length>0&&open.IsEnabled,"actual selected mode and contextual full settings route");
+                Inside(shell,open,"contextual Sony route is reachable");
+                Check(!Find<TextBlock>(page).Any(t=>t.Text.Contains("LDAC")),"no unverified output codec");
+                if(!portrait)Check(Math.Abs(shell.Body.Clip.Bounds.Width-760)<.2&&Math.Abs(shell.Body.Clip.Bounds.Height-(edge==DockEdge.Top?240:264))<.2,"actual Sony Sound 760x240 roomy geometry");
+            }
+        }
+        shell.SetDock(new DockPosition("Synthetic",DockEdge.Top,true));
+        current.SetValue(shell.Sony,new WinNotch.Headphones.SonyState(Seen:true));page.RenderSony();
+        Capture(shell,$"{lang}-wide-parallel-sound-sony-disconnected-100",false,1);
+        Check(page.HasSony&&Find<Button>(page).Where(b=>b.Tag is WinNotch.Headphones.NoiseMode).All(b=>!b.IsEnabled)&&
+            Find<Button>(page).Single(b=>Equals(b.Tag,"open-sony-sound")).IsEnabled,"offline compatible device still opens existing local presets, no live control writes");
+        current.SetValue(shell.Sony,unknown);page.RenderSony();page.RenderLevels([levels[0]]);
+        Capture(shell,$"{lang}-wide-parallel-sound-idle-100",false,1);
+        Check(Find<Slider>(page).Count(s=>Equals(s.Tag,"master"))==1&&page.HasSnapshot&&!page.HasSessions&&Math.Abs(shell.Body.Clip.Bounds.Width-460)<.2,
+            "actual idle master retained without fabricated active sessions");
+        page.RenderLevels([]);
+        Capture(shell,$"{lang}-wide-parallel-sound-no-output-100",false,1);
+        Check(!Find<Slider>(page).Any(s=>Equals(s.Tag,"master")),"no default output never becomes a fake master zero");
+        // Exercise the new route/click and latest-value writer using delegates
+        // and a never-started synthetic Sony provider; no actual hardware writes.
+        var applied=new List<(string,int)>();int opens=0;bool writeSucceeds=true;
+        using(var mock=new WinNotch.Headphones.SonyHeadphoneProvider(System.Windows.Threading.Dispatcher.CurrentDispatcher,
+            seenMarker:Path.Combine(folder,"synthetic-sony-seen")))
+        {
+            current.SetValue(mock,connected);
+            var view=new SoundAndDisplay(parallel:true,sony:mock,openSony:()=>opens++,readMixer:()=>levels.ToList(),
+                writeMixer:(key,value)=>{applied.Add((key,value));return writeSucceeds;});
+            var root=new Border{Child=view};root.Resources.MergedDictionaries.Add(new ResourceDictionary{Source=new Uri("/WinNotch;component/Widgets/Oled.xaml",UriKind.Relative)});
+            Oled.Apply(root.Resources,6);view.RenderLevels(levels);
+            root.Measure(new Size(712,200));root.Arrange(new Rect(0,0,712,200));root.UpdateLayout();
+            var button=Find<Button>(view).Single(b=>Equals(b.Tag,"open-sony-sound"));
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Check(opens==1,"actual Sound contextual button invokes existing destination exactly once");
+            var master=Find<Slider>(view).Single(s=>Equals(s.Tag,"master"));
+            master.Value=21;master.Value=72;
+            var queue=Field<Dictionary<string,int>>(view,"pending");Check(queue.Count==1&&queue["master"]==72,"drag changes coalesce to latest requested actual value");
+            Field<System.Windows.Threading.DispatcherTimer>(view,"debounce").Stop();
+            void DrainWrites()
+            {
+                var previous=System.Threading.SynchronizationContext.Current;
+                System.Threading.SynchronizationContext.SetSynchronizationContext(new System.Windows.Threading.DispatcherSynchronizationContext(System.Windows.Threading.Dispatcher.CurrentDispatcher));
+                try
+                {
+                    var task=(Task)typeof(SoundAndDisplay).GetMethod("Apply",Hidden)!.Invoke(view,null)!;var deadline=DateTime.UtcNow.AddSeconds(5);
+                    while(!task.IsCompleted&&DateTime.UtcNow<deadline)
+                    {var frame=new System.Windows.Threading.DispatcherFrame();System.Windows.Threading.Dispatcher.CurrentDispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background,new Action(()=>frame.Continue=false));System.Windows.Threading.Dispatcher.PushFrame(frame);}
+                    Check(task.IsCompleted,"synthetic writer settles within deterministic timeout");task.GetAwaiter().GetResult();
+                }
+                finally{System.Threading.SynchronizationContext.SetSynchronizationContext(previous);}
+            }
+            DrainWrites();
+            Check(applied.SequenceEqual(new[]{("master",72)}),"synthetic writer receives only latest value for correct audio target");
+            writeSucceeds=false;master.Value=15;Field<System.Windows.Threading.DispatcherTimer>(view,"debounce").Stop();DrainWrites();
+            root.UpdateLayout();Check(Find<Slider>(view).Single(s=>Equals(s.Tag,"master")).Value==64&&Field<TextBlock>(view,"status").Visibility==Visibility.Visible,
+                "failed synthetic write re-reads actual value instead of falsely presenting requested volume");
+            root.Child=null;
+        }
+        current.SetValue(shell.Sony,old);page.RenderSony();
         shell.ShowCompactTab(CompactTab.System,false,remember:false);
     }
 

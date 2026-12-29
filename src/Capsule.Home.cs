@@ -61,7 +61,7 @@ public partial class Capsule
         data.SetActive(IsVisible);
         Player.BindSony(Sony, OpenSony);
         Sony.Changed += RenderSony;
-        Sony.Discovered += () => Notify(Ui.Pick("Sony WH-1000XM6: настройки в Устройствах", "Sony WH-1000XM6: controls in Devices"), "\uE7F6", true);
+        Sony.Discovered += () => Notify(SectionFirstMode?Ui.Pick("Sony WH-1000XM6: настройки в Звуке", "Sony WH-1000XM6: controls in Sound"):Ui.Pick("Sony WH-1000XM6: настройки в Устройствах", "Sony WH-1000XM6: controls in Devices"), "\uE7F6", true);
         Sony.Start();
         ConfigureClipboard();
         UpdateShape();

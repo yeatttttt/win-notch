@@ -418,17 +418,19 @@ public partial class Capsule
         if(sectionFirst&&Side)availableHeight=Math.Max(136,availableHeight-24);
         if(sectionFirst&&compactTab==CompactTab.Player)availableWidth=Math.Min(availableWidth,Side?440:416);
         if(sectionFirst&&compactTab==CompactTab.Notifications)availableWidth=Math.Min(availableWidth,Side?620:596);
+        if(sectionFirst&&compactTab==CompactTab.Mixer&&compactContent?.Child is SoundAndDisplay soundWidth)
+        {double nativeWidth=soundWidth.HasSony?760:soundWidth.HasSnapshot&&!soundWidth.HasSessions?460:620;availableWidth=Math.Min(availableWidth,nativeWidth-(Side?0:24));}
         if(sectionFirst&&compactTab==CompactTab.Weather&&weather is { HasForecast:false })
             availableWidth=Math.Min(availableWidth,Side?620:596);
         int count=NavigationOrder.Count(HeaderTab);
         bool parallel=sectionFirst;
         double headerHeight=parallel?36:HeaderHeight;
         var (w,h,split) = CompactDimensions(compactTab,availableWidth,count,availableHeight,parallel,Side);
-        double inset=parallel&&Side&&(w>=700||compactTab==CompactTab.Player&&w>=440||compactTab==CompactTab.Notifications&&w>=620)?24:PanelInset;
+        double inset=parallel&&Side&&(w>=700||compactTab==CompactTab.Player&&w>=440||compactTab==CompactTab.Notifications&&w>=620||compactTab==CompactTab.Mixer&&w>=460)?24:PanelInset;
         double contentWidth=w-(parallel?0:24)-2*inset;
         if(compactHeader!=null)compactHeader.Margin=new(inset,0,inset,0);
         if(compactContent!=null)compactContent.Padding=new(inset,0,inset,0);
-        bool compactSingleHeader=parallel&&compactTab is CompactTab.Player or CompactTab.Notifications;
+        bool compactSingleHeader=parallel&&(compactTab is CompactTab.Player or CompactTab.Notifications||compactTab==CompactTab.Mixer&&w<700);
         if(compactSingleHeader){count=FitPlayerOverflow(contentWidth);split=false;}else RestorePlayerOverflow();
         double headerWidth=contentWidth;
         // Keep 24-DIP hit targets. On the smallest display a 2-DIP gap is
@@ -464,6 +466,8 @@ public partial class Capsule
         if(sectionFirst&&compactTab==CompactTab.Files)
             h=Math.Min(availableHeight,240+extraHeader+(contentWidth<620&&VisibleTab(CompactTab.Clipboard)?30:0));
         if(sectionFirst&&compactTab==CompactTab.Notifications)h=Math.Min(availableHeight,contentWidth<430&&compactContent?.Child is InboxPage notifications?notifications.HasDetailBody?400:notifications.HasVisibleDetail?300:250:250);
+        if(sectionFirst&&compactTab==CompactTab.Mixer&&compactContent?.Child is SoundAndDisplay soundHeight)
+            h=Math.Min(availableHeight,(soundHeight.HasSony?contentWidth<590?Math.Min(470,Math.Max(390,Math.Ceiling(soundHeight.HeightAt(contentWidth))+headerHeight+10)):240:soundHeight.HasSnapshot&&!soundHeight.HasSessions?180:230)+extraHeader);
         if(sectionFirst&&compactTab==CompactTab.Calendar&&compactContent?.Child is AgendaPage planner)
         {
             double chrome=headerHeight+extraHeader+12;
@@ -551,7 +555,7 @@ public partial class Capsule
             CompactTab.Tools => tools,
             CompactTab.Files => transfer ??= new TransferPage(new ClipBoardPage(clips, captureText, clipGroups,ImpulsePaletteActive,parallel:sectionFirst),
                 shelf ??= new FileShelf(shelfStorage), VisibleTab(CompactTab.Clipboard),ImpulsePaletteActive,parallel:sectionFirst),
-            CompactTab.Mixer => new SoundAndDisplay(),
+            CompactTab.Mixer => CreateSoundPage(),
             _ => CreateInboxPage()
         };
         if(tab==CompactTab.Home && compactCustomize!=null) compactCustomize.ContextMenu=home?.WidgetMenu;
@@ -560,6 +564,7 @@ public partial class Capsule
         if (animate && compactContent.Child is FrameworkElement view) Transition(view, direction * 24);
         UpdateShape();
     }
+    SoundAndDisplay CreateSoundPage()=>new(parallel:sectionFirst,sony:sectionFirst?Sony:null,openSony:OpenSony,contentChanged:()=>{if(Expanded&&!PageOpen&&SelectedTab==CompactTab.Mixer)UpdateShape();});
     InboxPage CreateInboxPage()
     {
         var page=new InboxPage(inbox,sectionFirst);

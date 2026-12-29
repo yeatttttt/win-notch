@@ -90,6 +90,11 @@ function Get-SectionEvidence {
             "section-shell-$locale-$layout-$edge-parallel-inbox-$state-$scale.png"
         } } } }
         "section-shell-$locale-wide-parallel-inbox-empty-100.png"
+        foreach ($scale in 100,125,150) { foreach ($edge in "top","left","right") { foreach ($layout in "wide","portrait") {
+            "section-shell-$locale-$layout-$edge-parallel-sound-$scale.png"
+            "section-shell-$locale-$layout-$edge-parallel-sound-sony-$scale.png"
+        } } }
+        foreach ($state in "sony-disconnected","idle","no-output") { "section-shell-$locale-wide-parallel-sound-$state-100.png" }
         foreach ($scale in 100,150) {
             foreach ($layout in 'wide','portrait') {
                 "section-shell-$locale-$layout-impulse-clipboard-$scale.png"
