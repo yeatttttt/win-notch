@@ -222,9 +222,18 @@ internal static class PagesCheck
                         "section-first timer has focused controls and no duplicate global shortcuts");
                     foreach(var b in shortcut)
                     {
-                        var glyph=Find<System.Windows.Shapes.Path>(b).Single(g=>g.Data!=null);
-                        var p=glyph.TranslatePoint(new Point(),b);
-                        Check(glyph.ActualHeight>=12&&p.Y>=0&&p.Y+glyph.ActualHeight<=b.ActualHeight+1&&System.Windows.Automation.AutomationProperties.GetName(b).Length>0,"native vector utility glyph bounds and accessible action: "+b.Tag);
+                        // Hover and idle use coincident vector layers to avoid changing measure.
+                        var glyphs=Find<System.Windows.Shapes.Path>(b).Where(g=>g.Data!=null).ToArray();
+                        Check(glyphs.Length==2&&glyphs.Count(g=>g.Opacity==1)==1&&glyphs.Count(g=>g.Opacity==0)==1,
+                            "exactly one idle glyph is visible; hover layer reserves identical geometry: "+b.Tag);
+                        var origin=glyphs[0].TranslatePoint(new Point(),b);
+                        Check(glyphs.All(g=>{var p=g.TranslatePoint(new Point(),b);return g.ActualHeight>=12&&p.X>=0&&p.Y>=0&&p.X+g.ActualWidth<=b.ActualWidth+1&&p.Y+g.ActualHeight<=b.ActualHeight+1&&Math.Abs(p.X-origin.X)<.05&&Math.Abs(p.Y-origin.Y)<.05&&Math.Abs(g.ActualWidth-glyphs[0].ActualWidth)<.05&&Math.Abs(g.ActualHeight-glyphs[0].ActualHeight)<.05;})&&
+                            System.Windows.Automation.AutomationProperties.GetName(b).Length>0,"native vector utility glyph bounds and accessible action: "+b.Tag);
+                        var idle=glyphs.Single(g=>g.Opacity==1);var hover=glyphs.Single(g=>g.Opacity==0);
+                        var tile=(ToolsPanel.ToolShortcutButton)b;tile.PresentFeedback(true,false,false);
+                        Check(idle.Opacity==0&&hover.Opacity==1,"native hover replaces only the visible coincident glyph: "+b.Tag);
+                        tile.PresentFeedback(false,false,false);
+                        Check(idle.Opacity==1&&hover.Opacity==0,"native hover release restores idle glyph: "+b.Tag);
                     }
                 });
                 tools.ConfigureSectionFirst(false);
