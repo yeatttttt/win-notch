@@ -30,7 +30,7 @@ internal static class MediaMetadataCheck
         readonly MediaMetadataProjection projection=new();
         readonly MediaMetadataPump pump;
         Track track=new(Source:"Synthetic",SessionId:1,Playing:true,Seek:true,End:240);
-        int version;
+        readonly MediaPublicationEpoch epoch=new();
         bool closed;
         internal bool SeekSettling;
         internal Func<CancellationToken,Task> Delay=_=>Task.CompletedTask;
@@ -45,31 +45,31 @@ internal static class MediaMetadataCheck
         {
             lock(gate)
             {
-                if(closed||request!=version)return Task.FromResult<bool?>(null);
-                Publish(projection.Observe(track,metadata));return Task.FromResult<bool?>(track.Art!=null);
+                return Task.FromResult(epoch.IfCurrent<bool?>(request,null,()=>
+                {if(closed)return null;Publish(projection.Observe(track,metadata));return track.Art!=null;}));
             }
         }
         Task Finish(int request,MediaIdentity identity,ImageSource? art)
-        {lock(gate){if(!closed&&request==version)Publish(projection.Finish(track,identity,art));}return Task.CompletedTask;}
+        {lock(gate){_=epoch.IfCurrent(request,false,()=>{if(closed)return false;Publish(projection.Finish(track,identity,art));return true;});}return Task.CompletedTask;}
         internal void Submit(Func<CancellationToken,Task<MediaMetadata?>> read)
         {
-            lock(gate)
+            epoch.Advance(request=>
             {
-                pump.Queue(++version,async token=>
+                pump.Queue(request,async token=>
                 {
                     Interlocked.Increment(ref Reads);int active=Interlocked.Increment(ref ActiveReads);
                     lock(gate)PeakReads=Math.Max(active,PeakReads);
                     try{return await read(token).ConfigureAwait(false);}
                     finally{Interlocked.Decrement(ref ActiveReads);}
                 });
-            }
+            });
         }
         internal void Submit(MediaIdentity identity,ImageSource? cover)=>Submit(_=>Task.FromResult<MediaMetadata?>(new(identity,_=>Task.FromResult(cover))));
-        internal void InvalidateEvent(){lock(gate){version++;pump.Invalidate();}}
+        internal void InvalidateEvent()=>epoch.Advance(_=>pump.Invalidate());
         internal void ResetSession()
-        {lock(gate){version++;pump.Invalidate();projection.Reset();Publish(new Track(Source:"Next",SessionId:track.SessionId+1));}}
+        {lock(gate){epoch.Advance(_=>pump.Invalidate());projection.Reset();Publish(new Track(Source:"Next",SessionId:track.SessionId+1));}}
         public void Dispose()
-        {lock(gate){if(closed)return;closed=true;version++;}pump.Dispose();}
+        {lock(gate){if(closed)return;closed=true;epoch.Advance(_=>pump.Invalidate());}pump.Dispose();}
     }
 
     internal static void Run()
@@ -176,6 +176,48 @@ internal static class MediaMetadataCheck
             Wait(entered.Task);int published=f.Published.Length;f.Dispose();Wait(f.Idle);
             Check(f.Published.Length==published&&f.ActiveReads==0,"dispose cancels fake provider and suppresses late publication");
         }
+
+        using(var f=new Fixture())
+        {
+            f.Submit(a,artA);Wait(f.Idle);int reads=f.Reads;
+            f.Submit(new MediaIdentity(PlaybackType:"Music"),null);Wait(f.Idle);
+            Check(f.Reads==reads+2&&f.Current.Title==""&&f.Current.Artist==""&&f.Current.Art==null,
+                "two successful wholly unidentified metadata replies settle to honest unavailable title and art");
+            f.Submit(a,artA);Wait(f.Idle);int initial=0;
+            f.Submit(_=>Interlocked.Increment(ref initial)==1?Task.FromResult<MediaMetadata?>(new(new MediaIdentity())):
+                Task.FromException<MediaMetadata?>(new IOException("fixture absent retry unavailable")));
+            Wait(f.Idle);Check(f.Current.Title==""&&f.Current.Art==null&&initial==2,"unidentified response followed by failed retry does not retain prior title indefinitely");
+            f.Submit(new MediaIdentity(PlaybackType:"Music"),icon);Wait(f.Idle);
+            Check(f.Current.Title==""&&f.Current.Artist==""&&ReferenceEquals(f.Current.Art,icon),"anonymous verified thumbnail is usable without falsely inventing item title");
+        }
+
+        // Force both linearization orderings through the actual production
+        // epoch lock, not through the shared fixture state lock.
+        var ordering=new List<string>();var admission=new MediaPublicationEpoch();
+        int old=admission.Advance();var publishEntered=Signal();var publishRelease=Signal();var eventAttempted=Signal();
+        var publish=Task.Run(()=>admission.IfCurrent(old,false,()=>
+        {publishEntered.TrySetResult();Wait(publishRelease.Task);ordering.Add("old publish");return true;}));
+        Wait(publishEntered.Task);
+        var invalidated=Task.Run(()=>{eventAttempted.TrySetResult();admission.Advance(_=>ordering.Add("event invalidated"));});
+        Wait(eventAttempted.Task);publishRelease.SetResult();Wait(publish);Wait(invalidated);
+        Check(publish.Result&&ordering.SequenceEqual(["old publish","event invalidated"]),
+            "publication admitted before provider event linearizes entirely before event invalidation");
+        ordering.Clear();old=admission.Advance();var eventEntered=Signal();var eventRelease=Signal();var oldAttempted=Signal();
+        var eventFirst=Task.Run(()=>admission.Advance(_=>{eventEntered.TrySetResult();Wait(eventRelease.Task);ordering.Add("event invalidated");}));
+        Wait(eventEntered.Task);
+        var stalePublish=Task.Run(()=>{oldAttempted.TrySetResult();return admission.IfCurrent(old,false,()=>{ordering.Add("old publish");return true;});});
+        Wait(oldAttempted.Task);eventRelease.SetResult();Wait(eventFirst);Wait(stalePublish);
+        Check(!stalePublish.Result&&ordering.SequenceEqual(["event invalidated"]),
+            "provider event admitted first rejects older projection and publication across forced interleave");
+
+        var callbackQueue=new Queue<Action>();var accepted=new List<Track>();var publicationEpoch=new MediaPublicationEpoch();
+        var stampedDelivery=new LatestMediaDelivery<(int Generation,Track Snapshot)>(callbackQueue.Enqueue,
+            value=>{if(publicationEpoch.IsCurrent(value.Generation))accepted.Add(value.Snapshot);});
+        int oldEpoch=publicationEpoch.Advance();stampedDelivery.Offer((oldEpoch,ready));
+        int newEpoch=publicationEpoch.Advance();callbackQueue.Dequeue()();
+        Check(accepted.Count==0,"queued old-generation UI delivery is rejected immediately after provider invalidation");
+        stampedDelivery.Offer((newEpoch,ready with{Position=55}));callbackQueue.Dequeue()();
+        Check(accepted.Count==1&&accepted.Single().Position==55,"current generation UI delivery remains reachable after invalidation");
 
         var callbacks=new Queue<Action>();var delivered=new List<Track>();var delivery=new LatestMediaDelivery<Track>(callbacks.Enqueue,delivered.Add);
         for(int i=0;i<1000;i++)delivery.Offer(ready with{Position=i,Art=(i%2==0?artA:artB)});

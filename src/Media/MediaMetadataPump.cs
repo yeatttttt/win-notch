@@ -8,6 +8,7 @@ namespace WinNotch.Media;
 internal sealed record MediaIdentity(string Title="",string Artist="",string Subtitle="",string Album="",string AlbumArtist="",
     long TrackNumber=0,long AlbumTrackCount=0,string PlaybackType="",string Genres="",bool ConfirmedEmpty=false)
 {
+    internal bool Identified=>Title.Length!=0||Artist.Length!=0||Subtitle.Length!=0||Album.Length!=0||AlbumArtist.Length!=0||TrackNumber!=0;
     static bool Different(string a,string b)=>a.Length!=0&&b.Length!=0&&!string.Equals(a,b,StringComparison.Ordinal);
     static bool Different(long a,long b)=>a!=0&&b!=0&&a!=b;
     static string Known(string old,string next)=>next.Length!=0?next:old;
@@ -106,16 +107,19 @@ internal sealed class MediaMetadataPump(Func<int,MediaIdentity,Task<bool?>> obse
         var read=await Read(job,token).ConfigureAwait(false);
         if(!Current(job)||!read.Success)return;
         bool retried=false;
-        if(read.Value==null)
+        if(read.Value==null||!read.Value.Identity.Identified)
         {
-            // A transient null metadata response is not a new track. Give it
-            // one bounded retry. A confirmed empty response is honest empty.
+            // A null/unidentified response is not evidence of a replacement.
+            // Re-read once. Persistent absence is reported unavailable, not
+            // an indefinitely retained previous title. A real anonymous
+            // thumbnail can still be displayed without inventing metadata.
             retried=true;await Delay(token).ConfigureAwait(false);
             if(!Current(job))return;
             read=await Read(job,token).ConfigureAwait(false);
-            if(!Current(job)||!read.Success)return;
+            if(!Current(job))return;
         }
-        var metadata=read.Value??new MediaMetadata(new MediaIdentity(ConfirmedEmpty:true));
+        var metadata=read.Value is { Identity.Identified:true } known?known:
+            new MediaMetadata(new MediaIdentity(ConfirmedEmpty:true),read.Success?read.Value?.ReadCover:null);
         bool? retained=await observe(job.Version,metadata.Identity).ConfigureAwait(false);
         if(!retained.HasValue||!Current(job))return;
         ImageSource? art=null;
@@ -128,9 +132,9 @@ internal sealed class MediaMetadataPump(Func<int,MediaIdentity,Task<bool?>> obse
             if(!Current(job))return;
             read=await Read(job,token).ConfigureAwait(false);
             if(!Current(job)||!read.Success)return;
-            if(read.Value!=null)
+            if(read.Value is {Identity.Identified:true} identified)
             {
-                metadata=read.Value;
+                metadata=identified;
                 retained=await observe(job.Version,metadata.Identity).ConfigureAwait(false);
                 if(!retained.HasValue||!Current(job))return;
             }
@@ -148,9 +152,9 @@ internal sealed class MediaMetadataPump(Func<int,MediaIdentity,Task<bool?>> obse
             read=await Read(job,token).ConfigureAwait(false);
             if(!Current(job))return;
             if(!read.Success){await finish(job.Version,metadata.Identity,null).ConfigureAwait(false);return;}
-            if(read.Value!=null)
+            if(read.Value is {Identity.Identified:true} identified)
             {
-                metadata=read.Value;
+                metadata=identified;
                 retained=await observe(job.Version,metadata.Identity).ConfigureAwait(false);
                 if(!retained.HasValue||!Current(job))return;
                 art=await Art(metadata,token).ConfigureAwait(false);
@@ -168,6 +172,23 @@ internal sealed class MediaMetadataPump(Func<int,MediaIdentity,Task<bool?>> obse
         // until the active worker conclusively releases it.
         _=WhenIdle.ContinueWith(_=>stop.Dispose(),TaskScheduler.Default);
     }
+}
+
+// Same short admission lock is used by provider event invalidation and
+// metadata projection + publication. It never encloses provider or transport
+// awaits, nor a user/dispatcher callback. The admission order is explicit.
+internal sealed class MediaPublicationEpoch
+{
+    readonly object gate=new();
+    int generation;
+    internal int Advance(Action<int>? admit=null)
+    {
+        lock(gate){int next=++generation;admit?.Invoke(next);return next;}
+    }
+    internal T IfCurrent<T>(int expected,T rejected,Func<T> apply)
+    {lock(gate)return generation==expected?apply():rejected;}
+    internal void Current(Action<int> apply){lock(gate)apply(generation);}
+    internal bool IsCurrent(int expected){lock(gate)return generation==expected;}
 }
 
 // One queued dispatcher callback, one latest snapshot. Busy UI cannot retain

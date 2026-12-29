@@ -427,3 +427,5 @@ Windows Event1026 / NullReferenceException после отключения се�
 
 
 - Media cover stability: bounded latest-only GSMTC metadata worker and dispatcher delivery, last verified same-presentation art retained during decode/seek, one bounded missing-art readback, known contradictory presentation revision rejects late art/queued seeks; absent optional fields do not imply a new track. Synthetic red/green actual detached WPF 37/37, no real media/audio. See docs/media-metadata-pump.md.
+
+- Media publication review follow-up: provider event and projection/publish share a short epoch admission lock; queued UI checks stamped generation. Unidentified/absent response uses one bounded retry, clears previous title/cover if unavailable. Forced two-order interleave, stale UI and all-empty red/green, 44/44 detached checks.

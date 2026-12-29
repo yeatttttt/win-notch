@@ -26,13 +26,19 @@ internal sealed class MediaService : IDisposable
     readonly Dispatcher dispatcher;
     readonly MediaMetadataProjection presentation=new();
     readonly MediaMetadataPump metadata;
-    readonly LatestMediaDelivery<Track> delivery;
+    readonly MediaPublicationEpoch epoch=new();
+    readonly LatestMediaDelivery<(int Generation,Track Snapshot)> delivery;
     long lastSeek;
     internal MediaService(Dispatcher dispatcher)
     {
         this.dispatcher=dispatcher;
         metadata=new(ObserveMetadata,FinishMetadata,SeekSettling);
-        delivery=new(action=>dispatcher.InvokeAsync(action),value=>{if(!stopped)Changed?.Invoke(value);});
+        delivery=new(action=>dispatcher.InvokeAsync(action),value=>
+        {
+            // Reject a queued old-generation delivery; never run WPF/user
+            // callbacks under the short epoch admission lock.
+            if(!stopped&&epoch.IsCurrent(value.Generation))Changed?.Invoke(value.Snapshot);
+        });
     }
     bool SeekSettling()
     {long stamp=Volatile.Read(ref lastSeek);return stamp!=0&&Stopwatch.GetElapsedTime(stamp)<TimeSpan.FromMilliseconds(450);}
@@ -41,7 +47,7 @@ internal sealed class MediaService : IDisposable
     Track track = new();
     readonly SemaphoreSlim mutex = new(1,1);
     volatile bool stopped;
-    int version, sessionId;
+    int sessionId;
     [Flags] enum Change { Timeline = 1, Metadata = 2, Select = 4, Reset = 8 }
     int pending, failures;
     internal event Action<Track>? Changed;
@@ -56,7 +62,7 @@ internal sealed class MediaService : IDisposable
         // Invalidate immediately on provider event, before a queued Refresh
         // can acquire the transport mutex. An older cover completion must not
         // win the mutex race and publish ahead of this newer observation.
-        Interlocked.Increment(ref version);metadata.Invalidate();Queue(Change.Metadata);
+        epoch.Advance(_=>metadata.Invalidate());Queue(Change.Metadata);
     }
     void Timeline(Session sender, TimelinePropertiesChangedEventArgs args) => Queue(Change.Timeline);
     void Playback(Session sender, PlaybackInfoChangedEventArgs args) => Queue(Change.Select);
@@ -119,6 +125,10 @@ internal sealed class MediaService : IDisposable
         if (playing && t != null && t.LastUpdatedTime.Year > 2000)
             pos += Math.Max(0, (DateTimeOffset.UtcNow - t.LastUpdatedTime).TotalSeconds) * rate;
 
+        // Establish the requested generation before publishing timeline.
+        // If a newer event wins before the job is queued, its own Refresh
+        // will enqueue it. Playback-only updates retain the current epoch.
+        int? requested=(changes&Change.Metadata)!=0?epoch.Advance(_=>metadata.Invalidate()):null;
         Publish(track with {
             SessionId = sessionId, Source = FriendlyName(session.SourceAppUserModelId),
             Playing = playing, Toggle = c != null && (c.IsPlayPauseToggleEnabled || (playing ? c.IsPauseEnabled : c.IsPlayEnabled)),
@@ -126,9 +136,10 @@ internal sealed class MediaService : IDisposable
             Seek = c?.IsPlaybackPositionEnabled == true && end > start,
             Start = start, End = end, Position = pos, Rate = rate, Stamp = Stopwatch.GetTimestamp()
         });
-        if ((changes & Change.Metadata) != 0)
+        if(requested.HasValue)
         {
-            var owner=session;metadata.Queue(Interlocked.Increment(ref version),token=>ReadMetadata(owner,token));
+            var owner=session;int request=requested.Value;
+            _=epoch.IfCurrent(request,false,()=>{metadata.Queue(request,token=>ReadMetadata(owner,token));return true;});
         }
     }
 
@@ -168,10 +179,13 @@ internal sealed class MediaService : IDisposable
         await mutex.WaitAsync();
         try
         {
-            if(request!=Volatile.Read(ref version)||stopped)return null;
-            var next=presentation.Observe(track,identity);
-            if(next!=track)Publish(next);
-            return next.Art!=null;
+            return epoch.IfCurrent<bool?>(request,null,()=>
+            {
+                if(stopped)return null;
+                var next=presentation.Observe(track,identity);
+                if(next!=track)Publish(next);
+                return next.Art!=null;
+            });
         }
         finally{mutex.Release();}
     }
@@ -180,15 +194,19 @@ internal sealed class MediaService : IDisposable
         await mutex.WaitAsync();
         try
         {
-            if(request!=Volatile.Read(ref version)||stopped)return;
-            var next=presentation.Finish(track,identity,art);
-            if(next!=track)Publish(next);
+            _=epoch.IfCurrent(request,false,()=>
+            {
+                if(stopped)return false;
+                var next=presentation.Finish(track,identity,art);
+                if(next!=track)Publish(next);
+                return true;
+            });
         }
         finally{mutex.Release();}
     }
 
     void Publish(Track value)
-    {track=value;delivery.Offer(value);}
+    {epoch.Current(generation=>{track=value;delivery.Offer((generation,value));});}
 
     // A queued scrub for proven old presentation cannot seek its replacement
     // inside the same GSMTC session. No claim of a provider-level track ID.
@@ -221,7 +239,7 @@ internal sealed class MediaService : IDisposable
 
     void Select(Session? next)
     {
-        Interlocked.Increment(ref version);metadata.Invalidate();presentation.Reset();Volatile.Write(ref lastSeek,0);
+        epoch.Advance(_=>metadata.Invalidate());presentation.Reset();Volatile.Write(ref lastSeek,0);
         sessionId++;
         if (session != null)
         {
