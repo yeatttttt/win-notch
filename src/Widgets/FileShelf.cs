@@ -11,7 +11,7 @@ internal sealed class FileShelf : DockPanel
     readonly string directory;
     readonly ListBox list = new() { SelectionMode = SelectionMode.Extended };
     readonly TextBlock message = new() { TextWrapping = TextWrapping.Wrap, Foreground = Brushes.Silver, Margin = new(0,0,0,8) };
-    bool busy;
+    bool busy, compactList;
     internal bool DialogOpen { get; private set; }
     internal bool Exporting { get; private set; }
     string[] Selection() => list.SelectedItems.Cast<Tile>().Select(t => t.FullName).ToArray();
@@ -121,6 +121,7 @@ internal sealed class FileShelf : DockPanel
 
     internal void SetCompactList(bool value)
     {
+        compactList = value;
         Margin = value ? new(0) : new(12,5,12,12);
         if (value) list.Background = Brushes.Transparent;
         else list.ClearValue(Control.BackgroundProperty);
@@ -354,6 +355,7 @@ internal sealed class FileShelf : DockPanel
             anchor = -1;
             list.ItemsSource = entries;
             message.Text = entries.Length == 0 ? Ui.Pick("Полка пуста. Перетащите файлы на капсулу.", "Drop files on WinNotch to keep a copy here.") :
+                compactList ? Ui.Pick($"Файлов: {entries.Length}", $"Files: {entries.Length}") :
                 Ui.Pick($"Файлов: {entries.Length} · Выделите рамкой или Ctrl+A и перетащите.", $"Files: {entries.Length} · Drag to select or use Ctrl+A, then drag out.");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

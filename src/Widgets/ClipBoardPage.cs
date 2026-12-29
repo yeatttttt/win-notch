@@ -15,6 +15,26 @@ internal sealed class ClipBoardPage : DockPanel
         public int Bytes => Image == null ? 0 : Image.PixelWidth * Image.PixelHeight * 4;
     }
     const int Budget = 64 * 1024 * 1024;
+    static readonly ControlTemplate PreviewTemplate = (ControlTemplate)System.Windows.Markup.XamlReader.Parse("""
+        <ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+            xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" TargetType="Button">
+          <Border x:Name="Row" Background="Transparent" BorderBrush="Transparent" BorderThickness="1" CornerRadius="5"
+              Padding="{TemplateBinding Padding}">
+            <ContentPresenter HorizontalAlignment="Stretch" VerticalAlignment="Center"/>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter TargetName="Row" Property="Background" Value="{DynamicResource LinearHover}"/>
+            </Trigger>
+            <Trigger Property="IsPressed" Value="True">
+              <Setter TargetName="Row" Property="Background" Value="{DynamicResource LinearPressed}"/>
+            </Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True">
+              <Setter TargetName="Row" Property="BorderBrush" Value="{DynamicResource Accent}"/>
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+        """);
     internal static Snippet? FromImage(BitmapSource image)
     {
         int stride = image.PixelWidth * 4;
@@ -231,7 +251,7 @@ internal sealed class ClipBoardPage : DockPanel
             };
             SetDock(groupButton, Dock.Right);
             row.Children.Add(groupButton);
-            var copy = new Button { Content = Preview(clip), HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            var copy = new Button { Content = Preview(clip), Template = PreviewTemplate, HorizontalContentAlignment = HorizontalAlignment.Stretch,
                 Padding = new(5,2,3,2), ToolTip = Ui.Pick("Копировать", "Copy") };
             copy.Background = Brushes.Transparent;
             copy.BorderThickness = new(0);
