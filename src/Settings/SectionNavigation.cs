@@ -17,7 +17,9 @@ internal static class SectionNavigation
 
     internal static bool Visible(Preferences p, CompactTab tab, bool? codexInstalled)
     {
-        if (!IsRoute(tab) || tab==CompactTab.Codex && codexInstalled!=true) return false;
+        // AI Usage is a generic section even when no adapter is configured.
+        // Keep Codex's persisted tab ID; installation still gates its own strip.
+        if (!IsRoute(tab)) return false;
         int mask=Hidden(p);
         // Keep the existing file shelf and Tools always reachable; the
         // combined clipboard remains independently configurable.

@@ -55,6 +55,10 @@ internal sealed class LiveData : IDisposable
     long nextPet, nextLimits, nextWeather, nextCharge, nextSample;
     bool active, limitsVisible, forecasting, sampling, collecting, disposed;
     CancellationTokenSource? limitsRequest;
+    readonly AiUsageProviderRegistry aiUsage;
+    internal IReadOnlyList<AiUsageProviderState> AiUsage=>aiUsage.Snapshots;
+    internal event Action? AiUsageChanged{add=>aiUsage.Changed+=value;remove=>aiUsage.Changed-=value;}
+    internal void SetAiUsageVisible(string providerId,bool visible)=>aiUsage.SetVisible(providerId,visible);
     public CodexLimits.Window[] Limits { get; private set; } = [];
     internal PetLibrary Pets { get; } = new();
     internal bool? CodexInstalled { get; private set; }
@@ -99,7 +103,11 @@ internal sealed class LiveData : IDisposable
     public string Details { get; private set; } = "";
     internal event Action? Changed, ForecastChanged, LimitsChanged;
     internal Func<bool>? NeedMetrics;
-    internal LiveData() => timer.Tick += Tick;
+    internal LiveData()
+    {
+        aiUsage=AiUsageProviders.Create(this);
+        timer.Tick+=Tick;
+    }
 
     internal void SetActive(bool visible)
     {
@@ -272,6 +280,7 @@ internal sealed class LiveData : IDisposable
     {
         if (disposed) return;
         disposed = true;
+        aiUsage.Dispose();
         timer.Stop();
         timer.Tick -= Tick;
         lifetime.Cancel();

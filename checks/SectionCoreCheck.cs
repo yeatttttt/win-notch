@@ -129,13 +129,16 @@ internal static class SectionCoreCheck
     internal static void Run(params Action[] viewChecks)
     {
         CheckPreferenceRace();
+        AiUsageProviderCheck.Run();
         var old=JsonSerializer.Deserialize<Preferences>("""{"Compact":false,"ShowPlayerTab":false,"ShowCodexTab":false,"PinnedHome":17}""")!;
         Check(old.SectionFirst&&old.PinnedHome==(HomeWidgets.Music|HomeWidgets.Codex)&&
             !old.ShowPlayerTab&&!old.ShowCodexTab,"old preferences default experiment without erasing legacy pins/flags");
         var p=new Preferences(Compact:false,AutoClipboard:false,SectionFirst:true,PinnedHome:HomeWidgets.Music);
-        Check(SectionStartupTabs(p,false).Contains(CompactTab.Player)&&!SectionStartupTabs(p,false).Contains(CompactTab.Codex)&&
-            !SectionStartupTabs(p,true).Contains(CompactTab.Home),"direct Player/Codex availability excludes legacy Home");
-        Check(SectionNavigation.Resolve(p,true,false,false)==CompactTab.System&&SectionNavigation.Resolve(p,true,true,false)==CompactTab.Codex,
+        Check(SectionStartupTabs(p,false).Contains(CompactTab.Player)&&SectionStartupTabs(p,false).Contains(CompactTab.Codex)&&
+            !SectionStartupTabs(p,true).Contains(CompactTab.Home)&&!SectionTabVisible(p with{SectionHiddenTabs=1<<(int)CompactTab.Codex},CompactTab.Codex,false),
+            "AI Usage stays reachable without installed Codex, honors explicit hide and excludes legacy Home");
+        Check(SectionNavigation.Resolve(p,true,false,false)==CompactTab.System&&SectionNavigation.Resolve(p,true,true,false)==CompactTab.Codex&&
+            SectionNavigation.Resolve(p,false,true,false)==CompactTab.Codex,
             "fresh implicit route uses only a ready provider, else System");
         Check(SectionNavigation.Resolve(p with{LastSection=CompactTab.Codex},true,false,false)==CompactTab.System&&
             SectionNavigation.Resolve(p with{StartupSection=CompactTab.Player},false,false,false)==CompactTab.System&&
@@ -159,6 +162,11 @@ internal static class SectionCoreCheck
             shell.Toggle();
             Check(shell.Expanded&&shell.SectionFirstMode&&shell.SelectedTab==CompactTab.System&&
                 shell.CurrentWidget is PerformancePage,"actual general expansion directly opens System");
+            Check(Field<Button[]>(shell,"compactButtons")[(int)CompactTab.Codex].Visibility==Visibility.Visible&&
+                Field<Button[]>(shell,"compactButtons")[(int)CompactTab.Codex].ToolTip?.ToString()==SectionTabName(CompactTab.Codex),
+                "real AI Usage navigation label is available even with no installed provider");
+            shell.ShowCompactTab(CompactTab.Codex,false);
+            Check(shell.SelectedTab==CompactTab.Codex&&shell.CurrentWidget is UsagePage,"actual explicit AI Usage opens without CLI");
             Check(Field<Button[]>(shell,"compactButtons")[(int)CompactTab.Home]==null&&
                 Field<Button>(shell,"compactCustomize").Visibility==Visibility.Collapsed,"no mandatory Home or pin action in real header");
             shell.ShowCompactTab(CompactTab.Calendar,false);

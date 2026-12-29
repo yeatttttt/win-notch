@@ -31,6 +31,8 @@ public partial class Capsule
         _ => Ui.Pick("Микшер", "Mixer")
     };
 
+    internal static string SectionTabName(CompactTab tab)=>tab==CompactTab.Codex?Ui.Pick("Использование ИИ","AI Usage"):TabName(tab);
+
     internal static bool Optional(CompactTab tab) => tab is not (CompactTab.Home or CompactTab.Tools or CompactTab.Files);
     readonly List<string> clipGroups = [];
     internal void LoadClipGroups(string[] names) => clipGroups.AddRange(names);
@@ -220,7 +222,7 @@ public partial class Capsule
         Array.Clear(compactButtons);
         foreach (var tab in NavigationOrder)
         {
-            var label = tab == CompactTab.Files && VisibleTab(CompactTab.Clipboard) ? Ui.Pick("Буфер и файлы","Clipboard & files") : TabName(tab);
+            var label = tab == CompactTab.Files && VisibleTab(CompactTab.Clipboard) ? Ui.Pick("Буфер и файлы","Clipboard & files") : sectionFirst?SectionTabName(tab):TabName(tab);
             var button = CompactNavButton(icons[(int)(tab == CompactTab.Files && VisibleTab(CompactTab.Clipboard) ? CompactTab.Clipboard : tab)], label);
             button.Click += (_,_) =>
             {
@@ -233,7 +235,7 @@ public partial class Capsule
                 ShowCompactTab(tab == CompactTab.Files && VisibleTab(CompactTab.Clipboard) ? CompactTab.Clipboard : tab);
             };
             var nav = new Grid { Width=22, Height=22 };
-            nav.Children.Add(new TextBlock{Text=(string)button.Content, FontFamily=button.FontFamily, FontSize=16, HorizontalAlignment=HorizontalAlignment.Center, VerticalAlignment=VerticalAlignment.Center});
+            nav.Children.Add(sectionFirst&&tab==CompactTab.Codex?AiUsageGlyph(button):new TextBlock{Text=(string)button.Content, FontFamily=button.FontFamily, FontSize=16, HorizontalAlignment=HorizontalAlignment.Center, VerticalAlignment=VerticalAlignment.Center});
             var underline=new Border{Width=10,Height=2,CornerRadius=new(1),HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Bottom,Margin=new(0,0,0,-1),Visibility=Visibility.Collapsed};
             underline.SetResourceReference(Border.BackgroundProperty,"Accent");
             nav.Children.Add(underline);button.Content=nav;
@@ -281,6 +283,21 @@ public partial class Capsule
         else ShowCompactTab(!filesSelected && compactTab == CompactTab.Files && VisibleTab(CompactTab.Clipboard) ? CompactTab.Clipboard : VisibleTab(compactTab) ? compactTab : CompactTab.Home, false);
     }
 
+    // Original small provider-neutral bars + four-point sparkle. Uses the
+    // same active/muted ink as all other square navigation targets.
+    static FrameworkElement AiUsageGlyph(Button owner)
+    {
+        var path=new System.Windows.Shapes.Path
+        {
+            Data=Geometry.Parse("M 2,16 L 2,12 M 6,16 L 6,9 M 10,16 L 10,12 M 13,1 L 14.5,4.5 L 18,6 L 14.5,7.5 L 13,11 L 11.5,7.5 L 8,6 L 11.5,4.5 Z"),
+            Width=18,Height=18,Stretch=Stretch.Uniform,StrokeThickness=1.2,
+            StrokeStartLineCap=PenLineCap.Round,StrokeEndLineCap=PenLineCap.Round,StrokeLineJoin=PenLineJoin.Round,
+            HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center
+        };
+        path.SetBinding(System.Windows.Shapes.Shape.StrokeProperty,new System.Windows.Data.Binding(nameof(Control.Foreground)){Source=owner});
+        return path;
+    }
+
     Button CompactNavButton(string icon, string label)
     {
         var button = new Button { Content = icon, Height = TabSize, Width = TabSize, Padding = new(0),
@@ -309,7 +326,7 @@ public partial class Capsule
 
     int Order(CompactTab tab) => Array.IndexOf(NavigationOrder, tab);
     CompactTab DefaultRoute(CompactTab tab)=>tab==CompactTab.Files && VisibleTab(CompactTab.Clipboard)?CompactTab.Clipboard:tab;
-    internal CompactTab? ResolveStartupSection()=>SectionNavigation.Resolve(sectionPreferences,data.CodexInstalled,data.DisplayLimit!=null,Playing);
+    internal CompactTab? ResolveStartupSection()=>SectionNavigation.Resolve(sectionPreferences,data.CodexInstalled,data.AiUsage.Any(p=>p.Status==AiUsageStatus.Ready),Playing);
     void OpenStartupSection()
     {
         if(!SectionFirstMode)return;
@@ -333,7 +350,7 @@ public partial class Capsule
     void RefreshCompactNavigation()
     {
         if(compactCustomize!=null) compactCustomize.Visibility=!sectionFirst && compactTab==CompactTab.Home?Visibility.Visible:Visibility.Collapsed;
-        if(compactContextLabel!=null){ compactContextLabel.Text=TabName(compactTab);compactContextLabel.Visibility=sectionFirst&&!HeaderTab(compactTab)?Visibility.Visible:Visibility.Collapsed; }
+        if(compactContextLabel!=null){ compactContextLabel.Text=sectionFirst?SectionTabName(compactTab):TabName(compactTab);compactContextLabel.Visibility=sectionFirst&&!HeaderTab(compactTab)?Visibility.Visible:Visibility.Collapsed; }
         foreach (var tab in NavigationOrder)
         {
             var button = compactButtons[(int)tab];
