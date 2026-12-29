@@ -103,11 +103,15 @@ function Assert-Journeys([string]$root,$ledger) {
         }
         $success = @($lines -match '^(OK|PASS)\b')
         if (!$success.Count) { throw "No positive result in $suite" }
-        $logs[$suite] = $success
+        # Markers are validated as nonempty single-line strings by Get-Ledger.
+        # Joining ONLY success lines with a newline is therefore equivalent
+        # to an ordinal Contains on any one success line, without repeatedly
+        # piping a large WPF fixture log through Where-Object per marker.
+        $logs[$suite] = $success -join "`n"
     }
     foreach ($journey in $ledger.journeys) {
         foreach ($marker in $journey.markers) {
-            if (!($logs[$journey.suite] | Where-Object { $_.Contains($marker,[StringComparison]::Ordinal) } | Select-Object -First 1)) {
+            if (!$logs[$journey.suite].Contains($marker,[StringComparison]::Ordinal)) {
                 throw "Missing journey result [$($journey.id)] in --$($journey.suite): $marker"
             }
         }
@@ -190,6 +194,41 @@ function Test-AcceptanceReceipt {
         try { & $action } catch { $rejected=$true; Write-Host "OK rejects $label ($($_.Exception.Message))" }
         if (!$rejected) { throw "Acceptance fixture unexpectedly accepted $label" }
     }
+    # Compare the optimized and historical oracle on valid literal markers.
+    $allLines = @('OK exact Case','INFO hidden marker','PASS left','OK right','OK repeated','OK repeated','FAIL unrelated')
+    $successLines = @($allLines -match '^(OK|PASS)\b')
+    $joined = $successLines -join "`n"
+    foreach ($case in @(
+        @{marker='exact Case';expected=$true}, @{marker='exact case';expected=$false},
+        @{marker='hidden marker';expected=$false}, @{marker='unrelated';expected=$false},
+        @{marker='leftOK right';expected=$false}, @{marker='left OK right';expected=$false},
+        @{marker='repeated';expected=$true}, @{marker='absent';expected=$false}
+    )) {
+        $old = [bool]($successLines | Where-Object { $_.Contains($case.marker,[StringComparison]::Ordinal) } | Select-Object -First 1)
+        $new = $joined.Contains($case.marker,[StringComparison]::Ordinal)
+        if ($old -ne $new -or $new -ne $case.expected) { throw "Success-marker oracle mismatch: $($case.marker)" }
+    }
+    Write-Host 'OK literal success-marker oracle equivalence (case, hidden, split-line, duplicate, absent)'
+
+    # Validate that the actual ledger reader rejects malformed line-spanning
+    # marker and duplicated declarations; the joined-string assumption is
+    # guaranteed by the same input admission, not by trust in fixture text.
+    $testLedger = @{schema=1;suites=@('synthetic');journeys=@(@{id='synthetic';scope='test';suite='synthetic';markers=@('real journey');frames=@('frame.png')})}
+    $testLedgerPath = Join-Path $fixture 'ledger.synthetic.json'
+    $testLedger | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $testLedgerPath -Encoding utf8NoBOM
+    $null = Get-Ledger $testLedgerPath
+    $testLedger.journeys[0].markers = @("left`nOK right")
+    $testLedger | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $testLedgerPath -Encoding utf8NoBOM
+    Must-Reject 'line-spanning marker' { Get-Ledger $testLedgerPath }
+    $testLedger.journeys[0].markers = @('real journey')
+    $testLedger.suites = @('synthetic','synthetic')
+    $testLedger | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $testLedgerPath -Encoding utf8NoBOM
+    Must-Reject 'duplicated suite' { Get-Ledger $testLedgerPath }
+    $testLedger.suites = @('synthetic')
+    $testLedger.journeys = @($testLedger.journeys[0],$testLedger.journeys[0])
+    $testLedger | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $testLedgerPath -Encoding utf8NoBOM
+    Must-Reject 'duplicated journey' { Get-Ledger $testLedgerPath }
+
     Must-Reject 'missing manifest' { Assert-Receipt $fixture $sha $id $ledger $ledgerHash $binaries }
     Write-Receipt $fixture $sha $id $ledger $ledgerHash $binaries @(@{name='synthetic';exitCode=0})
     Assert-Receipt $fixture $sha $id $ledger $ledgerHash $binaries
@@ -205,6 +244,10 @@ function Test-AcceptanceReceipt {
     foreach ($row in $edited.files) { if ($row.path -ceq 'logs/synthetic.log') { $row.sha256 = Get-Hash $log } }
     $edited | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $manifestPath -Encoding utf8NoBOM
     Must-Reject 'missing semantic result even with new digest' { Assert-Receipt $fixture $sha $id $ledger $ledgerHash $binaries }
+    @('OK real journey','ERROR explicit failed result') | Set-Content -LiteralPath $log
+    foreach ($row in $edited.files) { if ($row.path -ceq 'logs/synthetic.log') { $row.sha256 = Get-Hash $log } }
+    $edited | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $manifestPath -Encoding utf8NoBOM
+    Must-Reject 'failed log with matching marker and digest' { Assert-Receipt $fixture $sha $id $ledger $ledgerHash $binaries }
     'OK real journey' | Set-Content -LiteralPath $log
     $original | Set-Content -LiteralPath $manifestPath -Encoding utf8NoBOM
     $edited = $original | ConvertFrom-Json -AsHashtable
@@ -216,7 +259,7 @@ function Test-AcceptanceReceipt {
     Must-Reject 'missing frame' { Assert-Receipt $fixture $sha $id $ledger $ledgerHash $binaries }
     Move-Item -LiteralPath (Join-Path $fixture 'frame.held') -Destination (Join-Path $fixture 'artifacts/frame.png')
     Assert-Receipt $fixture $sha $id $ledger $ledgerHash $binaries
-    Write-Host 'PASS acceptance receipt fixtures: 9 refused, exact/recovered accepted'
+    Write-Host 'PASS acceptance receipt fixtures: 13 refused, exact/recovered accepted'
 }
 if ($Mode -eq 'SelfTest') { Test-AcceptanceReceipt; return }
 Assert-RunId $RunId
