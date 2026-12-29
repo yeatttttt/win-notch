@@ -100,10 +100,11 @@ public partial class VoiceNote
 
         transcriptFrame=new Grid{Height=108,ClipToBounds=true,Margin=new(0,0,0,1)};
         Glow.CornerRadius=new(8);Glow.Opacity=0;Glow.IsHitTestVisible=false;
-        glowBand=new GradientStop(Color.FromRgb(231,130,148),.42);
+        // Recording activity has its own cool signal; the user accent remains independent.
+        glowBand=new GradientStop(Color.FromRgb(72,228,224),.42);
         Glow.Background=new LinearGradientBrush(new GradientStopCollection
         {
-            new(Color.FromRgb(120,51,75),0),glowBand,new(Color.FromRgb(142,52,78),1)
+            new(Color.FromRgb(41,98,216),0),glowBand,new(Color.FromRgb(10,125,171),1)
         },new Point(0,0),new Point(1,1));
         Result.Background=ParallelStyle.Fill;Result.Foreground=ParallelStyle.Ink;Result.FontFamily=ParallelStyle.Font;
         Result.FontSize=12.5;Result.Padding=new(4,4,4,4);Result.Margin=new(2);

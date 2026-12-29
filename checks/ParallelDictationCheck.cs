@@ -106,6 +106,14 @@ internal static class ParallelDictationCheck
             Check(stopContent.Children.Count==2&&((FrameworkElement)stopContent.Children[0]).Margin.Right>=5&&page.Record.ActualWidth>=60&&page.Record.Padding.Left<=5&&page.Record.ActualHeight>=25,"Stop icon/label spacing and compact usable hit area");
             Check(page.Glow.Opacity>=.9&&page.Result.Margin.Left>=2&&page.Glow.Background is LinearGradientBrush,
                 "active recording has a stronger real gradient edge, not artificial text");
+            var glow=(LinearGradientBrush)page.Glow.Background;
+            var colors=glow.GradientStops.Select(x=>x.Color).ToArray();
+            Check(colors.SequenceEqual(new[]{System.Windows.Media.Color.FromRgb(41,98,216),System.Windows.Media.Color.FromRgb(72,228,224),System.Windows.Media.Color.FromRgb(10,125,171)}),
+                "blue and teal recording glow uses exact purpose-specific stops");
+            Oled.Apply(frame.Resources,3);Layout("listening-green-accent");
+            Check(glow.GradientStops.Select(x=>x.Color).SequenceEqual(colors)&&page.Glow.Opacity>=.9&&page.Result.Foreground==Parallel.Ink,
+                "changing application accent cannot recolor recording signal or reduce transcript contrast");
+            Oled.Apply(frame.Resources,6);
             var stopPosition=page.Record.TranslatePoint(new Point(),root);
             var transcriptPosition=page.TranscriptFrame!.TranslatePoint(new Point(),root);
             var elapsedPosition=page.ElapsedText!.TranslatePoint(new Point(),root);
