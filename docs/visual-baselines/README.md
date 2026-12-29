@@ -1,3 +1,9 @@
+# Current Parallel C review scope
+
+The owner selected Parallel C design mockups, not native WPF screenshots. Earlier styles/evidence remain historical regression references; they are not Parallel C visual acceptance or baselines. Record exact source SHA, real WPF candidate renders and review per surface. Do not promote mockup PNGs, copy private captures, weaken automated checks, or mark any native image approved without explicit owner approval.
+
+---
+
 # Визуальный эталон WinNotch
 
 Единый стиль задаёт [DESIGN_SYSTEM.md](../DESIGN_SYSTEM.md). Этот каталог предназначен **только для реальных WPF-снимков, явно принятых владельцем проекта**. Сейчас набор эталонов ещё не утверждён; зелёный CI не является визуальным утверждением.

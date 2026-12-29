@@ -1,3 +1,28 @@
+# WinNotch — Parallel C
+
+**Active visual contract (2026-12-29).** Owner-selected reference: Parallel C, approved mockup package Rev2.1 / final revisions in the design handoff. This file records source-safe design constraints; no external project assets or implementation code are included. Historical directions below are retained for context only. Do not mix OLED Linear, Dark Precision, Signal Edge, Impulse or mandatory Home into the new design. The current approved Impulse build is an intact rollback reference, not the new design baseline.
+
+## Foundations
+- Flat black instrument surface `#000000`; inner edge / neutral control `#121212`; selected neutral `#242424`; hairline `#171717`, track `#323232`. Primary `#F5F5F7`, secondary `#929298`, tertiary `#818186`. No nested decorative web cards, unnecessary borders, or gradients (weather art only in its own approved surface).
+- Configurable user accent, new reference default `#0A84FF` when no saved user choice; semantic colors are independent. CPU/RAM/GPU `#0A84FF/#5BE0E2/#FF8FB6`; Codex/Claude/Antigravity/Cursor `#98DBB0/#E5A385/#9CB9FF/#D4D5DF`; positive/warning/error `#6CC892/#E5C890/#E78284`.
+- Segoe UI Variable, fallback Segoe UI; tabular figures, 21 DIP quota numerals, 10.5 label, 10 reset, 15 section/provider heading, 12 body. Use system-provided fonts; no unlicensed asset bundling.
+- C geometry: 760 by 200 DIP AI Usage reference; other pages fit measured content. Top collapsed 32 DIP / group gap 8 / edge padding 22, same gaps at S/M/L; S icon, M useful short value, L label and value. Separate independent widget visibility. Paired quota bars, honest unknown states. Critical alerts, running timer and record Stop preserved. Side S32/M44/L72 DIP, upright icons/text and vertical 8 DIP group gap, intentional work-area fallback.
+- Stable 24–26 DIP flat section targets with 4 DIP gap; only one active indicator (2 DIP underline), independent keyboard focus. Clock fixed, global gear right. 11 reachable sections; no Home. Narrow or portrait reflows rather than crops. Side expanded text upright, real work area measured. Hover/pressed never move controls. Selection and transitions reduced-motion aware.
+
+## First vertical slice
+Implement common shell/theme, collapsed information density, native navigation, and AI Usage first; compare real renders against the owner-selected C reference, not HTML or image prototypes. Quota cells side by side for actual Codex 5h/week; 4 DIP bars, numbers/reset only when reported. Future provider rows are concise honest unavailable states, not fabricated accounts or quota. Provider names/semantic rails are extensible, no unapproved provider process or account access. Keep direct widget routing and settings persistence. If side geometry cannot be safely matched, declare that gate incomplete instead of claiming acceptance.
+
+Other surfaces and independent backend work arrive as separately reviewed phases (Player, System, Clipboard & Files, Devices/Sony, Calendar, Weather, Notifications, Sound/Display, Tools, Settings). Apply native WPF behavior, preserve existing data/controls, actual feature capabilities and permission boundaries. Weather ambient effects are restricted to its current-weather group; no overlay on controls. Proposed features and mock values are not proof of working integrations. Do not copy external source/assets; reference attribution: BrimDeck (MoFeng2223), pinned 3c2494d965315427f25feaa84560073f6a4c19d6, Apache-2.0.
+
+## Native review and release gate
+- Actual WPF captures RU/EN, wide and narrow, 100/125/150%, top and side when implemented, synthetic fixtures only. Verify fixed sizing and hit targets, overflow accessibility, keyboard focus, motion, route transitions, unavailable/empty/long data, independent settings and rollback. Preserve all prior automated functional gates.
+- Do not use live clipboard, files, account tokens, microphone, monitors, or user preferences for fixtures. Do not claim physical hardware validation from a fixture.
+- [Visual baseline protocol](visual-baselines/README.md) governs approval. New native renders remain candidates until explicitly approved by owner. One logical task per commit. Keep live build, prior branches, and release workflow untouched until authorized.
+
+---
+
+## Historical design system — superseded for Parallel C
+
 # WinNotch · OLED Linear
 
 Это компактный прибор у верхней кромки экрана, не миниатюра диспетчера задач. На первом плане факт и следующее действие: трек и пауза, устройство и заряд, файл и перенос. Референс нужен для иерархии, а не для копирования чужих рисунков и координат.
