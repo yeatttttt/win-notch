@@ -402,6 +402,8 @@ public partial class Capsule
             var fit=Math.Ceiling(devices.HeightAt(w - 24 - 2*PanelInset))+4+HeaderHeight+extraHeader+6;
             h=Math.Min(availableHeight,Math.Max(h,fit));
         }
+        if (sectionFirst&&compactTab==CompactTab.System&&PerformancePage.NeedsStack(w-56))
+            h=Math.Min(availableHeight,Math.Max(h,390+extraHeader));
         if (compactTab == CompactTab.Player)
         {
             Player.Width = Math.Clamp(w - 56, 320, 620);
@@ -461,7 +463,7 @@ public partial class Capsule
             CompactTab.Brightness => Oled.Scroll(new BrightnessPanel()),
             CompactTab.Player => playerHost = new Viewbox { Child = Player, StretchDirection = StretchDirection.DownOnly },
             CompactTab.Calendar => new AgendaPage(agenda, OpenPage, ClosePage) { VerticalAlignment = VerticalAlignment.Center, Height = 248 },
-            CompactTab.System => new PerformancePage(data),
+            CompactTab.System => new PerformancePage(data,sectionFirst),
             CompactTab.Codex => usage ??= new UsagePage(data),
             CompactTab.Devices => devicesView ??= Oled.Scroll(devices = new Batteries(Sony, OpenSony, () =>
             {

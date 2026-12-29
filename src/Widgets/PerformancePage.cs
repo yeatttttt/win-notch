@@ -36,6 +36,16 @@ internal sealed class PerformancePage : Grid
     readonly TextBlock vram=Oled.Label("—","LinearBody");
     readonly TextBlock memory=Oled.Label("—","LinearBody"), disk=Oled.Label("—","LinearBody"), network=Oled.Label("↓ —     ↑ —","LinearBody");
     readonly Grid memoryBar=new(), diskBar=new(), vramBar=new();
+    readonly Grid panes;
+    readonly StackPanel left;
+    readonly DockPanel right,chartStatus;
+    readonly Border divider;
+    readonly ScrollViewer leftPane,appsPane;
+    readonly ScrollViewer? outerPane;
+    readonly TextBlock chartHint,coreTitle,diskTitle;
+    internal bool Stacked { get; private set; }
+    internal ScrollViewer? ResponsiveScroll=>outerPane;
+    internal static bool NeedsStack(double width)=>double.IsFinite(width)&&width<480;
 
     MonitorDetails.Snapshot? detail;
     bool subscribed,sortMemory;
@@ -93,14 +103,25 @@ internal sealed class PerformancePage : Grid
     internal int NetworkPointCount=>data.MonitorHistory.Count;
     internal int CoreCount=>detail?.Cores.Length??0;
 
-    internal PerformancePage(LiveData source)
+    internal PerformancePage(LiveData source,bool responsive=false)
     {
         data=source;
         Margin=new(4,4,4,4);
-        ColumnDefinitions.Add(new(){Width=new(3,GridUnitType.Star)});
-        ColumnDefinitions.Add(new(){Width=new(2,GridUnitType.Star)});
-        var left=new StackPanel{Margin=new(0,0,10,0)};
-        Children.Add(Oled.Scroll(left));
+        // Keep the accepted side-by-side layout, including its legacy scrolls.
+        // Section-first alone may use one outer viewport on a narrow display.
+        panes=responsive?new Grid():this;
+        panes.ColumnDefinitions.Add(new(){Width=new(3,GridUnitType.Star)});
+        panes.ColumnDefinitions.Add(new(){Width=new(2,GridUnitType.Star)});
+        if(responsive)
+        {
+            panes.RowDefinitions.Add(new(){Height=new(1,GridUnitType.Star)});
+            panes.RowDefinitions.Add(new(){Height=new(0)});
+            outerPane=Oled.Scroll(panes);
+            outerPane.VerticalScrollBarVisibility=ScrollBarVisibility.Disabled;
+            Children.Add(outerPane);
+        }
+        left=new StackPanel{Margin=new(0,0,10,0)};
+        leftPane=Oled.Scroll(left);panes.Children.Add(leftPane);
         var metrics=new UniformGrid{Columns=3,Margin=new(0,0,0,5)};
         foreach(var i in new[]{0,2,1})
         {
@@ -121,15 +142,16 @@ internal sealed class PerformancePage : Grid
             metrics.Children.Add(group);
         }
         left.Children.Add(metrics);
-        var chartStatus=new DockPanel{Margin=new(0,0,0,1)};
+        chartStatus=new DockPanel{Margin=new(0,0,0,1)};
         freshness.ToolTip=Ui.Pick("Возраст последнего показателя CPU/GPU/RAM","Age of the latest CPU/GPU/RAM sample");
         DockPanel.SetDock(freshness,Dock.Left);chartStatus.Children.Add(freshness);
-        var chartHint=Oled.Label(Ui.Pick("Последние 60 измерений · %","Last 60 samples · %"),"LinearCaption");
+        chartHint=Oled.Label(Ui.Pick("Последние 60 измерений · %","Last 60 samples · %"),"LinearCaption");
         chartHint.HorizontalAlignment=HorizontalAlignment.Right;chartStatus.Children.Add(chartHint);left.Children.Add(chartStatus);
-        var coreTitle=Oled.Label(Ui.Pick("Логические процессоры · 0–100%","Logical processors · 0–100%"),"LinearCaption");coreTitle.Margin=new(0,5,0,3);left.Children.Add(coreTitle);
+        coreTitle=Oled.Label(Ui.Pick("Логические процессоры · 0–100%","Logical processors · 0–100%"),"LinearCaption");coreTitle.Margin=new(0,5,0,3);left.Children.Add(coreTitle);
         left.Children.Add(cores);
         AddMeter(left,"RAM",memory,memoryBar);
-        AddMeter(left,Ui.Pick("Системный диск · ёмкость","System drive · capacity"),disk,diskBar);
+        diskTitle=AddMeter(left,Ui.Pick("Системный диск · ёмкость","System drive · capacity"),disk,diskBar);
+        diskTitle.ToolTip=diskTitle.Text;
         AddMeter(left,"VRAM",vram,vramBar);
         vramBar.Visibility=Visibility.Collapsed;
         vram.ToolTip=Ui.Pick("Выделенная видеопамять адаптеров по данным драйвера","Dedicated adapter video memory as reported by the driver");
@@ -137,8 +159,8 @@ internal sealed class PerformancePage : Grid
         var netLine=new DockPanel{Margin=new(0,3,0,0)};DockPanel.SetDock(netHead,Dock.Left);netHead.Margin=new(0,0,8,0);netLine.Children.Add(netHead);network.HorizontalAlignment=HorizontalAlignment.Right;netLine.Children.Add(network);left.Children.Add(netLine);
         var traffic=new UniformGrid{Columns=2,Margin=new(0,2,0,0)};
         netRx.Height=11;netTx.Height=11;netRx.ToolTip=Ui.Pick("Приём · последние 16 измерений","Download · last 16 samples");netTx.ToolTip=Ui.Pick("Передача · последние 16 измерений","Upload · last 16 samples");netRx.Margin=new(0,0,6,0);traffic.Children.Add(netRx);traffic.Children.Add(netTx);left.Children.Add(traffic);
-        var right=new DockPanel{Margin=new(8,0,0,0)};
-        var divider=new Border{Child=right,BorderThickness=new(1,0,0,0)};divider.SetResourceReference(Border.BorderBrushProperty,"LinearBorder");SetColumn(divider,1);Children.Add(divider);
+        right=new DockPanel{Margin=new(8,0,0,0)};
+        divider=new Border{Child=right,BorderThickness=new(1,0,0,0)};divider.SetResourceReference(Border.BorderBrushProperty,"LinearBorder");SetColumn(divider,1);panes.Children.Add(divider);
         var top=new DockPanel{Margin=new(0,0,0,6)};
         var sort=new StackPanel{Orientation=Orientation.Horizontal};
         cpuSort.ToolTip=Ui.Pick("Сортировать по загрузке CPU","Sort by CPU usage");
@@ -159,7 +181,7 @@ internal sealed class PerformancePage : Grid
         apps.MouseLeave+=(_,_)=>QueueAppReorder();
         selection.ToolTip=Ui.Pick("Информация без изменения процессов","Read-only process information");
         DockPanel.SetDock(selection,Dock.Bottom);right.Children.Add(selection);
-        right.Children.Add(Oled.Scroll(apps));
+        appsPane=Oled.Scroll(apps);right.Children.Add(appsPane);
         Loaded+=(_,_)=>Subscribe();
         Unloaded+=(_,_)=>Stop();
         IsVisibleChanged+=(_,_)=>Subscribe();
@@ -173,14 +195,49 @@ internal sealed class PerformancePage : Grid
             data.SetMonitorVisible(true);Render();RestoreDetails();
         }
         void Stop(){if(subscribed){subscribed=false;data.MetricsChanged-=Render;data.MonitorChanged-=RestoreDetails;data.Changed-=RefreshFreshness;data.SetMonitorVisible(false);}}
-        void AddMeter(StackPanel parent,string title,TextBlock value,Grid bar)
+        TextBlock AddMeter(StackPanel parent,string title,TextBlock value,Grid bar)
         {
             var line=new DockPanel{Margin=new(0,5,0,2)};
             DockPanel.SetDock(value,Dock.Right);line.Children.Add(value);
             var titleLabel=Oled.Label(title,"LinearCaption");titleLabel.VerticalAlignment=VerticalAlignment.Center;line.Children.Add(titleLabel);
             parent.Children.Add(line);bar.Height=5;parent.Children.Add(bar);
+            return titleLabel;
         }
     }
+
+    protected override Size MeasureOverride(Size constraint)
+    {
+        if(outerPane!=null)
+        {
+            bool narrow=NeedsStack(constraint.Width);
+            if(narrow!=Stacked)
+            {
+                Stacked=narrow;
+                // In the stacked layout one real scroll surface owns both
+                // sections, so process selection/sorting stays reachable.
+                panes.ColumnDefinitions[0].Width=new(narrow?1:3,GridUnitType.Star);
+                panes.ColumnDefinitions[1].Width=narrow?new(0):new(2,GridUnitType.Star);
+                panes.RowDefinitions[0].Height=narrow?GridLength.Auto:new(1,GridUnitType.Star);
+                panes.RowDefinitions[1].Height=narrow?GridLength.Auto:new(0);
+                SetColumn(divider,narrow?0:1);SetRow(divider,narrow?1:0);
+                divider.BorderThickness=narrow?new(0,1,0,0):new(1,0,0,0);
+                divider.Margin=narrow?new(0,8,0,0):new(0);
+                left.Margin=narrow?new(0):new(0,0,10,0);
+                right.Margin=narrow?new(0,8,0,0):new(8,0,0,0);
+                outerPane.VerticalScrollBarVisibility=narrow?ScrollBarVisibility.Auto:ScrollBarVisibility.Disabled;
+                appsPane.VerticalScrollBarVisibility=leftPane.VerticalScrollBarVisibility=narrow?ScrollBarVisibility.Disabled:ScrollBarVisibility.Auto;
+                coreTitle.TextWrapping=narrow?TextWrapping.Wrap:TextWrapping.NoWrap;
+                diskTitle.Text=narrow?Ui.Pick("Системный диск","System drive"):Ui.Pick("Системный диск · ёмкость","System drive · capacity");
+                if(!narrow)outerPane.ScrollToTop();
+            }
+            bool tight=narrow&&constraint.Width<330;
+            DockPanel.SetDock(freshness,tight?Dock.Top:Dock.Left);
+            chartHint.HorizontalAlignment=tight?HorizontalAlignment.Left:HorizontalAlignment.Right;
+            chartHint.Text=tight?Ui.Pick("60 измерений · %","60 samples · %"):Ui.Pick("Последние 60 измерений · %","Last 60 samples · %");
+        }
+        return base.MeasureOverride(constraint);
+    }
+
     void RestoreDetails(){if(data.MonitorSnapshot is {} snapshot)ApplyDetails(snapshot);}
     internal void RenderDetails(MonitorDetails.Snapshot snapshot)
     {

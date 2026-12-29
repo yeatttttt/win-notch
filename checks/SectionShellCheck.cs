@@ -107,11 +107,37 @@ internal static class SectionShellCheck
                     Check(shell.CurrentWidget is PerformancePage&&shell.SelectedTab==CompactTab.System,"installed/unavailable fallback opens System, not empty Codex");
                     for(int i=0;i<60;i++) shell.Feeds.RecordMetrics(new(24+i%11,51+i%7,32+i%15,null));
                     var system=(PerformancePage)shell.CurrentWidget!;
-                    for(int j=0;j<16;j++) system.RenderDetails(new MonitorDetails.Snapshot(8UL<<30,16UL<<30,1048576+j*1000,220000+j*1000,210L<<30,480L<<30,[22,35,7,46,15,66,34,19],[],3UL<<30,ProcessesAt:DateTimeOffset.Now,VramTotal:16UL<<30));
+                    for(int j=0;j<16;j++) system.RenderDetails(new MonitorDetails.Snapshot(8UL<<30,16UL<<30,1048576+j*1000,220000+j*1000,210L<<30,480L<<30,[22,35,7,46,15,66,34,19],
+                        Enumerable.Range(1,8).Select(i=>new MonitorDetails.App($"Fixture app {i}",12.0-i,500000000-i*22000000)).ToArray(),3UL<<30,
+                        ProcessesAt:DateTimeOffset.Now,VramTotal:16UL<<30));
                     foreach(bool portrait in new[]{false,true})foreach(double dpi in new[]{1d,1.25,1.5})
                     {
                         Capture(shell,$"{lang}-{Layout(portrait)}-system-fallback-{dpi*100:0}",portrait,dpi);
                         CheckNav(shell,portrait,dpi,all:false);
+                        Check(system.Stacked==PerformancePage.NeedsStack(system.ActualWidth),"System uses full-width stacked layout only on narrow displays");
+                        if(system.Stacked)
+                        {
+                            var left=Field<StackPanel>(system,"left");var right=Field<DockPanel>(system,"right");
+                            var scroll=system.ResponsiveScroll!;
+                            Check(left.ActualWidth>=scroll.ViewportWidth-2&&right.ActualWidth>=scroll.ViewportWidth-2&&
+                                scroll.ScrollableHeight>1,"metrics and real process list use full viewport with intentional scroll");
+                            foreach(var text in Find<TextBlock>(left).Concat(Find<TextBlock>(right).Where(t=>t.Text==Ui.Pick("Приложения","Apps"))))
+                            {
+                                if(string.IsNullOrEmpty(text.Text)||text.Visibility!=Visibility.Visible)continue;
+                                var formatted=new FormattedText(text.Text,System.Globalization.CultureInfo.CurrentUICulture,
+                                    System.Windows.FlowDirection.LeftToRight,new Typeface(text.FontFamily,text.FontStyle,text.FontWeight,text.FontStretch),
+                                    text.FontSize,System.Windows.Media.Brushes.White,VisualTreeHelper.GetDpi(text).PixelsPerDip);
+                                if(text.TextWrapping==TextWrapping.Wrap)
+                                { formatted.MaxTextWidth=Math.Max(1,text.ActualWidth); Check(text.ActualHeight>=formatted.Height-1.6,"wrapped metric text readable: "+text.Text); }
+                                else Check(text.ActualWidth>=formatted.WidthIncludingTrailingWhitespace-1.6,"unclipped metric text: "+text.Text);
+                            }
+                            scroll.ScrollToEnd();shell.Body.UpdateLayout();
+                            Check(scroll.VerticalOffset>1,"one scrolling surface reaches process list");
+                            var last=Find<System.Windows.Controls.RadioButton>(right).Last();
+                            Inside(shell,last,"last process selectable in narrow System");
+                            Capture(shell,$"{lang}-{Layout(portrait)}-system-apps-{dpi*100:0}",portrait,dpi);
+                            scroll.ScrollToTop();shell.Body.UpdateLayout();
+                        }
                     }
                     Fold(shell);
                     // The compact screenshots use the real reading graph and only synthetic sources.
@@ -139,6 +165,13 @@ internal static class SectionShellCheck
             }
         }
         finally{folder.Delete(true);}
+    }
+
+    static IEnumerable<T> Find<T>(DependencyObject root) where T:DependencyObject
+    {
+        if(root is T match)yield return match;
+        for(int i=0;i<VisualTreeHelper.GetChildrenCount(root);i++)
+            foreach(var child in Find<T>(VisualTreeHelper.GetChild(root,i)))yield return child;
     }
 
     static string Layout(bool portrait)=>portrait?"portrait":"wide";

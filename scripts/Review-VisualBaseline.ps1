@@ -77,6 +77,9 @@ function Get-SectionEvidence {
                 foreach ($phase in 'codex','player-idle','player-active','weather-explicit','system-fallback') {
                     "section-shell-$locale-$layout-$phase-$scale.png"
                 }
+                if ($layout -eq 'portrait') {
+                    "section-shell-$locale-$layout-system-apps-$scale.png"
+                }
                 foreach ($phase in 'size','details','expanded') {
                     "section-settings-$locale-$layout-$phase-$scale.png"
                 }
