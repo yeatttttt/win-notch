@@ -244,6 +244,16 @@ internal static class OledCheck
             Draw(shell,"devices-restored");
             Check(deviceScroll.ScrollableHeight<=.01 && deviceScroll.ComputedVerticalScrollBarVisibility==Visibility.Collapsed,
                 "device scrollbar disappears when entries fit again");
+            shell.ShowCompactTab(Capsule.CompactTab.Weather,false);
+            var weatherPage=(WeatherPage)shell.CurrentWidget!;
+            weatherPage.Render(new WinNotch.Integration.Forecast("Kazan",-7,3,12,72,Enumerable.Range(0,5)
+                .Select(i=>new WinNotch.Integration.Forecast.Day(DateTime.Today.AddDays(i),new[]{3,0,45,71,3}[i],-11+i,-6+i)).ToArray()));
+            foreach(double zoom in new[]{1d,1.25,1.5})
+            {
+                Draw(shell,$"weather-fit-{zoom:0.00}",zoom:zoom);
+                var weatherScroll=(ScrollViewer)weatherPage.Children[1];
+                Check(weatherScroll.ScrollableHeight<=.01,"today card and four following days fit expanded weather tab at DPI "+zoom);
+            }
             // Use the real size calculator before and after the same-display dock change.
             // No pointer capture or physical window movement is necessary.
             foreach(var tab in new[]{Capsule.CompactTab.Home,Capsule.CompactTab.System,Capsule.CompactTab.Devices})

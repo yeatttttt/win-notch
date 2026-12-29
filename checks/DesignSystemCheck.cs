@@ -71,7 +71,7 @@ internal static class DesignSystemCheck
             weather.RaiseEvent(new RoutedEventArgs(FrameworkElement.LoadedEvent));
             Capture("weather-empty", weather, 508, 120);
             weather.Render(new Forecast("Нижний Новгород", -7, 3, 12, 72,
-                Enumerable.Range(0, 4).Select(i => new Forecast.Day(new DateTime(2026,12,29).AddDays(i), new[]{3,0,45,71,3}[i], -11+i, -6+i)).ToArray()));
+                Enumerable.Range(0, 5).Select(i => new Forecast.Day(new DateTime(2026,12,29).AddDays(i), new[]{3,0,45,71,3}[i], -11+i, -6+i)).ToArray()));
             Capture("weather", weather, 508, 290);
             weather.RaiseEvent(new RoutedEventArgs(FrameworkElement.UnloadedEvent));
             var month = new MonthWidget(); month.Mark([DateTime.Today.AddDays(1), DateTime.Today.AddDays(3)]);

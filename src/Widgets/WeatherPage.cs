@@ -73,7 +73,7 @@ internal sealed class WeatherPage : DockPanel
     {
         status.Text = "Open-Meteo · GeoNames  " + source.ForecastTime.ToString("HH:mm");
         body.Children.Clear();
-        var head = new Grid { Margin = new(12,5,12,5) };
+        var head = new Grid { Margin = new(12,5,12,2) };
         head.ColumnDefinitions.Add(new ColumnDefinition());
         head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(110) });
         var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
@@ -93,21 +93,24 @@ internal sealed class WeatherPage : DockPanel
         var scene = Illustration(weather.Code, 104, 82);
         Grid.SetColumn(scene,1);
         head.Children.Add(scene);
+        var todayCard = new StackPanel();
+        todayCard.Children.Add(head);
         var hero = new Border { Background = new LinearGradientBrush(Color.FromRgb(19,40,65), Color.FromRgb(12,18,32), 30),
-            CornerRadius = new(12), Margin = new(0,0,0,5), Child = head };
+            CornerRadius = new(12), Margin = new(0,0,0,5), Child = todayCard };
         body.Children.Add(hero);
-        var metrics = new UniformGrid { Rows = 1, Margin = new(0,0,0,5) };
+        var metrics = new UniformGrid { Rows = 1, Margin = new(12,0,12,5) };
         metrics.Children.Add(Oled.Text(Ui.Pick("Влажность ", "Humidity ") + $"{weather.Humidity}%", 12));
         metrics.Children.Add(Oled.Text(Ui.Pick("Ветер ", "Wind ") + $"{weather.Wind:0}" + Ui.Pick(" км/ч", " km/h"), 12));
-        body.Children.Add(metrics);
+        todayCard.Children.Add(metrics);
         var heading = Oled.Label(Ui.Pick("Прогноз на 4 дня", "4-day forecast"), "LinearCaption");
         heading.Margin = new(0,2,0,4);
         body.Children.Add(heading);
         var days = new UniformGrid { Rows = 1 };
         var culture = System.Globalization.CultureInfo.GetCultureInfo(Ui.English ? "en-US" : "ru-RU");
-        var lowest = weather.Days.Length == 0 ? 0 : weather.Days.Min(d => d.Low);
-        var highest = weather.Days.Length == 0 ? 0 : weather.Days.Max(d => d.High);
-        foreach (var day in weather.Days)
+        var upcoming = weather.Days.Skip(1).Take(4).ToArray();
+        var lowest = upcoming.Length == 0 ? 0 : upcoming.Min(d => d.Low);
+        var highest = upcoming.Length == 0 ? 0 : upcoming.Max(d => d.High);
+        foreach (var day in upcoming)
         {
             var panel = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
             var dayName = Oled.Label(day.Date.ToString("ddd d", culture), "LinearCaption");

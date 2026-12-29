@@ -190,11 +190,11 @@ class Checks
         }
         using (var forecast = System.Text.Json.JsonDocument.Parse("""
             {"current":{"temperature_2m":3,"weather_code":1,"wind_speed_10m":10,"relative_humidity_2m":50},
-            "daily":{"time":["2026-03-01","2026-03-02","2026-03-03","2026-03-04"],"temperature_2m_min":[-2,0,1,3],"temperature_2m_max":[3,4,7,10],"weather_code":[1,2,3,4]}}
+            "daily":{"time":["2026-03-01","2026-03-02","2026-03-03","2026-03-04","2026-03-05"],"temperature_2m_min":[-2,0,1,3,4],"temperature_2m_max":[3,4,7,10,11],"weather_code":[1,2,3,4,5]}}
             """))
         {
             var result = WinNotch.Integration.Forecast.Parse("test", forecast.RootElement);
-            Check(result.Days.Length == 4 && result.Days[0].Low == -2 && result.Days[3].High == 10, "weather response");
+            Check(result.Days.Length == 5 && result.Days[0].Low == -2 && result.Days[4].High == 11, "weather response");
         }
         var instant = DateTimeOffset.FromUnixTimeSeconds(1700000000);
         Check(Codex.Countdown(instant.AddMinutes(65), instant) == "1ч 05м" &&
@@ -224,7 +224,7 @@ class Checks
         if (args.Contains("--forecast"))
         {
             var result = WinNotch.Integration.Forecast.Read("Berlin", default).GetAwaiter().GetResult();
-            Check(result.Days.Length == 4, "live Open-Meteo forecast");
+            Check(result.Days.Length == 5, "live Open-Meteo forecast");
             return 0;
         }
         if (args.Contains("--voice")) return VoiceCheck.Transcribe().GetAwaiter().GetResult();

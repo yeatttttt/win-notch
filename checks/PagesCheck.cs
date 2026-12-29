@@ -101,11 +101,20 @@ internal static class PagesCheck
                 });
                 using var source=new LiveData();
                 var weather=new WeatherPage(source,()=>{});
-                weather.Render(new Forecast("Kazan", -7, 3, 12, 72,Enumerable.Range(0,4)
-                    .Select(i=>new Forecast.Day(DateTime.Today.AddDays(i),new[]{3,0,45,71}[i],-11+i,-6+i)).ToArray()));
+                weather.Render(new Forecast("Kazan", -7, 3, 12, 72,Enumerable.Range(0,5)
+                    .Select(i=>new Forecast.Day(DateTime.Today.AddDays(i),new[]{3,0,45,71,3}[i],-11+i,-6+i)).ToArray()));
                 Capture("weather",weather,root=>
                 {
                     Check(Find<Image>(root).Count()==5,"current and four daily condition illustrations");
+                    var hero=Find<Border>(root).Single(b=>b.Background is LinearGradientBrush);
+                    var heroText=Find<TextBlock>(hero).Select(t=>t.Text).ToArray();
+                    Check(heroText.Contains("Humidity 72%") && heroText.Contains("Wind 12 km/h") &&
+                        heroText.Any(t=>t.Contains("Low -11")) && heroText.Any(t=>t.Contains("-7")),
+                        "today temperature, range, humidity and wind share a single card");
+                    var dayLabels=Find<TextBlock>(root).Select(t=>t.Text).ToArray();
+                    string LabelFor(DateTime date)=>date.ToString("ddd d",System.Globalization.CultureInfo.GetCultureInfo("en-US"));
+                    Check(!dayLabels.Contains(LabelFor(DateTime.Today)) && Enumerable.Range(1,4).All(i=>dayLabels.Contains(LabelFor(DateTime.Today.AddDays(i)))),
+                        "forecast shows the next four days, without duplicating today");
                     var ranges=Find<TextBlock>(root).Where(t=>t.Text.Contains("°  /  ")).ToArray();
                     var viewport=Find<ScrollViewer>(root).Single();
                     Check(ranges.Length==4&&ranges.All(t=>t.TranslatePoint(new Point(),viewport).Y+t.ActualHeight<=viewport.ViewportHeight+1),"four daily ranges visible within weather viewport");

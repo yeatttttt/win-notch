@@ -18,7 +18,7 @@ internal record Forecast(string Place, double Temperature, int Code, double Wind
         var place = places.RootElement.GetProperty("results")[0];
         var lat = place.GetProperty("latitude").GetDouble();
         var lon = place.GetProperty("longitude").GetDouble();
-        string url = FormattableString.Invariant($"https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}&timezone=auto&forecast_days=4&current=temperature_2m,weather_code,wind_speed_10m,relative_humidity_2m&daily=weather_code,temperature_2m_max,temperature_2m_min");
+        string url = FormattableString.Invariant($"https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}&timezone=auto&forecast_days=5&current=temperature_2m,weather_code,wind_speed_10m,relative_humidity_2m&daily=weather_code,temperature_2m_max,temperature_2m_min");
         using var json = JsonDocument.Parse(await Client.GetStringAsync(url, token));
         return Parse(place.GetProperty("name").GetString() + " · " + place.GetProperty("country_code").GetString(), json.RootElement);
     }
@@ -27,7 +27,7 @@ internal record Forecast(string Place, double Temperature, int Code, double Wind
     {
         var current = root.GetProperty("current");
         var daily = root.GetProperty("daily");
-        var days = new Day[4];
+        var days = new Day[5];
         for (int i = 0; i < days.Length; i++)
             days[i] = new(DateTime.ParseExact(daily.GetProperty("time")[i].GetString()!, "yyyy-MM-dd", CultureInfo.InvariantCulture),
                 daily.GetProperty("weather_code")[i].GetInt32(), daily.GetProperty("temperature_2m_min")[i].GetDouble(),
