@@ -258,7 +258,20 @@ internal sealed class ClipBoardPage : DockPanel
             StyleRowAction(star);
             SetDock(star, Dock.Right);
             row.Children.Add(star);
-            var copy = new Button { Content = Preview(clip), Template = PreviewTemplate, HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            var groupAction = new Button { Content = "\uE8B7", FontFamily = new("Segoe Fluent Icons, Segoe MDL2 Assets"),
+                FontSize = 13, Tag = "group-action", ToolTip = clip.Group > 0 && clip.Group < labels.Count
+                    ? Ui.Pick("Группа: ","Group: ") + labels[clip.Group] : Ui.Pick("Назначить группу","Assign group") };
+            StyleRowAction(groupAction);
+            if (clip.Group > 0) groupAction.SetResourceReference(Control.ForegroundProperty,"Accent");
+            groupAction.ContextMenu = BuildMenu(clip,groupsOnly:true);
+            groupAction.Click += (_,_) =>
+            {
+                groupAction.ContextMenu.PlacementTarget = groupAction;
+                groupAction.ContextMenu.IsOpen = true;
+            };
+            SetDock(groupAction,Dock.Right);
+            row.Children.Add(groupAction);
+            var copy = new Button { Tag = "clip-row", Content = Preview(clip), Template = PreviewTemplate, HorizontalContentAlignment = HorizontalAlignment.Stretch,
                 Padding = new(5,2,3,2), ToolTip = Ui.Pick("Копировать", "Copy") };
             copy.Background = Brushes.Transparent;
             copy.BorderThickness = new(0);
@@ -302,7 +315,7 @@ internal sealed class ClipBoardPage : DockPanel
         catch { status.Text = Ui.Pick("Буфер недоступен.","Clipboard unavailable."); }
     }
 
-    ContextMenu BuildMenu(Snippet clip)
+    ContextMenu BuildMenu(Snippet clip, bool groupsOnly = false)
     {
         var menu = new ContextMenu { Style = (Style)MenuStyles["ClipboardMenu"] };
         MenuItem Entry(string label, Action? action = null)
@@ -322,9 +335,12 @@ internal sealed class ClipBoardPage : DockPanel
         {
             if (menu.Items.Count > 0) return;
             async void CopyItem() => await Copy(clip);
+            if (!groupsOnly)
+            {
             menu.Items.Add(Entry(Ui.Pick("Копировать","Copy"), CopyItem));
             menu.Items.Add(Entry(clip.Favorite ? Ui.Pick("Убрать из избранного","Remove from favorites") :
                 Ui.Pick("В избранное","Add to favorites"), () => Update(c => c with { Favorite = !c.Favorite })));
+            }
             var groups = Entry(Ui.Pick("Назначить группу","Assign group"));
             for (int g = 0; g < labels.Count; g++)
             {
@@ -334,8 +350,10 @@ internal sealed class ClipBoardPage : DockPanel
                     () => Update(c => c with { Group = destination }));
                 choice.IsCheckable = true;
                 choice.IsChecked = g == clip.Group;
-                groups.Items.Add(choice);
+                if (groupsOnly) menu.Items.Add(choice);
+                else groups.Items.Add(choice);
             }
+            if (groupsOnly) return;
             menu.Items.Add(groups);
             menu.Items.Add(Entry(Ui.Pick("Удалить","Remove"), () => { clips.Remove(clip); Render(); }));
         };

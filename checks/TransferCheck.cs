@@ -93,8 +93,12 @@ internal static class TransferCheck
         var page = new ClipBoardPage(clips,true,["Project"]);
         var root = Root(page);
         Layout(root,420,206);
-        var copyButton = Find<System.Windows.Controls.Button>(page).First(b => b.ContextMenu != null);
+        var copyButton = Find<System.Windows.Controls.Button>(page).First(b => Equals(b.Tag,"clip-row") && b.ContextMenu != null);
         Check(copyButton.Focusable && !Find<System.Windows.Controls.ComboBox>(page).Any(), "no row selectors and the context menu has a focusable owner");
+        var directGroup = Find<System.Windows.Controls.Button>(page).First(b => Equals(b.Tag,"group-action"));
+        Check(directGroup.Focusable && directGroup.ContextMenu != null, "an explicit compact folder action exposes grouping without right-click");
+        directGroup.ContextMenu!.RaiseEvent(new RoutedEventArgs(ContextMenu.OpenedEvent));
+        Check(directGroup.ContextMenu.Items.OfType<MenuItem>().Any(item => Equals(item.Header,"Project")), "folder menu lists groups directly");
         copyButton.ContextMenu.RaiseEvent(new RoutedEventArgs(ContextMenu.OpenedEvent));
         var menu = copyButton.ContextMenu;
         var groups = (MenuItem)menu.Items[2];
@@ -105,7 +109,7 @@ internal static class TransferCheck
             ClipBoardPage.MatchesFilter(clips[0],5), "manual group and automatic type coexist without changing favorites");
         ClipBoardPage.Remember(clips,code);
         Check(clips[0].Group == 5, "recopy preserves an explicitly assigned group");
-        copyButton = Find<System.Windows.Controls.Button>(page).First(b => b.ContextMenu != null);
+        copyButton = Find<System.Windows.Controls.Button>(page).First(b => Equals(b.Tag,"clip-row") && b.ContextMenu != null);
         copyButton.ContextMenu.RaiseEvent(new RoutedEventArgs(ContextMenu.OpenedEvent));
         var clear = (MenuItem)((MenuItem)copyButton.ContextMenu.Items[2]).Items[0];
         clear.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
@@ -116,7 +120,7 @@ internal static class TransferCheck
         var codeTab = Find<System.Windows.Controls.Button>(page).First(b => Equals(b.Tag,3));
         codeTab.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
         Layout(root,420,206);
-        Check(Find<System.Windows.Controls.Button>(page).Count(b => b.ContextMenu != null) == 1,"Code displays only code in this fixture");
+        Check(Find<System.Windows.Controls.Button>(page).Count(b => Equals(b.Tag,"clip-row") && b.ContextMenu != null) == 1,"Code displays only code in this fixture");
         Save(root,"clipboard-code",420,206);
         var empty = Root(new ClipBoardPage([],true,[]));
         Layout(empty,420,190);
