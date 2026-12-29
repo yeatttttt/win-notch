@@ -89,8 +89,11 @@ internal static class ParallelColorCheck
             page.CopySelectedAsync().GetAwaiter().GetResult();Check(copies==0,"no clipboard action before selection");
             session.Pick("#9CB9FF");Layout("selected");
             Check(page.State==PickerPreview.Stage.Selected&&page.SelectedHex=="#9CB9FF"&&copies==0&&page.Preview.Source==bitmap,"actual final same-color selection retains labeled last preview without automatic copy");
+            double beforeCopy=page.ActualHeight;var beforeAction=page.PrimaryButton.TranslatePoint(new Point(),root);
             page.CopySelectedAsync().GetAwaiter().GetResult();Layout("copied");
             Check(copies==1&&copied=="#9CB9FF"&&notices==1,"explicit copy sends exact selected HEX and notification only after success");
+            Check(Math.Abs(beforeCopy-page.ActualHeight)<.1&&beforeAction==page.PrimaryButton.TranslatePoint(new Point(),root),
+                "HEX copy feedback does not change page height or move primary action");
             page.BeginSelection();session.Show(bitmap,"#9CB9FF");
             session.Pick("#102030");Layout("changed");
             Check(page.Hex.Text=="#102030"&&page.Rgb.Text=="RGB  16 32 48"&&page.Preview.Source==null&&page.SelectedHex=="#102030","changed final pixel uses exact selection and hides stale zoom");
@@ -104,6 +107,11 @@ internal static class ParallelColorCheck
             Check(page.PrimaryButton.ActualWidth>0&&page.PrimaryButton.ActualWidth<=width&&page.Hex.ActualWidth<=width,"controls bounded at actual width");
             page.Dispose();int stop=session.Stops;session.Show(bitmap,"#9CB9FF");session.Pick("#9CB9FF");
             Check(session.Stops==stop&&page.SelectedHex==null&&copies==1,"disposed session cannot publish late sample or write clipboard");
+            var pinnedSession=new SampleSession();
+            using var pinned=new PickerPreview(true,pinnedSession,_=>Task.CompletedTask,autoBegin:false);
+            root.Child=pinned;pinned.RaiseEvent(new RoutedEventArgs(FrameworkElement.LoadedEvent));
+            Check(pinnedSession.Starts==0&&pinned.State==PickerPreview.Stage.Idle,"mounted pinned color tool never automatically samples desktop");
+            pinned.BeginSelection();Check(pinnedSession.Starts==1,"explicit pinned Pick starts only injected picker");
         }
     }
 }

@@ -62,7 +62,7 @@ internal sealed class PickerPreview : Grid, IDisposable
     internal Button AgainButton=>again;
     internal string? SelectedHex=>selectedHex;
 
-    internal PickerPreview(bool parallel=false,IColorPickerSession? session=null,Func<string,Task>? copyHex=null)
+    internal PickerPreview(bool parallel=false,IColorPickerSession? session=null,Func<string,Task>? copyHex=null,bool autoBegin=true)
     {
         if(!parallel)
         {
@@ -72,12 +72,12 @@ internal sealed class PickerPreview : Grid, IDisposable
         }
         this.session=session??new NativeColorPickerSession();
         this.copyHex=copyHex??(async value=>{await ClipBoardPage.OnSta(()=>{Clipboard.SetText(value);return true;});});
-        BuildParallel(this.session);
+        BuildParallel(this.session,autoBegin);
     }
 
     bool IsInside(Point point)=>Window.GetWindow(this) is Capsule { IsVisible:true } w&&w.Body.Clip?.FillContains(w.Body.PointFromScreen(point))==true;
 
-    void BuildParallel(IColorPickerSession picker)
+    void BuildParallel(IColorPickerSession picker,bool autoBegin)
     {
         Parallel.ApplyHeader(Resources);Margin=new(0,0,0,4);Focusable=true;
         var sampleTitle=Parallel.Text(Ui.Pick("Предпросмотр","Preview"),14);sampleTitle.Margin=new(0,0,0,5);samplePane.Children.Add(sampleTitle);
@@ -91,7 +91,7 @@ internal sealed class PickerPreview : Grid, IDisposable
         swatch.Margin=new(0,0,0,7);info.Children.Add(swatch);
         info.Children.Add(new Border{Background=Parallel.Fill,BorderBrush=Parallel.Hairline,BorderThickness=new(1),CornerRadius=new(5),Padding=new(8,5,8,5),Child=hex,Margin=new(0,0,0,5)});
         info.Children.Add(new Border{Background=Parallel.Fill,BorderBrush=Parallel.Hairline,BorderThickness=new(1),CornerRadius=new(5),Padding=new(8,5,8,5),Child=rgb});
-        status.TextWrapping=TextWrapping.Wrap;status.Margin=new(0,5,0,0);info.Children.Add(status);
+        status.TextWrapping=TextWrapping.Wrap;status.TextTrimming=TextTrimming.CharacterEllipsis;status.Height=27;status.Margin=new(0,5,0,0);info.Children.Add(status);
         primary.Margin=new(0,9,0,0);again.Margin=new(0,5,0,0);info.Children.Add(primary);info.Children.Add(again);
         Children.Add(samplePane);Children.Add(divider);Children.Add(info);
         primary.Click+=async(_,_)=>{if(State==Stage.Picking)CancelSelection();else if(State==Stage.Selected)await CopySelectedAsync();else BeginSelection();};
@@ -99,7 +99,7 @@ internal sealed class PickerPreview : Grid, IDisposable
         PreviewKeyDown+=(_,e)=>{if(e.Key==Key.Escape&&State==Stage.Picking){e.Handled=true;CancelSelection();}};
         picker.Inside=IsInside;
         picker.Preview+=ApplyPreview;picker.Picked+=ApplyPicked;picker.Cancelled+=ApplyCancelled;
-        Loaded+=(_,_)=>{if(!began){began=true;BeginSelection();}};
+        Loaded+=(_,_)=>{if(autoBegin&&!began){began=true;BeginSelection();}};
         IsVisibleChanged+=(_,e)=>{if(e.NewValue is false)StopIfPicking();};
         Unloaded+=(_,_)=>StopIfPicking();
         SizeChanged+=(_,e)=>{if(e.WidthChanged)Fit(e.NewSize.Width);};
@@ -157,7 +157,7 @@ internal sealed class PickerPreview : Grid, IDisposable
     void Report(string message,bool error=false)
     {
         status.Text=message;status.Foreground=error?Parallel.Danger:Parallel.Muted;
-        status.Visibility=string.IsNullOrEmpty(message)?Visibility.Collapsed:Visibility.Visible;
+        status.ToolTip=string.IsNullOrEmpty(message)?null:message;status.Visibility=string.IsNullOrEmpty(message)?Visibility.Hidden:Visibility.Visible;
     }
 
     void SetStage(Stage stage)
