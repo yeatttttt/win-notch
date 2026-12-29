@@ -101,6 +101,9 @@ class Checks
         if (args.Contains("--calendar-spans")) { CalendarSpansCheck.Run(); return 0; }
         if (args.Contains("--section-core")) { SectionCoreCheck.Run(); return 0; }
         if (args.Contains("--section-ui")) { SectionCoreCheck.Run(SectionShellCheck.Run,SectionOptionsCheck.Run,SectionPlayerCheck.Run,ClipboardGroupMetadataCheck.RunUi); return 0; }
+        if(args.Contains("--monitor-layout")){MonitorLayoutCheck.Run();return 0;}
+        if(args.Contains("--monitor-discover")){MonitorLayoutCheck.Discover();return 0;}
+        if(args.Contains("--monitor-geometry")){foreach(var row in WindowsMonitorLayoutAdapter.GeometryDiagnostic())Console.WriteLine(row);return 0;}
         if (args.Contains("--note-storage")) { VoiceCheck.TestNotes(); return 0; }
         if (args.Contains("--sony-watch")) return SonyCheck.Watch();
         if (args.Contains("--sony-probe")) return SonyCheck.Probe().GetAwaiter().GetResult();
