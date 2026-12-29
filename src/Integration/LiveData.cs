@@ -123,6 +123,18 @@ internal sealed class LiveData : IDisposable
         Tick(null,EventArgs.Empty);
     }
 
+    // Manual refresh uses the same bounded single request as regular sampling.
+    // Detached fixtures never activate the collector or initiate process/network work.
+    long lastManualRefresh=long.MinValue;
+    internal void RefreshAiUsage()
+    {
+        if(disposed||!active||!limitsVisible||limitsRequest!=null)return;
+        long now=Environment.TickCount64;
+        if(lastManualRefresh!=long.MinValue&&now-lastManualRefresh<5000)return;
+        lastManualRefresh=now;nextLimits=0;
+        _=FetchLimits();
+    }
+
     internal void SetLimitsVisible(bool visible)
     {
         if (disposed || limitsVisible == visible) return;

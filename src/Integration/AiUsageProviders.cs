@@ -74,13 +74,15 @@ internal sealed class AiUsageProviderRegistry : IDisposable
 
 internal static class AiUsageProviders
 {
-    internal const string Codex="codex", Claude="claude", Antigravity="antigravity";
+    internal const string Codex="codex", Claude="claude", Antigravity="antigravity", Cursor="cursor";
     internal static readonly AiUsageProviderDescriptor CodexInfo=new(Codex,"Codex",AiUsageCapability.QuotaWindows|AiUsageCapability.Mascot);
     internal static readonly AiUsageProviderDescriptor ClaudeInfo=new(Claude,"Claude",AiUsageCapability.None);
     internal static readonly AiUsageProviderDescriptor AntigravityInfo=new(Antigravity,"Antigravity",AiUsageCapability.None);
 
+    internal static readonly AiUsageProviderDescriptor CursorInfo=new(Cursor,"Cursor",AiUsageCapability.None);
+
     internal static AiUsageProviderRegistry Create(LiveData source)=>new([
-        new CodexAdapter(source),new NotConfiguredAdapter(ClaudeInfo),new NotConfiguredAdapter(AntigravityInfo)
+        new CodexAdapter(source),new NotConfiguredAdapter(ClaudeInfo),new NotConfiguredAdapter(AntigravityInfo),new NotConfiguredAdapter(CursorInfo)
     ]);
 
     // Adapt the existing real CLI readings; preserve exact windows/reset times

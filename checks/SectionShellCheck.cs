@@ -63,14 +63,29 @@ internal static class SectionShellCheck
                             "expanded Usage has real quota cards and no mascot");
                         foreach(var quota in Find<System.Windows.Controls.Border>(usage).Where(b=>Equals(b.Tag,"quota-window")))Inside(shell,quota,"visible complete quota card");
                     }
-                    foreach(string provider in new[]{AiUsageProviders.Claude,AiUsageProviders.Antigravity})
+                    foreach(string provider in new[]{AiUsageProviders.Claude,AiUsageProviders.Antigravity,AiUsageProviders.Cursor})
                     {
-                        Find<Button>(usage).Single(b=>Equals(b.Tag,provider)).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                        Capture(shell,$"{lang}-portrait-usage-{provider}-150",true,1.5);
-                        Check(!Find<System.Windows.Controls.Border>(usage).Any(b=>Equals(b.Tag,"quota-window"))&&
-                            Find<TextBlock>(usage).Any(t=>t.Text==Ui.Pick("Поддержка ещё не подключена. Данные не собираются.","Integration is not configured. No data is collected.")),
+                        var column=Find<System.Windows.Controls.Border>(usage).Single(b=>Equals(b.Tag,provider));
+                        Check(!Find<System.Windows.Controls.Border>(column).Any(b=>Equals(b.Tag,"quota-window"))&&
+                            Find<TextBlock>(column).Any(t=>t.Text==Ui.Pick("Интеграция планируется","Integration planned")),
                             "future provider explicitly reports no fabricated quota "+provider);
                     }
+                    // Asymmetric, zero, one missing horizon and stale snapshots use
+                    // the very same WPF path as a real provider response.
+                    var asymmetric=new CodexLimits.Window[]{new(0,300,DateTimeOffset.Now.AddMinutes(42)),new(12,10080,DateTimeOffset.Now.AddDays(1))};
+                    usage.RenderLimits(asymmetric,DateTime.Now,false);
+                    Capture(shell,$"{lang}-portrait-usage-critical-150",true,1.5);
+                    var codex=Find<System.Windows.Controls.Border>(usage).Single(b=>Equals(b.Tag,AiUsageProviders.Codex));
+                    Check(Find<TextBlock>(codex).Any(t=>t.Text=="0%")&&Find<TextBlock>(codex).Any(t=>t.Text=="12%"),"true zero and independent weekly quota");
+                    usage.RenderLimits([asymmetric[1]],DateTime.Now,true);
+                    Capture(shell,$"{lang}-portrait-usage-partial-stale-150",true,1.5);
+                    codex=Find<System.Windows.Controls.Border>(usage).Single(b=>Equals(b.Tag,AiUsageProviders.Codex));
+                    Check(Find<System.Windows.Controls.Border>(codex).Count(b=>Equals(b.Tag,"quota-window"))==1&&
+                        Find<TextBlock>(codex).Any(t=>t.Text==Ui.Pick("Данные устарели","Data is stale")),"missing horizon stays absent; actual stale timestamp preserved");
+                    usage.RenderProvider(AiUsageProviders.CodexSnapshot(false,[],null,false));
+                    Capture(shell,$"{lang}-portrait-usage-absent-150",true,1.5);
+                    Check(!Find<System.Windows.Controls.Border>(usage).Any(b=>Equals(b.Tag,"quota-window")),"disconnected provider clears previous actual quota cells");
+                    usage.RenderLimits(windows,DateTime.Now,false);
                     shell.ShowCompactTab(CompactTab.Calendar,false);
                     var calendar=(AgendaPage)shell.CurrentWidget!;
                     calendar.RenderEntries([new Agenda.Entry(Guid.NewGuid(),DateTime.Today.AddHours(9),"Fixture agenda")]);

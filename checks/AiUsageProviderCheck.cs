@@ -35,10 +35,10 @@ internal static class AiUsageProviderCheck
             // LiveData is never activated: no CLI, accounts, provider credentials
             // or network access. Future providers remain inert even when selected.
             var entries=feeds.AiUsage;
-            Check(entries.Select(p=>p.Provider.Id).SequenceEqual([AiUsageProviders.Codex,AiUsageProviders.Claude,AiUsageProviders.Antigravity]),
+            Check(entries.Select(p=>p.Provider.Id).SequenceEqual([AiUsageProviders.Codex,AiUsageProviders.Claude,AiUsageProviders.Antigravity,AiUsageProviders.Cursor]),
                 "stable provider IDs exposed in registry order");
             Check(entries.Skip(1).All(p=>p.Status==AiUsageStatus.NotConfigured&&p.Windows.Count==0&&p.Updated==null&&
-                p.Provider.Capabilities==AiUsageCapability.None),"Claude/Antigravity honest not-configured, no credentials or synthetic bars");
+                p.Provider.Capabilities==AiUsageCapability.None),"Claude/Antigravity/Cursor honest not-configured, no credentials or synthetic bars");
             var visibility=typeof(LiveData).GetField("limitsVisible",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic)!;
             feeds.SetAiUsageVisible(AiUsageProviders.Codex,true);
             Check((bool)visibility.GetValue(feeds)!,"real Codex foreground adapter retains source polling switch");

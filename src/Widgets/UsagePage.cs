@@ -1,6 +1,7 @@
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Linq;
+using System.Collections.Generic;
 using WinNotch.Integration;
 
 namespace WinNotch.Widgets;
@@ -13,8 +14,8 @@ internal sealed class UsagePage : DockPanel
     readonly LiveData source;
     readonly bool sectionFirst;
     readonly StackPanel providerHeader=new();
-    readonly UniformGrid quotaCards=new() { Columns=1 };
-    string selectedProvider=AiUsageProviders.Codex;
+    readonly UniformGrid providerCards=new() { Columns=4 };
+    readonly Dictionary<string,AiUsageProviderState> states=new(StringComparer.Ordinal);
     internal event Action? SectionHeightChanged;
 
     internal UsagePage(LiveData data,bool sectionFirst=false)
@@ -71,98 +72,115 @@ internal sealed class UsagePage : DockPanel
 
     void BuildProviderView()
     {
-        System.Windows.Documents.TextElement.SetFontFamily(this,Instrument.Font);Margin=new(8);
-        var title=Oled.Label(Ui.Pick("Использование ИИ","AI Usage"),"LinearTitle");
-        title.Margin=new(0,0,0,4);providerHeader.Children.Add(title);
-        var selectors=new WrapPanel { Margin=new(0,0,0,3) };
-        foreach(var provider in source.AiUsage.Select(s=>s.Provider))
-        {
-            var button=new Button { Content=provider.DisplayName,Tag=provider.Id,Height=24,MinHeight=0,Padding=new(8,0,8,0),Margin=new(0,0,4,4),FontSize=11.5 };
-            System.Windows.Automation.AutomationProperties.SetName(button,provider.DisplayName);
-            button.Click+=(_,_)=>
-            {
-                if(selectedProvider==provider.Id)return;
-                if(IsLoaded&&IsVisible)source.SetAiUsageVisible(selectedProvider,false);
-                selectedProvider=provider.Id;
-                if(IsLoaded&&IsVisible)source.SetAiUsageVisible(selectedProvider,true);
-                RefreshProvider();
-            };
-            selectors.Children.Add(button);
-        }
-        providerHeader.Children.Add(selectors);SetDock(providerHeader,Dock.Top);Children.Add(providerHeader);
-        status.Margin=new(0,5,0,0);status.FontSize=11;status.TextWrapping=TextWrapping.Wrap;SetDock(status,Dock.Bottom);Children.Add(status);
-        rows.Margin=new(0);Children.Add(Oled.Scroll(rows));
-        SizeChanged+=(_,e)=>{if(e.WidthChanged)FitQuotaColumns(e.NewSize.Width);};
-        IsVisibleChanged+=(_,_)=>{if(IsLoaded)source.SetAiUsageVisible(selectedProvider,IsVisible);};
-        Loaded+=(_,_)=>{source.AiUsageChanged-=RefreshProvider;source.AiUsageChanged+=RefreshProvider;source.SetAiUsageVisible(selectedProvider,IsVisible);RefreshProvider();};
-        Unloaded+=(_,_)=>{source.AiUsageChanged-=RefreshProvider;source.SetAiUsageVisible(selectedProvider,false);};
+        System.Windows.Documents.TextElement.SetFontFamily(this,Parallel.Font);
+        Parallel.ApplyHeader(Resources);
+        Margin=new(0,0,0,0);
+        var heading=new DockPanel{Margin=new(0,0,0,4)};
+        var reset=Parallel.Text(Ui.Pick("До сброса","Reset in"),10,Parallel.Muted);
+        SetDock(reset,Dock.Right);heading.Children.Add(reset);
+        heading.Children.Add(Parallel.Text(Ui.Pick("Остаток лимитов","Remaining allowance"),10.5,Parallel.Muted));
+        providerHeader.Children.Add(heading);SetDock(providerHeader,Dock.Top);Children.Add(providerHeader);
+        rows.Children.Add(providerCards);Children.Add(Oled.Scroll(rows));
+        SizeChanged+=(_,e)=>{if(e.WidthChanged)FitProviderColumns(e.NewSize.Width);};
+        IsVisibleChanged+=(_,_)=>{if(IsLoaded)source.SetAiUsageVisible(AiUsageProviders.Codex,IsVisible);};
+        Loaded+=(_,_)=>{source.AiUsageChanged-=RefreshProvider;source.AiUsageChanged+=RefreshProvider;source.SetAiUsageVisible(AiUsageProviders.Codex,IsVisible);RefreshProvider();};
+        Unloaded+=(_,_)=>{source.AiUsageChanged-=RefreshProvider;source.SetAiUsageVisible(AiUsageProviders.Codex,false);};
         RefreshProvider();
     }
 
     void RefreshProvider()
     {
-        var snapshot=source.AiUsage.FirstOrDefault(p=>p.Provider.Id==selectedProvider);
-        if(snapshot!=null)RenderProvider(snapshot);
+        foreach(var snapshot in source.AiUsage)states[snapshot.Provider.Id]=snapshot;
+        RebuildProviders();
     }
-    void FitQuotaColumns(double width)=>quotaCards.Columns=width>=460&&quotaCards.Children.Count>1?2:1;
+    void FitProviderColumns(double width)=>providerCards.Columns=width>=640?4:width>=278?2:1;
     internal double HeightAt(double width)
     {
-        double room=Math.Max(1,width-Margin.Left-Margin.Right);FitQuotaColumns(room);
-        var size=new Size(room,double.PositiveInfinity);providerHeader.Measure(size);rows.Measure(size);status.Measure(size);
-        return Margin.Top+Margin.Bottom+providerHeader.DesiredSize.Height+rows.DesiredSize.Height+status.DesiredSize.Height;
+        double room=Math.Max(1,width-Margin.Left-Margin.Right);FitProviderColumns(room);
+        var size=new Size(room,double.PositiveInfinity);providerHeader.Measure(size);rows.Measure(size);
+        return Margin.Top+Margin.Bottom+providerHeader.DesiredSize.Height+rows.DesiredSize.Height;
     }
+    // Fixtures and the native collector share the same rendering entrypoint. A
+    // partial update changes only the matching provider, never fabricates others.
     internal void RenderProvider(AiUsageProviderState value)
     {
         if(!sectionFirst)return;
-        foreach(var tab in ((WrapPanel)providerHeader.Children[1]).Children.OfType<Button>())
-        {
-            bool selected=Equals(tab.Tag,value.Provider.Id);
-            tab.SetResourceReference(Control.ForegroundProperty,selected?"LinearText":"LinearMuted");
-            tab.SetResourceReference(Control.BackgroundProperty,selected?"LinearPressed":"LinearSurface");
-            System.Windows.Automation.AutomationProperties.SetItemStatus(tab,selected?Ui.Pick("Выбрано","Selected"):"");
-        }
-        rows.Children.Clear();quotaCards.Children.Clear();status.Text="";
+        states[value.Provider.Id]=value;RebuildProviders();
+    }
+    void RebuildProviders()
+    {
+        providerCards.Children.Clear();
+        foreach(var value in states.Values)providerCards.Children.Add(ProviderColumn(value));
+        if(providerCards.Children.Count>0&&providerCards.Children[0] is Border first)first.Padding=new(0,2,10,2);
+        if(providerCards.Children.Count>1&&providerCards.Children[providerCards.Children.Count-1] is Border last)last.BorderThickness=new(0);
+        FitProviderColumns(ActualWidth);
+        SectionHeightChanged?.Invoke();
+    }
+    FrameworkElement ProviderColumn(AiUsageProviderState value)
+    {
+        var panel=new StackPanel();
+        var header=new DockPanel{Margin=new(0,0,0,8)};
+        var rail=new Border{Width=2,Height=14,Margin=new(0,0,6,0),VerticalAlignment=VerticalAlignment.Center,Background=Parallel.Provider(value.Provider.Id)};
+        SetDock(rail,Dock.Left);header.Children.Add(rail);
+        var title=Parallel.Text(value.Provider.DisplayName,15,Parallel.Ink,true);
+        title.VerticalAlignment=VerticalAlignment.Center;header.Children.Add(title);panel.Children.Add(header);
         if(value.Provider.Capabilities.HasFlag(AiUsageCapability.QuotaWindows)&&value.Windows.Count>0)
         {
+            var quotas=new UniformGrid{Columns=2};
             foreach(var entry in value.Windows)
-                quotaCards.Children.Add(QuotaRow(value.Provider.DisplayName,entry.DurationMinutes,entry.RemainingPercent,entry.Reset));
-            FitQuotaColumns(ActualWidth);rows.Children.Add(quotaCards);
-            if(value.Updated is { } time)status.Text=Ui.Pick("Обновлено ","Updated ")+time.ToString("HH:mm:ss");
-            if(value.Status==AiUsageStatus.Unavailable)status.Text=Ui.Pick("Данные устарели. Проверьте подключение. ","Data is stale. Check connection. ")+status.Text;
+                quotas.Children.Add(QuotaRow(value.Provider.DisplayName,value.Provider.Id,entry.DurationMinutes,entry.RemainingPercent,entry.Reset));
+            panel.Children.Add(quotas);
+            panel.Children.Add(new Border{Height=1,Background=Parallel.Hairline,Margin=new(0,6,0,5)});
+            string updated=value.Updated is { } time?Ui.Pick("Обновлено ","Updated ")+time.ToString("HH:mm:ss"):"";
+            var timestamp=Parallel.Text(updated,10,Parallel.Muted);timestamp.ToolTip=updated;panel.Children.Add(timestamp);
+            if(value.Status==AiUsageStatus.Unavailable)
+            {
+                var stale=Parallel.Text(Ui.Pick("Данные устарели","Data is stale"),10,Parallel.Warning);stale.TextWrapping=TextWrapping.Wrap;panel.Children.Add(stale);
+            }
         }
         else
         {
             string message=value.Status switch
             {
-                AiUsageStatus.NotConfigured=>Ui.Pick("Поддержка ещё не подключена. Данные не собираются.","Integration is not configured. No data is collected."),
-                AiUsageStatus.NotInstalled=>Ui.Pick("Codex CLI не найден. Установите его для получения лимитов.","Codex CLI not found. Install it to display limits."),
-                AiUsageStatus.Detecting=>Ui.Pick("Проверяем доступность провайдера…","Checking provider availability…"),
+                AiUsageStatus.NotConfigured=>Ui.Pick("Интеграция планируется","Integration planned"),
+                AiUsageStatus.NotInstalled=>Ui.Pick("Установите Codex CLI","Install Codex CLI"),
+                AiUsageStatus.Detecting=>Ui.Pick("Проверка…","Checking…"),
                 AiUsageStatus.Loading=>Ui.Pick("Получаем лимиты…","Checking limits…"),
-                AiUsageStatus.Unavailable=>Ui.Pick("Не удалось получить лимиты. Проверьте вход в CLI.","Could not read limits. Check CLI sign-in."),
-                _=>Ui.Pick("Нет показателей лимитов.","No limit data available.")
+                AiUsageStatus.Unavailable=>Ui.Pick("Проверьте вход в CLI","Check CLI sign-in"),
+                _=>Ui.Pick("Нет данных","No data")
             };
-            var empty=Oled.Text(message,13);empty.TextWrapping=TextWrapping.Wrap;empty.Margin=new(0,6,0,4);rows.Children.Add(empty);
+            var empty=Parallel.Text(message,11,Parallel.Muted);
+            empty.TextWrapping=TextWrapping.Wrap;empty.TextTrimming=TextTrimming.None;
+            empty.ToolTip=value.Status==AiUsageStatus.NotConfigured
+                ?Ui.Pick("Источник пока не поддерживается. Данные не собираются.","Source not supported yet. No data is collected."):message;
+            panel.Children.Add(empty);
         }
-        status.Visibility=status.Text.Length>0?Visibility.Visible:Visibility.Collapsed;
-        SectionHeightChanged?.Invoke();
+        var card=new Border{Tag=value.Provider.Id,Child=panel,Padding=new(10,2,10,2),
+            BorderBrush=Parallel.Hairline,BorderThickness=new(0,0,1,0)};
+        return card;
     }
-    FrameworkElement QuotaRow(string provider,int? minutes,int remaining,DateTimeOffset? reset)
+    FrameworkElement QuotaRow(string provider,string id,int? minutes,int remaining,DateTimeOffset? reset)
     {
-        var info=new StackPanel();var line=new DockPanel();
-        var percent=Oled.Label($"{remaining}%","LinearValue");percent.FontSize=18;percent.FontWeight=FontWeights.SemiBold;
-        SetDock(percent,Dock.Right);line.Children.Add(percent);
-        string duration=minutes switch{10080=>Ui.Pick("Неделя","Weekly"),int m when m%60==0=>m/60+Ui.Pick(" ч"," h"),int m=>m+Ui.Pick(" мин"," min"),_=>provider};
-        var label=Oled.Text(duration+Ui.Pick(" · осталось"," · remaining"),11);label.SetResourceReference(TextBlock.ForegroundProperty,"LinearMuted");
-        label.VerticalAlignment=VerticalAlignment.Center;line.Children.Add(label);info.Children.Add(line);
-        var gauge=new Grid{Height=4,Margin=new(0,6,0,5)};
+        var info=new StackPanel{Margin=new(0,0,6,0)};
+        string duration=minutes switch{10080=>Ui.Pick("Неделя","Weekly"),int m when m%60==0=>m/60+Ui.Pick(" ч","-hour"),int m=>m+Ui.Pick(" мин"," min"),_=>provider};
+        var label=Parallel.Text(duration,10.5,Parallel.Muted);label.ToolTip=duration;info.Children.Add(label);
+        var ink=remaining<=15?Parallel.Warning:Parallel.Ink;
+        var percent=Parallel.Text($"{remaining}%",21,ink,true);info.Children.Add(percent);
+        var gauge=new Grid{Height=4,Margin=new(0,3,0,3)};
         gauge.ColumnDefinitions.Add(new ColumnDefinition{Width=new(Math.Clamp(remaining,0,100),GridUnitType.Star)});
         gauge.ColumnDefinitions.Add(new ColumnDefinition{Width=new(100-Math.Clamp(remaining,0,100),GridUnitType.Star)});
-        var rail=new Border{CornerRadius=new(2)};rail.SetResourceReference(Border.BackgroundProperty,"LinearBorder");Grid.SetColumnSpan(rail,2);gauge.Children.Add(rail);
-        if(remaining>0){var bar=new Border{CornerRadius=new(2)};bar.Background=remaining<=15?Oled.BrushFrom("#F1AD72"):Oled.BrushFrom("#B9A2F0");gauge.Children.Add(bar);}
+        var track=new Border{CornerRadius=new(2),Background=Parallel.Track};Grid.SetColumnSpan(track,2);gauge.Children.Add(track);
+        if(remaining>0)gauge.Children.Add(new Border{CornerRadius=new(2),Background=remaining<=15?Parallel.Warning:Parallel.Provider(id)});
         info.Children.Add(gauge);
-        if(reset is { } at)info.Children.Add(Oled.Label(Ui.Pick("Сброс ","Resets ")+at.ToLocalTime().ToString("dd.MM · HH:mm"),"LinearCaption"));
-        var card=new Border{Tag="quota-window",Padding=new(8,4,8,6),Margin=new(0,0,4,4),BorderThickness=new(0,0,0,1),Child=info};
-        card.SetResourceReference(Border.BorderBrushProperty,"LinearBorder");return card;
+        if(reset is { } at)
+        {
+            string relative=CodexLimits.Countdown(at,DateTimeOffset.Now);
+            var timer=Parallel.Text(relative.Length>0?"↻ "+relative:Ui.Pick("Сброс","Reset"),10,Parallel.Muted);
+            timer.ToolTip=Ui.Pick("Сброс ","Resets ")+at.ToLocalTime().ToString("dd.MM · HH:mm");info.Children.Add(timer);
+        }
+        var card=new Border{Tag="quota-window",Child=info,ToolTip=duration+" · "+remaining+"%"+(reset is { } when?" · "+when.ToLocalTime().ToString("dd.MM HH:mm"):"")};
+        System.Windows.Automation.AutomationProperties.SetName(card,card.ToolTip.ToString());
+        return card;
     }
 
     void Rename() => name.Text = source.Pets.Current.Name;
