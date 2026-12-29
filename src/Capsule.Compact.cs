@@ -555,6 +555,7 @@ public partial class Capsule
     {
         if (!compactMode || !VisibleTab(tab) && !(sectionFirst && explicitRoute && SectionNavigation.IsRoute(tab))) return;
         if(sectionFirst&&tab!=CompactTab.Calendar&&CurrentWidget is AgendaPage{IsDialogOpen:true})return;
+        if(tab==CompactTab.Tools&&compactTab==tab&&!PageOpen&&compactContent?.Child==tools)return;
         if(!AllowDictationNavigation(()=>ShowCompactTab(tab,animate,explicitRoute,remember)))return;
         bool focusFiles = tab == CompactTab.Files;
         if (tab == CompactTab.Clipboard) tab = CompactTab.Files;

@@ -165,7 +165,11 @@ public partial class ToolsPanel : System.Windows.Controls.UserControl, IDisposab
 
     internal event Action? Snipping;
 
-    async void SnipClick(object sender, RoutedEventArgs e)
+    internal Func<Action,bool>? SnippingAdmission;
+    internal void RequestSnipping(Action action)
+    {if(SnippingAdmission==null||SnippingAdmission(action))action();}
+    void SnipClick(object sender,RoutedEventArgs e)=>RequestSnipping(()=>_=BeginSnipAsync());
+    async Task BeginSnipAsync()
     {
         Snipping?.Invoke();
         await Task.Delay(350);

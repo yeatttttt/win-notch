@@ -1193,6 +1193,8 @@ internal static class SectionShellCheck
         var voice=pinnedVoice!;void Set(string field,object value)=>typeof(WinNotch.Voice.VoiceNote).GetField(field,Hidden)!.SetValue(voice,value);
         var token=session.Begin()!.Value;Set("recordingToken",token);Set("busy",true);session.Recording(token);
         voice.PresentStage(WinNotch.Voice.VoiceNote.DictationVisualStage.Recording);voice.PresentTranscript("Pinned provisional fixture");
+        shell.ShowCompactTab(CompactTab.Tools,false);Check(!voice.CloseConfirmationOpen,"already selected Tools tab does not solicit destructive confirmation");
+        int snips=0;tools.RequestSnipping(()=>snips++);Check(voice.CloseConfirmationOpen&&snips==0,"explicit Screenshot request waits for owned recording decision");voice.CancelCloseConfirmation();Check(snips==0,"Stay never launches competing Screenshot overlay");
         shell.Toggle();Check(shell.Expanded&&voice.CloseConfirmationOpen&&shell.DictationBlocksImplicitClose,"pinned owned recording blocks general collapse");
         shell.CloseFromOutside();Check(!voice.CloseConfirmationOpen&&voice.Result.Text=="Pinned provisional fixture","outside defaults Stay for actual pinned view");
         shell.ShowCompactTab(CompactTab.Player,false);Check(voice.CloseConfirmationOpen&&shell.SelectedTab==CompactTab.Tools,"pinned recording blocks direct route");voice.CancelCloseConfirmation();

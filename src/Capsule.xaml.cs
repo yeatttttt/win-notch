@@ -605,6 +605,7 @@ public partial class Capsule : Window
             tools.PinnedViewChanged+=()=>{QueueToolsRefit();QueueDeferredDictationTransitions();};
             tools.Settings += () => SettingsRequested?.Invoke();
             tools.Snipping += Toggle;
+            tools.SnippingAdmission=resume=>!gameActive&&!sliding&&PageScroll.Content is not Options{BlocksNavigation:true}&&AllowDictationNavigation(resume);
             tools.ScreenRecord.Click += (_,_) => RecordRequested?.Invoke();
             tools.Opened += OpenTool;
             tools.Picked += value => Notify(value, "\uE790");
