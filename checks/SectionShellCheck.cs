@@ -195,6 +195,7 @@ internal static class SectionShellCheck
                     CheckParallelToolsShell(shell,lang,p,folder.FullName);
                     CheckParallelUtilityRoutes(shell,lang);
                     CheckParallelDictationShell(shell,lang);
+                    CheckParallelNotesShell(shell,lang,folder.FullName);
                     // Approved single-row 440×180 idle / 440×200 active.
                     // All configured sections remain reachable via native overflow.
                     Fold(shell);shell.OpenCollapsedSection(CompactTab.Player);
@@ -488,6 +489,65 @@ internal static class SectionShellCheck
         }
         if(!task.IsCompleted)throw new TimeoutException("native fixture timed out");
         task.GetAwaiter().GetResult();
+    }
+
+    static void CheckParallelNotesShell(Capsule shell,string lang,string folder)
+    {
+        var path=Path.Combine(folder,"fixture-parallel-notes-"+lang+".json");
+        var first="Fixture project note\nOriginal content.";
+        var second="Fixture daily note\nKeep this independent.";
+        NoteBook.Write(path,[first,second,""]);
+        var savedContext=System.Threading.SynchronizationContext.Current;
+        System.Threading.SynchronizationContext.SetSynchronizationContext(new System.Windows.Threading.DispatcherSynchronizationContext());
+        try
+        {
+            NoteBook Open()
+            {
+                shell.Tools.Toolbox.ShowNotes(path);var note=(NoteBook)shell.PageScroll.Content;
+                note.RaiseEvent(new RoutedEventArgs(FrameworkElement.LoadedEvent));
+                AwaitFixture(WinNotch.Voice.LocalNoteStore.Flush());
+                var frame=new System.Windows.Threading.DispatcherFrame();
+                System.Windows.Threading.Dispatcher.CurrentDispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background,new Action(()=>frame.Continue=false));
+                System.Windows.Threading.Dispatcher.PushFrame(frame);
+                return note;
+            }
+            var book=Open();var index=Field<System.Windows.Controls.ListBox>(book,"index");var editor=Field<System.Windows.Controls.TextBox>(book,"editor");
+            Check(shell.PageOpen&&book.ParallelPresentation&&book.BackAction!=null&&index.Items.Count==3&&editor.Text==first,
+                "actual Notes route opens legacy string entries and explicit blank without metadata fabrication");
+            foreach(var edge in new[]{DockEdge.Top,DockEdge.Left,DockEdge.Right})
+            {
+                shell.SetDock(new DockPosition("Synthetic",edge,true));
+                foreach(bool portrait in new[]{false,true})foreach(double dpi in new[]{1d,1.25,1.5})
+                {
+                    Capture(shell,$"{lang}-{Layout(portrait)}-{edge.ToString().ToLowerInvariant()}-parallel-notes-{dpi*100:0}",portrait,dpi);
+                    CheckPlayerNav(shell,portrait,dpi,CompactTab.Tools);
+                    Inside(shell,book.BackAction!,"contextual Back to Tools in Notes header");
+                    Inside(shell,index,"actual Notes index viewport");Inside(shell,editor,"actual editable text viewport");
+                    Check(book.NarrowParallel==(book.ActualWidth<420)&&editor.IsEnabled&&editor.VerticalScrollBarVisibility==ScrollBarVisibility.Auto&&editor.Text==first,
+                        "responsive Notes preserves same real selected editor without clipping");
+                    Check(shell.Page.RowDefinitions[0].Height.Value==0&&shell.PageScroll.ScrollableHeight<1,"one Notes header and no redundant outer scroll");
+                    if(!portrait)Check(Math.Abs(shell.Body.Clip.Bounds.Width-620)<.2,"actual nominal Notes width");
+                }
+            }
+            var remove=Field<Button>(book,"remove");remove.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Capture(shell,$"{lang}-portrait-right-parallel-notes-delete-confirm-150",true,1.5);
+            Check(book.DeleteConfirmationOpen&&index.Items.Count==3,"actual note deletion requires explicit second confirmation");
+            shell.CloseFromOutside();Check(shell.PageOpen&&!book.DeleteConfirmationOpen&&index.Items.Count==3,"outside cancels Notes confirmation without changing legacy entries");
+            editor.Text=first+"\nFixture edited before close.";
+            book.BackAction!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));AwaitFixture(WinNotch.Voice.LocalNoteStore.Flush());
+            Check(!shell.PageOpen&&ReferenceEquals(shell.CurrentWidget,shell.Tools)&&NoteBook.Read(path,path+".legacy")[0].EndsWith("Fixture edited before close."),
+                "actual Back flushes latest edit in synthetic legacy storage");
+            var reopened=Open();var fresh=Field<System.Windows.Controls.TextBox>(reopened,"editor");
+            Capture(shell,$"{lang}-wide-top-parallel-notes-reopened-100",false,1);
+            Check(fresh.Text.EndsWith("Fixture edited before close.")&&Field<System.Windows.Controls.ListBox>(reopened,"index").Items.Count==3,"actual reopen retains updated text/protected blank and independent other note");
+            reopened.BackAction!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));AwaitFixture(WinNotch.Voice.LocalNoteStore.Flush());
+            Check(NoteBook.Read(path,path+".legacy")[1]==second,"fixture other note remains untouched");
+        }
+        finally
+        {
+            if(shell.PageOpen)shell.ClosePage();AwaitFixture(WinNotch.Voice.LocalNoteStore.Flush());
+            System.Threading.SynchronizationContext.SetSynchronizationContext(savedContext);
+        }
     }
 
     static void CheckParallelDictationShell(Capsule shell,string lang)

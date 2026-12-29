@@ -1,3 +1,4 @@
+using System.Linq;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -20,6 +21,15 @@ internal sealed partial class NoteBook
     internal event Action? SectionHeightChanged;
     internal NoteVisualState PresentationState=>visualState;
     internal bool DeleteConfirmationOpen=>deleteIndex.HasValue;
+    internal Button? BackAction {get;private set;}
+    internal void AttachBack(Action back)
+    {
+        if(!parallel||BackAction!=null||parallelList==null)return;
+        var header=parallelList.Children.OfType<DockPanel>().Single();
+        var button=BackAction=new Button();NoteAction(button,"‹",Ui.Pick("Назад к утилитам","Back to utilities"),quiet:true);button.FontSize=17;button.Width=25;button.Margin=new(0,0,4,0);
+        button.Click+=(_,_)=>back();DockPanel.SetDock(button,Dock.Left);header.Children.Insert(0,button);
+    }
+    internal void CancelDeleteConfirmation()=>CancelParallelDelete(true);
 
     // Legacy storage has only ordered strings. The first line is an index
     // label, not a separately editable title. Neither dates nor groups exist.

@@ -58,7 +58,9 @@ internal sealed class Toolbox : IDisposable
         return button;
     }
 
-    internal void ShowNotes() => Opened?.Invoke(Ui.Pick("Заметки", "Notes"), new NoteBook());
+    internal void ShowNotes()=>OpenNotes(null);
+    internal void ShowNotes(string syntheticStorage)=>OpenNotes(syntheticStorage);
+    void OpenNotes(string? storage)=>Opened?.Invoke(Ui.Pick("Заметки","Notes"),new NoteBook(storage,ParallelPresentation));
 
     static readonly HashSet<string> Tracking = new(StringComparer.OrdinalIgnoreCase)
         { "fbclid", "gclid", "dclid", "msclkid", "igshid", "mc_cid", "mc_eid" };

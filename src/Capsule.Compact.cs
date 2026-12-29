@@ -429,7 +429,7 @@ public partial class Capsule
         double availableHeight = dockScreen is { } screen ? screen.WorkArea.Height / dpi.DpiScaleY - 64 : 540;
         if(sectionFirst&&Side)availableHeight=Math.Max(136,availableHeight-24);
         if(sectionFirst&&inlineTool&&PageOpen&&ParallelUtility(PageScroll.Content))
-        {double nativeWidth=PageScroll.Content is Options settings?settings.SettingsWidth:PageScroll.Content is SonyPage sonyDetail?sonyDetail.ConnectedSnapshot?760:620:PageScroll.Content is ParallelQrPage?520:PageScroll.Content is ParallelImageReader?620:460;availableWidth=Math.Min(availableWidth,nativeWidth-(Side?0:24));}
+        {double nativeWidth=PageScroll.Content is Options settings?settings.SettingsWidth:PageScroll.Content is SonyPage sonyDetail?sonyDetail.ConnectedSnapshot?760:620:PageScroll.Content is ParallelQrPage?520:PageScroll.Content is ParallelImageReader or NoteBook?620:460;availableWidth=Math.Min(availableWidth,nativeWidth-(Side?0:24));}
         if(sectionFirst&&!InlineSettings&&compactTab==CompactTab.Player)availableWidth=Math.Min(availableWidth,Side?440:416);
         if(sectionFirst&&!InlineSettings&&compactTab==CompactTab.Notifications)availableWidth=Math.Min(availableWidth,Side?620:596);
         if(sectionFirst&&!PageOpen&&compactTab==CompactTab.Tools)availableWidth=Math.Min(availableWidth,Side?620:596);
@@ -511,6 +511,7 @@ public partial class Capsule
             // Measure their actual body at that width; reserve both headers and all
             // scroll margins so the capsule mask cannot hide the perceived viewport.
             double width=contentWidth-PageScroll.Margin.Left-PageScroll.Margin.Right;
+            if(content is NoteBook{ParallelPresentation:true} notes)notes.ConfigureParallelWidth(Math.Max(1,width));
             content.Measure(new Size(Math.Max(1,width),double.PositiveInfinity));
             double pageHeight=Page.RowDefinitions[0].Height.Value+PageScroll.Margin.Top+PageScroll.Margin.Bottom
                 +Math.Ceiling(content.DesiredSize.Height)+4;

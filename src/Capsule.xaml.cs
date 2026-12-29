@@ -154,6 +154,8 @@ public partial class Capsule : Window
                 else if(!transfer.Clipboard.IsClearConfirmationSource(e.OriginalSource as DependencyObject)){e.Handled=true;if(e.Key==Key.Enter)transfer.Clipboard.CancelClear();}
                 return;
             }
+            if(e.Key==Key.Escape&&PageScroll.Content is Widgets.NoteBook{DeleteConfirmationOpen:true} noteBook)
+            {e.Handled=true;noteBook.CancelDeleteConfirmation();return;}
             if(e.Key==Key.Escape&&PageScroll.Content is Voice.VoiceNote{DiscardConfirmationOpen:true} dictation)
             {e.Handled=true;dictation.CancelDiscardButton?.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));return;}
             if (e.Key != Key.Escape || !PageOpen || HasPopup(Page)) return;
@@ -289,8 +291,9 @@ public partial class Capsule : Window
     FrameworkElement? inlineOwner;
     bool InlineSony=>inlineTool&&PageScroll.Content is Widgets.SonyPage{ParallelPresentation:true};
     bool InlineSettings=>inlineTool&&PageScroll.Content is Options{ParallelPresentation:true};
-    bool InlineSectionDetail=>InlineSony||InlineSettings;
-    bool ParallelUtility(object? content)=>sectionFirst&&content is Widgets.ParallelQrPage or Widgets.ParallelImageReader or Widgets.PickerPreview or Widgets.SonyPage{ParallelPresentation:true} or Options{ParallelPresentation:true} or Voice.VoiceNote{ParallelPresentation:true};
+    bool InlineNotes=>inlineTool&&PageScroll.Content is Widgets.NoteBook{ParallelPresentation:true};
+    bool InlineSectionDetail=>InlineSony||InlineSettings||InlineNotes;
+    bool ParallelUtility(object? content)=>sectionFirst&&content is Widgets.ParallelQrPage or Widgets.ParallelImageReader or Widgets.PickerPreview or Widgets.SonyPage{ParallelPresentation:true} or Options{ParallelPresentation:true} or Voice.VoiceNote{ParallelPresentation:true} or Widgets.NoteBook{ParallelPresentation:true};
     bool SizeInlineUtility(object? content) =>
         content is Widgets.NoteBook or Widgets.Toolbox.QrContent or Voice.VoiceNote || ParallelUtility(content);
     Style? oldPageButtonStyle;
@@ -322,6 +325,8 @@ public partial class Capsule : Window
 #pragma warning restore WPF0001
         bool sonyDetail=sectionFirst&&content is Widgets.SonyPage{ParallelPresentation:true}&&compactTab is CompactTab.Mixer or CompactTab.Devices;
         bool parallelSettings=sectionFirst&&content is Options{ParallelPresentation:true};
+        bool parallelNotes=sectionFirst&&content is Widgets.NoteBook{ParallelPresentation:true};
+        if(parallelNotes&&content is Widgets.NoteBook note){note.AttachBack(ClosePage);note.SectionHeightChanged+=RefitInlineTool;}
         inlineTool = compactMode && compactContent!=null && (utility && compactTab==CompactTab.Tools||sonyDetail||parallelSettings);
         if(parallelSettings&&content is Options draft)draft.SectionHeightChanged+=RefitInlineTool;
         if(sectionFirst&&content is Voice.VoiceNote{ParallelPresentation:true} voice)voice.SectionHeightChanged+=RefitInlineTool;
@@ -349,9 +354,9 @@ public partial class Capsule : Window
         bool settingsPage=content is Options;
         bool parallelTool=inlineTool&&ParallelUtility(content);
         SetNativeUtilityPageStyle(parallelTool);
-        Page.Children.OfType<DockPanel>().Single().Visibility=sonyDetail||parallelSettings?Visibility.Collapsed:Visibility.Visible;
-        Page.Children.OfType<Border>().Single().Visibility=sonyDetail||parallelSettings?Visibility.Collapsed:Visibility.Visible;
-        Page.RowDefinitions[0].Height=new(sonyDetail||parallelSettings?0:parallelTool?36:settingsPage?44:54);
+        Page.Children.OfType<DockPanel>().Single().Visibility=sonyDetail||parallelSettings||parallelNotes?Visibility.Collapsed:Visibility.Visible;
+        Page.Children.OfType<Border>().Single().Visibility=sonyDetail||parallelSettings||parallelNotes?Visibility.Collapsed:Visibility.Visible;
+        Page.RowDefinitions[0].Height=new(sonyDetail||parallelSettings||parallelNotes?0:parallelTool?36:settingsPage?44:54);
         PageScroll.Margin=parallelTool?new Thickness(0,0,0,8):settingsPage?new Thickness(8,0,8,7):new Thickness(14,0,14,17);
         PageScroll.VerticalScrollBarVisibility = content is Options or Widgets.SonyPage ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto;
         PageScroll.Content = content;
@@ -526,6 +531,7 @@ public partial class Capsule : Window
         if(CurrentWidget is Widgets.AgendaPage{IsDialogOpen:true} calendar){calendar.TryCloseDialog();return;}
         if(shelf?.DialogOpen==true){shelf.CancelDeletion();return;}
         if(transfer?.Clipboard.ClearDialogOpen==true){transfer.Clipboard.CancelClear();return;}
+        if(PageScroll.Content is Widgets.NoteBook{DeleteConfirmationOpen:true} noteBook){noteBook.CancelDeleteConfirmation();return;}
         if(PageScroll.Content is Voice.VoiceNote{DiscardConfirmationOpen:true} dictation){dictation.CancelDiscardButton?.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));return;}
         if (PageScroll.Content is Widgets.ImageReader or Widgets.ParallelImageReader or Widgets.PickerPreview or Widgets.ParallelQrPage{IsBusy:true} || HasPopup(Panel)) return;
         if (Expanded && dockStart == null && !dragging && !preview && !HasPopup(Page)) Toggle();

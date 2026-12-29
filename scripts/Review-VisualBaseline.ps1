@@ -145,6 +145,9 @@ function Get-SectionEvidence {
                 foreach ($edge in 'top','left','right') { foreach ($category in 'appearance','collapsed','sections','behavior','game','language','updates') { "section-shell-$locale-$layout-$edge-parallel-settings-$category-$scale.png" } }
                 foreach ($edge in 'top','left','right') { foreach ($state in 'timer','dictation-pinned-timer-paused') { "section-shell-$locale-$layout-$edge-parallel-tools-$state-$scale.png" } }
                 foreach ($edge in 'top','left','right') { foreach ($state in 'ready','partial') { "section-shell-$locale-$layout-$edge-parallel-dictation-$state-$scale.png" } }
+                foreach ($edge in 'top','left','right') { "section-shell-$locale-$layout-$edge-parallel-notes-$scale.png" }
+                if ($layout -eq 'wide' -and $scale -eq 100) { "section-shell-$locale-wide-top-parallel-notes-reopened-100.png" }
+                if ($layout -eq 'portrait' -and $scale -eq 150) { "section-shell-$locale-portrait-right-parallel-notes-delete-confirm-150.png" }
                 if ($layout -eq 'wide' -and $scale -eq 100) { "section-shell-$locale-wide-top-parallel-dictation-saved-100.png" }
                 if ($layout -eq 'portrait' -and $scale -eq 150) { "section-shell-$locale-portrait-right-parallel-dictation-finishing-150.png"; "section-shell-$locale-portrait-top-parallel-dictation-discard-confirm-150.png" }
                 if ($layout -eq 'portrait' -and $scale -eq 150) { "section-shell-$locale-portrait-right-parallel-tools-pin-failure-150.png" }
