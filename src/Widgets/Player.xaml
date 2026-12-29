@@ -19,7 +19,7 @@
    <Setter Property="Template">
     <Setter.Value>
      <ControlTemplate TargetType="Button">
-      <Border x:Name="Face" Background="{TemplateBinding Background}" CornerRadius="7">
+      <Border x:Name="Face" Background="{TemplateBinding Background}" CornerRadius="7" BorderThickness="1" BorderBrush="Transparent">
        <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center"/>
       </Border>
       <ControlTemplate.Triggers>
@@ -29,6 +29,7 @@
         <Setter Property="Foreground" Value="White"/>
        </Trigger>
        <Trigger Property="IsPressed" Value="True"><Setter TargetName="Face" Property="Opacity" Value=".52"/></Trigger>
+       <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Face" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
        <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Face" Property="Opacity" Value=".36"/></Trigger>
       </ControlTemplate.Triggers>
      </ControlTemplate>
@@ -41,18 +42,19 @@
    <Setter Property="Cursor" Value="Hand"/><Setter Property="ForceCursor" Value="True"/>
    <Setter Property="Height" Value="26"/>
    <Setter Property="Maximum" Value="1"/>
+   <Setter Property="Foreground" Value="{DynamicResource Accent}"/>
    <Setter Property="Template">
     <Setter.Value>
      <ControlTemplate TargetType="Slider">
       <Grid Background="Transparent">
-       <widgets:SliderRail x:Name="ValueRail" Minimum="{TemplateBinding Minimum}" Maximum="{TemplateBinding Maximum}" Value="{TemplateBinding Value}" ThumbSize="10" RailBrush="#454547" FillBrush="{DynamicResource Accent}" IsHitTestVisible="False"/>
+       <widgets:SliderRail x:Name="ValueRail" Minimum="{TemplateBinding Minimum}" Maximum="{TemplateBinding Maximum}" Value="{TemplateBinding Value}" ThumbSize="10" RailBrush="#454547" FillBrush="{TemplateBinding Foreground}" IsHitTestVisible="False"/>
        <Track x:Name="PART_Track">
         <Track.DecreaseRepeatButton><RepeatButton Command="{x:Static Slider.DecreaseLarge}" Focusable="False"><RepeatButton.Template><ControlTemplate><Border Background="Transparent"/></ControlTemplate></RepeatButton.Template></RepeatButton></Track.DecreaseRepeatButton>
         <Track.IncreaseRepeatButton><RepeatButton Command="{x:Static Slider.IncreaseLarge}" Focusable="False"><RepeatButton.Template><ControlTemplate><Border Background="Transparent"/></ControlTemplate></RepeatButton.Template></RepeatButton></Track.IncreaseRepeatButton>
         <Track.Thumb>
          <Thumb Width="10" Focusable="False">
           <Thumb.Template>
-           <ControlTemplate><Grid Background="Transparent"><Ellipse x:Name="Dot" Fill="{DynamicResource Accent}" Height="10" Opacity="0"/>
+           <ControlTemplate><Grid Background="Transparent"><Ellipse x:Name="Dot" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Slider}}" Height="10" Opacity="0"/>
             </Grid>
             <ControlTemplate.Triggers>
              <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=Slider}}" Value="True">
@@ -74,16 +76,16 @@
    </Setter>
   </Style>
  </UserControl.Resources>
- <Grid Margin="12,7,12,7">
+ <Grid x:Name="PlayerLayout" Margin="12,7,12,7">
   <Grid.RowDefinitions>
-   <RowDefinition Height="80"/><RowDefinition Height="25"/><RowDefinition Height="13"/>
-   <RowDefinition Height="44"/><RowDefinition Height="30"/><RowDefinition Height="Auto"/>
+   <RowDefinition x:Name="MediaRow" Height="80"/><RowDefinition x:Name="SeekRow" Height="25"/><RowDefinition x:Name="TimeRow" Height="13"/>
+   <RowDefinition x:Name="TransportRow" Height="44"/><RowDefinition x:Name="VolumeRow" Height="30"/><RowDefinition x:Name="SonyRow" Height="Auto"/>
   </Grid.RowDefinitions>
   <Grid x:Name="NowPlaying">
    <Grid.ColumnDefinitions>
-    <ColumnDefinition Width="88"/><ColumnDefinition/>
+    <ColumnDefinition x:Name="CoverColumn" Width="88"/><ColumnDefinition/>
    </Grid.ColumnDefinitions>
-   <Grid Width="74" Height="74" HorizontalAlignment="Left">
+   <Grid x:Name="CoverTile" Width="74" Height="74" HorizontalAlignment="Left">
     <Grid x:Name="Record">
      <Ellipse Stroke="#48484E" StrokeThickness=".8">
       <Ellipse.Fill>
@@ -108,6 +110,8 @@
      <Ellipse Fill="#0D0D0F" Margin="33"/>
     </Grid>
     <Border CornerRadius="8"><Border.Background><ImageBrush x:Name="Cover" Stretch="UniformToFill"/></Border.Background></Border>
+    <TextBlock x:Name="EmptyMusicGlyph" Visibility="Collapsed" Text="&#xE8D6;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="26"
+               Foreground="{DynamicResource LinearMuted}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
    </Grid>
    <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,6,0">
     <TextBlock x:Name="Title" FontSize="19" FontWeight="SemiBold" Text="{DynamicResource Ui.NothingPlaying}"/>
@@ -120,19 +124,19 @@
 
   </Grid>
   <Slider Grid.Row="1" x:Name="Seek" ToolTip="{DynamicResource Ui.Seek}" IsEnabled="False"/>
-  <Grid Grid.Row="2" Margin="0,-7,0,0" TextElement.FontSize="11" TextElement.Foreground="{DynamicResource LinearMuted}" Typography.NumeralAlignment="Tabular">
+  <Grid x:Name="TimeStrip" Grid.Row="2" Margin="0,-7,0,0" TextElement.FontSize="11" TextElement.Foreground="{DynamicResource LinearMuted}" Typography.NumeralAlignment="Tabular">
    <TextBlock x:Name="Elapsed" Text="–:––"/>
    <TextBlock x:Name="Duration" Text="–:––" HorizontalAlignment="Right"/>
   </Grid>
-  <Grid Grid.Row="3">
-   <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+  <Grid x:Name="TransportStrip" Grid.Row="3">
+   <StackPanel x:Name="TransportButtons" Orientation="Horizontal" HorizontalAlignment="Center">
     <Button x:Name="Previous" Content="&#xE892;" ToolTip="{DynamicResource Ui.PreviousTrack}" FontSize="17" Width="34" Height="34" IsEnabled="False"/>
     <Button x:Name="Toggle" Content="&#xE768;" ToolTip="{DynamicResource Ui.Play}" Background="{DynamicResource LinearSurface}" Foreground="{DynamicResource Accent}" FontSize="18" Width="37" Height="37" Margin="10,0" IsEnabled="False"/>
     <Button x:Name="Next" Content="&#xE893;" ToolTip="{DynamicResource Ui.NextTrack}" FontSize="17" Width="34" Height="34" IsEnabled="False"/>
    </StackPanel>
    <ContentControl x:Name="Meter" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,6,0"/>
   </Grid>
-  <ContentControl x:Name="SonyControl" Grid.Row="5"/><Grid Grid.Row="4">
+  <ContentControl x:Name="SonyControl" Grid.Row="5"/><Grid x:Name="VolumeStrip" Grid.Row="4">
    <Grid.ColumnDefinitions>
     <ColumnDefinition Width="37"/><ColumnDefinition/><ColumnDefinition Width="40"/>
    </Grid.ColumnDefinitions>

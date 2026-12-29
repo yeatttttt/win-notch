@@ -132,6 +132,7 @@ public partial class Player
         Seek.IsEnabled = value.Seek;
         Duration.Text = value.Length > 0 ? Format(value.Length) : "–:––";
         ShowTime();
+        if(sectionFirst)RefreshDetailLayout();
     }
 
     internal void RunProgress(bool visible)
