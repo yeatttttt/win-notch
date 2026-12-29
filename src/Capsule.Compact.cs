@@ -88,73 +88,108 @@ public partial class Capsule
     internal bool GameVisible => gameActive && !Expanded && IsVisible;
     internal const double CompactWidth = 680, CompactHeight = 206, NotchRadius = 24;
 
+    bool configuring,retiringWorkspace,compactNavigationReady;
+    Preferences? queuedConfiguration;
+    CompactTab[] compactNavigationOrder=[];
+
     internal void Configure(Preferences preferences)
+    {
+        // WPF resource, feed and visibility callbacks can be synchronous.
+        // Coalesce a reentrant Apply and finish one coherent workspace first.
+        if(configuring){queuedConfiguration=preferences;return;}
+        configuring=true;
+        try
+        {
+            while(true)
+            {
+                queuedConfiguration=null;
+                ConfigureCore(preferences);
+                if(queuedConfiguration is not {} next||next==preferences)break;
+                preferences=next;
+            }
+        }
+        finally{configuring=false;retiringWorkspace=false;queuedConfiguration=null;}
+    }
+
+    void ConfigureCore(Preferences preferences)
     {
         if(ProtectedPageBlocksImplicitClose){deferredDictationPreferences=preferences;return;}
         deferredDictationPreferences=null;
-        Oled.Apply(Resources, preferences.Accent);
-        var previousSection=sectionPreferences; bool previousMode=sectionFirst;
-        sectionFirst=preferences.SectionFirst;
-        sectionPreferences=preferences.Normalized();
-        strip = preferences.Strip & StripWidgets.All;
+
+        var normalized=preferences.Normalized();
+        bool nextSectionFirst=preferences.SectionFirst;
+        bool nextCompact=preferences.Compact||nextSectionFirst;
+        bool translate=Ui.English!=preferences.English;
+        bool rebuild=sectionFirst!=nextSectionFirst||sectionPreferences.Palette!=normalized.Palette||
+            sectionPreferences.SectionHiddenTabs!=normalized.SectionHiddenTabs||showPlayerTab!=preferences.ShowPlayerTab||
+            showCodexTab!=preferences.ShowCodexTab||captureText!=preferences.AutoClipboard||hiddenTabs!=preferences.HiddenTabs||city!=preferences.City;
+        bool replaceWorkspace=compactMode!=nextCompact||translate||rebuild;
+        bool hadWorkspace=workspace!=null;
+
+        if(replaceWorkspace)
+        {
+            // Inline Settings belongs to the OLD header. Close/restore it
+            // before publishing the new routing mode. In particular legacy Home
+            // must never be enumerated against a section-first button array.
+            retiringWorkspace=true;
+            if(inlineTool)
+            {
+                ClosePage();
+                if(inlineTool){deferredDictationPreferences=preferences;retiringWorkspace=false;return;}
+            }
+            RetireCompactNavigation();
+            if(workspace!=null)
+            {
+                if(playerHost!=null)playerHost.Child=null;
+                if(calendar?.Parent is Border calendarHost)calendarHost.Child=null;
+                if(workspaceContent!=null)workspaceContent.Content=null;
+                if(compactContent!=null)compactContent.Child=null;
+                transfer?.DetachShelf();transfer=null;
+                Panel.Children.Remove(workspace);
+                workspace=null;workspaceContent=null;compactContent=null;playerHost=null;
+            }
+            if(translate||rebuild)
+            {
+                home=null;usage=null;weather=null;
+                devices?.Dispose();devices=null;devicesView=null;
+            }
+            if(translate)calendar=null;
+        }
+
+        // All synchronous events from these assignments now see either the
+        // old intact workspace (unchanged routing) or no retired header.
+        sectionFirst=nextSectionFirst;
+        sectionPreferences=normalized;
+        compactMode=nextCompact;
+        Oled.Apply(Resources,preferences.Accent);
+        strip=preferences.Strip&StripWidgets.All;
         showCollapsedCodec=preferences.ShowCollapsedCodec;
+        hiddenTabs=preferences.HiddenTabs;
+        showPlayerTab=preferences.ShowPlayerTab;showCodexTab=preferences.ShowCodexTab;
+        pinnedHome=preferences.PinnedHome&HomeWidgets.All;
+        city=preferences.City??"";
+        captureText=preferences.AutoClipboard;
+        gameMetrics=preferences.GameOverlay?preferences.Metrics & GameMetrics.All:GameMetrics.None;
+        surface=preferences.Theme switch
+        {
+            1=>new LinearGradientBrush(Color.FromRgb(35,25,55),Color.FromRgb(10,9,17),40),
+            2=>new LinearGradientBrush(Color.FromRgb(11,39,51),Color.FromRgb(6,13,22),65),
+            _=>Brushes.Black
+        };
         data.SetBatteryThreshold(preferences.LowBatteryThreshold);
         readings?.Configure(AvailableStrip,sectionPreferences);
-        if (!StripPlayer && !SystemNotice) toast.Stop();
-        gameMetrics = preferences.GameOverlay?preferences.Metrics & GameMetrics.All:GameMetrics.None;
-        surface = preferences.Theme switch
-        {
-            1 => new LinearGradientBrush(Color.FromRgb(35,25,55), Color.FromRgb(10,9,17), 40),
-            2 => new LinearGradientBrush(Color.FromRgb(11,39,51), Color.FromRgb(6,13,22), 65),
-            _ => Brushes.Black
-        };
-        bool rebuild = previousMode!=sectionFirst || previousSection.Palette!=sectionPreferences.Palette || previousSection.SectionHiddenTabs!=sectionPreferences.SectionHiddenTabs || showPlayerTab != preferences.ShowPlayerTab || showCodexTab != preferences.ShowCodexTab || captureText != preferences.AutoClipboard || hiddenTabs != preferences.HiddenTabs || city != preferences.City;
-        hiddenTabs = preferences.HiddenTabs;
-        showPlayerTab = preferences.ShowPlayerTab; showCodexTab = preferences.ShowCodexTab;
-        pinnedHome = preferences.PinnedHome & HomeWidgets.All;
+        if(!StripPlayer&&!SystemNotice)toast.Stop();
         home?.SetPinned(pinnedHome);
-        city = preferences.City ?? "";
         data.SetCity(city);
-        captureText = preferences.AutoClipboard;
         ConfigureClipboard();
-        bool translate = Ui.English != preferences.English;
-        if (translate)
+        if(translate)
         {
-            Ui.Apply(Resources, preferences.English);
+            Ui.Apply(Resources,preferences.English);
             Player.RefreshLanguage();
             tools?.RefreshLanguage();
         }
-        bool nextCompact=preferences.Compact || sectionFirst;
-        if (compactMode != nextCompact || translate || rebuild)
-        {
-            compactMode = nextCompact;
-            if (translate || rebuild)
-            {
-                home = null;
-                usage = null;
-                weather = null;
-                devices?.Dispose();
-                devices = null;
-                devicesView = null;
-            }
-            if (inlineTool) ClosePage();
-            if (workspace != null)
-            {
-                if (playerHost != null) playerHost.Child = null;
-                if (calendar?.Parent is Border calendarHost) calendarHost.Child = null;
-                if (workspaceContent != null) workspaceContent.Content = null;
-                if (compactContent != null) compactContent.Child = null;
-                transfer?.DetachShelf();
-                transfer = null;
-                Panel.Children.Remove(workspace);
-                workspace = null;
-                if (translate) calendar = null;
-                workspaceContent = null;
-                compactContent = null;
-                playerHost = null;
-                if (Expanded) EnsureWorkspace();
-            }
-        }
+        retiringWorkspace=false;
+        if(replaceWorkspace&&hadWorkspace&&Expanded)EnsureWorkspace();
         Panel.Margin=SectionFirstMode?new Thickness(0):new Thickness(0,8,0,0);
         Player.ConfigureSectionFirst(SectionFirstMode);
         if(SectionFirstMode)MiniMeter.Resources["Accent"]=Widgets.Parallel.Media;else MiniMeter.Resources.Remove("Accent");
@@ -162,6 +197,21 @@ public partial class Capsule
         RefreshScopedPalette();
         UpdateShape();
     }
+
+    void RetireCompactNavigation()
+    {
+        compactNavigationReady=false;
+        compactNavigationOrder=[];
+        clockTimer?.Stop();
+        if(compactOverflow?.ContextMenu is {} menu)menu.IsOpen=false;
+        compactOverflow=null;playerOverflowTabs=[];
+        compactHeader=null;compactTabs=null;compactClock=null;
+        compactSettings=null;compactSettingsMark=null;compactRefresh=null;
+        compactCustomize=null;compactCustomizeLabel=null;compactContextLabel=null;
+        Array.Clear(compactButtons);
+    }
+
+    bool CurrentCompactHeader(Grid? header)=>header!=null&&compactNavigationReady&&!retiringWorkspace&&ReferenceEquals(compactHeader,header);
 
     internal void SetGameActive(bool active)
     {
@@ -202,7 +252,9 @@ public partial class Capsule
         workspace!.Margin = new(0,0,0,0);
         workspace.RowDefinitions.Add(new() { Height = GridLength.Auto });
         workspace.RowDefinitions.Add(new());
-        compactHeader = new Grid { Margin = new(PanelInset,0,PanelInset,0) };
+        compactNavigationReady=false;
+        var header=compactHeader = new Grid { Margin = new(PanelInset,0,PanelInset,0) };
+        var order=NavigationOrder.ToArray();
         if(sectionFirst)Widgets.Parallel.ApplyHeader(compactHeader.Resources);
         compactHeader.RowDefinitions.Add(new() { Height = new GridLength(sectionFirst?36:HeaderHeight) });
         compactHeader.RowDefinitions.Add(new() { Height = GridLength.Auto });
@@ -239,13 +291,14 @@ public partial class Capsule
         KeyboardNavigation.SetDirectionalNavigation(compactTabs, KeyboardNavigationMode.Cycle);
         string[] icons = ["\uE943","\uE8D6","\uE9D9","\uE77F","\uE83F","\uEA8F","\uE787","\uE753","\uE90F","\uE8B7","\uE767","\uE80F","\uE706"];
         Array.Clear(compactButtons);
-        foreach (var tab in NavigationOrder)
+        foreach (var tab in order)
         {
             var label = tab == CompactTab.Files && VisibleTab(CompactTab.Clipboard) ? Ui.Pick("Буфер и файлы","Clipboard & files") : sectionFirst?SectionTabName(tab):TabName(tab);
             var button = CompactNavButton(icons[(int)(tab == CompactTab.Files && VisibleTab(CompactTab.Clipboard) ? CompactTab.Clipboard : tab)], label);
             if(sectionFirst)button.Style=(Style)FindResource("SectionNav");
             button.Click += (_,_) =>
             {
+                if(!CurrentCompactHeader(header)||!ReferenceEquals(compactButtons[(int)tab],button))return;
                 if (Expanded && preview)
                 {
                     preview = false;
@@ -278,14 +331,14 @@ public partial class Capsule
         }
         if(sectionFirst)settings.Style=(Style)FindResource("SectionNav");
         settings.HorizontalAlignment = HorizontalAlignment.Right;
-        settings.Click += (_,_) => {if(!InlineSettings||!PageOpen) SettingsRequested?.Invoke();};
+        settings.Click += (_,_) => {if(CurrentCompactHeader(header)&&(!InlineSettings||!PageOpen)) SettingsRequested?.Invoke();};
         compactHeader.Children.Add(settings);
         compactRefresh=sectionFirst?CompactNavButton("\uE72C",Ui.Pick("Обновить лимиты","Refresh limits")):null;
         if(compactRefresh!=null)
         {
             compactRefresh.Style=(Style)FindResource("SectionNav");
             compactRefresh.HorizontalAlignment=HorizontalAlignment.Right;compactRefresh.Margin=new(0,0,TabSize+4,0);
-            compactRefresh.Click+=(_,_)=>data.RefreshAiUsage();
+            compactRefresh.Click+=(_,_)=>{if(CurrentCompactHeader(header))data.RefreshAiUsage();};
             compactHeader.Children.Add(compactRefresh);
         }
         compactCustomizeLabel = new TextBlock { Text=Ui.Pick("Виджеты","Widgets"),FontFamily=Instrument.Font,FontSize=11,VerticalAlignment=VerticalAlignment.Center,Foreground=Instrument.Muted,Margin=new(6,0,0,0) };
@@ -294,7 +347,7 @@ public partial class Capsule
         widgetContent.Children.Add(compactCustomizeLabel);
         compactCustomize=CompactNavButton("",Ui.Pick("Настроить главную","Customize Home"));
         compactCustomize.Width=100;compactCustomize.Content=widgetContent;compactCustomize.HorizontalAlignment=HorizontalAlignment.Right;compactCustomize.Margin=new(0,0,38,0);
-        compactCustomize.Click+=(_,_)=>home?.ShowWidgetMenu(compactCustomize);
+        compactCustomize.Click+=(_,_)=>{if(CurrentCompactHeader(header))home?.ShowWidgetMenu(compactCustomize);};
         compactHeader.Children.Add(compactCustomize);
         compactContextLabel=Oled.Text("",11);
         compactContextLabel.Foreground=sectionFirst?Widgets.Parallel.Muted:Instrument.Muted;
@@ -312,6 +365,8 @@ public partial class Capsule
         Grid.SetRow(compactContent,1);
         workspace.Children.Add(compactContent);
         Panel.Children.Add(workspace);
+        compactNavigationOrder=order;
+        compactNavigationReady=true;
         RefreshCompactNavigation();
         if(sectionFirst)
         {
@@ -388,6 +443,8 @@ public partial class Capsule
     Button? compactSettings;Border? compactSettingsMark;
     void RefreshCompactNavigation()
     {
+        var header=compactHeader;
+        if(!CurrentCompactHeader(header))return;
         bool settingsActive=InlineSettings&&PageOpen;
         if(compactSettingsMark!=null)compactSettingsMark.Visibility=settingsActive?Visibility.Visible:Visibility.Collapsed;
         if(compactSettings!=null&&sectionFirst){compactSettings.SetResourceReference(Control.ForegroundProperty,settingsActive?"LinearText":"LinearMuted");System.Windows.Automation.AutomationProperties.SetItemStatus(compactSettings,settingsActive?Ui.Pick("Выбрано","Selected"):"");}
@@ -395,9 +452,10 @@ public partial class Capsule
         if(compactCustomize!=null) compactCustomize.Visibility=!sectionFirst && compactTab==CompactTab.Home?Visibility.Visible:Visibility.Collapsed;
         UpdateCompactContext();
         if(settingsActive&&compactContextLabel!=null)compactContextLabel.Visibility=Visibility.Collapsed;
-        foreach (var tab in NavigationOrder)
+        foreach (var tab in compactNavigationOrder)
         {
-            var button = compactButtons[(int)tab];
+            if(!CurrentCompactHeader(header))return;
+            if(compactButtons[(int)tab] is not {} button)continue;
             var active = compactTab == tab&&!settingsActive;
             button.Visibility = HeaderTab(tab) ? Visibility.Visible : Visibility.Collapsed;
             button.SetResourceReference(Control.ForegroundProperty, active ? (sectionFirst?"LinearText":"Accent") : "LinearMuted");
@@ -558,7 +616,7 @@ public partial class Capsule
 
     internal void ShowCompactTab(CompactTab tab, bool animate = true, bool explicitRoute=false, bool remember=true)
     {
-        if (!compactMode || !VisibleTab(tab) && !(sectionFirst && explicitRoute && SectionNavigation.IsRoute(tab))) return;
+        if (retiringWorkspace || !compactMode || !VisibleTab(tab) && !(sectionFirst && explicitRoute && SectionNavigation.IsRoute(tab))) return;
         if(sectionFirst&&tab!=CompactTab.Calendar&&CurrentWidget is AgendaPage{IsDialogOpen:true})return;
         if(tab==CompactTab.Tools&&compactTab==tab&&!PageOpen&&compactContent?.Child==tools)return;
         if(!AllowDictationNavigation(()=>ShowCompactTab(tab,animate,explicitRoute,remember)))return;
@@ -566,8 +624,11 @@ public partial class Capsule
         if (tab == CompactTab.Clipboard) tab = CompactTab.Files;
         if(PageScroll.Content is Options{BlocksNavigation:true})return;
         if (inlineTool) ClosePage();
+        if(retiringWorkspace||!compactMode||inlineTool)return;
         EnsureWorkspace();
-        if (tab == compactTab && compactContent!.Child != null)
+        var host=compactContent;var header=compactHeader;
+        if(host==null||!CurrentCompactHeader(header)||!VisibleTab(tab)&&!(sectionFirst&&explicitRoute&&SectionNavigation.IsRoute(tab)))return;
+        if (tab == compactTab && host.Child != null)
         {
             if (tab == CompactTab.Files) { filesSelected = focusFiles; transfer?.SelectFiles(focusFiles); }
             if(remember)RememberSection(tab);
@@ -578,14 +639,17 @@ public partial class Capsule
         if(compactTab==CompactTab.Files)transfer?.Files.ResetSelectionOnLeave();
         if(compactTab==CompactTab.Tools)tools?.SuspendPinnedView();
         if(CurrentWidget is WeatherPage weatherLeaving)weatherLeaving.TryCloseParallelDetailOrEdit();
-        compactContent!.Child = null;
+        if(!CurrentCompactHeader(header)||!ReferenceEquals(compactContent,host))return;
+        host.Child = null;
+        if(!CurrentCompactHeader(header)||!ReferenceEquals(compactContent,host))return;
         int direction = Math.Sign(Order(tab) - Order(compactTab));
         compactTab = tab;
         RefreshScopedPalette();
         filesSelected = focusFiles;
         RefreshCompactNavigation();
 
-        compactContent.Child = tab switch
+        if(!CurrentCompactHeader(header)||!ReferenceEquals(compactContent,host))return;
+        host.Child = tab switch
         {
             CompactTab.Home => home ??= CreateHome(),
             CompactTab.Brightness => CreateBrightnessPage(),
@@ -609,7 +673,8 @@ public partial class Capsule
         if(tab==CompactTab.Home && compactCustomize!=null) compactCustomize.ContextMenu=home?.WidgetMenu;
         if (tab == CompactTab.Files) transfer!.SelectFiles(focusFiles);
         if(remember)RememberSection(tab);
-        if (animate && compactContent.Child is FrameworkElement view) Transition(view, direction * 24);
+        if(!CurrentCompactHeader(header)||!ReferenceEquals(compactContent,host))return;
+        if (animate && host.Child is FrameworkElement view) Transition(view, direction * 24);
         UpdateShape();
     }
     internal Func<bool,Task<List<MonitorBrightness.Entry>>>? ReadBrightness {get;set;}

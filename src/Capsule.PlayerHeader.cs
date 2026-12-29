@@ -17,7 +17,8 @@ public partial class Capsule
     {
         if(compactOverflow?.ContextMenu is { } old)old.IsOpen=false;
         compactOverflow=null;playerOverflowTabs=[];
-        if(!sectionFirst||compactTabs==null)return;
+        var header=compactHeader;
+        if(!sectionFirst||compactTabs==null||header==null)return;
         var more=CompactNavButton("\uE76C",Ui.Pick("Другие разделы","More sections"));
         more.Style=(Style)FindResource("SectionNav");more.FontSize=13;more.Visibility=Visibility.Collapsed;
         var styles=new ResourceDictionary{Source=new Uri("/WinNotch;component/Widgets/ClipboardMenu.xaml",UriKind.Relative)};
@@ -26,9 +27,9 @@ public partial class Capsule
         menu.Resources["ClipMenuBorder"]=Parallel.Hairline;menu.Resources["ClipMenuHighlight"]=Parallel.Selected;
         menu.Resources["ClipMenuMuted"]=Parallel.Muted;
         more.ContextMenu=menu;
-        more.Click+=(_,_)=>{if(Expanded&&preview){preview=false;leave.Stop();SyncInput();}menu.PlacementTarget=more;menu.IsOpen=true;};
-        menu.Opened+=(_,_)=>menu.Items.OfType<MenuItem>().FirstOrDefault()?.Focus();
-        menu.Closed+=(_,_)=>{if(more.IsVisible)more.Focus();};
+        more.Click+=(_,_)=>{if(!CurrentCompactHeader(header))return;if(Expanded&&preview){preview=false;leave.Stop();SyncInput();}menu.PlacementTarget=more;menu.IsOpen=true;};
+        menu.Opened+=(_,_)=>{if(CurrentCompactHeader(header))menu.Items.OfType<MenuItem>().FirstOrDefault()?.Focus();};
+        menu.Closed+=(_,_)=>{if(CurrentCompactHeader(header)&&more.IsVisible)more.Focus();};
         compactOverflow=more;compactTabs.Children.Add(more);
     }
 
@@ -53,13 +54,14 @@ public partial class Capsule
             {
                 menu.IsOpen=false;menu.Items.Clear();
                 var styles=new ResourceDictionary{Source=new Uri("/WinNotch;component/Widgets/ClipboardMenu.xaml",UriKind.Relative)};
+                var header=compactHeader;
                 foreach(var route in overflow)
                 {
                     var tab=route;
                     string label=tab==CompactTab.Files&&VisibleTab(CompactTab.Clipboard)?Ui.Pick("Буфер и файлы","Clipboard & files"):SectionTabName(tab);
                     var item=new MenuItem{Header=label,Tag=tab,Style=(Style)styles["ClipboardMenuItem"]};
                     AutomationProperties.SetName(item,label);
-                    item.Click+=(_,_)=>ShowCompactTab(DefaultRoute(tab));
+                    item.Click+=(_,_)=>{if(CurrentCompactHeader(header))ShowCompactTab(DefaultRoute(tab));};
                     menu.Items.Add(item);
                 }
                 playerOverflowTabs=overflow;
