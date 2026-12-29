@@ -28,7 +28,7 @@ internal sealed class ClipBoardPage : DockPanel
     }
     readonly List<Snippet> clips;
     readonly StackPanel rows = new();
-    readonly ComboBox filters = new() { MinWidth = 103, MaxWidth = 180 };
+    readonly StackPanel filters = new() { Orientation = Orientation.Horizontal };
     readonly TextBlock status = Oled.Text("", 12);
     readonly List<string> labels = [Ui.Pick("Все","All"), Ui.Pick("Избранное","Favorites"), Ui.Pick("Работа","Work"), Ui.Pick("Код","Code"), Ui.Pick("Картинки","Images")];
     int group;
@@ -74,15 +74,50 @@ internal sealed class ClipBoardPage : DockPanel
         clips = storage;
         this.automatic = automatic;
         labels.AddRange(custom);
-        Margin = new(6,7,6,6);
-        var top = new DockPanel { Margin = new(0,0,0,7) };
+        Margin = new(0);
+        var top = new DockPanel { Margin = new(0,0,0,4) };
         SetDock(top,Dock.Top);
         Children.Add(top);
-        var create = new Button { Content = Ui.Pick("＋ Группа","＋ Group"), Margin = new(5,0,0,0) };
-        var pictures = new Button { Content = labels[4], ToolTip = labels[4], Margin = new(5,0,0,0) };
-        var add = new Button { Content = Ui.Pick("Из буфера","Paste"), Margin = new(5,0,0,0) };
-        foreach (var b in new[] { add,create,pictures }) { SetDock(b,Dock.Right); top.Children.Add(b); }
-        top.Children.Add(filters);
+        Button Action(string icon, string label)
+        {
+            var button = new Button { Content = icon, ToolTip = label, FontFamily = new("Segoe Fluent Icons, Segoe MDL2 Assets"),
+                FontSize = 14, Width = 25, Height = 25, Padding = new(0), Margin = new(3,0,0,0) };
+            System.Windows.Automation.AutomationProperties.SetName(button,label);
+            return button;
+        }
+        var create = Action("\uE710",Ui.Pick("Новая группа","New group"));
+        var add = Action("\uE77F",Ui.Pick("Добавить из буфера","Add from clipboard"));
+        foreach (var b in new[] { add,create }) { SetDock(b,Dock.Right); top.Children.Add(b); }
+        var categories = Oled.Scroll(filters);
+        categories.VerticalScrollBarVisibility = ScrollBarVisibility.Disabled;
+        categories.HorizontalScrollBarVisibility = ScrollBarVisibility.Auto;
+        categories.PreviewMouseWheel += (_,e) =>
+        {
+            if (categories.ScrollableWidth <= 0) return;
+            categories.ScrollToHorizontalOffset(categories.HorizontalOffset - Math.Sign(e.Delta) * 55);
+            e.Handled = true;
+        };
+        top.Children.Add(categories);
+        void SetGroup(int index)
+        {
+            group = index;
+            for (int i = 0; i < filters.Children.Count; i++)
+            {
+                var tab = (Button)filters.Children[i];
+                tab.SetResourceReference(Control.ForegroundProperty,i == group ? "Accent" : "LinearMuted");
+                tab.SetResourceReference(Control.BackgroundProperty,i == group ? "LinearPressed" : "LinearSurface");
+                System.Windows.Automation.AutomationProperties.SetItemStatus(tab,i == group ? Ui.Pick("Выбрано","Selected") : "");
+            }
+            Render();
+        }
+        void AddFilter(string label)
+        {
+            int index = filters.Children.Count;
+            var tab = new Button { Content = label, ToolTip = label, FontSize = 11, Height = 24,
+                Padding = new(6,0,6,0), Margin = new(0,0,2,0), MaxWidth = 125 };
+            tab.Click += (_,_) => SetGroup(index);
+            filters.Children.Add(tab);
+        }
         var form = new DockPanel { Visibility = Visibility.Collapsed, Margin = new(0,0,0,6) };
         var name = new TextBox { MaxLength = 28 };
         var ok = new Button { Content = Ui.Pick("Создать","Create"), Margin = new(5,0,0,0) };
@@ -105,8 +140,8 @@ internal sealed class ClipBoardPage : DockPanel
                 status.Text = Ui.Pick("Группа уже существует","Group already exists");
                 return;
             }
-            custom.Add(label); labels.Add(label); filters.Items.Add(label);
-            filters.SelectedIndex = labels.Count - 1;
+            custom.Add(label); labels.Add(label); AddFilter(label);
+            SetGroup(labels.Count - 1);
             name.Clear(); Edit(false);
             ok.IsEnabled = false;
             var names = custom.ToArray();
@@ -116,11 +151,9 @@ internal sealed class ClipBoardPage : DockPanel
         }
         name.KeyDown += (_,e) => { if (e.Key == Key.Enter) Submit(); if (e.Key == Key.Escape) Edit(false); };
         ok.Click += (_,_) => Submit();
-        pictures.Click += (_,_) => filters.SelectedIndex = 4;
-        foreach (var label in labels) filters.Items.Add(label);
-        filters.SelectedIndex = 0;
-        filters.SelectionChanged += (_,_) => { group = filters.SelectedIndex; Render(); };
-        status.Foreground = Brushes.Silver;
+        foreach (var label in labels) AddFilter(label);
+        SetGroup(0);
+        status.SetResourceReference(TextBlock.ForegroundProperty,"LinearMuted");
         SetDock(status,Dock.Bottom); Children.Add(status);
         Children.Add(Oled.Scroll(rows));
         add.Click += async (_,_) =>
@@ -164,7 +197,7 @@ internal sealed class ClipBoardPage : DockPanel
         status.Text = automatic ? Ui.Pick("Автосбор · до выхода", "Auto capture · until exit") : Ui.Pick("Только до выхода из WinNotch", "Kept until you quit WinNotch");
         foreach (var clip in clips.Where(c => group == 0 || (group == 1 ? c.Favorite : group == 4 ? c.Image != null : c.Group == group)))
         {
-            var row = new DockPanel { Margin = new(0,3,0,3) };
+            var row = new DockPanel { Margin = new(0,1,0,1), MinHeight = 28 };
             var remove = new Button { Content = "×", ToolTip = Ui.Pick("Удалить", "Remove") };
             remove.Click += (_,_) => { clips.Remove(clip); Render(); };
             SetDock(remove, Dock.Right);
@@ -178,7 +211,7 @@ internal sealed class ClipBoardPage : DockPanel
             };
             SetDock(star, Dock.Right);
             row.Children.Add(star);
-            var groupButton = new ComboBox { Width = 104, Margin = new(4,0,0,0), VerticalAlignment = VerticalAlignment.Center,
+            var groupButton = new ComboBox { Width = 82, Margin = new(3,0,0,0), VerticalAlignment = VerticalAlignment.Center,
                 ToolTip = Ui.Pick("Переместить в группу","Move to group") };
             for (int i = 0; i < labels.Count; i++)
             {
@@ -196,8 +229,9 @@ internal sealed class ClipBoardPage : DockPanel
             };
             SetDock(groupButton, Dock.Right);
             row.Children.Add(groupButton);
-            var copy = new Button { Content = clip.Image != null ? new Image { Source = clip.Image, Height = 62, Stretch = Stretch.Uniform } : new TextBlock { Text = clip.Text[..Math.Min(120,clip.Text.Length)].ReplaceLineEndings(" "),
-                TextTrimming = TextTrimming.CharacterEllipsis }, ToolTip = Ui.Pick("Скопировать", "Copy") };
+            var copy = new Button { Content = Preview(clip), HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                Padding = new(5,2,3,2), ToolTip = Ui.Pick("Копировать", "Copy") };
+            copy.SetResourceReference(Control.BackgroundProperty,"LinearSurface");
             copy.Click += async (_,_) =>
             {
                 try { status.Text = await OnSta(() => { if (clip.Image != null) Clipboard.SetImage(clip.Image); else Clipboard.SetText(clip.Text); return Ui.Pick("Скопировано", "Copied"); }); }
@@ -213,5 +247,47 @@ internal sealed class ClipBoardPage : DockPanel
             empty.Margin = new(8,38,12,10);
             rows.Children.Add(empty);
         }
+    }
+
+    internal static FrameworkElement Preview(Snippet clip)
+    {
+        if (clip.Image is { } bitmap)
+        {
+            var panel = new StackPanel { Orientation = Orientation.Horizontal };
+            panel.Children.Add(new Image { Source = bitmap, Width = 37, Height = 24, Stretch = Stretch.Uniform,
+                Margin = new(0,0,7,0) });
+            var dimensions = Oled.Text($"{bitmap.PixelWidth}×{bitmap.PixelHeight}",11);
+            dimensions.SetResourceReference(TextBlock.ForegroundProperty,"LinearMuted");
+            panel.Children.Add(dimensions);
+            return panel;
+        }
+        string raw = clip.Text.Trim();
+        string first = raw[..Math.Min(120,raw.Length)].ReplaceLineEndings(" ");
+        var text = Oled.Text(first,12);
+        text.TextTrimming = TextTrimming.CharacterEllipsis;
+        if (raw.Length <= 2048 && Uri.TryCreate(raw,UriKind.Absolute,out var url) &&
+            (url.Scheme is "http" or "https") && !string.IsNullOrEmpty(url.Host) && !raw.Any(char.IsWhiteSpace))
+        {
+            text.Text = "";
+            text.Inlines.Add(new System.Windows.Documents.Run(url.Host) { FontWeight = FontWeights.SemiBold });
+            var detail = new System.Windows.Documents.Run(url.PathAndQuery == "/" && url.Fragment.Length == 0 ? "" : url.PathAndQuery + url.Fragment);
+            detail.SetResourceReference(System.Windows.Documents.TextElement.ForegroundProperty,"LinearMuted");
+            text.Inlines.Add(detail);
+        }
+        else if (System.Text.RegularExpressions.Regex.IsMatch(raw,@"^#(?:[0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$",System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+        {
+            var color = (Color)ColorConverter.ConvertFromString(raw);
+            var row = new StackPanel { Orientation = Orientation.Horizontal };
+            var swatch = new Border { Width = 12, Height = 12, Margin = new(0,0,7,0), CornerRadius = new(2),
+                Background = new SolidColorBrush(color), BorderThickness = new(1), VerticalAlignment = VerticalAlignment.Center };
+            swatch.SetResourceReference(Border.BorderBrushProperty,"LinearBorder");
+            row.Children.Add(swatch);
+            row.Children.Add(text);
+            return row;
+        }
+        else if (clip.Group == 3 || raw.StartsWith("var ",StringComparison.Ordinal) || raw.StartsWith("const ",StringComparison.Ordinal)
+            || raw.StartsWith("import ",StringComparison.Ordinal) || first.Contains("=>",StringComparison.Ordinal))
+            text.FontFamily = new FontFamily("Cascadia Mono, Consolas");
+        return text;
     }
 }
