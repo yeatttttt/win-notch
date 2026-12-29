@@ -19,7 +19,7 @@ public partial class Player : UserControl
         if(enabled)
         {
             Parallel.ApplyHeader(Resources);
-            Seek.Foreground=Parallel.Media; Volume.Foreground=Parallel.Ink;
+            Seek.SetResourceReference(Control.ForegroundProperty,"Accent"); Volume.Foreground=Parallel.Ink;
             Toggle.Background=Brushes.Transparent;
             Toggle.Foreground=Parallel.Ink;
             Foreground=Parallel.Ink;

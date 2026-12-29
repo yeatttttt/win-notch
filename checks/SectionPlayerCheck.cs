@@ -40,6 +40,15 @@ internal static class SectionPlayerCheck
                     using var output=File.Create($"artifacts/section-player-{(english?"en":"ru")}-{(portrait?"portrait":"wide")}-{phase}-{dpi*100:0}.png");png.Save(output);
                 }
                 player.ShowVolume(new WinNotch.Audio.VolumeState(.55f,false,true));Layout("active");
+                double originalHeight=player.Height,originalSeek=player.Seek.Value;
+                foreach(var (accent,name) in new[]{(3,"green"),(6,"blue")})
+                {
+                    Oled.Apply(root.Resources,accent);Layout("accent-"+name);
+                    var rail=(SliderRail)player.Seek.Template.FindName("ValueRail",player.Seek);
+                    Check(ReferenceEquals(player.Seek.Foreground,root.Resources["Accent"])&&ReferenceEquals(rail.FillBrush,player.Seek.Foreground)&&
+                        player.Height==originalHeight&&player.Seek.Value==originalSeek,
+                        "actual seek rail dynamically follows the chosen "+name+" accent without moving or resetting playback");
+                }
                 Check(player.Height==176&&player.Title.Text==title&&player.Previous.IsEnabled&&player.Toggle.IsEnabled&&player.Seek.IsEnabled&&
                     player.Seek.Visibility==Visibility.Visible&&player.TransportStrip.Visibility==Visibility.Visible&&player.VolumeStrip.Visibility==Visibility.Visible&&
                     player.SonyControl.Visibility==Visibility.Collapsed,"actual media and real system volume only; no duplicate Sony quick controls");
