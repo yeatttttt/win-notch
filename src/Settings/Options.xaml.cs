@@ -1,3 +1,4 @@
+using System.Linq;
 using System.Windows.Controls;
 using System.Windows.Automation;
 using WinNotch.Widgets;
@@ -116,6 +117,15 @@ public partial class Options : System.Windows.Controls.UserControl
         Ram.IsChecked = current.Metrics.HasFlag(GameMetrics.Ram);
         Battery.IsChecked = current.Metrics.HasFlag(GameMetrics.Battery);
         Clock.IsChecked = current.Metrics.HasFlag(GameMetrics.Clock);
+        Vram.IsChecked = current.Metrics.HasFlag(GameMetrics.Vram);
+        Vram.Content=Ui.Pick("VRAM (если доступна)","VRAM (if available)");
+        Battery.Content=Ui.Pick("Низкий заряд","Low battery");
+        GamePositionTitle.Text=Ui.Pick("Положение оверлея","Overlay position");
+        AutomationProperties.SetName(GameAnchorChoice,GamePositionTitle.Text);
+        foreach(var anchor in new[]{GameOverlayAnchor.TopLeft,GameOverlayAnchor.TopCenter,GameOverlayAnchor.TopRight})
+            GameAnchorChoice.Items.Add(new ComboBoxItem{Tag=anchor,Content=anchor switch
+            {GameOverlayAnchor.TopLeft=>Ui.Pick("Верх · слева","Top · left"),GameOverlayAnchor.TopRight=>Ui.Pick("Верх · справа","Top · right"),_=>Ui.Pick("Верх · центр","Top · center")}});
+        SelectGameAnchor(current.GameAnchor);
         ChooseAccent(current.Accent);
         Hover.IsChecked = current.HoverToOpen;
         Visualizer.IsChecked = current.Visualizer;
@@ -260,19 +270,26 @@ public partial class Options : System.Windows.Controls.UserControl
 
     // Pure snapshot for the editor and synthetic tests: applying a layout choice
     // must not erase the old Home/pin/navigation preferences used for rollback.
+    void SelectGameAnchor(GameOverlayAnchor anchor)
+    {
+        GameAnchorChoice.SelectedItem=GameAnchorChoice.Items.OfType<ComboBoxItem>().FirstOrDefault(i=>Equals(i.Tag,anchor))??GameAnchorChoice.Items[1];
+    }
+    GameOverlayAnchor SelectedGameAnchor=>GameAnchorChoice.SelectedItem is ComboBoxItem {Tag:GameOverlayAnchor anchor}?anchor:GameOverlayAnchor.TopCenter;
+
     internal Preferences CapturePreferences()
     {
-        GameMetrics metrics = previous.Metrics & GameMetrics.Vram; // Preserve unexposed flag until compact editor is integrated.
+        GameMetrics metrics = GameMetrics.None;
         if (Cpu.IsChecked == true) metrics |= GameMetrics.Cpu;
         if (Gpu.IsChecked == true) metrics |= GameMetrics.Gpu;
         if (Ram.IsChecked == true) metrics |= GameMetrics.Ram;
         if (Battery.IsChecked == true) metrics |= GameMetrics.Battery;
         if (Clock.IsChecked == true) metrics |= GameMetrics.Clock;
+        if (Vram.IsChecked == true) metrics |= GameMetrics.Vram;
         return previous with
         {
             Fullscreen=Fullscreen.IsChecked==true,Visualizer=Visualizer.IsChecked==true,Alerts=Alerts.IsChecked==true,HoverToOpen=Hover.IsChecked==true,
             Style=Notch.IsChecked==true?CapsuleStyle.Notch:CapsuleStyle.Island,Compact=Compact.IsChecked==true,Accent=accent,
-            GameOverlay=GameOverlay.IsChecked==true,Metrics=metrics,Games=legacyGames,GameShortcut=Shortcut.Text.Trim(),
+            GameOverlay=GameOverlay.IsChecked==true,Metrics=metrics,Games=legacyGames,GameShortcut=Shortcut.Text.Trim(),GameAnchor=SelectedGameAnchor,
             English=Locale.SelectedIndex==1,Theme=theme,Palette=visualPalette,City=city,HiddenTabs=legacyHiddenDraft,AutoClipboard=AutoClipboard.IsChecked==true,
             Position=(position??new()) with { Locked=LockPosition.IsChecked==true },Strip=SelectedStrip,ShowCollapsedCodec=CollapsedCodec.IsChecked==true,
             LowBatteryThreshold=(int)BatteryThreshold.Value,ShowPlayerTab=legacyPlayerDraft,ShowCodexTab=legacyCodexDraft,

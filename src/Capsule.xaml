@@ -28,6 +28,8 @@
         AllowDrop="True" PreviewDragEnter="DragFiles" PreviewDragOver="DragFiles" DragLeave="DragFilesLeave" PreviewDrop="DropFiles"
         MouseEnter="Enter" MouseLeave="Leave" MouseLeftButtonDown="Pressed" MouseMove="DockMove" MouseLeftButtonUp="DockRelease" LostMouseCapture="DockLost">
    <Grid.Clip><RectangleGeometry x:Name="Mask" Rect="424,8,104,30" RadiusX="15" RadiusY="15"/></Grid.Clip>
+   <Border x:Name="GameFrame" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Top"
+           Margin="0,8,0,0" BorderBrush="#303239" BorderThickness="1" CornerRadius="10" IsHitTestVisible="False"/>
    <Grid x:Name="Mini" Width="228" Height="30" VerticalAlignment="Top" Margin="0,14,0,0" Visibility="Collapsed" Opacity="0">
     <Grid.RenderTransform><TranslateTransform/></Grid.RenderTransform>
     <DockPanel HorizontalAlignment="Center" VerticalAlignment="Center">
@@ -52,7 +54,7 @@
     </Grid>
     <TextBlock x:Name="LiveTime" Margin="9,0,0,0" FontSize="17" VerticalAlignment="Center" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"/>
    </StackPanel>
-   <ContentControl x:Name="GameHost" Height="60" Margin="0,8,0,0" HorizontalAlignment="Center" VerticalAlignment="Top"
+   <ContentControl x:Name="GameHost" Height="30" IsHitTestVisible="False" Focusable="False" Margin="0,8,0,0" HorizontalAlignment="Center" VerticalAlignment="Top"
        Visibility="Collapsed"/>
    <Grid x:Name="Panel" Opacity="0" IsHitTestVisible="False" VerticalAlignment="Top" Margin="0,8,0,0">
     <Grid.RenderTransform><TranslateTransform/></Grid.RenderTransform>

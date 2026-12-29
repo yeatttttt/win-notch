@@ -127,7 +127,7 @@ public partial class Capsule : Window
         Caption.SizeChanged+=(_,e)=>{if(e.WidthChanged)QueueCollapsedResize();};
         MiniMeter.SizeChanged+=(_,e)=>{if(e.WidthChanged)QueueCollapsedResize();};
         Ui.Apply(Resources, false);
-        GameHost.Content = gameStrip;
+        GameHost.Content = gameStrip;gameStrip.LayoutChanged+=QueueCollapsedResize;
         Body.RenderTransform = new TransformGroup { Children = { edgeShift, placement } };
         outside = new(this, p => Body.Clip.FillContains(TranslatePoint(p, Body)),()=>HasPopup(Panel)||HasPopup(Page));
         if (dismissOnOutsideClick) outside.Outside += CloseFromOutside;
@@ -770,10 +770,12 @@ public partial class Capsule : Window
         },DispatcherPriority.Background);
     }
 
+    bool GameOverlayShape=>gameActive&&gameMetrics!=0&&!Expanded;
+
     internal void UpdateShape()
     {
         UpdateGame();
-        bool game = GameHost.Visibility == Visibility.Visible;
+        bool game = GameOverlayShape;
         bool saved = revealClip != null && !game && !dragging;
         bool banner = saved && !Expanded;
         SavedClip.Visibility = saved ? Visibility.Visible : Visibility.Collapsed;
@@ -902,8 +904,8 @@ public partial class Capsule : Window
         var extra = hovering && !Expanded;
         var panelSize = compactMode ? FitCompact() : (Width: 942d, Height: 298d);
         DropZone.Width = compactMode ? 450 : 910;
-        width.Target = Expanded ? (dragging ? (compactMode ? 478 : 942) : PageOpen && !inlineTool ? 460 : panelSize.Width) : game ? gameStrip.StripWidth + 22 : bar ? stripWidth : (toast.IsEnabled ? 268 : live ? (details ? 352 : 144) : details ? 246 : style == CapsuleStyle.Notch ? 190 : 104) + (extra ? 12 : 0);
-        height.Target = Expanded ? (PageOpen && !inlineTool ? 342 : panelSize.Height) : game ? 62 : (toast.IsEnabled ? 48 : bar || live || details ? 42 : 30) + (extra ? 4 : 0);
+        width.Target = Expanded ? (dragging ? (compactMode ? 478 : 942) : PageOpen && !inlineTool ? 460 : panelSize.Width) : game ? GameOverlayLayout.WidthFor(gameStrip.StripWidth,showRecording) : bar ? stripWidth : (toast.IsEnabled ? 268 : live ? (details ? 352 : 144) : details ? 246 : style == CapsuleStyle.Notch ? 190 : 104) + (extra ? 12 : 0);
+        height.Target = Expanded ? (PageOpen && !inlineTool ? 342 : panelSize.Height) : game ? GameOverlayLayout.Height : (toast.IsEnabled ? 48 : bar || live || details ? 42 : 30) + (extra ? 4 : 0);
         if(Expanded&&!dragging&&PageOpen&&!inlineTool&&PageScroll.Content is Widgets.SonyPage)
         {
             width.Target=Page.Width+44;
@@ -944,13 +946,13 @@ public partial class Capsule : Window
             }
             SavedClip.Margin=new(0,sideBanner?(notch?2:10):Expanded?height.Target-40:notch?3:14,0,0);
         }
-        GameHost.Margin=new(0,8,showRecording&&game?recordingSlot:0,0);
+        GameHost.Margin=new(0,GameOverlayLayout.Inset,showRecording&&game?recordingSlot:0,0);
         if (showRecording)
         {
             width.Target += recordingSlot;
             var margin=new Thickness((Body.Width+width.Target)/2-recordingSlot-4,
                 (readings?.Margin.Top??(notch?2:8))+2,0,0);
-            if(passiveRecording)RecordingIndicator.Margin=margin;
+            if(passiveRecording)RecordingIndicator.Margin=game?new Thickness((Body.Width+width.Target)/2-recordingSlot,GameOverlayLayout.Inset+2,0,0):margin;
             else if(parallel)
             {
                 // Compact visible Stop with its whole 26 DIP hit target centered
@@ -971,9 +973,9 @@ public partial class Capsule : Window
         }
         Live.Opacity = Math.Max(0, 1 - reveal.Value * 3);
         if (details) Mini.Visibility = Visibility.Visible;
-        radius.Target = SectionFirstMode&&!game&&(!PageOpen||InlineSectionDetail)?(Expanded?16:8):
+        radius.Target = game?GameOverlayLayout.Radius:SectionFirstMode&&!game&&(!PageOpen||InlineSectionDetail)?(Expanded?16:8):
             style == CapsuleStyle.Notch ? (Expanded ? compactMode && !PageOpen ? NotchRadius : 18 : 10) : Expanded ? 32 : Side ? 13 : height.Target / 2;
-        attachment.Target = style == CapsuleStyle.Notch && !DockDragging && !DockAnimating &&
+        attachment.Target = !game&&style == CapsuleStyle.Notch && !DockDragging && !DockAnimating &&
             (Position.Edge == DockEdge.Top || Side && (!Expanded||SectionFirstMode&&(!PageOpen||InlineSectionDetail))) ? 1 : 0;
         reveal.Target = Expanded ? 1 : 0;
         compact.Target = details ? 1 : 0;
@@ -1029,6 +1031,15 @@ public partial class Capsule : Window
     void DrawMask()
     {
         double x = (952 - width.Value) / 2, w = width.Value, h = height.Value, r = radius.Value;
+        if(GameOverlayShape)
+        {
+            w=Math.Max(0,w);h=Math.Max(0,h);r=Math.Clamp(r,0,Math.Min(w,h)/2);
+            Mask.Rect=new((Body.Width-w)/2,GameOverlayLayout.Inset,w,h);Mask.RadiusX=Mask.RadiusY=r;
+            Body.Clip=Mask;GameFrame.Width=w;GameFrame.Height=h;GameFrame.CornerRadius=new CornerRadius(r);
+            GameFrame.Visibility=w>1?Visibility.Visible:Visibility.Collapsed;
+            UpdateParallelAmbientInk();return;
+        }
+        GameFrame.Visibility=Visibility.Collapsed;
         if (style == CapsuleStyle.Island)
         {
             Mask.Rect = new(x, 8, w, h);

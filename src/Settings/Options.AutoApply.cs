@@ -53,10 +53,11 @@ public partial class Options
             if(b.AutoClipboard!=d.AutoClipboard)AutoClipboard.IsChecked=d.AutoClipboard;
             if(b.GameOverlay!=d.GameOverlay)GameOverlay.IsChecked=d.GameOverlay;
             if(b.GameShortcut!=d.GameShortcut)Shortcut.Text=d.GameShortcut;
+            if(b.GameAnchor!=d.GameAnchor)SelectGameAnchor(d.GameAnchor);
             if(b.Metrics!=d.Metrics)
             {
                 Cpu.IsChecked=d.Metrics.HasFlag(GameMetrics.Cpu);Gpu.IsChecked=d.Metrics.HasFlag(GameMetrics.Gpu);
-                Ram.IsChecked=d.Metrics.HasFlag(GameMetrics.Ram);Clock.IsChecked=d.Metrics.HasFlag(GameMetrics.Clock);Battery.IsChecked=d.Metrics.HasFlag(GameMetrics.Battery);
+                Ram.IsChecked=d.Metrics.HasFlag(GameMetrics.Ram);Clock.IsChecked=d.Metrics.HasFlag(GameMetrics.Clock);Battery.IsChecked=d.Metrics.HasFlag(GameMetrics.Battery);Vram.IsChecked=d.Metrics.HasFlag(GameMetrics.Vram);
             }
             if((b.Position?.Locked??false)!=(d.Position?.Locked??false))LockPosition.IsChecked=d.Position?.Locked==true;
             if(b.SectionFirst!=d.SectionFirst)SectionFirstMode.IsChecked=d.SectionFirst;
@@ -87,7 +88,7 @@ public partial class Options
         HasOrdinaryChanges?Ui.Pick("Применяем изменения…","Applying changes…"):
         HasExplicitChanges?Ui.Pick("Подтвердите изменения","Confirm changes"):
         HasDestinationDraft?Ui.Pick("Путь или город не применены","Path or city not applied"):
-        Ui.Pick("Сохраняется автоматически","Saved automatically");
+        CurrentCategory==Category.Game?Ui.Pick("Нет изменений","No changes"):Ui.Pick("Сохраняется автоматически","Saved automatically");
     void UpdateAutoApplyState()
     {
         if(!AutoApplyEnabled)return;

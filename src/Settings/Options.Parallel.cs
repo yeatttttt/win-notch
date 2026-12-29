@@ -85,6 +85,30 @@ public partial class Options
         </Style>
         """);
     }
+    // Dedicated overlay metric checkbox, matching the approved 12 DIP sample.
+    // The full label remains the hit target; the vector check never touches
+    // the rounded square perimeter, at either integer or fractional DPI.
+    static Style GameMetricCheckStyle()=>(Style)XamlReader.Parse("""
+       <Style xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" TargetType="CheckBox">
+        <Setter Property="Foreground" Value="#F5F5F7"/><Setter Property="FontSize" Value="12"/>
+        <Setter Property="MinHeight" Value="24"/><Setter Property="HorizontalAlignment" Value="Stretch"/>
+        <Setter Property="Cursor" Value="Hand"/><Setter Property="FocusVisualStyle" Value="{DynamicResource SectionNavFocus}"/>
+        <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="CheckBox">
+         <Grid Background="Transparent">
+          <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+          <Border x:Name="Box" Width="12" Height="12" CornerRadius="3" Background="#121212" BorderThickness="1" BorderBrush="#484950" VerticalAlignment="Center" Margin="0,0,6,0">
+           <Path x:Name="Tick" Visibility="Hidden" Width="10" Height="10" Data="M2,5 L4,7 L8,3" Stroke="#101010" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+          </Border>
+          <TextBlock Grid.Column="1" Text="{TemplateBinding Content}" TextWrapping="Wrap" VerticalAlignment="Center" Foreground="{TemplateBinding Foreground}"/>
+         </Grid>
+         <ControlTemplate.Triggers>
+          <Trigger Property="IsChecked" Value="True"><Setter TargetName="Box" Property="Background" Value="{DynamicResource Accent}"/><Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource Accent}"/><Setter TargetName="Tick" Property="Visibility" Value="Visible"/></Trigger>
+          <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource LinearMuted}"/></Trigger>
+          <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".48"/></Trigger>
+         </ControlTemplate.Triggers>
+        </ControlTemplate></Setter.Value></Setter>
+       </Style>
+       """);
     static ControlTemplate CategoryTemplate()=>(ControlTemplate)XamlReader.Parse("""
         <ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" TargetType="Button">
          <Border x:Name="Face" Background="{TemplateBinding Background}" CornerRadius="5" Padding="{TemplateBinding Padding}">
@@ -167,12 +191,21 @@ public partial class Options
         behavior.Children.Add(Caption(Ui.Pick("Перетащите капсулу к другому краю экрана.","Drag the capsule to another screen edge.")));
 
         var game=CategoryPanel(Category.Game);
-        Toggle(game,GameOverlay);
-        game.Children.Add(Caption(Ui.Pick("Ресурсы","Displayed resources")));
-        var flags=new WrapPanel{Margin=new(0,3,0,4)};
-        foreach(var metric in new[]{Cpu,Gpu,Ram})Move(flags,metric,new Thickness(0,2,12,2));
+        GameOverlay.Content=Ui.Pick("Показывать в играх","Show in games");Toggle(game,GameOverlay);
+        var gameHint=Caption(Ui.Pick("Оверлей не перехватывает ввод. Изменения — через «Применить».","The overlay never captures input. Use Apply for changes."));
+        gameHint.TextWrapping=TextWrapping.Wrap;gameHint.Margin=new(0,0,0,9);game.Children.Add(gameHint);
+        game.Children.Add(Caption(Ui.Pick("Показатели","Metrics")));
+        var flags=new UniformGrid{Columns=2,Margin=new(0,3,0,6)};
+        var metricStyle=GameMetricCheckStyle();
+        Clock.Content=Ui.Pick("Частота CPU","CPU clock");
+        foreach(var metric in new[]{Cpu,Gpu,Ram,Vram,Clock,Battery})
+        {
+            metric.Style=metricStyle;metric.MinWidth=0;metric.Width=double.NaN;
+            AutomationProperties.SetName(metric,metric.Content?.ToString()??"");
+            Move(flags,metric,new Thickness(0,1,6,1));
+        }
         game.Children.Add(flags);
-        Toggle(game,Clock);Toggle(game,Battery);
+        AddRow(game,GamePositionTitle,GameAnchorChoice);
         // The historical fixed-height single-line template clipped the text at high DPI.
         Shortcut.Width=154;Shortcut.Height=34;Shortcut.Padding=new(7,4,7,4);
         Shortcut.FontFamily=Parallel.Font;Shortcut.FontSize=12;Shortcut.VerticalContentAlignment=VerticalAlignment.Stretch;
@@ -248,7 +281,7 @@ public partial class Options
         syncCategory=true;
         try{categorySelector!.SelectedItem=categorySelector.Items.OfType<ComboBoxItem>().Single(i=>Equals(i.Tag,value));}
         finally{syncCategory=false;}
-        categoryScroll!.ScrollToTop();InvalidateMeasure();SectionHeightChanged?.Invoke();
+        categoryScroll!.ScrollToTop();SyncFooter();InvalidateMeasure();SectionHeightChanged?.Invoke();
     }
 
     internal void PrepareLayout(double width)

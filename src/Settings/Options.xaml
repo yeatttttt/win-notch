@@ -142,13 +142,18 @@
   <Border Height="1" Background="{DynamicResource LinearBorder}" Margin="0,1,0,11"/>
   <TextBlock Text="{DynamicResource Ui.GameOverlay}" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,5"/>
   <CheckBox x:Name="GameOverlay" Content="{DynamicResource Ui.ShowInGames}"/>
-  <StackPanel Orientation="Horizontal">
+  <WrapPanel>
    <CheckBox x:Name="Cpu" Content="CPU" Margin="0,4,12,4"/>
    <CheckBox x:Name="Gpu" Content="GPU" Margin="0,4,12,4"/>
    <CheckBox x:Name="Ram" Content="RAM" Margin="0,4,12,4"/>
+   <CheckBox x:Name="Vram" Margin="0,4,12,4"/>
    <CheckBox x:Name="Clock" Content="{DynamicResource Ui.CpuClock}"/>
-  </StackPanel>
+  </WrapPanel>
   <CheckBox x:Name="Battery" Content="{DynamicResource Ui.WirelessBattery}"/>
+  <DockPanel Margin="0,4,0,6">
+   <ComboBox x:Name="GameAnchorChoice" Width="140" DockPanel.Dock="Right" Style="{StaticResource OptionsLocaleSelect}"/>
+   <TextBlock x:Name="GamePositionTitle" VerticalAlignment="Center"/>
+  </DockPanel>
   <TextBlock Text="{DynamicResource Ui.ToggleInGames}" Margin="0,0,0,3"/>
   <TextBox x:Name="Shortcut" MaxLength="32" AutomationProperties.Name="{DynamicResource Ui.GameShortcut}" Margin="0,0,0,3"/>
   <TextBlock Text="{DynamicResource Ui.ShortcutHint}"

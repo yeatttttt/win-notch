@@ -96,7 +96,8 @@ public partial class Capsule
         if(PageOpen&&!inlineTool&&PageScroll.Content is Widgets.SonyPage){SizeSonyPage();UpdateShape();}
         else if(PageOpen&&inlineTool&&SizeInlineUtility(PageScroll.Content))UpdateShape();
         AlignDock();
-        Host.Place(this, screen, Position.Edge);
+        if(GameOverlayShape)Host.PlaceGameOverlay(this,screen,sectionPreferences.GameAnchor);
+        else Host.Place(this, screen, Position.Edge);
     }
 
     void ToggleLock(object sender, RoutedEventArgs args)
@@ -114,6 +115,13 @@ public partial class Capsule
     void AlignDock()
     {
         var matrix = Matrix.Identity;
+        if(GameOverlayShape)
+        {
+            var dpi=VisualTreeHelper.GetDpi(this);
+            double available=dockScreen is { } monitor?monitor.WorkArea.Width/dpi.DpiScaleX:Body.Width;
+            placement.Matrix=GameOverlayLayout.Placement(Body.Width,width.Value,available,sectionPreferences.GameAnchor);
+            return;
+        }
         double center = Body.Width / 2;
         double gap = style == CapsuleStyle.Notch ? 0 : 8;
         double depth = height.Value + 2 * gap;

@@ -47,7 +47,7 @@ public partial class Capsule
 
         // The resting position is just past the silhouette, so the window exits through the edge.
         double pastEdge = -Math.Max(30, Body.Clip.Bounds.Bottom + 4);
-        bool bottom = Position.Edge == Settings.DockEdge.Bottom;
+        bool bottom = !GameOverlayShape&&Position.Edge == Settings.DockEdge.Bottom;
         if (bottom) pastEdge = -pastEdge;
         double end = visible ? 0 : pastEdge;
         if (visible && from <= -Body.Height) from = pastEdge;

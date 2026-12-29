@@ -69,6 +69,12 @@ internal static class Host
         SetWindowPos(new WindowInteropHelper(window).Handle, -1, (int)origin.X, (int)origin.Y, 0, 0, 0x11);
     }
 
+    internal static void PlaceGameOverlay(Window window,Display screen,GameOverlayAnchor anchor)
+    {
+        var dpi=VisualTreeHelper.GetDpi(window);
+        var origin=GameOverlayLayout.Origin(screen.WorkArea,window.Width,dpi.DpiScaleX,anchor);
+        SetWindowPos(new WindowInteropHelper(window).Handle,-1,(int)origin.X,(int)origin.Y,0,0,0x11);
+    }
     internal static Point DockOrigin(Window window, Display screen, DockEdge edge)
     {
         var b = screen.WorkArea;

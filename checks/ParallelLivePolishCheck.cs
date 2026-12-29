@@ -144,22 +144,23 @@ internal static class ParallelLivePolishCheck
             try
             {
                 shell.CapsuleMode=WinNotch.Settings.CapsuleStyle.Notch;
-                shell.Configure(new WinNotch.Settings.Preferences(SectionFirst:true,AutoClipboard:false,English:english,Accent:6,GameOverlay:false));
+                shell.Configure(new WinNotch.Settings.Preferences(SectionFirst:true,AutoClipboard:false,English:english,Accent:6,GameOverlay:true,Metrics:WinNotch.Settings.GameMetrics.All));
                 var strip=(GameStrip)typeof(Capsule).GetField("gameStrip",hidden)!.GetValue(shell)!;
                 strip.Run(WinNotch.Settings.GameMetrics.All);
-                strip.Render(new WinNotch.Integration.GameOverlaySnapshot(WinNotch.Settings.GameMetrics.All,new(36,89,64,4100),new(3,8),new("fixture","Fixture device",15,0),true));
+                strip.Render(new WinNotch.Integration.GameOverlaySnapshot(WinNotch.Settings.GameMetrics.All,new(36,89,64,4100),new(9ul*1024*1024*1024,16ul*1024*1024*1024),new("fixture","Fixture device",15,0),true));
                 Check(!shell.IsVisible&&strip.BatteryReading=="15%"&&!typeof(GameStrip).GetFields(hidden).Any(f=>f.FieldType==typeof(System.Windows.Threading.DispatcherTimer)||f.FieldType==typeof(WinNotch.Integration.PerformanceSample)),
                     "game overlay evidence uses only actual WPF presentation; no native sampler or timer in GameStrip");
                 foreach(var element in shell.Body.Children.OfType<FrameworkElement>())element.Visibility=Visibility.Collapsed;
                 shell.GameHost.Visibility=Visibility.Visible;
+                typeof(Capsule).GetField("gameActive",hidden)!.SetValue(shell,true);
                 shell.Body.Background=(Brush)typeof(Capsule).GetField("GameBackground",BindingFlags.Static|BindingFlags.NonPublic)!.GetValue(null)!;
                 void SetSpring(string field,double target){var spring=(WinNotch.Animation.Spring)typeof(Capsule).GetField(field,hidden)!.GetValue(shell)!;spring.Target=target;spring.Advance(2);}
-                SetSpring("width",strip.StripWidth+22);SetSpring("height",62);SetSpring("radius",10);SetSpring("attachment",0);
+                SetSpring("width",WinNotch.Windowing.GameOverlayLayout.WidthFor(strip.StripWidth,false));SetSpring("height",WinNotch.Windowing.GameOverlayLayout.Height);SetSpring("radius",10);SetSpring("attachment",0);
                 typeof(Capsule).GetMethod("DrawMask",hidden)!.Invoke(shell,null);
                 var body=shell.Body;body.RenderTransform=Transform.Identity;
                 double dpi=english?1.5:1;VisualTreeHelper.SetRootDpi((Visual)shell.Content,new DpiScale(dpi,dpi));
                 body.Measure(new Size(952,376));body.Arrange(new Rect(0,0,952,376));body.UpdateLayout();
-                var bounds=body.Clip.Bounds;Check(Math.Abs(bounds.Width-(strip.StripWidth+22))<.1&&Math.Abs(bounds.Height-62)<.1,
+                var bounds=body.Clip.Bounds;Check(Math.Abs(bounds.Width-(WinNotch.Windowing.GameOverlayLayout.WidthFor(strip.StripWidth,false)))<.1&&Math.Abs(bounds.Height-WinNotch.Windowing.GameOverlayLayout.Height)<.1,
                     "game preview uses exact current capsule geometry");
                 var image=new RenderTargetBitmap((int)Math.Ceiling(952*dpi),(int)Math.Ceiling(376*dpi),dpi*96,dpi*96,PixelFormats.Pbgra32);
                 image.Render(body);
@@ -167,6 +168,7 @@ internal static class ParallelLivePolishCheck
                     (int)Math.Max(0,Math.Floor((bounds.Top-3)*dpi)),(int)Math.Ceiling((bounds.Width+10)*dpi),(int)Math.Ceiling((bounds.Height+6)*dpi)));
                 var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(cropped));
                 using var output=File.Create($"artifacts/live-polish-game-overlay-{(english?"en":"ru")}-{dpi*100:0}.png");png.Save(output);
+                typeof(Capsule).GetField("gameActive",hidden)!.SetValue(shell,false);
             }
             finally{shell.Close();}
         }

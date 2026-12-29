@@ -195,7 +195,7 @@ public partial class Capsule
     void SyncGameDemand()=>data.SetGameOverlayDemand(GameOverlayDemand.Visible(IsVisible,gameActive,Expanded,sliding,wantsVisible,gameMetrics));
     void RenderGameOverlay()=>gameStrip.Render(data.GameOverlay);
 
-    static readonly Brush GameBackground = Oled.BrushFrom("#D0090911");
+    static readonly Brush GameBackground = Oled.BrushFrom("#E8000000");
 
     void BuildCompact()
     {
