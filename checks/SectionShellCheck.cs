@@ -31,6 +31,18 @@ internal static class SectionShellCheck
     static void Fold(Capsule shell){if(shell.Expanded)shell.Toggle();}
     static double Target(Capsule shell,string field)=>Field<Spring>(shell,field).Target;
 
+    internal static void RunDisplays()
+    {
+        var folder=Directory.CreateTempSubdirectory("WinNotch-display-shell-");
+        try{foreach(bool en in new[]{false,true})
+        {
+            var shell=new Capsule(folder.FullName,dismissOnOutsideClick:false);
+            try{var p=new Preferences(SectionFirst:true,SectionHiddenTabs:0,AutoClipboard:false,English:en,Accent:6);
+                shell.CapsuleMode=CapsuleStyle.Notch;shell.Configure(p);shell.Toggle();CheckParallelDisplaysShell(shell,en?"en":"ru",p);}
+            finally{shell.Close();}
+        }}finally{folder.Delete(true);}
+    }
+
     internal static void Run()
     {
         Directory.CreateDirectory("artifacts");
@@ -370,6 +382,7 @@ internal static class SectionShellCheck
                     CheckParallelInbox(shell,lang);
                     CheckParallelSound(shell,lang,folder.FullName);
                     CheckParallelSonyDetails(shell,lang,folder.FullName);
+                    CheckParallelDisplaysShell(shell,lang,p);
                     CheckParallelSettings(shell,lang,p);
                     CheckParallelDevices(shell,lang);
                     Fold(shell);
@@ -859,6 +872,120 @@ internal static class SectionShellCheck
         Check(!shell.PageOpen&&ReferenceEquals(shell.CurrentWidget,original)&&original!.Visibility==Visibility.Visible&&writes==1,
             "closing Settings restores original workspace without silent retry");
         shell.ShowCompactTab(CompactTab.System,false,remember:false);
+    }
+
+    sealed class ShellMonitorAdapter(MonitorTopology original):IMonitorLayoutAdapter
+    {
+        internal MonitorTopology Current=original;internal int Writes,Persists,Reads;
+        public MonitorTopology Read(){Reads++;return Current;}
+        public void Validate(MonitorTopology expected,MonitorTopology desired)
+        {if(!expected.SameLayout(Current))throw new MonitorTopologyChangedException("Synthetic topology changed");}
+        public void Apply(MonitorTopology expected,MonitorTopology desired,bool persist)
+        {
+            Validate(expected,desired);Writes++;if(persist)Persists++;Current=desired;
+        }
+    }
+    static void CheckParallelDisplaysShell(Capsule shell,string lang,Preferences preferences)
+    {
+        var prior=System.Threading.SynchronizationContext.Current;
+        System.Threading.SynchronizationContext.SetSynchronizationContext(new System.Windows.Threading.DispatcherSynchronizationContext());
+        var main=new MonitorTile(new(1,1,1,1,"synthetic-main"),Ui.Pick("Монитор 1","Display 1"),new(0,0,2560,1440),MonitorRotation.Landscape,true,"main");
+        var second=new MonitorTile(new(1,2,1,2,"synthetic-second"),Ui.Pick("Монитор 2","Display 2"),new(-1080,0,1080,1920),MonitorRotation.Portrait,false,"second",24.5);
+        var original=new MonitorTopology([main,second]);var adapter=new ShellMonitorAdapter(original);
+        var controller=new MonitorLayoutController(adapter,MonitorLayoutController.ConfirmationTime,(_,token)=>Task.Delay(System.Threading.Timeout.Infinite,token));
+        int writes=0,level=62;bool unsupported=false,empty=false;
+        shell.ReadBrightness=_=>Task.FromResult(empty?new List<MonitorBrightness.Entry>():new List<MonitorBrightness.Entry>{
+            new(main.Name,level,value=>{writes++;level=value;return true;}),new(second.Name,40,unsupported?null:_=>{writes++;return true;})});
+        shell.MonitorControllerFactory=()=>controller;
+        void Idle()
+        {
+            var stop=System.Diagnostics.Stopwatch.StartNew();
+            while(shell.PageScroll.Content is ParallelMonitorLayout view&&view.IsBusy)
+            {
+                if(stop.ElapsedMilliseconds>10000)throw new TimeoutException("display synthetic fixture busy");
+                shell.Dispatcher.Invoke(()=>{},System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                Thread.Sleep(1);
+            }
+        }
+        try
+        {
+            shell.ShowCompactTab(CompactTab.Brightness,false,explicitRoute:true);
+            var view=(BrightnessPanel)((ScrollViewer)shell.CurrentWidget!).Content;
+            AwaitFixture(view.RefreshAsync());Check(view.ParallelPresentation&&view.ArrangementButton!=null,"real brightness tab uses native Parallel content and arrangement action");
+            foreach(var edge in new[]{DockEdge.Top,DockEdge.Left,DockEdge.Right})
+            {
+                shell.SetDock(new DockPosition("Synthetic",edge,true));
+                foreach(bool portrait in new[]{false,true})foreach(double dpi in new[]{1d,1.25,1.5})
+                {
+                    Capture(shell,$"{lang}-{Layout(portrait)}-{edge.ToString().ToLowerInvariant()}-parallel-brightness-{dpi*100:0}",portrait,dpi);
+                    CheckPlayerNav(shell,portrait,dpi,CompactTab.Brightness);
+                    Inside(shell,view.ArrangementButton!,"actual arrangement target");
+                    foreach(var slider in Find<Slider>(view))Inside(shell,slider,"actual brightness slider");
+                    Check(Find<Slider>(view).Select(s=>s.Value).SequenceEqual(new[]{62d,40d})&&writes==0,"actual readable levels and no auto write");
+                    if(!portrait)Check(Math.Abs(shell.Body.Clip.Bounds.Width-460)<.2,"approved compact 460-DIP brightness width");
+                }
+            }
+            unsupported=true;AwaitFixture(view.RefreshAsync());
+            Capture(shell,$"{lang}-portrait-right-parallel-brightness-unavailable-150",true,1.5);
+            Check(Find<Slider>(view).Count()==1&&Find<TextBlock>(view).Any(t=>t.Text=="—"),"unavailable display is not a fake zero or writable slider");
+            var sliderActive=Find<Slider>(view).Single();sliderActive.Value=32;sliderActive.Value=70;
+            Field<System.Windows.Threading.DispatcherTimer>(view,"debounce").Stop();
+            AwaitFixture((Task)typeof(BrightnessPanel).GetMethod("ApplyPending",Hidden)!.Invoke(view,null)!);
+            Check(writes==1&&level==70,"synthetic explicit brightness gesture coalesces latest exact target");
+            empty=true;AwaitFixture(view.RefreshAsync());shell.SetDock(new DockPosition("Synthetic",DockEdge.Top,true));Capture(shell,$"{lang}-wide-top-parallel-brightness-empty-100",false,1);
+            Check(!Find<Slider>(view).Any()&&writes==1,"empty display read no fabricated sliders");
+            empty=false;unsupported=false;AwaitFixture(view.RefreshAsync());
+            view.ArrangementButton!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var arrangement=(ParallelMonitorLayout)shell.PageScroll.Content;
+            AwaitFixture(arrangement.InitializeAsync());Idle();
+            Check(shell.PageOpen&&shell.SelectedTab==CompactTab.Brightness&&arrangement.Draft?.Tiles.Count==2&&adapter.Writes==0,"actual contextual arrangement opens injected read-only controller");
+            foreach(var edge in new[]{DockEdge.Top,DockEdge.Left,DockEdge.Right})
+            {
+                shell.SetDock(new DockPosition("Synthetic",edge,true));
+                foreach(bool portrait in new[]{false,true})foreach(double dpi in new[]{1d,1.25,1.5})
+                {
+                    Capture(shell,$"{lang}-{Layout(portrait)}-{edge.ToString().ToLowerInvariant()}-parallel-displays-{dpi*100:0}",portrait,dpi);
+                    CheckPlayerNav(shell,portrait,dpi,CompactTab.Brightness);
+                    Inside(shell,arrangement.ApplyButton,"real display Apply");
+                    Check(!arrangement.ApplyButton.IsEnabled&&arrangement.TileViews.Count==2&&adapter.Writes==0,"initial geometry actual and clean preview never writes");
+                    if(!portrait)Check(Math.Abs(shell.Body.Clip.Bounds.Width-620)<.2,"approved 620 DIP display arrangement width");
+                }
+            }
+            arrangement.SelectDisplay(second.Id);Check(arrangement.RotateNext()&&arrangement.Draft?.Dirty==true&&adapter.Writes==0,
+                "actual rotation changes preview only");
+            shell.SetDock(new DockPosition("Synthetic",DockEdge.Top,true));
+            Capture(shell,$"{lang}-wide-top-parallel-displays-preview-100",false,1);
+            AwaitFixture(arrangement.ApplyPreviewAsync());Idle();
+            Check(controller.LastResult.Pending&&adapter.Writes==1&&adapter.Persists==0&&shell.MonitorBlocksNavigation,
+                "explicit Apply creates one temporary synthetic transaction");
+            shell.SetDock(new DockPosition("Synthetic",DockEdge.Right,true));
+            Capture(shell,$"{lang}-portrait-right-parallel-displays-pending-150",true,1.5);
+            Inside(shell,arrangement.KeepButton,"actual Keep recovery control");Inside(shell,arrangement.RevertButton,"actual Revert recovery control");
+            shell.Toggle();shell.ClosePage();shell.CloseFromOutside();shell.ShowCompactTab(CompactTab.Tools,false);shell.Configure(preferences with{SectionFirst=false});
+            shell.Configure(preferences);shell.SetGameActive(true);shell.SetGameActive(false);shell.SetDesktopVisibility(false,false);
+            Check(ReferenceEquals(shell.PageScroll.Content,arrangement)&&shell.Expanded&&controller.LastResult.Pending&&adapter.Writes==1&&adapter.Persists==0,
+                "collapse, Back, outside, tab and automatic rebuild/game policy retain actual recovery access, no implicit Keep");
+            Check(arrangement.BackAction?.IsEnabled==false,"contextual Back disabled while transaction recovery is mandatory");
+            AwaitFixture(arrangement.RevertAsync());Idle();
+            Check(controller.LastResult.Status==MonitorApplyStatus.Reverted&&adapter.Writes==2&&adapter.Persists==0&&original.SameLayout(adapter.Current),
+                "explicit actual Revert restores exact synthetic original and unblocks nav");
+            Check(arrangement.BackAction?.IsEnabled==true,"real contextual Back re-enabled after terminal result");
+            arrangement.BackAction!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Check(!shell.PageOpen&&ReferenceEquals(((ScrollViewer)shell.CurrentWidget!).Content,view),
+                "contextual Back restores same brightness owner after terminal outcome");
+            shell.Dispatcher.Invoke(()=>{},System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+            view.ArrangementButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));arrangement=(ParallelMonitorLayout)shell.PageScroll.Content;
+            AwaitFixture(arrangement.InitializeAsync());Idle();arrangement.SelectDisplay(second.Id);Check(arrangement.RotateNext(),"reopen reads actual restored layout");
+            AwaitFixture(arrangement.ApplyPreviewAsync());Idle();AwaitFixture(arrangement.KeepAsync());Idle();
+            Check(controller.LastResult.Status==MonitorApplyStatus.Confirmed&&adapter.Persists==1&&adapter.Writes==4,"only explicit Keep for displayed verified transaction persists synthetic layout once");
+            shell.ClosePage();
+        }
+        finally
+        {
+            if(controller.LastResult.Token is Guid token&&controller.LastResult.Pending)AwaitFixture(controller.RevertAsync(token));
+            if(shell.PageOpen)shell.ClosePage();shell.ReadBrightness=null;shell.MonitorControllerFactory=null;
+            shell.ShowCompactTab(CompactTab.System,false,remember:false);
+            System.Threading.SynchronizationContext.SetSynchronizationContext(prior);
+        }
     }
 
     static void CheckParallelSonyDetails(Capsule shell,string lang,string folder)

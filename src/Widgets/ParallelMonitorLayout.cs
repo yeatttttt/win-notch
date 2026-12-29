@@ -48,6 +48,15 @@ internal sealed class ParallelMonitorLayout : UserControl, IDisposable
     bool dragging;
     readonly ScrollViewer scroll;
     internal event Action? SectionHeightChanged;
+    internal Button? BackAction {get;private set;}
+    internal void AttachBack(Action close)
+    {
+        if(BackAction!=null||diagramSide.Children[0] is not DockPanel heading)return;
+        var back=BackAction=ActionButton("‹",()=>{if(!BlocksNavigation)close();});
+        back.Width=24;back.MinHeight=24;back.Padding=new(0);back.Margin=new(0,0,4,0);back.FontSize=16;
+        AutomationProperties.SetName(back,Ui.Pick("Назад к яркости","Back to brightness"));back.ToolTip=Ui.Pick("Назад к яркости","Back to brightness");
+        DockPanel.SetDock(back,Dock.Left);heading.Children.Insert(1,back);
+    }
 
     internal ParallelMonitorLayout(MonitorLayoutController controller)
     {
@@ -458,6 +467,7 @@ internal sealed class ParallelMonitorLayout : UserControl, IDisposable
     void UpdateActions()
     {
         bool editing=CanEdit;
+        if(BackAction!=null)BackAction.IsEnabled=!BlocksNavigation;
         reset.IsEnabled=editing&&draft?.Dirty==true;apply.IsEnabled=editing&&draft?.Dirty==true;
         refresh.IsEnabled=attached&&!disposed&&!IsBusy&&!controller.LastResult.Pending&&(draft?.Dirty!=true||readError!=null); refresh.ToolTip=draft?.Dirty==true?Ui.Pick("Сбросьте предпросмотр перед обновлением.","Reset the preview before refreshing."):Ui.Pick("Обновить список мониторов","Refresh display list");
         displayChoice.IsEnabled=draft?.Tiles.Count>0&&!controller.LastResult.Pending&&!operating;

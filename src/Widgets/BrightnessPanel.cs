@@ -23,15 +23,35 @@ internal sealed class BrightnessPanel : StackPanel
     string? writeFailure;
     readonly Func<bool,Task<List<MonitorBrightness.Entry>>> readDisplays;
 
-    internal BrightnessPanel(Func<bool,Task<List<MonitorBrightness.Entry>>>? readDisplays=null)
+    internal bool ParallelPresentation {get;}
+    internal Button? ArrangementButton {get;}
+    internal event Action? SectionHeightChanged;
+    internal Task RefreshAsync()=>Reload(true);
+    internal double HeightAt(double width){Measure(new Size(Math.Max(1,width),double.PositiveInfinity));return DesiredSize.Height;}
+
+    internal BrightnessPanel(Func<bool,Task<List<MonitorBrightness.Entry>>>? readDisplays=null,bool parallel=false,Action? openArrangement=null)
     {
-        this.readDisplays=readDisplays??MonitorBrightness.Get;
-        Margin = new(6);
+        this.readDisplays=readDisplays??MonitorBrightness.Get;ParallelPresentation=parallel;
+        Margin = parallel?new(0):new(6);
         var header = new DockPanel { Margin = new(0,0,0,6) };
         System.Windows.Automation.AutomationProperties.SetName(refresh, Ui.Pick("Обновить список мониторов", "Refresh displays"));
         DockPanel.SetDock(refresh, Dock.Right);
         header.Children.Add(refresh);
-        header.Children.Add(new TextBlock { Text = Ui.Pick("Яркость мониторов", "Display brightness"), FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
+        if(parallel)
+        {
+            Parallel.ApplyHeader(Resources);refresh.SetResourceReference(StyleProperty,"LinearNav");refresh.Width=24;refresh.Height=24;
+            if(openArrangement!=null)
+            {
+                ArrangementButton=new Button{Content=Parallel.Text(Ui.Pick("› Расположение","› Arrangement"),11,Parallel.Muted),MinHeight=26,Padding=new(4,0,4,0),Margin=new(0,0,5,0)};
+                ArrangementButton.SetResourceReference(StyleProperty,"LinearNav");
+                System.Windows.Automation.AutomationProperties.SetName(ArrangementButton,Ui.Pick("Расположение мониторов","Display arrangement"));
+                ArrangementButton.Click+=(_,_)=>openArrangement();DockPanel.SetDock(ArrangementButton,Dock.Right);header.Children.Add(ArrangementButton);
+            }
+            var heading=Parallel.Text(Ui.Pick("Яркость","Brightness"),15,Parallel.Ink,true);heading.VerticalAlignment=VerticalAlignment.Center;header.Children.Add(heading);
+            status.FontFamily=Parallel.Font;status.Foreground=Parallel.Muted;status.FontSize=11;status.Visibility=Visibility.Collapsed;
+            status.SizeChanged+=(_,_)=>SectionHeightChanged?.Invoke();
+        }
+        else header.Children.Add(new TextBlock { Text = Ui.Pick("Яркость мониторов", "Display brightness"), FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
         Children.Add(header);
         Children.Add(rows);
         Children.Add(status);
@@ -50,6 +70,7 @@ internal sealed class BrightnessPanel : StackPanel
         initialized = reading = true;
         refresh.IsEnabled = rows.IsEnabled = false;
         status.Text = Ui.Pick("Поиск экранов…", "Finding displays…");
+        if(ParallelPresentation)status.Visibility=Visibility.Visible;
         try
         {
             var displays = await readDisplays(force);
@@ -57,9 +78,28 @@ internal sealed class BrightnessPanel : StackPanel
             rows.Children.Clear();
             foreach (var display in displays)
             {
-                var card = new StackPanel { Margin = new(0,0,0,8) };
+                var card = new StackPanel { Margin = new(0,0,0,ParallelPresentation?0:8) };
                 var title = new DockPanel();
-                var level = new TextBlock { Text = display.Apply == null ? "" : $"{display.Level}%", Margin = new(8,0,0,0) };
+                var level = ParallelPresentation?Parallel.Text(display.Apply==null?"—":$"{display.Level}%",12,Parallel.Ink,true):new TextBlock { Text = display.Apply == null ? "" : $"{display.Level}%", Margin = new(8,0,0,0) };
+                if(ParallelPresentation)
+                {
+                    var row=new Grid{MinHeight=48};row.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(104)});row.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});row.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(42)});
+                    var name=new StackPanel{Orientation=Orientation.Horizontal,VerticalAlignment=VerticalAlignment.Center,Margin=new(0,0,8,0)};
+                    var icon=new System.Windows.Shapes.Path{Data=Geometry.Parse("M2,2 H18 V13 H2 Z M10,13 V17 M6,17 H14"),Stroke=Parallel.Ink,StrokeThickness=1.2,Width=18,Height=18,Stretch=Stretch.Uniform,Margin=new(0,0,6,0),VerticalAlignment=VerticalAlignment.Center};
+                    var label=Parallel.Text(display.Name,11.5);label.MaxWidth=72;label.ToolTip=display.Name;label.VerticalAlignment=VerticalAlignment.Center;name.Children.Add(icon);name.Children.Add(label);row.Children.Add(name);
+                    level.VerticalAlignment=VerticalAlignment.Center;level.HorizontalAlignment=HorizontalAlignment.Right;Grid.SetColumn(level,2);row.Children.Add(level);
+                    card.Children.Add(row);rows.Children.Add(card);
+                    if(display.Apply==null)
+                    {
+                        var unsupported=Parallel.Text(Ui.Pick("Недоступно","Unavailable"),11,Parallel.Muted);unsupported.TextWrapping=TextWrapping.Wrap;unsupported.ToolTip=Ui.Pick("Управление яркостью недоступно","Brightness control unavailable");unsupported.VerticalAlignment=VerticalAlignment.Center;Grid.SetColumn(unsupported,1);row.Children.Add(unsupported);
+                    }
+                    else
+                    {
+                        var nativeSlider=CreateSlider(display,level,revision);nativeSlider.Style=SoundAndDisplay.ParallelAudioSlider;nativeSlider.Margin=new(0);nativeSlider.VerticalAlignment=VerticalAlignment.Center;Grid.SetColumn(nativeSlider,1);row.Children.Add(nativeSlider);
+                    }
+                    if(!ReferenceEquals(display,displays.LastOrDefault()))card.Children.Add(new Border{Background=Parallel.Hairline,Height=1});
+                    continue;
+                }
                 DockPanel.SetDock(level, Dock.Right);
                 title.Children.Add(level);
                 title.Children.Add(new TextBlock { Text = display.Name, TextTrimming = TextTrimming.CharacterEllipsis, ToolTip = display.Name });
@@ -70,24 +110,31 @@ internal sealed class BrightnessPanel : StackPanel
                     card.Children.Add(new TextBlock { Text = Ui.Pick("Управление яркостью недоступно", "Brightness control unavailable"), Foreground = Brushes.Silver });
                     continue;
                 }
-                var slider = new Slider { Minimum = 0, Maximum = 100, Value = display.Level, TickFrequency = 1,
-                    IsSnapToTickEnabled = true, Margin = new(0,3,0,0) };
-                System.Windows.Automation.AutomationProperties.SetName(slider, Ui.Pick($"Яркость · {display.Name}", $"Brightness · {display.Name}"));
-                slider.ValueChanged += (_,_) =>
-                {
-                    if(reading||revision!=rowsRevision)return;
-                    int percent = (int)slider.Value;
-                    level.Text = $"{percent}%";
-                    pending[display] = percent;
-                    refresh.IsEnabled = false;
-                    if(!debounce.IsEnabled)debounce.Start();
-                };
-                card.Children.Add(slider);
+                card.Children.Add(CreateSlider(display,level,revision));
             }
             status.Text = displays.Count == 0 ? Ui.Pick("Активные экраны не найдены.", "No active displays.") : "";
         }
         catch (Exception ex) { Trace.TraceWarning(ex.Message); status.Text = Ui.Pick("Не удалось получить список экранов.", "Could not list displays."); }
-        finally { reading = false; refresh.IsEnabled = rows.IsEnabled = true; }
+        finally { reading = false; refresh.IsEnabled = rows.IsEnabled = true; UpdateParallelStatus(); }
+    }
+
+    Slider CreateSlider(MonitorBrightness.Entry display,TextBlock level,long revision)
+    {
+        var slider=new Slider{Minimum=0,Maximum=100,Value=display.Level,TickFrequency=1,IsSnapToTickEnabled=true,Margin=new(0,3,0,0)};
+        System.Windows.Automation.AutomationProperties.SetName(slider,Ui.Pick($"Яркость — {display.Name}",$"Brightness — {display.Name}"));
+        slider.ValueChanged+=(_,_)=>
+        {
+            if(reading||revision!=rowsRevision)return;
+            int percent=(int)slider.Value;level.Text=$"{percent}%";pending[display]=percent;refresh.IsEnabled=false;
+            if(!debounce.IsEnabled)debounce.Start();
+        };
+        return slider;
+    }
+    void UpdateParallelStatus()
+    {
+        if(!ParallelPresentation)return;
+        status.Visibility=status.Text.Length==0?Visibility.Collapsed:Visibility.Visible;
+        SectionHeightChanged?.Invoke();
     }
 
     async Task ApplyPending()
@@ -124,6 +171,7 @@ internal sealed class BrightnessPanel : StackPanel
             string failure=writeFailure;writeFailure=null;
             await Reload(true);status.Text=failure;
         }
+        UpdateParallelStatus();
     }
 }
 

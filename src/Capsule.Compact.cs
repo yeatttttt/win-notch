@@ -7,6 +7,7 @@ using System.Linq;
 using WinNotch.Integration;
 using WinNotch.Settings;
 using WinNotch.Widgets;
+using WinNotch.Windowing;
 
 namespace WinNotch;
 
@@ -89,7 +90,7 @@ public partial class Capsule
 
     internal void Configure(Preferences preferences)
     {
-        if(DictationBlocksImplicitClose){deferredDictationPreferences=preferences;return;}
+        if(ProtectedPageBlocksImplicitClose){deferredDictationPreferences=preferences;return;}
         deferredDictationPreferences=null;
         Oled.Apply(Resources, preferences.Accent);
         var previousSection=sectionPreferences; bool previousMode=sectionFirst;
@@ -164,7 +165,7 @@ public partial class Capsule
 
     internal void SetGameActive(bool active)
     {
-        if(DictationBlocksImplicitClose){deferredDictationGame=active;return;}
+        if(ProtectedPageBlocksImplicitClose){deferredDictationGame=active;return;}
         deferredDictationGame=null;
         if (gameActive == active) return;
         gameActive = active;
@@ -433,9 +434,10 @@ public partial class Capsule
         double availableHeight = dockScreen is { } screen ? screen.WorkArea.Height / dpi.DpiScaleY - 64 : 540;
         if(sectionFirst&&Side)availableHeight=Math.Max(136,availableHeight-24);
         if(sectionFirst&&inlineTool&&PageOpen&&ParallelUtility(PageScroll.Content))
-        {double nativeWidth=PageScroll.Content is Options settings?settings.SettingsWidth:PageScroll.Content is SonyPage sonyDetail?sonyDetail.ConnectedSnapshot?760:620:PageScroll.Content is ParallelQrPage or ParallelCleanLinkPage?520:PageScroll.Content is ParallelImageReader or NoteBook?620:460;availableWidth=Math.Min(availableWidth,nativeWidth-(Side?0:24));}
+        {double nativeWidth=PageScroll.Content is Options settings?settings.SettingsWidth:PageScroll.Content is SonyPage sonyDetail?sonyDetail.ConnectedSnapshot?760:620:PageScroll.Content is ParallelQrPage or ParallelCleanLinkPage?520:PageScroll.Content is ParallelImageReader or NoteBook or ParallelMonitorLayout?620:460;availableWidth=Math.Min(availableWidth,nativeWidth-(Side?0:24));}
         if(sectionFirst&&!InlineSettings&&compactTab==CompactTab.Player)availableWidth=Math.Min(availableWidth,Side?440:416);
         if(sectionFirst&&!InlineSettings&&compactTab==CompactTab.Notifications)availableWidth=Math.Min(availableWidth,Side?620:596);
+        if(sectionFirst&&!PageOpen&&compactTab==CompactTab.Brightness)availableWidth=Math.Min(availableWidth,Side?460:436);
         if(sectionFirst&&!PageOpen&&compactTab==CompactTab.Tools)availableWidth=Math.Min(availableWidth,Side?620:596);
         if(sectionFirst&&compactTab==CompactTab.Devices&&devices!=null&&!InlineSectionDetail)
         {double nativeWidth=!devices.HasSnapshot?620:devices.DisplayCount==0?460:devices.DisplayCount<5?620:760;availableWidth=Math.Min(availableWidth,nativeWidth-(Side?0:24));}
@@ -447,12 +449,12 @@ public partial class Capsule
         bool parallel=sectionFirst;
         double headerHeight=parallel?36:HeaderHeight;
         var (w,h,split) = CompactDimensions(compactTab,availableWidth,count,availableHeight,parallel,Side);
-        double inset=parallel&&Side&&(w>=700||compactTab==CompactTab.Player&&w>=440||compactTab==CompactTab.Notifications&&w>=620||compactTab==CompactTab.Mixer&&w>=460||compactTab==CompactTab.Tools&&w>=620||compactTab==CompactTab.Devices&&w>=460||inlineTool&&PageOpen&&ParallelUtility(PageScroll.Content)&&w>=460)?24:PanelInset;
+        double inset=parallel&&Side&&(w>=700||compactTab==CompactTab.Player&&w>=440||compactTab==CompactTab.Notifications&&w>=620||compactTab==CompactTab.Mixer&&w>=460||compactTab==CompactTab.Tools&&w>=620||compactTab==CompactTab.Brightness&&w>=460||compactTab==CompactTab.Devices&&w>=460||inlineTool&&PageOpen&&ParallelUtility(PageScroll.Content)&&w>=460)?24:PanelInset;
         double contentWidth=w-(parallel?0:24)-2*inset;
         if(InlineSettings&&PageScroll.Content is Options draft)draft.PrepareLayout(contentWidth);
         if(compactHeader!=null)compactHeader.Margin=new(inset,0,inset,0);
         if(compactContent!=null)compactContent.Padding=new(inset,0,inset,0);
-        bool compactSingleHeader=parallel&&(compactTab is CompactTab.Player or CompactTab.Notifications||compactTab is CompactTab.Mixer or CompactTab.Devices or CompactTab.Tools&&w<700||inlineTool&&PageOpen&&ParallelUtility(PageScroll.Content)&&w<700);
+        bool compactSingleHeader=parallel&&(compactTab is CompactTab.Player or CompactTab.Notifications||compactTab is CompactTab.Mixer or CompactTab.Devices or CompactTab.Tools or CompactTab.Brightness&&w<700||inlineTool&&PageOpen&&ParallelUtility(PageScroll.Content)&&w<700);
         if(compactSingleHeader){count=FitPlayerOverflow(contentWidth);split=false;}else RestorePlayerOverflow();
         double headerWidth=contentWidth;
         // Keep 24-DIP hit targets. On the smallest display a 2-DIP gap is
@@ -484,6 +486,8 @@ public partial class Capsule
             double nominal=sectionFirst?(devices.HasSnapshot&&devices.DisplayCount==0?160:devices.DisplayCount>5?300:devices.DisplayCount==5?220:200):h;
             h=Math.Min(availableHeight,Math.Max(nominal,fit));
         }
+        if(sectionFirst&&!PageOpen&&compactTab==CompactTab.Brightness&&compactContent?.Child is ScrollViewer{Content:BrightnessPanel brightness})
+            h=Math.Min(availableHeight,Math.Max(186,brightness.HeightAt(contentWidth)+headerHeight+extraHeader+10));
         if(sectionFirst&&!PageOpen&&compactTab==CompactTab.Tools&&tools!=null)
             h=Math.Min(availableHeight,Math.Max(240,tools.HeightAt(contentWidth)+headerHeight+extraHeader+10));
         if (sectionFirst&&compactTab==CompactTab.System)
@@ -516,6 +520,11 @@ public partial class Capsule
             // scroll margins so the capsule mask cannot hide the perceived viewport.
             double width=contentWidth-PageScroll.Margin.Left-PageScroll.Margin.Right;
             if(content is NoteBook{ParallelPresentation:true} notes)notes.ConfigureParallelWidth(Math.Max(1,width));
+            if(content is ParallelMonitorLayout displayLayout)
+            {
+                double monitorChrome=Page.RowDefinitions[0].Height.Value+PageScroll.Margin.Top+PageScroll.Margin.Bottom+4+4+headerHeight+extraHeader;
+                displayLayout.Height=Math.Max(88,Math.Min(availableHeight-monitorChrome,Math.Max(220,displayLayout.HeightAt(width))));
+            }
             content.Measure(new Size(Math.Max(1,width),double.PositiveInfinity));
             double pageHeight=Page.RowDefinitions[0].Height.Value+PageScroll.Margin.Top+PageScroll.Margin.Bottom
                 +Math.Ceiling(content.DesiredSize.Height)+4;
@@ -569,7 +578,7 @@ public partial class Capsule
         compactContent.Child = tab switch
         {
             CompactTab.Home => home ??= CreateHome(),
-            CompactTab.Brightness => Oled.Scroll(new BrightnessPanel()),
+            CompactTab.Brightness => CreateBrightnessPage(),
             CompactTab.Player => playerHost = new Viewbox { Child = Player, StretchDirection = StretchDirection.DownOnly },
             CompactTab.Calendar => CreateAgendaPage(),
             CompactTab.System => new PerformancePage(data,sectionFirst,ImpulsePaletteActive,parallel:sectionFirst),
@@ -592,6 +601,20 @@ public partial class Capsule
         if(remember)RememberSection(tab);
         if (animate && compactContent.Child is FrameworkElement view) Transition(view, direction * 24);
         UpdateShape();
+    }
+    internal Func<bool,Task<List<MonitorBrightness.Entry>>>? ReadBrightness {get;set;}
+    internal Func<MonitorLayoutController>? MonitorControllerFactory {get;set;}
+    ScrollViewer CreateBrightnessPage()
+    {
+        var page=new BrightnessPanel(ReadBrightness,sectionFirst,sectionFirst?OpenMonitorLayout:null);
+        page.SectionHeightChanged+=()=>{if(Expanded&&!PageOpen&&compactTab==CompactTab.Brightness)UpdateShape();};
+        return Oled.Scroll(page);
+    }
+    void OpenMonitorLayout()
+    {
+        if(!sectionFirst||compactTab!=CompactTab.Brightness||gameActive||sliding)return;
+        var page=new ParallelMonitorLayout(MonitorControllerFactory?.Invoke()??MonitorLayoutController.Shared);
+        OpenPage(Ui.Pick("Яркость","Brightness"),page);
     }
     SoundAndDisplay CreateSoundPage()=>new(parallel:sectionFirst,sony:sectionFirst?Sony:null,openSony:OpenSony,contentChanged:()=>{if(Expanded&&!PageOpen&&SelectedTab==CompactTab.Mixer)UpdateShape();});
     InboxPage CreateInboxPage()

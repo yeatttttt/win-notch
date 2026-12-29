@@ -14,7 +14,7 @@ public partial class Capsule
 
     internal void SetDesktopVisibility(bool visible, bool animate = true)
     {
-        if(DictationBlocksImplicitClose){deferredDictationVisibility=(visible,animate);return;}
+        if(ProtectedPageBlocksImplicitClose){deferredDictationVisibility=(visible,animate);return;}
         deferredDictationVisibility=null;
         if (visible == wantsVisible && (sliding ? animate : IsVisible == visible)) return;
         wantsVisible = visible;

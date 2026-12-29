@@ -295,8 +295,9 @@ public partial class Capsule : Window
     bool InlineSony=>inlineTool&&PageScroll.Content is Widgets.SonyPage{ParallelPresentation:true};
     bool InlineSettings=>inlineTool&&PageScroll.Content is Options{ParallelPresentation:true};
     bool InlineNotes=>inlineTool&&PageScroll.Content is Widgets.NoteBook{ParallelPresentation:true};
-    bool InlineSectionDetail=>InlineSony||InlineSettings||InlineNotes;
-    bool ParallelUtility(object? content)=>sectionFirst&&content is Widgets.ParallelQrPage or Widgets.ParallelImageReader or Widgets.PickerPreview or Widgets.SonyPage{ParallelPresentation:true} or Options{ParallelPresentation:true} or Voice.VoiceNote{ParallelPresentation:true} or Widgets.NoteBook{ParallelPresentation:true} or Widgets.ParallelCleanLinkPage;
+    bool InlineMonitor=>inlineTool&&PageScroll.Content is Widgets.ParallelMonitorLayout;
+    bool InlineSectionDetail=>InlineSony||InlineSettings||InlineNotes||InlineMonitor;
+    bool ParallelUtility(object? content)=>sectionFirst&&content is Widgets.ParallelQrPage or Widgets.ParallelImageReader or Widgets.PickerPreview or Widgets.SonyPage{ParallelPresentation:true} or Options{ParallelPresentation:true} or Voice.VoiceNote{ParallelPresentation:true} or Widgets.NoteBook{ParallelPresentation:true} or Widgets.ParallelCleanLinkPage or Widgets.ParallelMonitorLayout;
     bool SizeInlineUtility(object? content) =>
         content is Widgets.NoteBook or Widgets.Toolbox.QrContent or Voice.VoiceNote || ParallelUtility(content);
     Style? oldPageButtonStyle;
@@ -332,9 +333,15 @@ public partial class Capsule : Window
         bool sonyDetail=sectionFirst&&content is Widgets.SonyPage{ParallelPresentation:true}&&compactTab is CompactTab.Mixer or CompactTab.Devices;
         bool parallelSettings=sectionFirst&&content is Options{ParallelPresentation:true};
         bool parallelNotes=sectionFirst&&content is Widgets.NoteBook{ParallelPresentation:true};
+        bool parallelMonitor=sectionFirst&&content is Widgets.ParallelMonitorLayout&&compactTab==CompactTab.Brightness;
         if(parallelNotes&&content is Widgets.NoteBook note){note.AttachBack(ClosePage);note.SectionHeightChanged+=RefitInlineTool;}
-        inlineTool = compactMode && compactContent!=null && (utility && compactTab==CompactTab.Tools||sonyDetail||parallelSettings);
+        inlineTool = compactMode && compactContent!=null && (utility && compactTab==CompactTab.Tools||sonyDetail||parallelSettings||parallelMonitor);
         if(parallelSettings&&content is Options draft)draft.SectionHeightChanged+=RefitInlineTool;
+        if(parallelMonitor&&content is Widgets.ParallelMonitorLayout monitor)
+        {
+            monitor.AttachBack(ClosePage);
+            monitor.SectionHeightChanged+=()=>{if(ReferenceEquals(PageScroll.Content,monitor)){RefitInlineTool();QueueDeferredDictationTransitions();}};
+        }
         if(sectionFirst&&content is Voice.VoiceNote{ParallelPresentation:true} voice)voice.SectionHeightChanged+=()=>{RefitInlineTool();QueueDeferredDictationTransitions();};
         if (inlineTool)
         {
@@ -360,11 +367,11 @@ public partial class Capsule : Window
         bool settingsPage=content is Options;
         bool parallelTool=inlineTool&&ParallelUtility(content);
         SetNativeUtilityPageStyle(parallelTool);
-        Page.Children.OfType<DockPanel>().Single().Visibility=sonyDetail||parallelSettings||parallelNotes?Visibility.Collapsed:Visibility.Visible;
-        Page.Children.OfType<Border>().Single().Visibility=sonyDetail||parallelSettings||parallelNotes?Visibility.Collapsed:Visibility.Visible;
-        Page.RowDefinitions[0].Height=new(sonyDetail||parallelSettings||parallelNotes?0:parallelTool?36:settingsPage?44:54);
+        Page.Children.OfType<DockPanel>().Single().Visibility=sonyDetail||parallelSettings||parallelNotes||parallelMonitor?Visibility.Collapsed:Visibility.Visible;
+        Page.Children.OfType<Border>().Single().Visibility=sonyDetail||parallelSettings||parallelNotes||parallelMonitor?Visibility.Collapsed:Visibility.Visible;
+        Page.RowDefinitions[0].Height=new(sonyDetail||parallelSettings||parallelNotes||parallelMonitor?0:parallelTool?36:settingsPage?44:54);
         PageScroll.Margin=parallelTool?new Thickness(0,0,0,8):settingsPage?new Thickness(8,0,8,7):new Thickness(14,0,14,17);
-        PageScroll.VerticalScrollBarVisibility = content is Options or Widgets.SonyPage ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto;
+        PageScroll.VerticalScrollBarVisibility = content is Options or Widgets.SonyPage or Widgets.ParallelMonitorLayout ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto;
         PageScroll.Content = content;
         PageScroll.ScrollToTop();
         if(parallelTool){Page.BeginAnimation(UIElement.OpacityProperty,null);Page.Opacity=1;Page.RenderTransform=Transform.Identity;}
@@ -392,7 +399,7 @@ public partial class Capsule : Window
         var rule=Page.Children.OfType<Border>().Single();
         var back=header.Children.OfType<Button>().Single();
         header.Margin=enabled?new(0,0,0,6):new(16,8,16,8);rule.Margin=enabled?new(0,0,0,4):new(14,0,14,4);
-        back.Width=enabled?24:36;back.Height=enabled?24:double.NaN;back.Focusable=enabled;
+        back.IsEnabled=true;back.Width=enabled?24:36;back.Height=enabled?24:double.NaN;back.Focusable=enabled;
         if(enabled)back.SetResourceReference(FrameworkElement.StyleProperty,"LinearNav");else back.ClearValue(FrameworkElement.StyleProperty);
         PageTitle.FontSize=enabled?15:17;PageTitle.Margin=enabled?new(7,0,0,0):new(10,0,10,0);
         if(enabled)PageTitle.FontFamily=Widgets.Parallel.Font;else PageTitle.ClearValue(TextBlock.FontFamilyProperty);
@@ -648,7 +655,7 @@ public partial class Capsule : Window
 
     void DragFiles(object sender, DragEventArgs e)
     {
-        if (PageScroll.Content is Widgets.ImageReader || shelf?.Exporting == true || DictationBlocksImplicitClose) return;
+        if (PageScroll.Content is Widgets.ImageReader || shelf?.Exporting == true || ProtectedPageBlocksImplicitClose) return;
         if (gameActive || sliding || !e.Data.GetDataPresent(DataFormats.FileDrop)) return;
         dragLeave.Stop();
         ShowDropTarget();
@@ -658,7 +665,7 @@ public partial class Capsule : Window
 
     internal void ShowDropTarget()
     {
-        if (dragging||DictationBlocksImplicitClose) return;
+        if (dragging||ProtectedPageBlocksImplicitClose) return;
         openedForDrop = !Expanded;
         dragging = true;
         dwell.Stop();
