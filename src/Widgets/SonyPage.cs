@@ -192,6 +192,12 @@ internal sealed class SonyQuick : Border
                 if (b.Content is System.Windows.Shapes.Path glyph)
                 {
                     glyph.Width = glyph.Height = mode == NoiseMode.Off ? 21 : 29;
+                    if (mode != NoiseMode.Off)
+                    {
+                        glyph.Data = Geometry.Parse(mode == NoiseMode.Anc
+                            ? "M12,8 A3.1,3.1 0 1 1 11.99,8 Z M5,21 A7,6 0 0 1 19,21 M4,14 A8.5,8.5 0 1 1 20,14"
+                            : "M12,8 A3.1,3.1 0 1 1 11.99,8 Z M5,21 A7,6 0 0 1 19,21 M4,14 h.1 M3.5,10 h.1 M5,6 h.1 M8,3 h.1 M12,2 h.1 M16,3 h.1 M19,6 h.1 M20.5,10 h.1 M20,14 h.1");
+                    }
                     glyph.StrokeThickness = 2;
                 }
                 caption.FontSize = Ui.English ? 15 : 13;

@@ -176,6 +176,8 @@ public partial class Home : UserControl
         Track.Text = string.IsNullOrEmpty(player.Title.Text) ? Ui.Pick("Нет воспроизведения", "Nothing playing") : player.Title.Text;
         Artist.Text = !player.Toggle.IsEnabled && string.IsNullOrEmpty(player.Artist.Text) ? Ui.Pick("Включите музыку или видео", "Play music or a video") : player.Artist.Text;
         bool empty = player.NoSession;
+        Timeline.Visibility = Transport.Visibility = empty ? Visibility.Collapsed : Visibility.Visible;
+        Grid.SetRowSpan(NowPlaying, empty ? 2 : 1);
         Track.FontSize = HomeGrid.ActualWidth < 590 ? 17 : empty ? 21 : 24;
         Track.ToolTip = Track.Text;
         Artist.ToolTip = Artist.Text;
