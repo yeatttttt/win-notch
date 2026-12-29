@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using System.IO;
 using Windows.Graphics.Capture;
 using WinNotch.Integration;
+using WinNotch.Settings;
 using WinNotch.Windowing;
 
 namespace WinNotch;
@@ -150,9 +151,8 @@ internal sealed partial class Core
         {
             if (window.Expanded) window.Toggle();
             window.EnsureWorkspace();
-            var next = preferences with { RecordSystem = system, RecordMic = microphone, VideoHeight = height, VideoFps = fps, VideoMbps = mbps };
-            preferences = next;
-            _ = Task.Run(() => { try { next.SaveOnly(); } catch (Exception ex) { Trace.TraceWarning(ex.Message); } });
+            preferences=Preferences.PatchRecording(preferences,system,microphone,height,fps,mbps);
+            ObserveSave(Preferences.SaveRecordingAsync(system,microphone,height,fps,mbps));
             recorder = new ScreenRecorder(system, microphone, height: height, fps: fps, mbps: mbps);
             recordingTask = Record(target, recorder);
         }

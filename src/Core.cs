@@ -30,9 +30,12 @@ internal sealed partial class Core : IDisposable
         if (desktop.GameActive) return;
         if (tray.Hidden) tray.Toggle();
         window.SetDesktopVisibility(true, false);
-        var options = new Options(preferences, window.Feeds);
+        var baseline=preferences;
+        long lockRevisionAtSave=dockLockRevision;
+        var options = new Options(baseline, window.Feeds);
+        options.Saving+=()=>lockRevisionAtSave=dockLockRevision;
         options.Cancelled += window.ClosePage;
-        options.Saved += value => { preferences = value; Apply(); window.ClosePage(); };
+        options.Saved += value => { preferences=Preferences.MergeOptions(preferences,baseline,value,dockLockRevision==lockRevisionAtSave); Apply(); window.ClosePage(); };
         window.OpenPage(Ui.Pick("Настройки", "Settings"), options);
     }
 
@@ -59,20 +62,26 @@ internal sealed partial class Core : IDisposable
         window.DockChanged += OnDockChanged;
         window.CitySelected += async city =>
         {
-            var next = preferences with { City = city };
-            await Task.Run(next.SaveOnly);
-            preferences = next;
+            var previous=preferences.City;
+            long request=++cityRevision;
+            preferences=preferences with{City=city};
+            try { await Preferences.SaveCityAsync(city); }
+            catch
+            {
+                if(cityRevision==request)preferences=preferences with{City=previous};
+                throw;
+            }
         };
         window.SettingsRequested += Settings;
         window.SectionChanged += tab =>
         {
             preferences=preferences with { LastSection=tab };
-            pinWrite=pinWrite.ContinueWith(_=>{try { Preferences.SaveLastSection(tab); }catch(Exception ex){Trace.TraceWarning(ex.Message);}},TaskScheduler.Default);
+            ObserveSave(Preferences.SaveLastSectionAsync(tab));
         };
         window.HomePinsChanged += pins =>
         {
             preferences = preferences with { PinnedHome = pins };
-            pinWrite=pinWrite.ContinueWith(_=>{ try { Preferences.SaveHomePins(pins); } catch (Exception ex) { Trace.TraceWarning(ex.Message); } }, TaskScheduler.Default);
+            ObserveSave(Preferences.SaveHomePinsAsync(pins));
         };
         window.Player.Bind(media);
         window.Player.BindAudio(audio);
@@ -138,19 +147,20 @@ internal sealed partial class Core : IDisposable
         window.UpdateShape();
     }
 
-    Task dockWrite = Task.CompletedTask, pinWrite=Task.CompletedTask;
+    long cityRevision,dockLockRevision;
+    static async void ObserveSave(Task task)
+    {
+        try { await task; } catch(Exception ex){Trace.TraceWarning(ex.Message);}
+    }
     void OnDockChanged(DockPosition position)
     {
-        preferences = preferences with { Position = position };
+        var previous=preferences.Position??new();
+        bool moved=preferences.Position==null||previous.Monitor!=position.Monitor||previous.Edge!=position.Edge;
+        bool locked=previous.Locked!=position.Locked;
+        if(locked)dockLockRevision++;
+        preferences=Preferences.PatchPosition(preferences,position,moved,locked);
         desktop.Apply(position.Monitor, preferences.Fullscreen, tray.Hidden);
-        dockWrite = SavePosition(dockWrite, position);
-    }
-
-    async Task SavePosition(Task previous, DockPosition position)
-    {
-        await previous;
-        try { await Task.Run(() => Preferences.SavePosition(position)); }
-        catch (Exception ex) { Trace.TraceWarning(ex.Message); }
+        if(moved||locked)ObserveSave(Preferences.SavePositionAsync(position,moved,locked));
     }
 
     void Update()
@@ -180,8 +190,8 @@ internal sealed partial class Core : IDisposable
     public void Dispose()
     {
         trackGrace.Stop();
-        // Only shutdown waits briefly for the last explicit pin choice; never block render or input.
-        try { if(!pinWrite.Wait(TimeSpan.FromMilliseconds(500))) Trace.TraceWarning("Navigation preference save still pending during shutdown"); } catch (Exception ex) { Trace.TraceWarning(ex.Message); }
+        // Only shutdown waits briefly for the ordered preference writes; never block render or input.
+        try { if(!Preferences.FlushWrites().Wait(TimeSpan.FromMilliseconds(500))) Trace.TraceWarning("Preference save still pending during shutdown"); } catch (Exception ex) { Trace.TraceWarning(ex.Message); }
         window.RecordRequested -= ToggleRecording;
         recordHotkey.Pressed -= StopRecording;
         recordHotkey.Dispose();

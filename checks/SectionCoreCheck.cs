@@ -28,8 +28,78 @@ internal static class SectionCoreCheck
     static double Width(Capsule shell)=>Field<WinNotch.Animation.Spring>(shell,"width").Target;
     static void Fold(Capsule shell){if(shell.Expanded)shell.Toggle();}
 
+     static void CheckPreferenceRace()
+    {
+        var temp=Directory.CreateTempSubdirectory("WinNotch-settings-race-");
+        string file=Path.Combine(temp.FullName,"settings.json");
+        using var entered=new System.Threading.ManualResetEventSlim();
+        using var release=new System.Threading.ManualResetEventSlim();
+        try
+        {
+            var baseline=new Preferences(City:"old city",Position:new("old display",DockEdge.Top,false),
+                PinnedHome:HomeWidgets.Music,LastSection:CompactTab.System,Density:CollapsedDensity.Standard);
+            // Seed only the synthetic file. No production settings/registry calls.
+            Preferences.QueueFileUpdate(file,_=>baseline).GetAwaiter().GetResult();
+            var first=Preferences.QueueFileUpdate(file,p=>
+            {
+                entered.Set();
+                if(!release.Wait(TimeSpan.FromSeconds(5)))throw new TimeoutException("Fixture write timeout");
+                return p with{City="first city"};
+            });
+            Check(entered.Wait(TimeSpan.FromSeconds(5)),"concurrent settings fixture holds first write before later requests");
+            var recording=Preferences.QueueFileUpdate(file,p=>Preferences.PatchRecording(p,false,true,1440,30,18));
+            var last=Preferences.QueueFileUpdate(file,p=>p with{LastSection=CompactTab.Calendar});
+            var move=Preferences.QueueFileUpdate(file,p=>Preferences.PatchPosition(p,new("new display",DockEdge.Right,false),true,false));
+            var pins=Preferences.QueueFileUpdate(file,p=>p with{PinnedHome=HomeWidgets.Sony|HomeWidgets.Volume});
+            // Deliberately stale dialog snapshot: unrelated runtime fields retain
+            // their old values. Only explicit density/tabs/lock should be applied.
+            var edited=baseline with
+            {
+                Density=CollapsedDensity.Compact,SectionHiddenTabs=1<<(int)CompactTab.Weather,StartupSection=CompactTab.Player,
+                CollapsedMediaTitle=false,Position=baseline.Position! with{Locked=true},
+                City="stale city",RecordMic=false,LastSection=CompactTab.Codex,PinnedHome=HomeWidgets.Timer
+            };
+            var options=Preferences.QueueFileUpdate(file,p=>Preferences.MergeOptions(p,baseline,edited));
+            var laterCity=Preferences.QueueFileUpdate(file,p=>p with{City="latest city"});
+            var laterMove=Preferences.QueueFileUpdate(file,p=>Preferences.PatchPosition(p,new("later display",DockEdge.Bottom,false),true,false));
+            release.Set();
+            Task.WhenAll(first,recording,last,move,pins,options,laterCity,laterMove).GetAwaiter().GetResult();
+            var actual=Preferences.LoadFile(file);
+            Check(actual.City=="latest city"&&actual.RecordSystem==false&&actual.RecordMic&&actual.VideoHeight==1440&&
+                actual.VideoFps==30&&actual.VideoMbps==18&&actual.LastSection==CompactTab.Calendar&&
+                actual.PinnedHome==(HomeWidgets.Sony|HomeWidgets.Volume),
+                "ordered city/recording/last/pins updates survive a stale dialog snapshot");
+            Check(actual.Position==new DockPosition("later display",DockEdge.Bottom,true)&&actual.Density==CollapsedDensity.Compact&&
+                actual.SectionHiddenTabs==(1<<(int)CompactTab.Weather)&&actual.StartupSection==CompactTab.Player&&!actual.CollapsedMediaTitle,
+                "explicit options survive later placement/city writes; move does not undo lock");
+            // Another stale dialog changes only accent; do not overwrite a newer
+            // density/hidden configuration simply because it was in the old draft.
+            var accent=baseline with{Accent=4};
+            var untouched=Preferences.QueueFileUpdate(file,p=>Preferences.MergeOptions(p,baseline,accent)).GetAwaiter().GetResult();
+            Check(untouched.Accent==4&&untouched.Density==CollapsedDensity.Compact&&untouched.SectionHiddenTabs==actual.SectionHiddenTabs&&
+                untouched.Position==actual.Position,"unchanged dialog fields preserve newer settings");
+            var newerLock=actual with{Position=actual.Position! with{Locked=false}};
+            var memory=Preferences.MergeOptions(newerLock,baseline,edited,applyLock:false);
+            Check(memory.Position==newerLock.Position&&memory.LastSection==actual.LastSection&&memory.City==actual.City,
+                "late in-memory completion cannot restore stale runtime lock/position/last/city");
+            var broken=Preferences.QueueFileUpdate(file,_=>throw new IOException("Synthetic failure"));
+            var after=Preferences.QueueFileUpdate(file,p=>p with{LastSection=CompactTab.Devices});
+            bool sawFailure=false;try{broken.GetAwaiter().GetResult();}catch(IOException){sawFailure=true;}
+            Check(sawFailure&&after.GetAwaiter().GetResult().LastSection==CompactTab.Devices&&
+                Preferences.LoadFile(file).Density==CollapsedDensity.Compact&&!File.Exists(file+".tmp"),
+                "failed write reports error without poisoning ordered queue or undoing prior settings");
+        }
+        finally
+        {
+            release.Set();
+            try{Preferences.FlushWrites().GetAwaiter().GetResult();}catch{}
+            temp.Delete(true);
+        }
+    }
+
     internal static void Run(params Action[] viewChecks)
     {
+        CheckPreferenceRace();
         var old=JsonSerializer.Deserialize<Preferences>("""{"Compact":false,"ShowPlayerTab":false,"ShowCodexTab":false,"PinnedHome":17}""")!;
         Check(old.SectionFirst&&old.PinnedHome==(HomeWidgets.Music|HomeWidgets.Codex)&&
             !old.ShowPlayerTab&&!old.ShowCodexTab,"old preferences default experiment without erasing legacy pins/flags");

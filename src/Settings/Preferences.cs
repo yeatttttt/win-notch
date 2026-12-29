@@ -37,11 +37,13 @@ internal sealed record Preferences(bool Fullscreen = true, bool Visualizer = tru
     static string FileName => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WinNotch", "settings.json");
     static string Launch => $"\"{Environment.ProcessPath}\"";
 
-    internal static Preferences Load()
+    internal static Preferences Load()=>LoadFile(FileName);
+
+    internal static Preferences LoadFile(string file)
     {
         try
         {
-            if (File.Exists(FileName)) { var saved=JsonSerializer.Deserialize<Preferences>(File.ReadAllText(FileName)) ?? new(); return saved.Normalized(); }
+            if (File.Exists(file)) { var saved=JsonSerializer.Deserialize<Preferences>(File.ReadAllText(file)) ?? new(); return saved.Normalized(); }
         }
         catch (Exception ex) { Trace.TraceWarning(ex.Message); }
         return new(Style: CapsuleStyle.Notch, Compact: true, Accent: 1);
@@ -61,44 +63,119 @@ internal sealed record Preferences(bool Fullscreen = true, bool Visualizer = tru
         return string.Equals(key?.GetValue("WinNotch") as string, Launch, StringComparison.OrdinalIgnoreCase);
     }
 
-    static readonly object SaveLock = new();
+    static readonly object SaveLock = new(), QueueLock = new();
+    static Task saveTail=Task.CompletedTask;
 
-    internal void Save(bool startup)
+    // All settings writes are ordered field patches, not stale snapshots.
+    // Failed writes do not poison the queue; their own Tasks report failure.
+    internal static Task<Preferences> QueueFileUpdate(string file,Func<Preferences,Preferences> patch,bool? startup=null)
     {
-        lock (SaveLock) SaveCore(startup);
+        lock(QueueLock)
+        {
+            var next=saveTail.ContinueWith(_=>
+            {
+                lock(SaveLock)
+                {
+                    var merged=patch(LoadFile(file)).Normalized();
+                    merged.SaveCore(file,startup);
+                    return merged;
+                }
+            },System.Threading.CancellationToken.None,TaskContinuationOptions.None,TaskScheduler.Default);
+            saveTail=next;
+            return next;
+        }
     }
 
-    internal static void SavePosition(DockPosition position)
+    static Task<Preferences> QueueUpdate(Func<Preferences,Preferences> patch,bool? startup=null)=>QueueFileUpdate(FileName,patch,startup);
+    internal static Task FlushWrites(){lock(QueueLock)return saveTail;}
+
+    internal static Task<Preferences> SavePositionAsync(DockPosition position,bool placement,bool locked)=>
+        QueueUpdate(p=>PatchPosition(p,position,placement,locked));
+
+    internal static Preferences PatchPosition(Preferences current,DockPosition position,bool placement,bool locked)
     {
-        lock (SaveLock) (Load() with { Position = position }).SaveCore(null);
+        var old=current.Position??new();
+        return current with
+        {
+            Position=old with
+            {
+                Monitor=placement?position.Monitor:old.Monitor,
+                Edge=placement?position.Edge:old.Edge,
+                Locked=locked?position.Locked:old.Locked
+            }
+        };
     }
 
-    internal static void SaveLastSection(Capsule.CompactTab tab)
+    internal static Task<Preferences> SaveLastSectionAsync(Capsule.CompactTab tab)=>
+        QueueUpdate(p=>SectionNavigation.IsRoute(tab)?p with{LastSection=tab}:p);
+    internal static Task<Preferences> SaveHomePinsAsync(HomeWidgets pins)=>
+        QueueUpdate(p=>p with{PinnedHome=pins & HomeWidgets.All});
+    internal static Task<Preferences> SaveCityAsync(string city)=>QueueUpdate(p=>p with{City=city});
+    internal static Task<Preferences> SaveRecordingAsync(bool system,bool microphone,int height,int fps,int mbps)=>
+        QueueUpdate(p=>PatchRecording(p,system,microphone,height,fps,mbps));
+    internal static Preferences PatchRecording(Preferences p,bool system,bool microphone,int height,int fps,int mbps)=>
+        p with{RecordSystem=system,RecordMic=microphone,VideoHeight=height,VideoFps=fps,VideoMbps=mbps};
+
+    internal Task<Preferences> SaveOptionsAsync(Preferences baseline,bool startup)=>
+        QueueUpdate(current=>MergeOptions(current,baseline,this),startup);
+
+    // Compatibility for the separately compiled legacy Options source.
+    // Integrated Options passes its real baseline to SaveOptionsAsync.
+    internal void Save(bool startup)=>SaveOptionsAsync(Load(),startup).GetAwaiter().GetResult();
+
+    // Only fields actually edited by the Options dialog are eligible.
+    // City, recording, LastSection, Home pins and placement are runtime
+    // owned. The Options lock checkbox edits just the Locked member.
+    internal static Preferences MergeOptions(Preferences current,Preferences baseline,Preferences edited,bool applyLock=true)
     {
-        if(!SectionNavigation.IsRoute(tab))return;
-        lock (SaveLock) (Load() with { LastSection = tab }).SaveCore(null);
+        static T Pick<T>(T latest,T before,T after)=>System.Collections.Generic.EqualityComparer<T>.Default.Equals(before,after)?latest:after;
+        var next=current with
+        {
+            Fullscreen=Pick(current.Fullscreen,baseline.Fullscreen,edited.Fullscreen),
+            Visualizer=Pick(current.Visualizer,baseline.Visualizer,edited.Visualizer),
+            Alerts=Pick(current.Alerts,baseline.Alerts,edited.Alerts),
+            HoverToOpen=Pick(current.HoverToOpen,baseline.HoverToOpen,edited.HoverToOpen),
+            Style=Pick(current.Style,baseline.Style,edited.Style),
+            Compact=Pick(current.Compact,baseline.Compact,edited.Compact),
+            Accent=Pick(current.Accent,baseline.Accent,edited.Accent),
+            GameOverlay=Pick(current.GameOverlay,baseline.GameOverlay,edited.GameOverlay),
+            Metrics=Pick(current.Metrics,baseline.Metrics,edited.Metrics),
+            Games=Pick(current.Games,baseline.Games,edited.Games),
+            GameShortcut=Pick(current.GameShortcut,baseline.GameShortcut,edited.GameShortcut),
+            English=Pick(current.English,baseline.English,edited.English),
+            Theme=Pick(current.Theme,baseline.Theme,edited.Theme),
+            HiddenTabs=Pick(current.HiddenTabs,baseline.HiddenTabs,edited.HiddenTabs),
+            AutoClipboard=Pick(current.AutoClipboard,baseline.AutoClipboard,edited.AutoClipboard),
+            Strip=Pick(current.Strip,baseline.Strip,edited.Strip),
+            ShowCollapsedCodec=Pick(current.ShowCollapsedCodec,baseline.ShowCollapsedCodec,edited.ShowCollapsedCodec),
+            LowBatteryThreshold=Pick(current.LowBatteryThreshold,baseline.LowBatteryThreshold,edited.LowBatteryThreshold),
+            ShowPlayerTab=Pick(current.ShowPlayerTab,baseline.ShowPlayerTab,edited.ShowPlayerTab),
+            ShowCodexTab=Pick(current.ShowCodexTab,baseline.ShowCodexTab,edited.ShowCodexTab),
+            SectionFirst=Pick(current.SectionFirst,baseline.SectionFirst,edited.SectionFirst),
+            SectionHiddenTabs=Pick(current.SectionHiddenTabs,baseline.SectionHiddenTabs,edited.SectionHiddenTabs),
+            StartupSection=Pick(current.StartupSection,baseline.StartupSection,edited.StartupSection),
+            Density=Pick(current.Density,baseline.Density,edited.Density),
+            CollapsedMediaTitle=Pick(current.CollapsedMediaTitle,baseline.CollapsedMediaTitle,edited.CollapsedMediaTitle),
+            CollapsedQuotaReset=Pick(current.CollapsedQuotaReset,baseline.CollapsedQuotaReset,edited.CollapsedQuotaReset),
+            CollapsedWeatherTemperature=Pick(current.CollapsedWeatherTemperature,baseline.CollapsedWeatherTemperature,edited.CollapsedWeatherTemperature),
+            CollapsedBatteryPercent=Pick(current.CollapsedBatteryPercent,baseline.CollapsedBatteryPercent,edited.CollapsedBatteryPercent)
+        };
+        bool oldLock=baseline.Position?.Locked??false,newLock=edited.Position?.Locked??false;
+        return applyLock&&oldLock!=newLock
+            ? PatchPosition(next,(next.Position??new()) with{Locked=newLock},false,true)
+            : next;
     }
 
-    internal static void SaveHomePins(HomeWidgets pins)
+    void SaveCore(string file,bool? startup)
     {
-        lock (SaveLock) (Load() with { PinnedHome = pins & HomeWidgets.All }).SaveCore(null);
-    }
-
-    internal void SaveOnly()
-    {
-        lock (SaveLock) SaveCore(null);
-    }
-
-    void SaveCore(bool? startup)
-    {
-        Directory.CreateDirectory(Path.GetDirectoryName(FileName)!);
-        File.WriteAllText(FileName + ".tmp", JsonSerializer.Serialize(Normalized()));
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        File.WriteAllText(file + ".tmp", JsonSerializer.Serialize(Normalized()));
         if (startup.HasValue && startup != Startup())
         {
             using var key = Registry.CurrentUser.CreateSubKey(RunKey);
             if (startup == true) key.SetValue("WinNotch", Launch);
             else key.DeleteValue("WinNotch", false);
         }
-        File.Move(FileName + ".tmp", FileName, true);
+        File.Move(file + ".tmp", file, true);
     }
 }

@@ -7,7 +7,7 @@ namespace WinNotch.Settings;
 public partial class Options : System.Windows.Controls.UserControl
 {
     internal event Action<Preferences>? Saved;
-    internal event Action? Cancelled;
+    internal event Action? Cancelled, Saving;
 
     static readonly string[] EnglishColors = ["Purple", "Lime", "Blue", "Green", "Pink", "White"];
     readonly string city, legacyGames;
@@ -157,7 +157,8 @@ public partial class Options : System.Windows.Controls.UserControl
         Save.IsEnabled = false;
         try
         {
-            await Task.Run(() => next.Save(auto));
+            Saving?.Invoke();
+            await next.SaveOptionsAsync(previous,auto);
             Saved?.Invoke(next);
         }
         catch (Exception ex) { Error.Text = ex.Message; Save.IsEnabled = true; }
