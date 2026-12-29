@@ -151,6 +151,15 @@ internal static class ManualNoteDrafts
         lock(gate)return success && documents.Values.All(d=>!d.Dirty);
     });
 
+    // Dormant v2 migration must not write an old pending draft or omit it.
+    // Caller is on the existing FIFO; no change to ordinary editor behavior.
+    internal static void AssertMigrationAvailable(string file)
+    {
+        lock(gate)
+            if(documents.TryGetValue(Path.GetFullPath(file),out var doc) && (doc.Open || doc.Dirty))
+                throw new IOException("Close and save the legacy Notes editor before migration.");
+    }
+
     // Called exclusively inside the shared FIFO before a local voice append.
     // Finish a closed editor's pending commit first, or fail the voice append
     // so the existing dictation session retains its transcript for retry.
