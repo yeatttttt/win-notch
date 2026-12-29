@@ -742,9 +742,15 @@ internal static class OledCheck
             (home.Timer,home.TimerCaption,home.TimerIcon,home.Time,Color.FromRgb(233,168,107),"timer"),
             (home.Forecast,home.WeatherCaption,home.WeatherIcon,home.Temperature,Color.FromRgb(138,191,232),"weather")
         };
+        // Exercise both real template/brush paths independent of the host
+        // motion setting. Keep the approved animated evidence names.
+        foreach(bool animated in new[]{true,false})
+        {
+            home.SetFactAnimationPolicy(animated);
+            string mode=animated?"":"reduced-";
         foreach(double zoom in new[]{1d,1.25,1.5})
         {
-            Draw(shell,$"facts-{locale}-{zoom*100:0}",1920,1080,zoom);
+            Draw(shell,$"facts-{mode}{locale}-{zoom*100:0}",1920,1080,zoom);
             foreach(var fact in facts)
             {
                 fact.Button.ApplyTemplate();
@@ -755,7 +761,7 @@ internal static class OledCheck
                 var point=fact.Value.TranslatePoint(new Point(),shell.Body);
                 fact.Button.RaiseEvent(new System.Windows.Input.MouseEventArgs(System.Windows.Input.Mouse.PrimaryDevice,0)
                     { RoutedEvent=UIElement.MouseEnterEvent, Source=fact.Button });
-                if(SystemParameters.ClientAreaAnimation)
+                if(home.FactAnimationEnabled)
                 {
                     foreach(var text in new[]{fact.Label,fact.Icon})
                     {
@@ -770,26 +776,35 @@ internal static class OledCheck
                     Check(Distance(middle,resting)>2 && Distance(middle,fact.Tint)>2,"hover has a real intermediate hue");
                     foreach(var text in new[]{fact.Label,fact.Icon})home.FactColorClocks[text].Controller!.SeekAlignedToLastTick(TimeSpan.FromMilliseconds(150),System.Windows.Media.Animation.TimeSeekOrigin.BeginTime);
                 }
+                if(!animated)Check(!home.FactColorClocks.ContainsKey(fact.Label)&&!home.FactColorClocks.ContainsKey(fact.Icon)&&
+                    !((SolidColorBrush)fact.Label.Foreground).HasAnimatedProperties&&!((SolidColorBrush)fact.Icon.Foreground).HasAnimatedProperties&&
+                    Distance(ColorOf(fact.Label),fact.Tint)<1&&Distance(ColorOf(fact.Icon),fact.Tint)<1,
+                    "reduced motion semantic hover uses immediate tint without animation clock");
                 Check(Distance(ColorOf(fact.Label),fact.Tint)<1 && Distance(ColorOf(fact.Icon),fact.Tint)<1,"only semantic "+fact.Name+" targets settle to expected color");
                 Check(ColorOf(fact.Value)==value && ColorOf(home.QuotaDetail)==detail && ColorOf(home.Reset)==reset &&
                     (fact.Value.TranslatePoint(new Point(),shell.Body)-point).Length<.1 && face.Background is SolidColorBrush bg && bg.Color==Colors.Transparent,
                     "numeric readings, reset metadata and layout stay neutral without fill");
-                Draw(shell,$"hover-{locale}-{fact.Name}-{zoom*100:0}",1920,1080,zoom);
+                Draw(shell,$"hover-{mode}{locale}-{fact.Name}-{zoom*100:0}",1920,1080,zoom);
                 CheckFactPaint(shell,fact.Label,fact.Icon,fact.Value,fact.Tint,value,zoom);
                 fact.Button.RaiseEvent(new System.Windows.Input.MouseEventArgs(System.Windows.Input.Mouse.PrimaryDevice,0)
                     { RoutedEvent=UIElement.MouseLeaveEvent, Source=fact.Button });
-                if(SystemParameters.ClientAreaAnimation)
+                if(home.FactAnimationEnabled)
                 {
                     foreach(var text in new[]{fact.Label,fact.Icon}) { var clock=home.FactColorClocks[text];clock.Controller!.Pause();clock.Controller.SeekAlignedToLastTick(TimeSpan.FromMilliseconds(75),System.Windows.Media.Animation.TimeSeekOrigin.BeginTime); }
                     Check(Distance(ColorOf(fact.Label),resting)>1 && Distance(ColorOf(fact.Label),fact.Tint)>1,"leave also animates smoothly");
                     foreach(var text in new[]{fact.Label,fact.Icon})home.FactColorClocks[text].Controller!.SeekAlignedToLastTick(TimeSpan.FromMilliseconds(150),System.Windows.Media.Animation.TimeSeekOrigin.BeginTime);
                 }
                 Check(Distance(ColorOf(fact.Label),resting)<1 && Distance(ColorOf(fact.Icon),iconResting)<1,"leave restores neutral semantic colors");
+                if(!animated)Check(!home.FactColorClocks.ContainsKey(fact.Label)&&!home.FactColorClocks.ContainsKey(fact.Icon),
+                    "reduced motion leave restores neutral immediately without animation clock");
                 bool enabled=fact.Button.IsEnabled;fact.Button.IsEnabled=false;
                 fact.Button.RaiseEvent(new System.Windows.Input.MouseEventArgs(System.Windows.Input.Mouse.PrimaryDevice,0){RoutedEvent=UIElement.MouseEnterEvent, Source=fact.Button});
                 Check(Distance(ColorOf(fact.Label),resting)<1 && Distance(ColorOf(fact.Icon),iconResting)<1,"disabled fact stays neutral");fact.Button.IsEnabled=enabled;
             }
         }
+        }
+        home.SetFactAnimationPolicy(null);
+        Check(home.FactAnimationEnabled==SystemParameters.ClientAreaAnimation,"detached fact motion policy restores actual OS choice");
         Draw(shell,$"facts-{locale}-rest",1120,480,1);
     }
     static void CheckFactPaint(Capsule shell,TextBlock label,TextBlock icon,TextBlock number,Color tint,Color neutral,double zoom)

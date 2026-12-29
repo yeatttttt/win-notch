@@ -39,7 +39,7 @@ public partial class Home : UserControl
         TintFact(Timer, Oled.BrushFrom("#E9A86B").Color, TimerCaption, TimerIcon);
         TintFact(Forecast, Oled.BrushFrom("#8ABFE8").Color, WeatherCaption, WeatherIcon);
 
-        if(!SystemParameters.ClientAreaAnimation) Quota.Style=Timer.Style=Forecast.Style=(Style)Resources["StatusStill"];
+        SetFactAnimationPolicy(null);
         HomeGrid.SizeChanged += (_,_) => FitWidth(HomeGrid.ActualWidth);
         var pet = new PetView(data.Pets,20);
         if (sony != null && openSony != null)
@@ -107,6 +107,14 @@ public partial class Home : UserControl
     // Tint only semantic labels/icons. Numeric readings keep their original
     // foreground, and the button's hit target/background never changes.
     internal readonly Dictionary<TextBlock,System.Windows.Media.Animation.AnimationClock> FactColorClocks=new();
+    bool? factAnimationOverride;
+    internal bool FactAnimationEnabled=>factAnimationOverride??SystemParameters.ClientAreaAnimation;
+    // Per-instance policy seam for detached native fixtures. Null always
+    // follows the actual Windows preference; never change global OS settings.
+    internal void SetFactAnimationPolicy(bool? animated)
+    {
+        factAnimationOverride=animated;Quota.Style=Timer.Style=Forecast.Style=(Style)Resources[FactAnimationEnabled?"Status":"StatusStill"];
+    }
     void TintFact(Button button,Color hover,params TextBlock[] fields)
     {
         var channels=fields.Select(field=>
@@ -125,7 +133,7 @@ public partial class Home : UserControl
                 channel.Brush.BeginAnimation(SolidColorBrush.ColorProperty,null);
                 channel.Brush.Color=target;
                 FactColorClocks.Remove(channel.Field);
-                if(SystemParameters.ClientAreaAnimation&&current!=target)
+                if(FactAnimationEnabled&&current!=target)
                 {
                     var animation=new System.Windows.Media.Animation.ColorAnimation(current,target,TimeSpan.FromMilliseconds(150))
                     { FillBehavior=System.Windows.Media.Animation.FillBehavior.Stop,
