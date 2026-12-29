@@ -94,6 +94,7 @@ public partial class Home : UserControl
             Render();
             _ = ReadLight();
         };
+        FitWidth(fitWidth);
     }
 
     void SetupPins(Action<Capsule.CompactTab> go)
@@ -103,7 +104,7 @@ public partial class Home : UserControl
         System.Windows.Automation.AutomationProperties.SetName(Customize, (string)Customize.ToolTip);
         EmptyHome.Text = Ui.Pick("Добавьте виджеты на главную", "Pin widgets to Home");
         var menuStyles = new ResourceDictionary { Source = new Uri("/WinNotch;component/Widgets/ClipboardMenu.xaml",UriKind.Relative) };
-        var menu = new ContextMenu { Style = (Style)menuStyles["ClipboardMenu"] };
+        var menu = new ContextMenu { Style = (Style)menuStyles["ClipboardMenu"], FontFamily=Instrument.Font };
         var widgets = new (HomeWidgets Widget,string Label)[]
         {
             (HomeWidgets.Music, Ui.Pick("Плеер", "Player")),

@@ -309,10 +309,16 @@ internal static class SonyCheck
         var reopenedSystem=new PerformancePage(data);reopenedSystem.Measure(new System.Windows.Size(400,248));reopenedSystem.Arrange(new Rect(0,0,400,248));reopenedSystem.Render();
         Check(reopenedSystem.CpuLabel=="37%"&&reopenedSystem.CpuPointCount==60,"reopened system page renders retained history plus background reading");
         using var tools=new WinNotch.Widgets.ToolsPanel();
-        var home=new WinNotch.Widgets.Home(data,tools,player,_=>{},_=>{},provider,()=>{});
+        WinNotch.Capsule.CompactTab? route=null;
+        var home=new WinNotch.Widgets.Home(data,tools,player,tab=>route=tab,_=>{},provider,()=>{});
         home.ShowSonyCodec("AAC");
         foreach(var slider in new[]{home.Volume,home.Brightness})
-            Check(slider.Cursor==System.Windows.Input.Cursors.Hand&&slider.ForceCursor,"home slider uses hand cursor");
+        {
+            Check(!slider.IsEnabled && slider.Cursor==System.Windows.Input.Cursors.Arrow,"unavailable Home slider does not suggest interaction");
+            slider.IsEnabled=true;
+            Check(slider.Cursor==System.Windows.Input.Cursors.Hand&&slider.ForceCursor,"enabled Home slider uses hand cursor");
+            slider.IsEnabled=false;
+        }
         foreach(var card in new[]{home.Quota,home.Timer,home.Forecast})
         {
             card.ApplyTemplate();
@@ -321,10 +327,13 @@ internal static class SonyCheck
             Check(card.ClickMode==ClickMode.Release && pressed.EnterActions.Count==1 && pressed.ExitActions.Count==1,"home card press and release animate, action on release");
         }
         var quotaFace=home.Quota.Content;
+        var petFace=home.PetButton.Content;
+        home.PetButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        Check(home.PetButton.Content!=petFace && home.Quota.Content==quotaFace && route==null,"pet toggles separately from the facts");
+        home.PetButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        Check(home.PetButton.Content==petFace,"pet toggles back immediately");
         home.Quota.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
-        Check(home.Quota.Content!=quotaFace,"quota card switches face on click without folding animation");
-        home.Quota.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
-        Check(home.Quota.Content==quotaFace,"quota card switches back immediately");
+        Check(route==WinNotch.Capsule.CompactTab.Codex && home.Quota.Content==quotaFace,"quota opens existing usage without shifting facts");
         home.Measure(new System.Windows.Size(450,304));
         home.Arrange(new Rect(0,0,450,304));
         Check(home.SonyControl.Content is SonyQuick { Visibility:Visibility.Visible } && home.HomeGrid.RowDefinitions[5].ActualHeight>=23,"home retains volume and brightness with Ambient controls");
