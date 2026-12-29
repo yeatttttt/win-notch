@@ -1994,6 +1994,63 @@ internal static class SectionShellCheck
         Check(failures.Count==0,"reset ink and baseline alignment: "+string.Join(" | ",failures));
     }
 
+    internal static void RunCollapsedSpacing()
+    {
+        var folder=Directory.CreateTempSubdirectory("WinNotch-quota-spacing-");
+        try{foreach(bool en in new[]{false,true})
+        {
+            string lang=en?"en":"ru";var shell=new Capsule(folder.FullName,dismissOnOutsideClick:false);
+            try
+            {
+                shell.CapsuleMode=CapsuleStyle.Notch;
+                var p=new Preferences(SectionFirst:true,SectionHiddenTabs:0,AutoClipboard:false,English:en,Accent:6,
+                    Strip:StripWidgets.Codex|StripWidgets.Performance|StripWidgets.Devices|StripWidgets.Weather|StripWidgets.Clock,CollapsedQuotaReset:true);
+                shell.Configure(p);
+                var readings=new Readings(shell.Feeds){Height=32,VerticalAlignment=VerticalAlignment.Top};
+                typeof(Capsule).GetField("readings",Hidden)!.SetValue(shell,readings);shell.Body.Children.Insert(0,readings);
+                SetProperty(shell.Feeds,"CodexInstalled",true);
+                var reset=DateTimeOffset.UtcNow.AddDays(6).AddHours(10).AddMinutes(5);
+                SetProperty(shell.Feeds,"Limits",new CodexLimits.Window[]{new(84,300,DateTimeOffset.UtcNow.AddHours(4)),new(69,10080,reset)});
+                SetProperty(shell.Feeds,"Weather",new Forecast("Synthetic city",7,0,3,44,[]));
+                SetProperty(shell.Feeds,"Load",new PerformanceSample.Values(28,57,46,3600));
+                shell.Feeds.RecordDeviceCharges([new("fixture-critical","Fixture critical",4,1),new("fixture-low","Fixture low",12,2)]);
+                foreach(var density in new[]{CollapsedDensity.Compact,CollapsedDensity.Standard,CollapsedDensity.Detailed})
+                foreach(double dpi in new[]{1d,1.25,1.5})
+                {
+                    shell.SetDock(new DockPosition("Synthetic",DockEdge.Top,true));
+                    shell.Configure(p with{Density=density});readings.Update();
+                    string label=$"{lang}-{density.ToString().ToLowerInvariant()}-{dpi*100:0}";
+                    Capture(shell,$"quota-spacing-{label}",false,dpi);
+                    var pair=Field<QuotaPair>(readings,"pair");
+                    var time=Field<TextBlock>(readings,"countdown");
+                    var cpu=Field<Gauge>(readings,"cpu");var gpu=Field<Gauge>(readings,"gpu");var ram=Field<Gauge>(readings,"ram");
+                    var batteries=Field<StackPanel>(readings,"batteries");var weather=Field<TextBlock>(readings,"weather");var clock=Field<TextBlock>(readings,"time");
+                    Rect Box(FrameworkElement element)=>element.TransformToAncestor(shell.Body).TransformBounds(new Rect(new Point(),element.RenderSize));
+                    double Gap(FrameworkElement a,FrameworkElement b)=>Box(b).Left-Box(a).Right;
+                    var items=new List<(string name,FrameworkElement view)>{("quota",pair)};
+                    if(time.Visibility==Visibility.Visible)items.Add(("reset",time));
+                    items.AddRange([("cpu",cpu),("gpu",gpu),("ram",ram),("battery",batteries),("weather",weather),("clock",clock)]);
+                    foreach(var item in items)Inside(shell,item.view,"actual populated "+item.name+" "+label);
+                    var clip=shell.Body.Clip.Bounds;double left=Box(pair).Left-clip.Left,right=clip.Right-Box(clock).Right;
+                    string gaps=string.Join(", ",items.Zip(items.Skip(1)).Select(q=>$"{q.First.name}/{q.Second.name}={Gap(q.First.view,q.Second.view):F1}"));
+                    if(density==CollapsedDensity.Detailed)
+                        gaps+=$", bars/name={Gap((FrameworkElement)pair.Children[0],(FrameworkElement)pair.Children[1]):F1}, name/value={Gap((FrameworkElement)pair.Children[1],(FrameworkElement)pair.Children[2]):F1}";
+                    gaps+=$", battery/battery={Gap((FrameworkElement)batteries.Children[0],(FrameworkElement)batteries.Children[1]):F1}";
+                    Console.WriteLine($"SPACING {label} width={clip.Width:F1} outerLeft={left:F1} outerRight={right:F1} leading={readings.LeadingWidth:F1}/{Field<StackPanel>(readings,"leadingPanel").ActualWidth:F1} trailing={readings.TrailingWidth:F1}/{Field<StackPanel>(readings,"trailingPanel").ActualWidth:F1} actualReadings={readings.ActualWidth:F1} {gaps}");
+                    Check(items.Zip(items.Skip(1)).All(q=>Gap(q.First.view,q.Second.view)>=2.5),"no populated group overlap on first native frame "+label);
+                    Check(Math.Abs(left-right)<1.1,"symmetric actual outer inset "+label);
+                    if(density==CollapsedDensity.Detailed&&dpi==1.5)
+                    {
+                        Capture(shell,$"quota-spacing-{lang}-portrait-detailed-150",true,dpi);
+                        Console.WriteLine($"NARROW {lang} width={shell.Body.Clip.Bounds.Width:F1} available={510/dpi-28:F1}");
+                    }
+                }
+            }
+            finally{shell.StopFeeds();shell.Close();}
+        }}
+        finally{folder.Delete(true);}
+    }
+
     static void CheckCollapsedQuotaInk(Capsule shell,QuotaPair pair,int blue,int amber)
     {
         var fills=Field<Border[]>(pair,"fill");

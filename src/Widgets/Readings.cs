@@ -170,6 +170,7 @@ internal sealed class Readings : Grid
         weather.Visibility = Show(StripWidgets.Weather);
         RecalculateLeading();
         UpdateGaps();
+        UpdateTrailing(true);
         Update();
         WidthChanged?.Invoke();
     }
@@ -303,7 +304,7 @@ internal sealed class Readings : Grid
             label.FontSize = angle == 0 ? parallel?11.5:12 : 9.5;
             label.TextAlignment = TextAlignment.Center;
         }
-        UpdateTrailing();
+        UpdateTrailing(true);
         if (changed || previous != countdownWidth) WidthChanged?.Invoke();
     }
 
@@ -336,9 +337,12 @@ internal sealed class Readings : Grid
         weather.Margin = new(0,0,clock ? gap : 0,0);
     }
 
-    void UpdateTrailing()
+    void UpdateTrailing(bool invalidate=false)
     {
         if(!adaptive || vertical || trailingPanel==null)return;
+        // Text/visibility invalidation may be queued until the next render.
+        // Refresh the natural width now, before the capsule allocates its span.
+        if(invalidate)trailingPanel.InvalidateMeasure();
         trailingPanel.Measure(new Size(double.PositiveInfinity,30));
         double next=trailingPanel.DesiredSize.Width;
         if(Math.Abs(next-TrailingWidth)<.01)return;
@@ -400,10 +404,11 @@ internal sealed class Readings : Grid
             sideBatteries.Height=sideBatteries.Children.OfType<FrameworkElement>().Sum(cell=>cell.Height);
             visChanged=true;
         }
-        if(visChanged){UpdateGaps();UpdateTrailing();WidthChanged?.Invoke();}
+        if(visChanged){UpdateGaps();UpdateTrailing(true);WidthChanged?.Invoke();}
     }
     internal void Update()
     {
+        string oldWeather=weather.Text,oldTime=time.Text;
         UpdateArt();
         double previous = countdownWidth;
         UpdateCountdown();
@@ -443,6 +448,6 @@ internal sealed class Readings : Grid
         sideWeather.ToolTip = weather.ToolTip;
         time.Text=DateTime.Now.ToString("HH:mm");
         sideClock.Text=parallel&&stripPreferences.Density!=CollapsedDensity.Detailed?DateTime.Now.ToString("HH\nmm"):time.Text;
-        UpdateTrailing();
+        UpdateTrailing(oldWeather!=weather.Text||oldTime!=time.Text);
     }
 }
