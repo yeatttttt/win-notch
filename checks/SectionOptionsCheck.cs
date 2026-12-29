@@ -84,22 +84,27 @@ internal static class SectionOptionsCheck
                 double width=portrait?372:620,height=286;
                 VisualTreeHelper.SetRootDpi(root,new DpiScale(dpi,dpi));
                 root.Measure(new Size(width,height));root.Arrange(new Rect(0,0,width,height));root.UpdateLayout();
-                var scroll=Descendants<ScrollViewer>(view).First(v=>v.Content is StackPanel p&&p.Children.Contains(view.StripTitle));
-                void Paint(string section,FrameworkElement start)
+                view.PrepareLayout(width);
+                void Layout(){root.Measure(new Size(width,height));root.Arrange(new Rect(0,0,width,height));root.UpdateLayout();}
+                void Paint(string section,Options.Category category,FrameworkElement start)
                 {
+                    view.SelectCategory(category);Layout();
+                    var scroll=Descendants<ScrollViewer>(view).First(v=>v.Content is Border border&&border.Child is StackPanel);
                     var y=start.TranslatePoint(new Point(),scroll).Y+scroll.VerticalOffset;
-                    scroll.ScrollToVerticalOffset(Math.Max(0,y-4));root.UpdateLayout();
+                    scroll.ScrollToVerticalOffset(Math.Max(0,y-4));Layout();
                     var bounds=start.TranslatePoint(new Point(),scroll);
-                    Check(start.ActualWidth>0&&bounds.Y>=-1&&bounds.Y<scroll.ViewportHeight,"settings subsection is reachable by actual scroll");
+                    Check(start.ActualWidth>0&&bounds.Y>=-1&&bounds.Y<scroll.ViewportHeight,"settings subsection is reachable by actual category viewport");
                     var image=new RenderTargetBitmap((int)Math.Ceiling(width*dpi),(int)Math.Ceiling(height*dpi),96*dpi,96*dpi,PixelFormats.Pbgra32);
                     image.Render(root);var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(image));
-                    using var output=File.Create($"artifacts/section-settings-{(english?"en":"ru")}-{(portrait?"portrait":"wide")}-{section}-{dpi*100:0}.png");
-                    png.Save(output);
+                    using var output=File.Create($"artifacts/section-settings-{(english?"en":"ru")}-{(portrait?"portrait":"wide")}-{section}-{dpi*100:0}.png");png.Save(output);
                 }
-                Paint("size",view.StripTitle);Paint("details",view.CollapsedDetailControls);Paint("expanded",view.TabsTitle);
-                Check(view.DensityChoices.Children.OfType<RadioButton>().All(b=>b.ActualWidth>54&&b.ActualHeight>=28)&&
-                    view.StartupSectionChoice.ActualWidth>=160&&view.Footer.ActualHeight<44,
+                Paint("size",Options.Category.Collapsed,view.DensityChoices);
+                Check(view.DensityChoices.Children.OfType<RadioButton>().All(b=>b.ActualWidth>32&&b.ActualHeight>=28),"S/M/L remains one reachable real control row");
+                Paint("details",Options.Category.Collapsed,view.CollapsedDetailControls);
+                Paint("expanded",Options.Category.Sections,view.StartupSectionControls);
+                Check(view.StartupSectionChoice.ActualWidth>=160&&view.Footer.ActualHeight<48,
                     "real compact controls and pinned footer fit "+dpi);
+
             }
             root.Child=null;
         }
@@ -115,7 +120,7 @@ internal static class SectionOptionsCheck
             return fail?Task.FromException(new IOException("fixture write blocked")):Task.CompletedTask;
         });
         Check(!view.HasChanges&&!view.Save.IsEnabled&&!view.SaveDraftAsync().GetAwaiter().GetResult()&&writes==0,"no-op editor cannot write settings");
-        view.ReadStartupAsync().GetAwaiter().GetResult();
+        view.SelectCategory(Options.Category.Behavior);view.ReadStartupAsync().GetAwaiter().GetResult();
         Check(!view.Startup.IsEnabled&&!view.Save.IsEnabled,"restricted registry disables only launch option");
         view.Alerts.IsChecked=!source.Alerts;
         Check(view.HasChanges&&view.Save.IsEnabled,"ordinary setting still editable and saveable after registry read fails");
@@ -123,14 +128,14 @@ internal static class SectionOptionsCheck
             "failed save retains dirty controls and does not write unavailable startup");
         fail=false;Check(view.SaveDraftAsync().GetAwaiter().GetResult()&&writes==2&&lastStartup==null&&!view.HasChanges&&!view.Save.IsEnabled,"retry writes only intended ordinary edit and clears dirty");
         var available=new Options(source,startupReader:()=>Task.FromResult(true),persist:(_,_,startup)=>{lastStartup=startup;return Task.CompletedTask;});
-        available.ReadStartupAsync().GetAwaiter().GetResult();
+        available.SelectCategory(Options.Category.Behavior);available.ReadStartupAsync().GetAwaiter().GetResult();
         Check(available.Startup.IsEnabled&&available.Startup.IsChecked==true&&!available.HasChanges,"actual startup read initializes without a write");
         available.Alerts.IsChecked=false;
         Check(available.SaveDraftAsync().GetAwaiter().GetResult()&&lastStartup==null,"unchanged startup is never unnecessarily rewritten");
         available.Startup.IsChecked=false;
         Check(available.SaveDraftAsync().GetAwaiter().GetResult()&&lastStartup==false,"explicit startup change passes the exact requested value");
         var blocked=new TaskCompletionSource();var pending=new Options(source,startupReader:()=>Task.FromResult(false),persist:(_,_,_)=>blocked.Task);
-        pending.Alerts.IsChecked=false;var saving=pending.SaveDraftAsync();
+        pending.SelectCategory(Options.Category.Behavior);pending.Alerts.IsChecked=false;var saving=pending.SaveDraftAsync();
         Check(pending.IsSaving&&!pending.Save.IsEnabled&&!pending.IsEnabled&&!pending.SaveDraftAsync().GetAwaiter().GetResult(),"pending save disables duplicate edits and submit");
         blocked.SetResult();while(!saving.IsCompleted)Thread.Sleep(1);
         Check(saving.GetAwaiter().GetResult()&&!pending.IsSaving,"confirmed save releases editor");

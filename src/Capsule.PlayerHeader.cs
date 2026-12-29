@@ -80,6 +80,7 @@ public partial class Capsule
     void UpdateCompactContext()
     {
         if(compactContextLabel==null)return;
+        if(InlineSettings&&PageOpen){compactContextLabel.Visibility=Visibility.Collapsed;return;}
         string source=sectionFirst&&compactTab==CompactTab.Player?Player.HeaderSource:"";
         bool realSource=source.Length>0;
         compactContextLabel.Text=realSource?source:sectionFirst?SectionTabName(compactTab):TabName(compactTab);

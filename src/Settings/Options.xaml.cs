@@ -110,6 +110,7 @@ public partial class Options : System.Windows.Controls.UserControl
         Visualizer.IsChecked = current.Visualizer;
         Alerts.IsChecked = current.Alerts;
         initialDraft=CapturePreferences();
+        if(ParallelPresentation)BuildParallelSettings();
         AddHandler(System.Windows.Controls.Primitives.ToggleButton.CheckedEvent,new RoutedEventHandler((_,_)=>RefreshDirty()));
         AddHandler(System.Windows.Controls.Primitives.ToggleButton.UncheckedEvent,new RoutedEventHandler((_,_)=>RefreshDirty()));
         AddHandler(System.Windows.Controls.Primitives.Selector.SelectionChangedEvent,new SelectionChangedEventHandler((_,_)=>RefreshDirty()));
@@ -211,7 +212,7 @@ public partial class Options : System.Windows.Controls.UserControl
         if(shortcut!=initialDraft!.GameShortcut&&!Windowing.ShortcutKeys.TryParse(shortcut,out _))
         {
             Error.Text=Ui.Pick("Укажите сочетание Alt или Ctrl с клавишей, например Alt+=.","Use Alt or Ctrl with a key, for example Alt+=.");
-            Shortcut.Focus();return false;
+            SelectCategory(Category.Game);Shortcut.Focus();RefreshDirty();return false;
         }
         Error.Text="";
         var next=CapturePreferences();

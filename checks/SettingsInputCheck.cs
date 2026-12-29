@@ -109,7 +109,7 @@ internal static class SettingsInputCheck
             gear.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
             Check(requests==1,"header Settings button retains single explicit route");
 
-            var settings=new Options(new Preferences(English:false),shell.Feeds);
+            var settings=new Options(new Preferences(English:false,SectionFirst:shell.SectionFirstMode),shell.Feeds);
             shell.OpenPage(Ui.Pick("Настройки","Settings"),settings);
             shell.Page.RenderTransform=Transform.Identity;
             shell.Page.BeginAnimation(UIElement.OpacityProperty,null);

@@ -258,7 +258,14 @@ public partial class Capsule
         }
         BuildPlayerOverflow();
         compactHeader.Children.Add(compactTabs);
-        var settings = CompactNavButton("\uE713", Ui.Pick("Настройки", "Settings"));
+        var settings = compactSettings=CompactNavButton("\uE713", Ui.Pick("Настройки", "Settings"));
+        compactSettingsMark=null;
+        if(sectionFirst)
+        {
+            var nav=new Grid{Width=22,Height=22};nav.Children.Add(new TextBlock{Text="\uE713",FontFamily=settings.FontFamily,FontSize=16,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center});
+            compactSettingsMark=new Border{Width=10,Height=2,CornerRadius=new(1),HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Bottom,Margin=new(0,0,0,-1),Visibility=Visibility.Collapsed};
+            compactSettingsMark.SetResourceReference(Border.BackgroundProperty,"Accent");nav.Children.Add(compactSettingsMark);settings.Content=nav;
+        }
         if(sectionFirst)settings.Style=(Style)FindResource("SectionNav");
         settings.HorizontalAlignment = HorizontalAlignment.Right;
         settings.Click += (_,_) => SettingsRequested?.Invoke();
@@ -368,15 +375,20 @@ public partial class Capsule
 
     bool HeaderTab(CompactTab tab) => VisibleTab(tab) && (sectionFirst || (tab != CompactTab.Player || showPlayerTab) && (tab != CompactTab.Codex || showCodexTab));
 
+    Button? compactSettings;Border? compactSettingsMark;
     void RefreshCompactNavigation()
     {
-        if(compactRefresh!=null)compactRefresh.Visibility=sectionFirst&&compactTab==CompactTab.Codex?Visibility.Visible:Visibility.Collapsed;
+        bool settingsActive=InlineSettings&&PageOpen;
+        if(compactSettingsMark!=null)compactSettingsMark.Visibility=settingsActive?Visibility.Visible:Visibility.Collapsed;
+        if(compactSettings!=null&&sectionFirst){compactSettings.SetResourceReference(Control.ForegroundProperty,settingsActive?"LinearText":"LinearMuted");System.Windows.Automation.AutomationProperties.SetItemStatus(compactSettings,settingsActive?Ui.Pick("Выбрано","Selected"):"");}
+        if(compactRefresh!=null)compactRefresh.Visibility=sectionFirst&&!settingsActive&&compactTab==CompactTab.Codex?Visibility.Visible:Visibility.Collapsed;
         if(compactCustomize!=null) compactCustomize.Visibility=!sectionFirst && compactTab==CompactTab.Home?Visibility.Visible:Visibility.Collapsed;
         UpdateCompactContext();
+        if(settingsActive&&compactContextLabel!=null)compactContextLabel.Visibility=Visibility.Collapsed;
         foreach (var tab in NavigationOrder)
         {
             var button = compactButtons[(int)tab];
-            var active = compactTab == tab;
+            var active = compactTab == tab&&!settingsActive;
             button.Visibility = HeaderTab(tab) ? Visibility.Visible : Visibility.Collapsed;
             button.SetResourceReference(Control.ForegroundProperty, active ? (sectionFirst?"LinearText":"Accent") : "LinearMuted");
             if (active&&!sectionFirst) button.SetResourceReference(Control.BackgroundProperty,"LinearPressed");
@@ -417,14 +429,14 @@ public partial class Capsule
         double availableHeight = dockScreen is { } screen ? screen.WorkArea.Height / dpi.DpiScaleY - 64 : 540;
         if(sectionFirst&&Side)availableHeight=Math.Max(136,availableHeight-24);
         if(sectionFirst&&inlineTool&&PageOpen&&ParallelUtility(PageScroll.Content))
-        {double nativeWidth=PageScroll.Content is SonyPage sonyDetail?sonyDetail.ConnectedSnapshot?760:620:PageScroll.Content is ParallelQrPage?520:PageScroll.Content is ParallelImageReader?620:460;availableWidth=Math.Min(availableWidth,nativeWidth-(Side?0:24));}
-        if(sectionFirst&&compactTab==CompactTab.Player)availableWidth=Math.Min(availableWidth,Side?440:416);
-        if(sectionFirst&&compactTab==CompactTab.Notifications)availableWidth=Math.Min(availableWidth,Side?620:596);
-        if(sectionFirst&&compactTab==CompactTab.Devices&&devices!=null&&!InlineSony)
+        {double nativeWidth=PageScroll.Content is Options settings?settings.SettingsWidth:PageScroll.Content is SonyPage sonyDetail?sonyDetail.ConnectedSnapshot?760:620:PageScroll.Content is ParallelQrPage?520:PageScroll.Content is ParallelImageReader?620:460;availableWidth=Math.Min(availableWidth,nativeWidth-(Side?0:24));}
+        if(sectionFirst&&!InlineSettings&&compactTab==CompactTab.Player)availableWidth=Math.Min(availableWidth,Side?440:416);
+        if(sectionFirst&&!InlineSettings&&compactTab==CompactTab.Notifications)availableWidth=Math.Min(availableWidth,Side?620:596);
+        if(sectionFirst&&compactTab==CompactTab.Devices&&devices!=null&&!InlineSectionDetail)
         {double nativeWidth=!devices.HasSnapshot?620:devices.DisplayCount==0?460:devices.DisplayCount<5?620:760;availableWidth=Math.Min(availableWidth,nativeWidth-(Side?0:24));}
         if(sectionFirst&&compactTab==CompactTab.Mixer&&compactContent?.Child is SoundAndDisplay soundWidth)
         {double nativeWidth=soundWidth.HasSony?760:soundWidth.HasSnapshot&&!soundWidth.HasSessions?460:620;availableWidth=Math.Min(availableWidth,nativeWidth-(Side?0:24));}
-        if(sectionFirst&&compactTab==CompactTab.Weather&&weather is { HasForecast:false })
+        if(sectionFirst&&!InlineSettings&&compactTab==CompactTab.Weather&&weather is { HasForecast:false })
             availableWidth=Math.Min(availableWidth,Side?620:596);
         int count=NavigationOrder.Count(HeaderTab);
         bool parallel=sectionFirst;
@@ -432,6 +444,7 @@ public partial class Capsule
         var (w,h,split) = CompactDimensions(compactTab,availableWidth,count,availableHeight,parallel,Side);
         double inset=parallel&&Side&&(w>=700||compactTab==CompactTab.Player&&w>=440||compactTab==CompactTab.Notifications&&w>=620||compactTab==CompactTab.Mixer&&w>=460||compactTab==CompactTab.Devices&&w>=460||inlineTool&&PageOpen&&ParallelUtility(PageScroll.Content)&&w>=460)?24:PanelInset;
         double contentWidth=w-(parallel?0:24)-2*inset;
+        if(InlineSettings&&PageScroll.Content is Options draft)draft.PrepareLayout(contentWidth);
         if(compactHeader!=null)compactHeader.Margin=new(inset,0,inset,0);
         if(compactContent!=null)compactContent.Padding=new(inset,0,inset,0);
         bool compactSingleHeader=parallel&&(compactTab is CompactTab.Player or CompactTab.Notifications||compactTab is CompactTab.Mixer or CompactTab.Devices&&w<700||inlineTool&&PageOpen&&ParallelUtility(PageScroll.Content)&&w<700);
@@ -499,7 +512,7 @@ public partial class Capsule
             double pageHeight=Page.RowDefinitions[0].Height.Value+PageScroll.Margin.Top+PageScroll.Margin.Bottom
                 +Math.Ceiling(content.DesiredSize.Height)+4;
             double chrome=4+headerHeight+extraHeader;
-            h=Math.Min(availableHeight,Math.Max(160,pageHeight+chrome));
+            h=Math.Min(availableHeight,Math.Max(InlineSettings?260:160,pageHeight+chrome));
         }
         // An edge move changes screen placement, never the expanded content size.
         if (compactTabs != null) Grid.SetRow(compactTabs, split ? 1 : 0);

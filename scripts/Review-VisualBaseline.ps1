@@ -142,6 +142,9 @@ function Get-SectionEvidence {
                 foreach ($edge in 'left','right') { "section-shell-$locale-$layout-$edge-codex-$scale.png"; "section-shell-$locale-$layout-$edge-parallel-system-$scale.png"; foreach ($phase in 'player-idle','player-active') { "section-shell-$locale-$layout-$edge-$phase-$scale.png" } }
                 foreach ($edge in 'top','left','right') { "section-shell-$locale-$layout-$edge-parallel-weather-$scale.png" }
                 foreach ($edge in 'top','left','right') { "section-shell-$locale-$layout-$edge-parallel-sony-detail-$scale.png" }
+                foreach ($edge in 'top','left','right') { foreach ($category in 'appearance','collapsed','sections','behavior','game','language','updates') { "section-shell-$locale-$layout-$edge-parallel-settings-$category-$scale.png" } }
+                if ($layout -eq 'wide' -and $scale -eq 100) { "section-shell-$locale-wide-top-parallel-settings-pending-100.png" }
+                if ($layout -eq 'portrait' -and $scale -eq 150) { "section-shell-$locale-portrait-top-parallel-settings-error-150.png" }
                 if (($layout -eq 'wide' -and $scale -eq 100) -or ($layout -eq 'portrait' -and $scale -eq 150)) {
                     foreach ($edge in 'top','right') { foreach ($state in 'eq','multipoint') { "section-shell-$locale-$layout-$edge-parallel-sony-$state-$scale.png" } }
                 }

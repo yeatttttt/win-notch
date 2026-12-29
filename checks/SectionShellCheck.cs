@@ -365,6 +365,7 @@ internal static class SectionShellCheck
                     CheckParallelInbox(shell,lang);
                     CheckParallelSound(shell,lang,folder.FullName);
                     CheckParallelSonyDetails(shell,lang,folder.FullName);
+                    CheckParallelSettings(shell,lang,p);
                     CheckParallelDevices(shell,lang);
                     Fold(shell);
                     // The compact screenshots use the real reading graph and only synthetic sources.
@@ -473,6 +474,54 @@ internal static class SectionShellCheck
         shell.ShowCompactTab(CompactTab.System,false,remember:false);
     }
 
+
+    static void CheckParallelSettings(Capsule shell,string lang,Preferences preferences)
+    {
+        shell.ShowCompactTab(CompactTab.Player,false,remember:false);var original=shell.CurrentWidget;
+        int writes=0;bool fail=true;
+        var options=new Options(preferences,shell.Feeds,startupReader:()=>Task.FromException<bool>(new IOException("fixture startup unavailable")),persist:(next,baseline,startup)=>{writes++;return fail?Task.FromException(new IOException("fixture save blocked")):Task.CompletedTask;});
+        options.Cancelled+=shell.ClosePage;options.ReadStartupAsync().GetAwaiter().GetResult();
+        shell.OpenPage(Ui.Pick("Настройки","Settings"),options);
+        Check(shell.PageOpen&&ReferenceEquals(shell.PageScroll.Content,options)&&!options.HasChanges&&!options.Save.IsEnabled&&original!.Visibility==Visibility.Hidden,
+            "actual embedded Settings opens without mutating draft, previous owner not interactable");
+        foreach(var edge in new[]{DockEdge.Top,DockEdge.Left,DockEdge.Right})
+        {
+            shell.SetDock(new DockPosition("Synthetic",edge,true));
+            foreach(bool portrait in new[]{false,true})foreach(double dpi in new[]{1d,1.25,1.5})
+            {
+                foreach(var category in Enum.GetValues<Options.Category>())
+                {
+                    options.SelectCategory(category);
+                    string name=category.ToString().ToLowerInvariant();
+                    Capture(shell,$"{lang}-{Layout(portrait)}-{edge.ToString().ToLowerInvariant()}-parallel-settings-{name}-{dpi*100:0}",portrait,dpi);
+                    CheckNav(shell,portrait,dpi,all:!portrait&&category==Options.Category.Collapsed);
+                    Inside(shell,options.Footer,"pinned actual settings footer");Inside(shell,options.Save,"real settings save button");
+                    Check(options.Footer.ActualHeight<56&&shell.Page.RowDefinitions[0].Height.Value==0&&shell.PageScroll.VerticalScrollBarVisibility==ScrollBarVisibility.Disabled,
+                        "native settings has one compact footer and category-local scroll");
+                    if(!portrait)Check(Math.Abs(shell.Body.Clip.Bounds.Width-options.SettingsWidth)<.2,"actual category nominal Parallel width");
+                    if(category==Options.Category.Language)
+                    {
+                        Inside(shell,options.Locale,"actual localized selection control in Language category");
+                        int prior=options.Locale.SelectedIndex;options.Locale.SelectedIndex=1-prior;
+                        Check(options.CapturePreferences().English==(prior==0)&&options.HasChanges,"actual language selection changes only staged preference");
+                        options.Locale.SelectedIndex=prior;
+                    }
+                    if(category==Options.Category.Behavior)Check(!options.Startup.IsEnabled&&options.Alerts.IsEnabled,"launch registration not supported does not disable ordinary settings");
+                }
+            }
+        }
+        options.SelectCategory(Options.Category.Behavior);options.Alerts.IsChecked=!preferences.Alerts;
+        Check(options.HasChanges&&options.Save.IsEnabled&&writes==0,"actual settings edit marks pending without write");
+        options.SelectCategory(Options.Category.Appearance);Check(options.HasChanges&&options.Save.IsEnabled,"switching category retains draft and status");
+        shell.SetDock(new DockPosition("Synthetic",DockEdge.Top,true));
+        Capture(shell,$"{lang}-wide-top-parallel-settings-pending-100",false,1);
+        Check(!options.SaveDraftAsync().GetAwaiter().GetResult()&&writes==1&&options.HasChanges,"actual save failure leaves draft and retry");
+        Capture(shell,$"{lang}-portrait-top-parallel-settings-error-150",true,1.5);
+        shell.ClosePage();
+        Check(!shell.PageOpen&&ReferenceEquals(shell.CurrentWidget,original)&&original!.Visibility==Visibility.Visible&&writes==1,
+            "closing Settings restores original workspace without silent retry");
+        shell.ShowCompactTab(CompactTab.System,false,remember:false);
+    }
 
     static void CheckParallelSonyDetails(Capsule shell,string lang,string folder)
     {
@@ -1299,11 +1348,13 @@ internal static class SectionShellCheck
         var settings=header.Children.OfType<Button>().Single(b=>b.ToolTip?.ToString()==Ui.Pick("Настройки","Settings"));
         var viewport=header.TransformToAncestor(shell.Body).TransformBounds(new Rect(new Point(),header.RenderSize));
         var active=visible.Where(b=>((System.Windows.Controls.Border)((Grid)b.Content).Children[1]).Visibility==Visibility.Visible).ToArray();
-        Check(active.Length==(buttons[(int)shell.SelectedTab]?.Visibility==Visibility.Visible?1:0)&&
+        bool settingsActive=shell.PageScroll.Content is Options{ParallelPresentation:true};
+        Check(active.Length==(settingsActive?0:buttons[(int)shell.SelectedTab]?.Visibility==Visibility.Visible?1:0)&&
             visible.All(b=>b.Background is SolidColorBrush brush&&brush.Color.A==0&&b.FocusVisualStyle!=null&&
                 b.Template.FindName("KeyFocus",b)==null),"section navigation has only one underline and a separate keyboard-only focus adorner");
         var time=Inside(shell,clock,"clock");var gear=Inside(shell,settings,"settings");
-        if(shell.SelectedTab==CompactTab.Codex){var refresh=Field<Button>(shell,"compactRefresh");var r=Inside(shell,refresh,"AI refresh action");Check(!r.IntersectsWith(gear)&&!r.IntersectsWith(time),"refresh stays apart from clock and gear");}
+        if(settingsActive)Check(Field<Border>(shell,"compactSettingsMark").Visibility==Visibility.Visible,"only global Settings gear is selected");
+        if(shell.SelectedTab==CompactTab.Codex&&!settingsActive){var refresh=Field<Button>(shell,"compactRefresh");var r=Inside(shell,refresh,"AI refresh action");Check(!r.IntersectsWith(gear)&&!r.IntersectsWith(time),"refresh stays apart from clock and gear");}
         var bounds=visible.Select(b=>{var box=Inside(shell,b,"nav "+b.ToolTip);Check(box.Left>=viewport.Left-.5&&box.Right<=viewport.Right+.5&&
             box.Top>=viewport.Top-.5&&box.Bottom<=viewport.Bottom+.5&&Math.Abs(box.Width-box.Height)<.5&&b.Focusable,
             $"square keyboard-reachable {b.ToolTip} {box} inside viewport {viewport} at {dpi:P0}");return box;}).ToArray();
