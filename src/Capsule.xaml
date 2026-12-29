@@ -85,7 +85,7 @@
            Background="#59202C" AutomationProperties.Name="{DynamicResource Ui.StopRecording}">
     <Border Background="#FF6379" Width="10" Height="10" CornerRadius="2"/>
    </Button>
-   <StackPanel x:Name="DockBar" Orientation="Horizontal" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Top" Height="26">
+   <StackPanel x:Name="DockBar" Orientation="Horizontal" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Top" Height="0">
     <Border x:Name="Grip" Width="84" Background="Transparent" Cursor="SizeAll">
      <Border Width="62" Height="4" Background="#74747F" CornerRadius="2" VerticalAlignment="Center"/>
     </Border>

@@ -60,7 +60,7 @@
   <Border Height="1" Background="{DynamicResource LinearBorder}" Margin="0,1,0,11"/>
   <TextBlock Text="{DynamicResource Ui.Behavior}" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,5"/>
   <CheckBox x:Name="Fullscreen" Content="{DynamicResource Ui.HideFullscreen}"/>
-  <CheckBox x:Name="Hover" Content="{DynamicResource Ui.ExpandOnHover}"/>
+  <CheckBox x:Name="Hover" Content="{DynamicResource Ui.ExpandOnHover}"/><CheckBox x:Name="LockPosition"/>
   <CheckBox x:Name="Alerts" Content="{DynamicResource Ui.AudioAlerts}"/>
   <CheckBox x:Name="Visualizer" Content="{DynamicResource Ui.Visualizer}"/>
   <CheckBox x:Name="Startup" IsEnabled="False" Content="{DynamicResource Ui.Startup}"/>

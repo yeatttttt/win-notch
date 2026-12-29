@@ -106,13 +106,7 @@ public partial class Capsule
 
     void LayoutDock()
     {
-        bool show = Expanded && (!PageOpen || inlineTool) && !dragging;
-        DockBar.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
-        if (show)
-        {
-            DockBar.Margin = new(0, height.Target - (style == CapsuleStyle.Notch ? 12 : 4), 0, 0);
-            height.Target += 24;
-        }
+        DockBar.Visibility = Visibility.Collapsed;
         AlignDock();
     }
 

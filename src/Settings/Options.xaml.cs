@@ -52,6 +52,8 @@ public partial class Options : System.Windows.Controls.UserControl
         Locale.SelectedIndex = current.English ? 1 : 0;
         city = current.City;
         position = current.Position;
+        LockPosition.Content = Ui.Pick("Закрепить положение капсулы", "Lock capsule position");
+        LockPosition.IsChecked = position?.Locked == true;
         AutoClipboard.Content = Ui.Pick("Хранить текст и картинки буфера до выхода", "Keep copied text and images until exit");
         AutoClipboard.IsChecked = current.AutoClipboard;
         ThemeTitle.Text = Ui.Pick("Тема панели", "Panel theme");
@@ -177,7 +179,7 @@ public partial class Options : System.Windows.Controls.UserControl
         var next = new Preferences(Fullscreen.IsChecked == true,
             Visualizer.IsChecked == true, Alerts.IsChecked == true, Hover.IsChecked == true,
             Notch.IsChecked == true ? CapsuleStyle.Notch : CapsuleStyle.Island, Compact.IsChecked == true, accent,
-            GameOverlay.IsChecked == true, metrics, legacyGames, shortcut, Locale.SelectedIndex == 1, theme, city, hidden, AutoClipboard.IsChecked == true, position, SelectedStrip, previous.RecordSystem, previous.RecordMic, previous.VideoHeight, previous.VideoFps, previous.VideoMbps, CollapsedCodec.IsChecked == true,(int)BatteryThreshold.Value, (hidden & (1 << (int)Capsule.CompactTab.Player)) == 0, (hidden & (1 << (int)Capsule.CompactTab.Codex)) == 0);
+            GameOverlay.IsChecked == true, metrics, legacyGames, shortcut, Locale.SelectedIndex == 1, theme, city, hidden, AutoClipboard.IsChecked == true, (position ?? new()) with { Locked = LockPosition.IsChecked == true }, SelectedStrip, previous.RecordSystem, previous.RecordMic, previous.VideoHeight, previous.VideoFps, previous.VideoMbps, CollapsedCodec.IsChecked == true,(int)BatteryThreshold.Value, (hidden & (1 << (int)Capsule.CompactTab.Player)) == 0, (hidden & (1 << (int)Capsule.CompactTab.Codex)) == 0);
         bool auto = Startup.IsChecked == true;
         Save.IsEnabled = false;
         try
