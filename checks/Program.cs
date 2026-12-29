@@ -99,6 +99,7 @@ class Checks
     {
         System.IO.Directory.CreateDirectory("artifacts");
         if (args.Contains("--calendar-spans")) { CalendarSpansCheck.Run(); return 0; }
+        if(args.Contains("--antigravity-usage")){AntigravityUsageCheck.Run();return 0;}
         if (args.Contains("--section-core")) { SectionCoreCheck.Run(); return 0; }
         if (args.Contains("--section-ui")) { SectionCoreCheck.Run(SectionShellCheck.Run,SectionOptionsCheck.Run,SectionPlayerCheck.Run,ClipboardGroupMetadataCheck.RunUi); return 0; }
         if(args.Contains("--monitor-layout")){MonitorLayoutCheck.Run();return 0;}
