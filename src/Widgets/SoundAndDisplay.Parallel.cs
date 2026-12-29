@@ -112,7 +112,11 @@ internal sealed partial class SoundAndDisplay
         }
         double audioWidth=soundSplit?Math.Max(220,width*2/3-14):width;
         foreach(var row in audioRows.Children.OfType<Grid>())if(row.ColumnDefinitions.Count==3)
+        {
             row.ColumnDefinitions[0].Width=new GridLength(audioWidth<430?Math.Clamp(audioWidth*.46,126,150):Math.Clamp(audioWidth*.30,90,150));
+            if(row.Children.OfType<DockPanel>().FirstOrDefault()?.Children.OfType<TextBlock>().FirstOrDefault(t=>Equals(t.Tag,"master-name")) is {} masterName)
+                masterName.Text=audioWidth<430?Ui.Pick("Громкость","Volume"):masterName.ToolTip?.ToString()??masterName.Text;
+        }
     }
 
     void RenderParallelLevels(IReadOnlyList<AppMixer.Row> levels)
@@ -130,7 +134,7 @@ internal sealed partial class SoundAndDisplay
             FrameworkElement glyph=entry.Icon!=null?new Image{Source=entry.Icon,Width=16,Height=16}:
                 new TextBlock{Text="\uE767",FontFamily=new("Segoe Fluent Icons, Segoe MDL2 Assets"),FontSize=14,Width=16,Foreground=Parallel.Ink};
             glyph.VerticalAlignment=VerticalAlignment.Center;glyph.Margin=new(0,0,8,0);DockPanel.SetDock(glyph,Dock.Left);label.Children.Add(glyph);
-            var name=Parallel.Text(entry.Name,12,Parallel.Ink,true);name.VerticalAlignment=VerticalAlignment.Center;name.ToolTip=entry.Name;label.Children.Add(name);row.Children.Add(label);
+            var name=Parallel.Text(entry.Name,12,Parallel.Ink,true);name.VerticalAlignment=VerticalAlignment.Center;name.ToolTip=entry.Name;if(entry.Key=="master")name.Tag="master-name";label.Children.Add(name);row.Children.Add(label);
             var reading=Parallel.Text($"{entry.Percent}%",11.5,Parallel.Ink,true);reading.TextAlignment=TextAlignment.Right;reading.VerticalAlignment=VerticalAlignment.Center;Grid.SetColumn(reading,2);row.Children.Add(reading);
             var slider=new Slider{Minimum=0,Maximum=100,Value=Math.Clamp(entry.Percent,0,100),TickFrequency=1,IsSnapToTickEnabled=true,
                 Style=ParallelAudioSlider,Tag=entry.Key,VerticalAlignment=VerticalAlignment.Center};
