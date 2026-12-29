@@ -42,7 +42,11 @@ internal sealed record Preferences(bool Fullscreen = true, bool Visualizer = tru
     static string FileName => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WinNotch", "settings.json");
     static string Launch => $"\"{Environment.ProcessPath}\"";
 
-    internal static Preferences Load()=>LoadFile(FileName);
+    // Normal startup chooses the supported user workspace without rewriting
+    // legacy settings bytes or weakening strict read/merge failure checks.
+    internal static Preferences Load()=>LoadRuntimeFile(FileName);
+    internal static Preferences LoadRuntimeFile(string file)=>LoadFile(file).RuntimeProjection();
+    internal Preferences RuntimeProjection()=>this with{SectionFirst=true,Compact=true};
     internal static Task<Preferences> ReadCurrentStrictAsync()=>Task.Run(()=>{lock(SaveLock)return ReadForMerge(FileName);});
 
     static Preferences Defaults()=>new(Style:CapsuleStyle.Notch,Compact:true,Accent:6);

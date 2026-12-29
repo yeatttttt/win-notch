@@ -341,6 +341,22 @@
         "subscriptions=0"
       ],
       "frames": []
+    },
+    {
+      "id": "canonical-parallel-migration",
+      "scope": "settings,shell,migration",
+      "suite": "section-ui",
+      "markers": [
+        "old capsule combinations project only supported Parallel mode, preserve every other preference",
+        "normal migration is read-only and preserves unknown legacy bytes",
+        "actual user Settings has neither legacy mode toggle in its accessible visual tree",
+        "even stale hidden controls cannot restore legacy mode or create a write",
+        "actual migrated UI navigates directly to AI Usage without old header",
+        "strict subsequent settings patch still rejects corrupted existing bytes"
+      ],
+      "frames": [
+        "section-shell-canonical-mode-ru-False-False-150.png"
+      ]
     }
   ]
 }

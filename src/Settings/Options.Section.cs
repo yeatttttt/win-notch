@@ -13,7 +13,7 @@ public partial class Options
     Capsule.CompactTab? startupDraft;
     bool? codexInstalled;
     bool updatingStartup;
-    bool SectionUi => SectionFirstMode.IsChecked==true;
+    bool SectionUi => canonicalUserMode||SectionFirstMode.IsChecked==true;
     static int Bit(Capsule.CompactTab tab)=>1<<(int)tab;
     int SectionMask => SectionNavigation.Hidden(previous with { SectionHiddenTabs=sectionHiddenDraft,HiddenTabs=legacyHiddenDraft });
     static string SectionLabel(Capsule.CompactTab tab)=>tab==Capsule.CompactTab.Files

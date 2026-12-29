@@ -25,6 +25,7 @@ public partial class Options : System.Windows.Controls.UserControl
     }
     readonly DockPosition? position;
     readonly Preferences previous;
+    readonly bool canonicalUserMode;
     int accent, theme;
     VisualPalette visualPalette;
     readonly Func<Task<bool>> startupReader;
@@ -51,9 +52,10 @@ public partial class Options : System.Windows.Controls.UserControl
     internal Options(Preferences current, Integration.LiveData? feeds = null,Func<Task<bool>>? startupReader=null,Func<Preferences,Preferences,bool?,Task>? persist=null,
         bool autoApply=false,Func<Preferences,Preferences,Task<Preferences>>? checkedPersist=null,Func<bool,bool,Task<bool>>? startupPersist=null,Func<Task<Preferences>>? checkedRead=null,
         Func<Task<Voice.ObsidianNotes.VaultSettingSnapshot>>? vaultReader=null,Func<Voice.ObsidianNotes.VaultSettingSnapshot,string,Task<Voice.ObsidianNotes.VaultSettingSnapshot>>? vaultPersist=null,
-        Func<Task<string>>? cityReader=null,Func<string,string,Task<string>>? cityPersist=null)
+        Func<Task<string>>? cityReader=null,Func<string,string,Task<string>>? cityPersist=null,bool canonicalUserMode=false)
     {
         InitializeComponent();
+        this.canonicalUserMode=canonicalUserMode;if(canonicalUserMode)current=current.RuntimeProjection();
         previous = current;durableBaseline=current;this.autoApply=autoApply;
         this.checkedPersist=checkedPersist??((next,baseline)=>next.SaveCheckedOptionsAsync(baseline));
         this.startupPersist=startupPersist??Preferences.SaveStartupIfUnchangedAsync;
@@ -288,12 +290,12 @@ public partial class Options : System.Windows.Controls.UserControl
         return previous with
         {
             Fullscreen=Fullscreen.IsChecked==true,Visualizer=Visualizer.IsChecked==true,Alerts=Alerts.IsChecked==true,HoverToOpen=Hover.IsChecked==true,
-            Style=Notch.IsChecked==true?CapsuleStyle.Notch:CapsuleStyle.Island,Compact=Compact.IsChecked==true,Accent=accent,
+            Style=Notch.IsChecked==true?CapsuleStyle.Notch:CapsuleStyle.Island,Compact=canonicalUserMode||Compact.IsChecked==true,Accent=accent,
             GameOverlay=GameOverlay.IsChecked==true,Metrics=metrics,Games=legacyGames,GameShortcut=Shortcut.Text.Trim(),GameAnchor=SelectedGameAnchor,
             English=Locale.SelectedIndex==1,Theme=theme,Palette=visualPalette,City=city,HiddenTabs=legacyHiddenDraft,AutoClipboard=AutoClipboard.IsChecked==true,
             Position=(position??new()) with { Locked=LockPosition.IsChecked==true },Strip=SelectedStrip,ShowCollapsedCodec=CollapsedCodec.IsChecked==true,
             LowBatteryThreshold=(int)BatteryThreshold.Value,ShowPlayerTab=legacyPlayerDraft,ShowCodexTab=legacyCodexDraft,
-            SectionFirst=SectionFirstMode.IsChecked==true,SectionHiddenTabs=sectionHiddenDraft,StartupSection=startupDraft,Density=DraftDensity,
+            SectionFirst=canonicalUserMode||SectionFirstMode.IsChecked==true,SectionHiddenTabs=sectionHiddenDraft,StartupSection=startupDraft,Density=DraftDensity,
             CollapsedMediaTitle=detailMedia.IsChecked==true,CollapsedQuotaReset=detailReset.IsChecked==true,
             CollapsedWeatherTemperature=detailWeather.IsChecked==true,CollapsedBatteryPercent=detailBattery.IsChecked==true
         };

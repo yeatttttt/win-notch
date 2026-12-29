@@ -152,9 +152,14 @@ public partial class Options
         AddRow(appearance,Ui.Pick("Цвет акцента","Accent color"),Palette);
         AddRow(appearance,VisualPaletteTitle,VisualPaletteChoices);
         appearance.Children.Add(Caption(Ui.Pick("Анимации учитывают настройки Windows","Animations respect Windows reduced motion")));
-        Toggle(appearance,SectionFirstMode);Toggle(appearance,Compact);
-        void LegacyVisibility()=>Compact.Visibility=SectionUi?Visibility.Collapsed:Visibility.Visible;
-        SectionFirstMode.Checked+=(_,_)=>LegacyVisibility();SectionFirstMode.Unchecked+=(_,_)=>LegacyVisibility();LegacyVisibility();
+        if(!canonicalUserMode)
+        {
+            // Legacy source retained for detached compatibility fixtures /
+            // rollback branch only; the normal Core route never exposes it.
+            Toggle(appearance,SectionFirstMode);Toggle(appearance,Compact);
+            void LegacyVisibility()=>Compact.Visibility=SectionUi?Visibility.Collapsed:Visibility.Visible;
+            SectionFirstMode.Checked+=(_,_)=>LegacyVisibility();SectionFirstMode.Unchecked+=(_,_)=>LegacyVisibility();LegacyVisibility();
+        }else{SectionFirstMode.Visibility=Compact.Visibility=Visibility.Collapsed;SectionFirstMode.IsEnabled=Compact.IsEnabled=false;}
 
         var collapsed=CategoryPanel(Category.Collapsed,Ui.Pick("Свёрнутая капсула","Collapsed capsule"));
         DensityTitle.Text=Ui.Pick("Детальность","Information density");

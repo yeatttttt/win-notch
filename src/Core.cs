@@ -38,7 +38,7 @@ internal sealed partial class Core : IDisposable
         if(quitting||window.PageScroll.Content is Options)return;
         var baseline=preferences;
         long lockRevisionAtSave=dockLockRevision;
-        var options=new Options(baseline,window.Feeds,autoApply:baseline.SectionFirst,cityReader:ReloadForecastCityAsync,cityPersist:CommitForecastCityAsync);
+        var options=new Options(baseline,window.Feeds,autoApply:true,cityReader:ReloadForecastCityAsync,cityPersist:CommitForecastCityAsync,canonicalUserMode:true);
         options.Saving+=()=>lockRevisionAtSave=dockLockRevision;
         options.Cancelled+=window.ClosePage;
         options.Saved+=value=>{preferences=Preferences.MergeOptions(preferences,baseline,value,dockLockRevision==lockRevisionAtSave);window.ClosePage();Apply();};
@@ -77,6 +77,7 @@ internal sealed partial class Core : IDisposable
 
     void Apply()
     {
+        preferences=preferences.RuntimeProjection();
         window.Configure(preferences);
         window.HoverToOpen = preferences.HoverToOpen;
         window.CapsuleMode = preferences.Style;
@@ -88,7 +89,7 @@ internal sealed partial class Core : IDisposable
 
     internal void Start(Preferences initial, Func<Task>? checkUpdates = null)
     {
-        preferences = initial;
+        preferences = initial.RuntimeProjection();
         desktop = new(window);
         tray = new(Settings, Apply, checkUpdates, ToggleRecording, PrepareForShutdownAsync);
         window.RecordRequested += ToggleRecording;

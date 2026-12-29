@@ -123,6 +123,55 @@ internal static class SectionShellCheck
         }
     }
 
+    internal static void RunCanonicalMode()
+    {
+        var folder=Directory.CreateTempSubdirectory("WinNotch-canonical-mode-");
+        try
+        {
+            foreach(var (section,compact,en) in new[]{(false,false,false),(true,false,true),(false,true,false)})
+            {
+                var old=new Preferences(SectionFirst:section,Compact:compact,English:en,AutoClipboard:false,Accent:2,
+                    City:"Fixture city",Position:new DockPosition("Synthetic",DockEdge.Right,true),PinnedUtility:PinnedUtility.Timer,
+                    SectionHiddenTabs:0,StartupSection:CompactTab.System,LastSection:CompactTab.Player,Density:CollapsedDensity.Detailed);
+                var path=Path.Combine(folder.FullName,$"legacy-{section}-{compact}.json");
+                string json=System.Text.Json.JsonSerializer.Serialize(old);json=json[..^1]+",\"unknownFutureField\":{\"v\":42}}";
+                File.WriteAllText(path,json);byte[] bytes=File.ReadAllBytes(path);
+                var runtime=Preferences.LoadRuntimeFile(path);var stored=Preferences.LoadFile(path);
+                Check(!stored.SectionFirst==!section&&stored.Compact==compact&&runtime==(stored with{SectionFirst=true,Compact=true}),
+                    "old capsule combinations project only supported Parallel mode, preserve every other preference");
+                Check(File.ReadAllBytes(path).SequenceEqual(bytes),"normal migration is read-only and preserves unknown legacy bytes");
+                var shell=new Capsule(folder.FullName,dismissOnOutsideClick:false);
+                try
+                {
+                    shell.Configure(runtime);shell.CapsuleMode=CapsuleStyle.Notch;shell.Toggle();
+                    Check(shell.SectionFirstMode&&shell.SelectedTab==CompactTab.System,"actual migrated startup uses Parallel System route");
+                    var options=new Options(stored,shell.Feeds,startupReader:()=>Task.FromResult(false),autoApply:true,
+                        checkedPersist:(_,_)=>throw new InvalidOperationException("migration fixture must not save"),
+                        vaultReader:()=>Task.FromResult(WinNotch.Voice.ObsidianNotes.ReadVaultSetting(Path.Combine(folder.FullName,"fixture-vault.txt"))),
+                        cityReader:()=>Task.FromResult(stored.City),canonicalUserMode:true);
+                    options.ReadStartupAsync().GetAwaiter().GetResult();shell.OpenPage("Settings",options);
+                    Capture(shell,$"canonical-mode-{(en?"en":"ru")}-{section}-{compact}-150",true,1.5);
+                    Check(options.ParallelPresentation&&options.SectionFirstMode.Visibility==Visibility.Collapsed&&options.Compact.Visibility==Visibility.Collapsed&&
+                        !Find<System.Windows.Controls.CheckBox>(options).Contains(options.SectionFirstMode)&&!Find<System.Windows.Controls.CheckBox>(options).Contains(options.Compact),
+                        "actual user Settings has neither legacy mode toggle in its accessible visual tree");
+                    options.SectionFirstMode.IsChecked=false;options.Compact.IsChecked=false;
+                    var captured=options.CapturePreferences();
+                    Check(captured.SectionFirst&&captured.Compact&&!options.HasChanges,"even stale hidden controls cannot restore legacy mode or create a write");
+                    shell.ClosePage();shell.ShowCompactTab(CompactTab.Codex,false,explicitRoute:true);
+                    Check(shell.SectionFirstMode&&!shell.PageOpen&&shell.SelectedTab==CompactTab.Codex,"actual migrated UI navigates directly to AI Usage without old header");
+                    Check(File.ReadAllBytes(path).SequenceEqual(bytes),"actual navigation/migration never writes existing settings");
+                }
+                finally{shell.Tools?.Dispose();shell.StopFeeds();shell.Close();}
+            }
+            var corrupt=Path.Combine(folder.FullName,"corrupt-settings.json");File.WriteAllText(corrupt,"{invalid");
+            byte[] original=File.ReadAllBytes(corrupt);var fallback=Preferences.LoadRuntimeFile(corrupt);
+            Check(fallback.SectionFirst&&fallback.Compact&&File.ReadAllBytes(corrupt).SequenceEqual(original),"malformed existing file falls back to safe Parallel without overwrite");
+            bool rejected=false;try{Preferences.QueueFileUpdate(corrupt,p=>p with{Accent=1}).GetAwaiter().GetResult();}catch{rejected=true;}
+            Check(rejected&&File.ReadAllBytes(corrupt).SequenceEqual(original),"strict subsequent settings patch still rejects corrupted existing bytes");
+        }
+        finally{folder.Delete(true);}
+    }
+
     internal static void RunSettingsAuto()
     {
         var folder=Directory.CreateTempSubdirectory("WinNotch-settings-auto-shell-");
