@@ -315,7 +315,8 @@ public partial class Capsule : Window
     void RestorePageHost()
     {
         if(PageScroll.Content is Widgets.SonyPage||Body.Height<=376)return;
-        Body.Height=376;ResizePageHost();
+        double wanted = Math.Max(376,Expanded && compactMode && !PageOpen ? height.Target + 4 : 376);
+        if (Body.Height != wanted) { Body.Height = wanted; ResizePageHost(); }
     }
 
     static System.Windows.Controls.TextBox? FindEditor(DependencyObject root)
@@ -669,6 +670,11 @@ public partial class Capsule : Window
             Live.Margin = Live.Margin with { Right = Live.Margin.Right + 32 };
         }
         LayoutDock();
+        if (Expanded && compactMode && !PageOpen && Body.Height < height.Target + 4)
+        {
+            Body.Height = height.Target + 4;
+            ResizePageHost();
+        }
         Live.Opacity = Math.Max(0, 1 - reveal.Value * 3);
         if (details) Mini.Visibility = Visibility.Visible;
         radius.Target = style == CapsuleStyle.Notch ? (Expanded ? compactMode && !PageOpen ? NotchRadius : 18 : 10) : Expanded ? 32 : Side ? 13 : height.Target / 2;

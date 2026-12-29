@@ -43,7 +43,7 @@ public partial class Capsule
     WeatherPage? weather;
     Batteries? devices;
     ScrollViewer? devicesView;
-    const double TabSize = 22.5, HeaderHeight = 32, PanelInset = 12;
+    const double TabSize = 24, HeaderHeight = 32, PanelInset = 12;
     static readonly CompactTab[] Primary = [CompactTab.Home, CompactTab.Player, CompactTab.System,
         CompactTab.Files, CompactTab.Devices, CompactTab.Calendar, CompactTab.Weather, CompactTab.Notifications,
         CompactTab.Codex, CompactTab.Tools, CompactTab.Mixer, CompactTab.Brightness];
@@ -71,7 +71,7 @@ public partial class Capsule
     internal bool CompactMode => compactMode;
     internal CompactTab SelectedTab => compactTab;
     internal bool GameVisible => gameActive && !Expanded && IsVisible;
-    internal const double CompactWidth = 686, CompactHeight = 272, NotchRadius = 24;
+    internal const double CompactWidth = 720, CompactHeight = 272, NotchRadius = 24;
 
     internal void Configure(Preferences preferences)
     {
@@ -228,7 +228,7 @@ public partial class Capsule
 
     Button CompactNavButton(string icon, string label)
     {
-        var button = new Button { Content = icon, Height = 27, Width = TabSize, Padding = new(0),
+        var button = new Button { Content = icon, Height = TabSize, Width = TabSize, Padding = new(0),
             Style = (Style)FindResource("LinearNav"), VerticalAlignment = VerticalAlignment.Center,
             FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 16, ToolTip = label };
         System.Windows.Automation.AutomationProperties.SetName(button, label);
@@ -274,20 +274,15 @@ public partial class Capsule
     internal static (double Width, double Height, bool SplitHeader) CompactDimensions(CompactTab tab, double availableWidth,
         int tabs, double availableHeight)
     {
-        var preferredWidth = tab switch
-        {
-            CompactTab.Clipboard or CompactTab.Files or CompactTab.System => 720,
-            CompactTab.Devices or CompactTab.Notifications or CompactTab.Codex or CompactTab.Tools => 664,
-            _ => CompactWidth
-        };
-        var width = Math.Min(preferredWidth, Math.Max(338, availableWidth));
+        // Width and the choice of one- or two-row header are per display, not per page.
+        var width = Math.Min(CompactWidth, Math.Max(338, availableWidth));
         bool split = tabs * TabSize + 4 > (width - 24 - 2 * PanelInset - 60) / 2;
         double height = tab switch
         {
             CompactTab.Home => CompactHeight + (width < 560 ? 34 : 0),
             CompactTab.Clipboard or CompactTab.Files or CompactTab.Calendar => 302,
             CompactTab.Player => 266,
-            CompactTab.System => 252,
+            CompactTab.System => 332,
             CompactTab.Tools => 278,
             CompactTab.Devices => 220,
             CompactTab.Notifications => 242,
@@ -301,7 +296,7 @@ public partial class Capsule
     internal (double Width, double Height) FitCompact()
     {
         var dpi = VisualTreeHelper.GetDpi(this);
-        double availableWidth = dockScreen is { } display ? display.WorkArea.Width / dpi.DpiScaleX - 18 : 952;
+        double availableWidth = dockScreen is { } display ? display.WorkArea.Width / dpi.DpiScaleX - 28 : 952;
         double availableHeight = dockScreen is { } screen ? screen.WorkArea.Height / dpi.DpiScaleY - 64 : 540;
         var (w,h,split) = CompactDimensions(compactTab,availableWidth,Primary.Count(VisibleTab),availableHeight);
         if (compactTab == CompactTab.Player)
@@ -309,6 +304,7 @@ public partial class Capsule
             Player.Width = Math.Clamp(w - 56, 320, 620);
             h = Math.Min(availableHeight, Math.Max(h, Player.Height + 44 + (split ? HeaderHeight : 0)));
         }
+        if (Position.Edge != DockEdge.Top) h = Math.Min(availableHeight,Math.Max(h,364 + (split ? HeaderHeight : 0)));
         if (compactTabs != null) Grid.SetRow(compactTabs, split ? 1 : 0);
         if (compactClock != null) TickCompactClock(null, EventArgs.Empty);
         if (workspace != null && compactMode)
