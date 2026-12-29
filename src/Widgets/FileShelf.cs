@@ -101,7 +101,7 @@ internal sealed class FileShelf : DockPanel
         ScrollViewer.SetVerticalScrollBarVisibility(list, ScrollBarVisibility.Auto);
         SetDock(bar, Dock.Top);
         Children.Add(bar);
-        var all = new Button { Content = Ui.Pick("Выбрать все","Select all") };
+        var all = new Button { Content = Ui.Pick("Выбрать все","Select all"), Tag="select-all-files" };
         var delete = new Button { Content = "\uE74D", FontFamily = new("Segoe Fluent Icons"), ToolTip = Ui.Pick("Удалить с полки","Remove from shelf"), IsEnabled = false };
         bar.Children.Add(all);
         SetDock(delete,Dock.Right);

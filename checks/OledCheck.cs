@@ -514,7 +514,7 @@ internal static class OledCheck
         Draw(shell,prefix+"-shelf-confirm-before");
         var remove=Buttons(files).Single(b=>b.ToolTip?.ToString() is "Удалить с полки" or "Remove from shelf");
         void Click(System.Windows.Controls.Button b)=>b.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
-        var all=Buttons(files).Single(b=>Equals(b.Content,Ui.Pick("Выбрать все","Select all")));
+        var all=Buttons(files).Single(b=>Equals(b.Tag,"select-all-files"));
         Click(all);
         Check(list.SelectedItems.Count==copies.Length,"actual Select all selects the five synthetic files");
         shell.ShowCompactTab(Capsule.CompactTab.System,false);
