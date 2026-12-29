@@ -288,7 +288,7 @@ public partial class ToolsPanel
         bool timerPin=pinnedUtility==PinnedUtility.Timer;
         // A wide 32% shortcut rail can fit three readable columns; this
         // avoids a tall four-row rail overwhelming a short pinned control.
-        parallelShortcuts.Columns=split&&!timerPin?(width>=710?3:2):width<272&&!split?2:4;
+        parallelShortcuts.Columns=split&&!timerPin?(width>=640?3:2):width<272&&!split?2:4;
         parallelShortcuts.Rows=(shortcutOrder.Count+parallelShortcuts.Columns-1)/parallelShortcuts.Columns;
         if(splitTools==split&&fittedTimerPin==timerPin){PreparePinnedWidth();return;}
         splitTools=split;fittedTimerPin=timerPin;

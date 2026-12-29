@@ -1177,7 +1177,8 @@ internal static class SectionShellCheck
                     Inside(shell,Field<Button>(tools,"pinChange"),"actual persisted pin chooser");
                     var scroll=Field<ScrollViewer>(tools,"parallelScroll");
                     Check(scroll.ScrollableHeight<1,"no phantom Tools scroll when real content fits");
-                    if(!portrait)Check(Math.Abs(shell.Body.Clip.Bounds.Width-tools.PreferredParallelWidth)<.2,"actual nominal Tools width");
+                    if(!portrait){Check(Math.Abs(shell.Body.Clip.Bounds.Width-tools.PreferredParallelWidth)<.2,"actual nominal Tools width");
+                        if(tools.CurrentPin==PinnedUtility.Dictation)Check(Field<System.Windows.Controls.Primitives.UniformGrid>(tools,"parallelShortcuts").Columns==3,"roomy actual 700-DIP pin avoids four-row shortcut rail");}
                 }
             }
         }
