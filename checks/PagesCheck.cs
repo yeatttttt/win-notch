@@ -126,6 +126,9 @@ internal static class PagesCheck
                         var target=DateTime.Today.ToString("D",System.Globalization.CultureInfo.GetCultureInfo(english?"en-US":"ru-RU"));
                         Find<Button>(detailRoot).Single(b=>Equals(b.ToolTip,target)).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
                         Check(closedMonth==1,"choosing day in full month returns to agenda");detailRoot.Child=null;
+                        // The selected day replaces week and agenda children. Render the
+                        // reconstructed actual view, not its invalidated old layout.
+                        root.UpdateLayout();Pump();root.UpdateLayout();
                     }
                     else Check(month.Visibility==Visibility.Visible&&Find<UniformGrid>(month).Any(g=>g.Children.Count==42),"wide calendar keeps all six month weeks");
                     Check(Find<Button>(root).Any(b=>Equals(b.Content,Ui.Pick("+ Событие","+ Event"))&&b.ActualHeight>=28),"add event remains pinned and reachable");
