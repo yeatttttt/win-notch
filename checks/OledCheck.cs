@@ -238,6 +238,18 @@ internal static class OledCheck
         double dpi = 96 * zoom;
         var bitmap = new RenderTargetBitmap(px, py, dpi, dpi, PixelFormats.Pbgra32);
         bitmap.Render(shell.Body);
+        var clock = (TextBlock)typeof(Capsule).GetField("compactClock", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(shell)!;
+        var pt = clock.TranslatePoint(new Point(), shell.Body);
+        var pixels = new byte[bitmap.PixelWidth * 4 * bitmap.PixelHeight];
+        bitmap.CopyPixels(pixels,bitmap.PixelWidth*4,0);
+        int visible = 0;
+        for(int y=Math.Max(0,(int)(pt.Y*zoom));y<Math.Min(bitmap.PixelHeight,(int)((pt.Y+clock.ActualHeight)*zoom));y++)
+            for(int x=Math.Max(0,(int)(pt.X*zoom));x<Math.Min(bitmap.PixelWidth,(int)((pt.X+clock.ActualWidth)*zoom));x++)
+                if(pixels[(y*bitmap.PixelWidth+x)*4]>80)visible++;
+        Check(System.Text.RegularExpressions.Regex.IsMatch(clock.Text, @"^\d{2}:\d{2}$") &&
+            clock.Visibility == Visibility.Visible && clock.ActualWidth >= 20 &&
+            clock.ActualHeight >= 10 && Math.Abs(pt.X + clock.ActualWidth / 2 - width / 2) < 1 &&
+            visible > 15, $"clock text and painted pixels remain centered on {page}");
         byte[] pixel = new byte[4];
         bitmap.CopyPixels(new Int32Rect(px / 2, 0, 1, 1), pixel, 4, 0);
         Check(pixel is [0, 0, 0, 255], "top center is pure black OLED, not a floating layer");

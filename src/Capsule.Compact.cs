@@ -180,6 +180,8 @@ public partial class Capsule
         compactClock.VerticalAlignment = VerticalAlignment.Center;
         compactClock.SetResourceReference(TextBlock.ForegroundProperty, "LinearMuted");
         Typography.SetNumeralAlignment(compactClock, FontNumeralAlignment.Tabular);
+        System.Windows.Controls.Panel.SetZIndex(compactClock, 1);
+        compactClock.IsHitTestVisible = false;
         compactHeader.Children.Add(compactClock);
         TickCompactClock(null, EventArgs.Empty);
         clockTimer ??= new DispatcherTimer { Interval = TimeSpan.FromSeconds(15) };
@@ -235,7 +237,9 @@ public partial class Capsule
 
     void TickCompactClock(object? sender, EventArgs e)
     {
-        if (compactClock != null) compactClock.Text = DateTime.Now.ToString("HH:mm");
+        if (compactClock == null) return;
+        var now = DateTime.Now.ToString("HH:mm");
+        if (compactClock.Text != now) compactClock.Text = now;
     }
 
     void SyncCompactClock()
@@ -306,6 +310,7 @@ public partial class Capsule
             h = Math.Min(availableHeight, Math.Max(h, Player.Height + 44 + (split ? HeaderHeight : 0)));
         }
         if (compactTabs != null) Grid.SetRow(compactTabs, split ? 1 : 0);
+        if (compactClock != null) TickCompactClock(null, EventArgs.Empty);
         if (workspace != null && compactMode)
         {
             workspace.Width = w - 24;
