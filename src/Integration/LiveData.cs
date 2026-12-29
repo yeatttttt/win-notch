@@ -58,6 +58,9 @@ internal sealed class LiveData : IDisposable
     long nextLimits, nextWeather, nextCharge, nextSample;
     bool active, limitsVisible, forecasting, sampling, collecting, chargeDemand, disposed;
     CancellationTokenSource? limitsRequest;
+    CancellationTokenSource? weatherRequest;
+    long weatherRevision;
+    readonly Func<string,CancellationToken,Task<Forecast>> readForecast;
     readonly AiUsageProviderRegistry aiUsage;
     internal IReadOnlyList<AiUsageProviderState> AiUsage=>aiUsage.Snapshots;
     internal event Action? AiUsageChanged{add=>aiUsage.Changed+=value;remove=>aiUsage.Changed-=value;}
@@ -107,8 +110,9 @@ internal sealed class LiveData : IDisposable
     public string Details { get; private set; } = "";
     internal event Action? Changed, ForecastChanged, LimitsChanged;
     internal Func<bool>? NeedMetrics, NeedCharge;
-    internal LiveData()
+    internal LiveData(Func<string,CancellationToken,Task<Forecast>>? readForecast=null)
     {
+        this.readForecast=readForecast??Forecast.Read;
         aiUsage=AiUsageProviders.Create(this);
         timer.Tick+=Tick;
     }
@@ -162,9 +166,12 @@ internal sealed class LiveData : IDisposable
 
     internal void SetCity(string city)
     {
-        if (City == city) return;
+        if (disposed || City == city) return;
         City = city;
+        ++weatherRevision;
+        try{weatherRequest?.Cancel();}catch(AggregateException){Trace.TraceWarning("Forecast cancellation failed.");}
         Weather = null;
+        ForecastTime = default;
         WeatherFailed = false;
         nextWeather = 0;
         ForecastChanged?.Invoke();
@@ -262,24 +269,42 @@ internal sealed class LiveData : IDisposable
 
     async Task FetchWeather()
     {
-        forecasting = true;
-        string city = City;
+        if(disposed||forecasting||City.Length==0)return;
+        using var request=CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+        weatherRequest=request;forecasting=true;
+        string city=City;
+        long revision=weatherRevision;
+        bool Current()=>!disposed&&ReferenceEquals(weatherRequest,request)&&!request.IsCancellationRequested&&
+            revision==weatherRevision&&city==City;
         try
         {
             ForecastChanged?.Invoke();
-            var forecast = await Task.Run(() => Forecast.Read(city, lifetime.Token));
-            if (city != City || disposed) return;
-            Weather = forecast;
-            ForecastTime = DateTime.Now;
-            WeatherFailed = false;
+            if(!Current())return;
+            var forecast=await Task.Run(()=>readForecast(city,request.Token));
+            if(!Current())return;
+            Weather=forecast;
+            ForecastTime=DateTime.Now;
+            WeatherFailed=false;
         }
-        catch { if (city == City) WeatherFailed = true; }
-        finally { forecasting = false; }
-        if (disposed || city != City) return;
-        nextWeather = Environment.TickCount64 + (WeatherFailed ? 120000 : 1200000);
-        ForecastChanged?.Invoke();
+        catch(Exception) when(!Current()){}
+        catch{WeatherFailed=true;}
+        finally
+        {
+            // One in-flight collector until the old worker really settles,
+            // even if the source ignores cancellation. A→B→A never reuses A's
+            // prior result or marks today's new selection as failed.
+            if(ReferenceEquals(weatherRequest,request))
+            {
+                bool accepted=Current();
+                weatherRequest=null;forecasting=false;
+                if(!disposed)
+                {
+                    nextWeather=accepted?Environment.TickCount64+(WeatherFailed?120000:1200000):0;
+                    ForecastChanged?.Invoke();
+                }
+            }
+        }
     }
-
     async Task FetchCharge()
     {
         collecting = true;
