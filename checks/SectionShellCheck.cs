@@ -38,7 +38,7 @@ internal static class SectionShellCheck
                 try
                 {
                     string lang=en?"en":"ru";
-                    var p=new Preferences(SectionFirst:true,Compact:false,AutoClipboard:false,English:en,Accent:1,
+                    var p=new Preferences(SectionFirst:true,SectionHiddenTabs:0,Compact:false,AutoClipboard:false,English:en,Accent:1,
                         PinnedHome:HomeWidgets.Music|HomeWidgets.Codex);
                     shell.CapsuleMode=CapsuleStyle.Notch;
                     SetProperty(shell.Feeds,"CodexInstalled",true);

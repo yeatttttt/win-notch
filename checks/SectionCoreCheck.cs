@@ -143,6 +143,9 @@ internal static class SectionCoreCheck
         Check(SectionNavigation.Resolve(p with{LastSection=CompactTab.Codex},true,false,false)==CompactTab.System&&
             SectionNavigation.Resolve(p with{StartupSection=CompactTab.Player},false,false,false)==CompactTab.System&&
             SectionNavigation.Resolve(p with{StartupSection=CompactTab.Player},false,false,true)==CompactTab.Player,"empty media and unready provider never become implicit empty startup");
+        Check(!SectionTabVisible(p,CompactTab.Notifications,false)&&
+            SectionTabVisible(p with{SectionHiddenTabs=0},CompactTab.Notifications,false)&&p.HiddenTabs==0&&p.SectionHiddenTabs==null,
+            "Notifications default opt-in respects explicit mask without migrating legacy preferences");
         var hidden=p with{SectionHiddenTabs=1<<(int)CompactTab.Weather,LastSection=CompactTab.Calendar,Density=CollapsedDensity.Compact,
             CollapsedMediaTitle=false,CollapsedQuotaReset=false,CollapsedWeatherTemperature=false,CollapsedBatteryPercent=false,ShowCollapsedCodec=false};
         Check(JsonSerializer.Deserialize<Preferences>(JsonSerializer.Serialize(hidden))==hidden,"preferences roundtrip preserves startup, density, switches, codec and old pins");
@@ -165,6 +168,19 @@ internal static class SectionCoreCheck
             Check(Field<Button[]>(shell,"compactButtons")[(int)CompactTab.Codex].Visibility==Visibility.Visible&&
                 Field<Button[]>(shell,"compactButtons")[(int)CompactTab.Codex].ToolTip?.ToString()==SectionTabName(CompactTab.Codex),
                 "real AI Usage navigation label is available even with no installed provider");
+            int priorVisits=visits.Count;
+            Check(Field<Button[]>(shell,"compactButtons")[(int)CompactTab.Notifications].Visibility==Visibility.Collapsed,
+                "fresh actual header hides Notifications");
+            shell.Inbox.Add("Fixture warning");
+            Fold(shell);shell.OpenCollapsedSection(CompactTab.Notifications);
+            Check(shell.SelectedTab==CompactTab.Notifications&&shell.CurrentWidget is InboxPage&&
+                shell.Inbox.Entries.Any(e=>e.Title=="Fixture warning")&&visits.Count==priorVisits&&
+                Field<Button[]>(shell,"compactButtons")[(int)CompactTab.Notifications].Visibility==Visibility.Collapsed,
+                "hidden Notifications direct warning route preserves actual inbox and does not change Last");
+            shell.Configure(p with{SectionHiddenTabs=0});
+            Check(Field<Button[]>(shell,"compactButtons")[(int)CompactTab.Notifications].Visibility==Visibility.Visible&&
+                shell.Inbox.Entries.Any(e=>e.Title=="Fixture warning"),"explicit opt-in restores nav without deleting event history");
+            shell.Configure(p);
             shell.ShowCompactTab(CompactTab.Codex,false);
             Check(shell.SelectedTab==CompactTab.Codex&&shell.CurrentWidget is UsagePage,"actual explicit AI Usage opens without CLI");
             Check(Field<Button[]>(shell,"compactButtons")[(int)CompactTab.Home]==null&&

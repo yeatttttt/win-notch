@@ -12,8 +12,11 @@ internal static class SectionNavigation
         CompactTab.Tools,CompactTab.Mixer,CompactTab.Brightness];
 
     internal static bool IsRoute(CompactTab tab) => tab==CompactTab.Clipboard || Order.Contains(tab);
+    // Fresh section-first layout hides Notifications by default. Explicit
+    // experiment choices (including zero) override the default entirely;
+    // legacy sidebar preferences remain untouched.
     internal static int Hidden(Preferences p) => p.SectionHiddenTabs ??
-        (p.HiddenTabs & ~(1<<(int)CompactTab.Player | 1<<(int)CompactTab.Codex));
+        ((p.HiddenTabs & ~(1<<(int)CompactTab.Player | 1<<(int)CompactTab.Codex)) | (1<<(int)CompactTab.Notifications));
 
     internal static bool Visible(Preferences p, CompactTab tab, bool? codexInstalled)
     {
