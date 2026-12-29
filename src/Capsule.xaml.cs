@@ -154,6 +154,8 @@ public partial class Capsule : Window
                 else if(!transfer.Clipboard.IsClearConfirmationSource(e.OriginalSource as DependencyObject)){e.Handled=true;if(e.Key==Key.Enter)transfer.Clipboard.CancelClear();}
                 return;
             }
+            if(e.Key==Key.Escape&&PageScroll.Content is Voice.VoiceNote{DiscardConfirmationOpen:true} dictation)
+            {e.Handled=true;dictation.CancelDiscardButton?.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));return;}
             if (e.Key != Key.Escape || !PageOpen || HasPopup(Page)) return;
             e.Handled = true;
             BackTool();
@@ -288,7 +290,7 @@ public partial class Capsule : Window
     bool InlineSony=>inlineTool&&PageScroll.Content is Widgets.SonyPage{ParallelPresentation:true};
     bool InlineSettings=>inlineTool&&PageScroll.Content is Options{ParallelPresentation:true};
     bool InlineSectionDetail=>InlineSony||InlineSettings;
-    bool ParallelUtility(object? content)=>sectionFirst&&content is Widgets.ParallelQrPage or Widgets.ParallelImageReader or Widgets.PickerPreview or Widgets.SonyPage{ParallelPresentation:true} or Options{ParallelPresentation:true};
+    bool ParallelUtility(object? content)=>sectionFirst&&content is Widgets.ParallelQrPage or Widgets.ParallelImageReader or Widgets.PickerPreview or Widgets.SonyPage{ParallelPresentation:true} or Options{ParallelPresentation:true} or Voice.VoiceNote{ParallelPresentation:true};
     bool SizeInlineUtility(object? content) =>
         content is Widgets.NoteBook or Widgets.Toolbox.QrContent or Voice.VoiceNote || ParallelUtility(content);
     Style? oldPageButtonStyle;
@@ -322,6 +324,7 @@ public partial class Capsule : Window
         bool parallelSettings=sectionFirst&&content is Options{ParallelPresentation:true};
         inlineTool = compactMode && compactContent!=null && (utility && compactTab==CompactTab.Tools||sonyDetail||parallelSettings);
         if(parallelSettings&&content is Options draft)draft.SectionHeightChanged+=RefitInlineTool;
+        if(sectionFirst&&content is Voice.VoiceNote{ParallelPresentation:true} voice)voice.SectionHeightChanged+=RefitInlineTool;
         if (inlineTool)
         {
             var host = compactContent!;
@@ -523,6 +526,7 @@ public partial class Capsule : Window
         if(CurrentWidget is Widgets.AgendaPage{IsDialogOpen:true} calendar){calendar.TryCloseDialog();return;}
         if(shelf?.DialogOpen==true){shelf.CancelDeletion();return;}
         if(transfer?.Clipboard.ClearDialogOpen==true){transfer.Clipboard.CancelClear();return;}
+        if(PageScroll.Content is Voice.VoiceNote{DiscardConfirmationOpen:true} dictation){dictation.CancelDiscardButton?.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));return;}
         if (PageScroll.Content is Widgets.ImageReader or Widgets.ParallelImageReader or Widgets.PickerPreview or Widgets.ParallelQrPage{IsBusy:true} || HasPopup(Panel)) return;
         if (Expanded && dockStart == null && !dragging && !preview && !HasPopup(Page)) Toggle();
     }

@@ -218,7 +218,7 @@ public partial class VoiceNote
         parallelTitle.Text=PresentationStage switch
         {
             DictationVisualStage.Loading=>Ui.Pick("Подготовка диктовки","Preparing dictation"),
-            DictationVisualStage.Ready=>Ui.Pick("Диктовка","Dictation"),
+            DictationVisualStage.Ready=>Ui.Pick("Голосовая заметка","Voice note"),
             DictationVisualStage.Preparing=>Ui.Pick("Подготовка локальной модели","Preparing local speech model"),
             DictationVisualStage.Recording=>Ui.Pick("Слушаю","Listening"),
             DictationVisualStage.WaitingOther=>Ui.Pick("Ожидаем предыдущую запись","Waiting for previous recording"),

@@ -171,9 +171,12 @@ public partial class ToolsPanel : System.Windows.Controls.UserControl, IDisposab
         view.Finished += value => Picked?.Invoke(value);
         Opened?.Invoke(Ui.Pick("Пипетка","Color picker"), view);
     }
-    void VoiceClick(object sender, RoutedEventArgs e)
+    void VoiceClick(object sender, RoutedEventArgs e)=>ShowDictation();
+    internal void ShowDictation(Voice.VoiceNote? view=null,Action? openNotes=null)
     {
-        Opened?.Invoke(Ui.Pick("Диктовка", "Dictate"), new Voice.VoiceNote());
+        view??=new Voice.VoiceNote(Toolbox.ParallelPresentation);
+        view.OpenNotesRequested+=openNotes??Toolbox.ShowNotes;
+        Opened?.Invoke(Ui.Pick("Диктовка","Dictate"),view);
     }
 
     public void Dispose()

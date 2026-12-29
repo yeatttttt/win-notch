@@ -194,6 +194,7 @@ internal static class SectionShellCheck
                         "actual Tools route hides redundant timer shortcuts");
                     CheckParallelToolsShell(shell,lang,p,folder.FullName);
                     CheckParallelUtilityRoutes(shell,lang);
+                    CheckParallelDictationShell(shell,lang);
                     // Approved single-row 440×180 idle / 440×200 active.
                     // All configured sections remain reachable via native overflow.
                     Fold(shell);shell.OpenCollapsedSection(CompactTab.Player);
@@ -487,6 +488,61 @@ internal static class SectionShellCheck
         }
         if(!task.IsCompleted)throw new TimeoutException("native fixture timed out");
         task.GetAwaiter().GetResult();
+    }
+
+    static void CheckParallelDictationShell(Capsule shell,string lang)
+    {
+        var session=new WinNotch.Voice.DictationSession();
+        var voice=new WinNotch.Voice.VoiceNote(session,true);
+        // Keep this detached synthetic view away from actual vault/settings and
+        // microphone/model initialization. Presentation consumes the same snapshots.
+        typeof(WinNotch.Voice.VoiceNote).GetField("ready",Hidden)!.SetValue(voice,true);
+        int openedNotes=0;
+        shell.Tools.ShowDictation(voice,()=>openedNotes++);
+        Check(shell.PageOpen&&ReferenceEquals(shell.PageScroll.Content,voice)&&voice.ParallelPresentation,"actual Tools dictation route opens native inline presentation");
+        voice.PresentStage(WinNotch.Voice.VoiceNote.DictationVisualStage.Ready);voice.RefreshSession();
+        voice.Status.Text=Ui.Pick("Первый запуск может потребовать загрузку локальной модели.","The first recording may need to download the local model.");
+        voice.VaultCaption.Text=WinNotch.Voice.VoiceNote.Describe(default);
+        void Matrix(string state)
+        {
+            foreach(var edge in new[]{DockEdge.Top,DockEdge.Left,DockEdge.Right})
+            {
+                shell.SetDock(new DockPosition("Synthetic",edge,true));
+                foreach(bool portrait in new[]{false,true})foreach(double dpi in new[]{1d,1.25,1.5})
+                {
+                    Capture(shell,$"{lang}-{Layout(portrait)}-{edge.ToString().ToLowerInvariant()}-parallel-dictation-{state}-{dpi*100:0}",portrait,dpi);
+                    CheckPlayerNav(shell,portrait,dpi,CompactTab.Tools);
+                    if(!portrait)Check(Math.Abs(shell.Body.Clip.Bounds.Width-460)<.2,"actual native Dictation nominal width");
+                    Inside(shell,voice.Record,"complete native dictated note start/stop action");
+                    if(state=="partial")
+                    {
+                        Inside(shell,voice.TranscriptFrame!,"actual whole transcript viewport");
+                        Check(voice.ElapsedText?.Text=="00:17"&&voice.Result.Text=="Fixture partial transcript"&&
+                            System.Windows.Automation.AutomationProperties.GetName(voice.Record)==Ui.Pick("Остановить диктовку","Stop dictation"),"real elapsed and whole provisional text, actual Stop action");
+                    }
+                    Check(session.Current.State==WinNotch.Voice.DictationSession.Phase.Idle,"synthetic presentation never starts microphone or recognizer");
+                }
+            }
+        }
+        Matrix("ready");
+        voice.PresentStage(WinNotch.Voice.VoiceNote.DictationVisualStage.Recording);voice.Record.IsEnabled=true;
+        voice.PresentElapsed(TimeSpan.FromSeconds(17));voice.PresentTranscript("Fixture partial transcript");Matrix("partial");
+        voice.PresentStage(WinNotch.Voice.VoiceNote.DictationVisualStage.Finishing);
+        Capture(shell,$"{lang}-portrait-right-parallel-dictation-finishing-150",true,1.5);
+        Check(voice.ProgressTrack?.Visibility==Visibility.Visible&&voice.Record.Visibility!=Visibility.Visible,"finishing has actual indeterminate status and no false record action");
+        voice.ShowResult(new WinNotch.Voice.VoiceNote.FinishedNote("Fixture final",new WinNotch.Voice.ObsidianNotes.SavedNote(false,null,true),null));
+        Capture(shell,$"{lang}-wide-top-parallel-dictation-saved-100",false,1);
+        Check(voice.OpenNotesButton?.Visibility==Visibility.Visible&&voice.Status.Foreground==Parallel.Warning,"confirmed local fallback exposes actual Notes action");
+        voice.OpenNotesButton!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Check(openedNotes==1,"explicit successful local result action routes once, injected fixture");
+        voice.ShowResult(new WinNotch.Voice.VoiceNote.FinishedNote("Fixture final",new WinNotch.Voice.ObsidianNotes.SavedNote(true,@"C:\Synthetic\note.md",false),null));
+        Check(voice.OpenNotesButton.Visibility==Visibility.Collapsed&&openedNotes==1,"vault-only result never pretends local Notes navigation");
+        var id=Guid.NewGuid();var failed=new WinNotch.Voice.VoiceNote.FinishedNote("Fixture unsaved",null,new IOException("fixture save failure"));
+        typeof(WinNotch.Voice.DictationSession).GetField("state",Hidden)!.SetValue(session,new WinNotch.Voice.DictationSession.Snapshot(WinNotch.Voice.DictationSession.Phase.Failed,id,failed));
+        voice.RefreshSession();voice.BeginParallelDiscard(id);
+        Capture(shell,$"{lang}-portrait-top-parallel-dictation-discard-confirm-150",true,1.5);
+        Inside(shell,voice.CancelDiscardButton!,"actual cancel discard");Inside(shell,voice.ConfirmDiscardButton!,"actual explicit discard target");
+        shell.CloseFromOutside();Check(shell.PageOpen&&!voice.DiscardConfirmationOpen&&session.Current.Draft?.Text=="Fixture unsaved","outside input cancels only discard confirmation without losing unsaved transcript");
+        shell.ClosePage();Check(shell.CurrentWidget==shell.Tools&&session.Current.State==WinNotch.Voice.DictationSession.Phase.Failed,"Back restores Tools, no implicit deletion of unsaved draft");
     }
 
     static void CheckParallelToolsShell(Capsule shell,string lang,Preferences preferences,string folder)
