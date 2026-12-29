@@ -27,7 +27,9 @@ public partial class Capsule
     Settings.StripWidgets AvailableStrip => data.CodexInstalled == true ? strip : strip & ~Settings.StripWidgets.Codex;
     ClipListener? clipboard;
     Home? home;
-    internal bool HomeVisible => !PageOpen && !dragging && compactMode && compactTab == CompactTab.Home;
+    Settings.HomeWidgets pinnedHome = Settings.HomeWidgets.Default;
+    internal event Action<Settings.HomeWidgets>? HomePinsChanged;
+    internal bool HomeVisible => !PageOpen && !dragging && compactMode && compactTab == CompactTab.Home && pinnedHome.HasFlag(Settings.HomeWidgets.Music);
     internal void RefreshHomeMedia()
     {
         if (home?.IsVisible == true) home.RenderMedia();
@@ -107,6 +109,8 @@ public partial class Capsule
     Home CreateHome()
     {
         var result = new Home(data, tools!, Player, Navigate, level => SetMaster?.Invoke(level), Sony, OpenSony);
+        result.SetPinned(pinnedHome);
+        result.PinsChanged += pins => { pinnedHome = pins; HomePinsChanged?.Invoke(pins); UpdateShape(); };
         result.UpdateVolume(volume);
         result.ShowSonyCodec(Sony.OutputCodec);
         return result;

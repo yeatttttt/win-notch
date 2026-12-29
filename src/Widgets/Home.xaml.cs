@@ -4,6 +4,7 @@ using System.Windows.Controls;
 using System.Windows.Data;
 using WinNotch.Integration;
 using WinNotch.Audio;
+using WinNotch.Settings;
 
 namespace WinNotch.Widgets;
 
@@ -15,6 +16,11 @@ public partial class Home : UserControl
     IReadOnlyList<MonitorBrightness.Entry> monitors = [];
     bool reading, writing, adjusting, adjustingLight;
     LatestWriter<double>? lightWriter;
+    HomeWidgets pinned = HomeWidgets.Default;
+    bool hasSony;
+    double fitWidth = 608;
+    internal event Action<HomeWidgets>? PinsChanged;
+    internal HomeWidgets Pinned => pinned;
 
     internal Home(LiveData source, ToolsPanel tools, Player player, Action<Capsule.CompactTab> go, Action<float> volume, Headphones.SonyHeadphoneProvider? sony = null, Action? openSony = null)
     {
@@ -22,32 +28,16 @@ public partial class Home : UserControl
         data = source;
         if (!SystemParameters.ClientAreaAnimation)
             Quota.Style = Timer.Style = Forecast.Style = (Style)Resources["Bare"];
-        HomeGrid.SizeChanged += (_,_) => Fit();
+        HomeGrid.SizeChanged += (_,_) => FitWidth(HomeGrid.ActualWidth);
         var pet = new PetView(data.Pets,28);
         if (sony != null && openSony != null)
         {
             var quick = new SonyQuick(sony,openSony,separateSystem:true,alwaysVisible:true);
             SonyControl.Content = quick;
             SonyBlock.Visibility = Visibility.Visible;
-            bool? previous = null;
-            void Space()
-            {
-                bool side = HomeGrid.ActualWidth >= 505;
-                if (previous == side) return;
-                previous = side;
-                Grid.SetRow(SonyBlock, side ? 4 : 3);
-                Grid.SetRowSpan(SonyBlock, side ? 2 : 1);
-                Grid.SetColumn(SonyBlock, side ? 1 : 0);
-                Grid.SetColumnSpan(SonyBlock, side ? 1 : 2);
-                SonyBlock.Margin = side ? new(0,0,0,0) : new(0,11,0,3);
-                SonyBlock.BorderThickness = side ? new(1,0,0,0) : new(0);
-                HomeGrid.ColumnDefinitions[1].Width = new GridLength(side ? 248 : 0);
-                SoundRow.Margin = LightRow.Margin = side ? new(0,0,10,0) : new(0);
-                VolumeCaption.Visibility = BrightnessCaption.Visibility = side ? Visibility.Collapsed : Visibility.Visible;
-            }
-            HomeGrid.SizeChanged += (_,_) => Space();
-            Space();
+            hasSony = true;
         }
+        SetupPins(go);
         this.tools = tools;
         this.player = player;
         Seek.SetBinding(Slider.ValueProperty, new Binding(nameof(Slider.Value)) { Source = player.Seek, Mode = BindingMode.OneWay });
@@ -101,18 +91,103 @@ public partial class Home : UserControl
         };
     }
 
-    void Fit()
+    void SetupPins(Action<Capsule.CompactTab> go)
     {
-        bool narrow = HomeGrid.ActualWidth < 505;
-        HomeGrid.RowDefinitions[2].Height = new(narrow ? 78 : 94);
-        HomePlayer.Margin = narrow ? new(0,4,0,4) : new(0,6,0,6);
-        HomePlayer.ColumnDefinitions[0].Width = new(narrow ? 71 : 88);
-        Album.Width = Album.Height = narrow ? 62 : 76;
-        Prev.Width = Next.Width = narrow ? 24 : 31;
-        Play.Width = narrow ? 27 : 33;
-        Track.FontSize = narrow ? 15 : 18;
-        Artist.FontSize = narrow ? 11 : 12;
-        Signal.Visibility = narrow ? Visibility.Collapsed : Visibility.Visible;
+        Customize.ToolTip = Ui.Pick("Настроить главную", "Customize Home");
+        System.Windows.Automation.AutomationProperties.SetName(Customize, (string)Customize.ToolTip);
+        EmptyHome.Text = Ui.Pick("Добавьте виджеты на главную", "Pin widgets to Home");
+        var menuStyles = new ResourceDictionary { Source = new Uri("/WinNotch;component/Widgets/ClipboardMenu.xaml",UriKind.Relative) };
+        var menu = new ContextMenu { Style = (Style)menuStyles["ClipboardMenu"] };
+        var widgets = new (HomeWidgets Widget,string Label)[]
+        {
+            (HomeWidgets.Music, Ui.Pick("Музыка", "Music")),
+            (HomeWidgets.Volume, Ui.Pick("Громкость", "Volume")),
+            (HomeWidgets.Brightness, Ui.Pick("Яркость", "Brightness")),
+            (HomeWidgets.Sony, Ui.Pick("Наушники Sony", "Sony headphones")),
+            (HomeWidgets.Codex, "Codex"),
+            (HomeWidgets.Timer, Ui.Pick("Таймер", "Timer")),
+            (HomeWidgets.Weather, Ui.Pick("Погода", "Weather")),
+            (HomeWidgets.System, Ui.Pick("Система", "System")),
+            (HomeWidgets.Devices, Ui.Pick("Устройства", "Devices"))
+        };
+        foreach (var (widget,label) in widgets)
+        {
+            var item = new MenuItem { Header = label, Style = (Style)menuStyles["ClipboardMenuItem"], IsCheckable = true, StaysOpenOnClick = true };
+            item.Click += (_,_) => { SetPinned(item.IsChecked ? pinned | widget : pinned & ~widget); PinsChanged?.Invoke(pinned); };
+            menu.Opened += (_,_) => item.IsChecked = pinned.HasFlag(widget);
+            menu.Items.Add(item);
+        }
+        menu.Items.Add(new Separator());
+        menu.Items.Add(OledMenu(Ui.Pick("Открыть плеер", "Open player"), ()=>go(Capsule.CompactTab.Player)));
+        menu.Items.Add(OledMenu("Codex", ()=>go(Capsule.CompactTab.Codex)));
+        Customize.ContextMenu = menu;
+        Customize.Click += (_,_) => { menu.PlacementTarget = Customize; menu.IsOpen = true; };
+        SystemSummary.Click += (_,_) => go(Capsule.CompactTab.System);
+        DeviceSummary.Click += (_,_) => go(Capsule.CompactTab.Devices);
+        MenuItem OledMenu(string label, Action action)
+        { var item = new MenuItem { Header=label, Style = (Style)menuStyles["ClipboardMenuItem"] }; item.Click += (_,_)=>action(); return item; }
+    }
+
+    internal void SetPinned(HomeWidgets value)
+    {
+        pinned = value & HomeWidgets.All;
+        FitWidth(fitWidth);
+    }
+
+    internal double DesiredHeight(double width)
+    {
+        bool On(HomeWidgets w)=>pinned.HasFlag(w);
+        bool music=On(HomeWidgets.Music), sound=On(HomeWidgets.Volume), light=On(HomeWidgets.Brightness);
+        bool sony=On(HomeWidgets.Sony)&&hasSony, status=On(HomeWidgets.Codex)||On(HomeWidgets.Timer)||On(HomeWidgets.Weather);
+        bool side=width>=505&&sony&&(sound||light);
+        double h=(status?30:0)+(status&&music?1:0)+(music||Inline.Visibility==Visibility.Visible?64:0)+27;
+        if(side) h+=70;
+        else h+=(sony?80:music&&(sound||light)?10:0)+(sound?26:0)+(light?34:0);
+        return h;
+    }
+
+    internal void FitWidth(double width)
+    {
+        if(width <= 0) return;
+        fitWidth=width;
+        bool On(HomeWidgets w)=>pinned.HasFlag(w);
+        Visibility V(bool on)=>on?Visibility.Visible:Visibility.Collapsed;
+        bool music=On(HomeWidgets.Music), sound=On(HomeWidgets.Volume), light=On(HomeWidgets.Brightness);
+        bool sony=On(HomeWidgets.Sony)&&hasSony, status=On(HomeWidgets.Codex)||On(HomeWidgets.Timer)||On(HomeWidgets.Weather);
+        bool side=width>=505&&sony&&(sound||light);
+        bool narrow=width<505;
+        Quota.Visibility=V(On(HomeWidgets.Codex)); TimerBorder.Visibility=V(On(HomeWidgets.Timer)); WeatherBorder.Visibility=V(On(HomeWidgets.Weather));
+        StatusGrid.ColumnDefinitions[0].Width=On(HomeWidgets.Codex)?new(1,GridUnitType.Star):new(0);
+        StatusGrid.ColumnDefinitions[1].Width=On(HomeWidgets.Timer)?new(1,GridUnitType.Star):new(0);
+        StatusGrid.ColumnDefinitions[2].Width=On(HomeWidgets.Weather)?new(1,GridUnitType.Star):new(0);
+        StatusGrid.Visibility=V(status);
+        StatusSeparator.Visibility=V(status&&music);
+        HomeGrid.RowDefinitions[0].Height=new(status?30:0);
+        HomeGrid.RowDefinitions[1].Height=new(status&&music?1:0);
+        HomeGrid.RowDefinitions[2].Height=new(music?64:Inline.Visibility==Visibility.Visible?64:0);
+        HomePlayer.Visibility=V(music);
+        HomePlayer.Margin=new(0,3,0,3);
+        HomePlayer.ColumnDefinitions[0].Width=new(60);
+        Album.Width=Album.Height=54;
+        Prev.Width=Next.Width=26; Play.Width=29;
+        Prev.Height=Next.Height=Play.Height=28;
+        Track.FontSize=14; Artist.FontSize=11;
+        Signal.Visibility=V(!narrow);
+        SonyBlock.Visibility=V(sony);
+        Grid.SetRow(SonyBlock,side?4:3); Grid.SetRowSpan(SonyBlock,side?2:1);
+        Grid.SetColumn(SonyBlock,side?1:0); Grid.SetColumnSpan(SonyBlock,side?1:2);
+        SonyBlock.Margin=side?new(0,0,0,0):new(0,5,0,3);
+        SonyBlock.BorderThickness=side?new(1,0,0,0):new(0);
+        HomeGrid.ColumnDefinitions[1].Width=new(side?248:0);
+        SoundRow.Visibility=V(sound); LightRow.Visibility=V(light);
+        SoundRow.Margin=LightRow.Margin=side?new(0,0,8,0):new(0);
+        VolumeCaption.Visibility=BrightnessCaption.Visibility=Visibility.Collapsed;
+        HomeGrid.RowDefinitions[4].Height=new(sound||side?26:0);
+        HomeGrid.RowDefinitions[5].Height=new(light||side?34:0);
+        ControlsSeparator.Visibility=V(music&&(sony||sound||light));
+        SystemSummary.Visibility=V(On(HomeWidgets.System)); DeviceSummary.Visibility=V(On(HomeWidgets.Devices));
+        EmptyHome.Visibility=V(pinned==HomeWidgets.None);
+        if (!sound&&!light) { Inline.Child=null; Inline.Visibility=Visibility.Collapsed; }
     }
 
     static readonly Geometry PlayShape = Geometry.Parse("M2,2 L22,14 L2,26 Z");
@@ -154,6 +229,9 @@ public partial class Home : UserControl
         Timer.ToolTip = tools.Active && !tools.Running ? Ui.Pick("Таймер на паузе", "Timer paused") : Ui.Pick("Таймер", "Timer");
         Forecast.ToolTip = data.Weather?.Place ?? (data.City.Length == 0 ? Ui.Pick("Выбрать город", "Choose city") : data.City);
         Temperature.Text = data.Weather is { } w ? $"{w.Temperature:0}°" : data.City.Length == 0 ? "+" : "—";
+        string Percent(double? value) => value.HasValue ? $"{value:0}%" : "–";
+        SystemValues.Text = $"CPU {Percent(data.Load.Cpu)}   GPU {Percent(data.Load.Gpu)}   RAM {Percent(data.Load.Ram)}";
+        DeviceValues.Text = Ui.Pick("Заряд: ", "Battery: ") + data.Charge;
         RenderMedia();
     }
 
@@ -165,7 +243,7 @@ public partial class Home : UserControl
         bool empty = player.NoSession;
         Timeline.Visibility = Transport.Visibility = empty ? Visibility.Collapsed : Visibility.Visible;
         Grid.SetRowSpan(NowPlaying, empty ? 2 : 1);
-        Track.FontSize = HomeGrid.ActualWidth < 505 ? 15 : 18;
+        Track.FontSize = 14;
         Track.ToolTip = Track.Text;
         Artist.ToolTip = Artist.Text;
         PlayGlyph.Data = player.Toggle.Content is "\uE769" ? PauseShape : PlayShape;

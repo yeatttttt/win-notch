@@ -64,6 +64,11 @@ internal sealed partial class Core : IDisposable
             preferences = next;
         };
         window.SettingsRequested += Settings;
+        window.HomePinsChanged += pins =>
+        {
+            preferences = preferences with { PinnedHome = pins };
+            try { preferences.SaveOnly(); } catch (Exception ex) { Trace.TraceWarning(ex.Message); }
+        };
         window.Player.Bind(media);
         window.Player.BindAudio(audio);
         fullMeterHost = window.Player.Meter;

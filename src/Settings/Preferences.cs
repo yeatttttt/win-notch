@@ -13,6 +13,8 @@ internal enum CapsuleStyle { Island, Notch }
 internal enum GameMetrics { Cpu = 1, Gpu = 2, Ram = 4, Clock = 8, Battery = 16, All = Cpu | Gpu | Ram | Clock | Battery }
 
 [Flags]
+internal enum HomeWidgets { None=0, Music=1, Volume=2, Brightness=4, Sony=8, Codex=16, Timer=32, Weather=64, System=128, Devices=256, Default=Music|Volume|Brightness|Sony|Codex|Timer|Weather, All=Default|System|Devices }
+[Flags]
 internal enum StripWidgets
 {
     None = 0, Codex = 1, Cpu = 2, Gpu = 4, Ram = 8, Player = 16, Timer = 32, Devices = 64, Weather = 128, Clock = 256,
@@ -25,7 +27,7 @@ internal sealed record Preferences(bool Fullscreen = true, bool Visualizer = tru
     bool GameOverlay = false, GameMetrics Metrics = GameMetrics.All, string Games = "", string GameShortcut = "Alt+=",
     bool English = false, int Theme = 0, string City = "", int HiddenTabs = 0, bool AutoClipboard = true, DockPosition? Position = null,
     StripWidgets Strip = StripWidgets.All, bool RecordSystem = true, bool RecordMic = false,
-    int VideoHeight = 1080, int VideoFps = 60, int VideoMbps = 14, bool ShowCollapsedCodec = true, int LowBatteryThreshold = 20, bool ShowPlayerTab = false, bool ShowCodexTab = false)
+    int VideoHeight = 1080, int VideoFps = 60, int VideoMbps = 14, bool ShowCollapsedCodec = true, int LowBatteryThreshold = 20, bool ShowPlayerTab = false, bool ShowCodexTab = false, HomeWidgets PinnedHome = HomeWidgets.Default)
 {
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     static string FileName => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WinNotch", "settings.json");

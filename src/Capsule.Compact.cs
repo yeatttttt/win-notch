@@ -72,7 +72,7 @@ public partial class Capsule
     internal bool CompactMode => compactMode;
     internal CompactTab SelectedTab => compactTab;
     internal bool GameVisible => gameActive && !Expanded && IsVisible;
-    internal const double CompactWidth = 720, CompactHeight = 272, NotchRadius = 24;
+    internal const double CompactWidth = 680, CompactHeight = 206, NotchRadius = 24;
 
     internal void Configure(Preferences preferences)
     {
@@ -92,6 +92,8 @@ public partial class Capsule
         bool rebuild = showPlayerTab != preferences.ShowPlayerTab || showCodexTab != preferences.ShowCodexTab || captureText != preferences.AutoClipboard || hiddenTabs != preferences.HiddenTabs || city != preferences.City;
         hiddenTabs = preferences.HiddenTabs;
         showPlayerTab = preferences.ShowPlayerTab; showCodexTab = preferences.ShowCodexTab;
+        pinnedHome = preferences.PinnedHome & HomeWidgets.All;
+        home?.SetPinned(pinnedHome);
         city = preferences.City ?? "";
         data.SetCity(city);
         captureText = preferences.AutoClipboard;
@@ -304,6 +306,11 @@ public partial class Capsule
         double availableWidth = dockScreen is { } display ? display.WorkArea.Width / dpi.DpiScaleX - 28 : 952;
         double availableHeight = dockScreen is { } screen ? screen.WorkArea.Height / dpi.DpiScaleY - 64 : 540;
         var (w,h,split) = CompactDimensions(compactTab,availableWidth,Primary.Count(HeaderTab),availableHeight);
+        if (compactTab == CompactTab.Home && home != null)
+        {
+            home.FitWidth(w - 52);
+            h = Math.Min(availableHeight, Math.Max(92,home.DesiredHeight(w-52) + 44 + (split ? HeaderHeight : 0)));
+        }
         if (compactTab == CompactTab.Player)
         {
             Player.Width = Math.Clamp(w - 56, 320, 620);

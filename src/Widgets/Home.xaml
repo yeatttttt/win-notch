@@ -49,11 +49,11 @@
    <Setter Property="Height" Value="36"/>
   </Style>
  </UserControl.Resources>
- <Grid x:Name="HomeGrid" Margin="2,0,2,0">
+ <Grid x:Name="HomeGrid" Margin="2,0,2,0" VerticalAlignment="Top">
   <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="0"/></Grid.ColumnDefinitions>
   <Grid.RowDefinitions>
-   <RowDefinition Height="34"/><RowDefinition Height="1"/><RowDefinition Height="94"/>
-   <RowDefinition Height="Auto"/><RowDefinition MinHeight="26"/><RowDefinition MinHeight="26"/>
+   <RowDefinition Height="30"/><RowDefinition Height="1"/><RowDefinition Height="64"/>
+   <RowDefinition Height="Auto"/><RowDefinition Height="26"/><RowDefinition Height="26"/><RowDefinition Height="Auto"/>
   </Grid.RowDefinitions>
   <Grid x:Name="StatusGrid" Grid.ColumnSpan="2">
    <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
@@ -73,7 +73,7 @@
       </StackPanel></Viewbox>
      </Button>
     </Border>
-    <Border Grid.Column="2" BorderBrush="{DynamicResource LinearBorder}" BorderThickness="1,0,0,0" Margin="0,5">
+    <Border x:Name="WeatherBorder" Grid.Column="2" BorderBrush="{DynamicResource LinearBorder}" BorderThickness="1,0,0,0" Margin="0,5">
      <Button x:Name="Forecast" Style="{StaticResource Status}" Margin="3,-3">
       <Viewbox StretchDirection="DownOnly"><StackPanel Orientation="Horizontal">
        <TextBlock Text="&#xE753;" FontFamily="Segoe MDL2 Assets" FontSize="16" VerticalAlignment="Center" Foreground="{DynamicResource LinearMuted}"/>
@@ -83,7 +83,7 @@
     </Border>
 
   </Grid>
-  <Border Grid.Row="1" Grid.ColumnSpan="2" Background="{DynamicResource LinearBorder}" IsHitTestVisible="False"/>
+  <Border x:Name="StatusSeparator" Grid.Row="1" Grid.ColumnSpan="2" Background="{DynamicResource LinearBorder}" IsHitTestVisible="False"/>
   <Grid x:Name="HomePlayer" Grid.Row="2" Grid.ColumnSpan="2" Margin="0,6,0,6">
    <Grid.ColumnDefinitions><ColumnDefinition Width="88"/><ColumnDefinition/></Grid.ColumnDefinitions>
    <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="23"/></Grid.RowDefinitions>
@@ -115,23 +115,29 @@
    </DockPanel>
   </Grid>
   <Border x:Name="Inline" Grid.Row="2" Grid.ColumnSpan="2" Background="{DynamicResource LinearSurface}" CornerRadius="8" Padding="6" Margin="0,6,0,6" Visibility="Collapsed"/>
-  <Border Grid.Row="3" Grid.ColumnSpan="2" Height="1" VerticalAlignment="Top" Background="{DynamicResource LinearBorder}" Margin="0,4,0,5" IsHitTestVisible="False"/>
+  <Border x:Name="ControlsSeparator" Grid.Row="3" Grid.ColumnSpan="2" Height="1" VerticalAlignment="Top" Background="{DynamicResource LinearBorder}" Margin="0,4,0,5" IsHitTestVisible="False"/>
   <Border x:Name="SonyBlock" Grid.Row="3" Grid.ColumnSpan="2" BorderBrush="{DynamicResource LinearBorder}" Margin="0,10,0,3" Visibility="Collapsed">
    <ContentControl x:Name="SonyControl" VerticalAlignment="Center"/>
   </Border>
-  <DockPanel x:Name="SoundRow" Grid.Row="4" MaxWidth="370" HorizontalAlignment="Stretch">
+  <DockPanel x:Name="SoundRow" Grid.Row="4" MaxWidth="295" HorizontalAlignment="Stretch">
    <Button x:Name="Mixer" Content="&#xE767;" Width="26" Height="27" FontSize="16" ToolTip="{DynamicResource Ui.SystemVolume}"/>
    <TextBlock x:Name="VolumeCaption" Text="{DynamicResource Ui.VolumeCaption}" Width="94" Foreground="{DynamicResource LinearMuted}" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Visibility="Collapsed"/>
    <Button x:Name="Apps" DockPanel.Dock="Right" Width="24" Height="27" FontSize="11" Content="&#xE76C;"/>
    <TextBlock x:Name="VolumeLabel" Text="—" DockPanel.Dock="Right" Width="33" TextAlignment="Right" VerticalAlignment="Center" Foreground="{DynamicResource LinearMuted}" FontSize="11"/>
    <Slider x:Name="Volume" Height="26" Maximum="1" Margin="4,0" IsEnabled="False" VerticalAlignment="Center" ToolTip="{DynamicResource Ui.SystemVolume}"/>
   </DockPanel>
-  <DockPanel x:Name="LightRow" Grid.Row="5" MaxWidth="370" HorizontalAlignment="Stretch">
+  <DockPanel x:Name="LightRow" Grid.Row="5" MaxWidth="295" HorizontalAlignment="Stretch">
    <Button x:Name="Light" Content="&#xE706;" Width="26" Height="27" FontSize="16" ToolTip="{DynamicResource Ui.Brightness}"/>
    <TextBlock x:Name="BrightnessCaption" Text="{DynamicResource Ui.BrightnessCaption}" Width="94" Foreground="{DynamicResource LinearMuted}" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Visibility="Collapsed"/>
    <Button x:Name="Displays" DockPanel.Dock="Right" Width="24" Height="27" FontSize="11" Content="&#xE76C;"/>
    <TextBlock x:Name="LightLabel" Text="—" DockPanel.Dock="Right" Width="33" TextAlignment="Right" VerticalAlignment="Center" Foreground="{DynamicResource LinearMuted}" FontSize="11"/>
    <Slider x:Name="Brightness" Height="26" Maximum="1" Margin="4,0" IsEnabled="False" VerticalAlignment="Center" ToolTip="{DynamicResource Ui.Brightness}"/>
+  </DockPanel>
+  <DockPanel x:Name="PinRow" Grid.Row="6" Grid.ColumnSpan="2" Margin="0,3,0,0" LastChildFill="False">
+   <Button x:Name="Customize" DockPanel.Dock="Right" Width="26" Height="24" FontSize="15" Content="&#xE710;"/>
+   <Button x:Name="SystemSummary" Style="{StaticResource Bare}" Height="24" Margin="0,0,8,0"><TextBlock x:Name="SystemValues" FontSize="11" Margin="6,0"/></Button>
+   <Button x:Name="DeviceSummary" Style="{StaticResource Bare}" Height="24"><TextBlock x:Name="DeviceValues" FontSize="11" Margin="6,0"/></Button>
+   <TextBlock x:Name="EmptyHome" FontSize="12" Foreground="{DynamicResource LinearMuted}" VerticalAlignment="Center"/>
   </DockPanel>
  </Grid>
 </UserControl>

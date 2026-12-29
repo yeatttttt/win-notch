@@ -179,7 +179,7 @@ public partial class Options : System.Windows.Controls.UserControl
         var next = new Preferences(Fullscreen.IsChecked == true,
             Visualizer.IsChecked == true, Alerts.IsChecked == true, Hover.IsChecked == true,
             Notch.IsChecked == true ? CapsuleStyle.Notch : CapsuleStyle.Island, Compact.IsChecked == true, accent,
-            GameOverlay.IsChecked == true, metrics, legacyGames, shortcut, Locale.SelectedIndex == 1, theme, city, hidden, AutoClipboard.IsChecked == true, (position ?? new()) with { Locked = LockPosition.IsChecked == true }, SelectedStrip, previous.RecordSystem, previous.RecordMic, previous.VideoHeight, previous.VideoFps, previous.VideoMbps, CollapsedCodec.IsChecked == true,(int)BatteryThreshold.Value, (hidden & (1 << (int)Capsule.CompactTab.Player)) == 0, (hidden & (1 << (int)Capsule.CompactTab.Codex)) == 0);
+            GameOverlay.IsChecked == true, metrics, legacyGames, shortcut, Locale.SelectedIndex == 1, theme, city, hidden, AutoClipboard.IsChecked == true, (position ?? new()) with { Locked = LockPosition.IsChecked == true }, SelectedStrip, previous.RecordSystem, previous.RecordMic, previous.VideoHeight, previous.VideoFps, previous.VideoMbps, CollapsedCodec.IsChecked == true,(int)BatteryThreshold.Value, (hidden & (1 << (int)Capsule.CompactTab.Player)) == 0, (hidden & (1 << (int)Capsule.CompactTab.Codex)) == 0, previous.PinnedHome);
         bool auto = Startup.IsChecked == true;
         Save.IsEnabled = false;
         try
