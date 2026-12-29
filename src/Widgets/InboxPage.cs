@@ -18,7 +18,8 @@ internal sealed class InboxPage : DockPanel
         SetDock(controls, Dock.Top);
         Children.Add(controls);
         controls.Children.Add(Oled.Label(Ui.Pick("Уведомления", "Notifications"), "LinearTitle"));
-        status.Margin = new(0,6,0,4);
+        status.Margin = new(0,4,0,4);
+        status.TextWrapping = TextWrapping.Wrap;
         controls.Children.Add(status);
         var actions = new WrapPanel();
         actions.Children.Add(connect);
