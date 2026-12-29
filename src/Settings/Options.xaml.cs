@@ -35,15 +35,7 @@ public partial class Options : System.Windows.Controls.UserControl
         catch (Exception ex) { Error.Text = ex.Message; }
     }
 
-    internal void ShowCodexOptions(bool? installed)
-    {
-        CodexInstall.Visibility = installed == false ? Visibility.Visible : Visibility.Collapsed;
-        var state = installed == true ? Visibility.Visible : Visibility.Collapsed;
-        foreach (CheckBox item in StripChoices.Children)
-            if ((StripWidgets)item.Tag == StripWidgets.Codex) item.Visibility = state;
-        foreach (CheckBox item in TabChoices.Children)
-            if ((int)item.Tag == (1 << (int)Capsule.CompactTab.Codex)) item.Visibility = state;
-    }
+    internal void ShowCodexOptions(bool? installed) => RefreshCodexChoices(installed);
 
     internal Options(Preferences current, Integration.LiveData? feeds = null)
     {
@@ -58,15 +50,7 @@ public partial class Options : System.Windows.Controls.UserControl
         AutoClipboard.IsChecked = current.AutoClipboard;
         ThemeTitle.Text = Ui.Pick("Тема панели", "Panel theme");
         ChooseTheme(current.Theme);
-        TabsTitle.Text = Ui.Pick("Боковые вкладки", "Sidebar tabs");
-        foreach (var tab in Enum.GetValues<Capsule.CompactTab>())
-        {
-            if (!Capsule.Optional(tab)) continue;
-            int bit = 1 << (int)tab;
-            TabChoices.Children.Add(new CheckBox { Content = Capsule.TabName(tab), Tag = bit, Width = 164,
-                IsChecked = tab == Capsule.CompactTab.Player ? current.ShowPlayerTab : tab == Capsule.CompactTab.Codex ? current.ShowCodexTab : (current.HiddenTabs & bit) == 0 });
-        }
-        Fullscreen.IsChecked = current.Fullscreen;
+         Fullscreen.IsChecked = current.Fullscreen;
         Notch.IsChecked = current.Style == CapsuleStyle.Notch;
         Compact.IsChecked = current.Compact;
         GameOverlay.IsChecked = current.GameOverlay;
@@ -94,6 +78,7 @@ public partial class Options : System.Windows.Controls.UserControl
         MissingCodex.Text = Ui.Pick("Codex не найден", "Codex not found");
         DownloadCodex.Content = Ui.Pick("Скачать Codex ↗", "Get Codex ↗");
         DownloadCodex.ToolTip = Ui.Pick("Открыть инструкции OpenAI по установке Codex CLI", "Open OpenAI’s Codex CLI installation guide");
+        InitializeSectionOptions();
         if (feeds != null)
         {
             void Refresh() => ShowCodexOptions(feeds.CodexInstalled);
@@ -167,19 +152,7 @@ public partial class Options : System.Windows.Controls.UserControl
             return;
         }
         Error.Text = "";
-        GameMetrics metrics = 0;
-        if (Cpu.IsChecked == true) metrics |= GameMetrics.Cpu;
-        if (Gpu.IsChecked == true) metrics |= GameMetrics.Gpu;
-        if (Ram.IsChecked == true) metrics |= GameMetrics.Ram;
-        if (Battery.IsChecked == true) metrics |= GameMetrics.Battery;
-        if (Clock.IsChecked == true) metrics |= GameMetrics.Clock;
-        int hidden = 0;
-        foreach (CheckBox choice in TabChoices.Children)
-            if (choice.IsChecked != true) hidden |= (int)choice.Tag;
-        var next = new Preferences(Fullscreen.IsChecked == true,
-            Visualizer.IsChecked == true, Alerts.IsChecked == true, Hover.IsChecked == true,
-            Notch.IsChecked == true ? CapsuleStyle.Notch : CapsuleStyle.Island, Compact.IsChecked == true, accent,
-            GameOverlay.IsChecked == true, metrics, legacyGames, shortcut, Locale.SelectedIndex == 1, theme, city, hidden, AutoClipboard.IsChecked == true, (position ?? new()) with { Locked = LockPosition.IsChecked == true }, SelectedStrip, previous.RecordSystem, previous.RecordMic, previous.VideoHeight, previous.VideoFps, previous.VideoMbps, CollapsedCodec.IsChecked == true,(int)BatteryThreshold.Value, (hidden & (1 << (int)Capsule.CompactTab.Player)) == 0, (hidden & (1 << (int)Capsule.CompactTab.Codex)) == 0, previous.PinnedHome);
+        var next=CapturePreferences();
         bool auto = Startup.IsChecked == true;
         Save.IsEnabled = false;
         try
@@ -188,5 +161,29 @@ public partial class Options : System.Windows.Controls.UserControl
             Saved?.Invoke(next);
         }
         catch (Exception ex) { Error.Text = ex.Message; Save.IsEnabled = true; }
+    }
+
+    // Pure snapshot for the editor and synthetic tests: applying a layout choice
+    // must not erase the old Home/pin/navigation preferences used for rollback.
+    internal Preferences CapturePreferences()
+    {
+        GameMetrics metrics = 0;
+        if (Cpu.IsChecked == true) metrics |= GameMetrics.Cpu;
+        if (Gpu.IsChecked == true) metrics |= GameMetrics.Gpu;
+        if (Ram.IsChecked == true) metrics |= GameMetrics.Ram;
+        if (Battery.IsChecked == true) metrics |= GameMetrics.Battery;
+        if (Clock.IsChecked == true) metrics |= GameMetrics.Clock;
+        return previous with
+        {
+            Fullscreen=Fullscreen.IsChecked==true,Visualizer=Visualizer.IsChecked==true,Alerts=Alerts.IsChecked==true,HoverToOpen=Hover.IsChecked==true,
+            Style=Notch.IsChecked==true?CapsuleStyle.Notch:CapsuleStyle.Island,Compact=Compact.IsChecked==true,Accent=accent,
+            GameOverlay=GameOverlay.IsChecked==true,Metrics=metrics,Games=legacyGames,GameShortcut=Shortcut.Text.Trim(),
+            English=Locale.SelectedIndex==1,Theme=theme,City=city,HiddenTabs=legacyHiddenDraft,AutoClipboard=AutoClipboard.IsChecked==true,
+            Position=(position??new()) with { Locked=LockPosition.IsChecked==true },Strip=SelectedStrip,ShowCollapsedCodec=CollapsedCodec.IsChecked==true,
+            LowBatteryThreshold=(int)BatteryThreshold.Value,ShowPlayerTab=legacyPlayerDraft,ShowCodexTab=legacyCodexDraft,
+            SectionFirst=SectionFirstMode.IsChecked==true,SectionHiddenTabs=sectionHiddenDraft,StartupSection=startupDraft,Density=DraftDensity,
+            CollapsedMediaTitle=detailMedia.IsChecked==true,CollapsedQuotaReset=detailReset.IsChecked==true,
+            CollapsedWeatherTemperature=detailWeather.IsChecked==true,CollapsedBatteryPercent=detailBattery.IsChecked==true
+        };
     }
 }

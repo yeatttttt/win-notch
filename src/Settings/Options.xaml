@@ -58,6 +58,21 @@
     </ControlTemplate.Triggers>
    </ControlTemplate></Setter.Value></Setter>
   </Style>
+  <Style x:Key="DensityRadio" TargetType="RadioButton">
+   <Setter Property="Foreground" Value="{DynamicResource LinearMuted}"/>
+   <Setter Property="Height" Value="32"/><Setter Property="Margin" Value="0,0,4,0"/>
+   <Setter Property="Cursor" Value="Hand"/><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="RadioButton">
+    <Border x:Name="Face" Background="{DynamicResource LinearSurface}" BorderBrush="{DynamicResource LinearBorder}" BorderThickness="1" CornerRadius="6" Padding="5,2">
+     <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center" TextElement.Foreground="{TemplateBinding Foreground}"/>
+    </Border>
+    <ControlTemplate.Triggers>
+     <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Face" Property="Background" Value="{DynamicResource LinearHover}"/></Trigger>
+     <Trigger Property="IsChecked" Value="True"><Setter TargetName="Face" Property="BorderBrush" Value="{DynamicResource Accent}"/><Setter Property="Foreground" Value="{DynamicResource LinearText}"/></Trigger>
+     <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Face" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
+     <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".45"/></Trigger>
+    </ControlTemplate.Triggers>
+   </ControlTemplate></Setter.Value></Setter>
+  </Style>
  </UserControl.Resources>
  <DockPanel Margin="4,0,4,0">
   <StackPanel x:Name="Footer" DockPanel.Dock="Bottom">
@@ -77,11 +92,22 @@
    <TextBlock Text="Язык / Language" VerticalAlignment="Center"/>
   </DockPanel>
   <TextBlock x:Name="StripTitle" FontSize="16" FontWeight="SemiBold"/>
+  <StackPanel x:Name="CollapsedDensityControls" Margin="0,6,0,7">
+   <TextBlock x:Name="DensityTitle" FontWeight="SemiBold" Margin="0,0,0,4"/>
+   <UniformGrid x:Name="DensityChoices" Columns="3" Rows="1"/>
+   <TextBlock x:Name="DensityHint" Foreground="{DynamicResource LinearMuted}" TextWrapping="Wrap" FontSize="11" Margin="0,4,0,6"/>
+   <TextBlock x:Name="WidgetChoiceTitle" FontWeight="SemiBold"/>
+  </StackPanel>
   <DockPanel x:Name="CodexInstall" Visibility="Collapsed" Margin="0,6,0,4">
    <Button x:Name="DownloadCodex" DockPanel.Dock="Right" Padding="12,5" Click="OpenCodex"/>
    <TextBlock x:Name="MissingCodex" VerticalAlignment="Center" Foreground="#C5C5CD"/>
   </DockPanel>
   <WrapPanel x:Name="StripChoices" Margin="0,5,0,4"/>
+  <StackPanel x:Name="CollapsedDetailControls" Margin="0,4,0,5">
+   <TextBlock x:Name="DetailTitle" FontWeight="SemiBold" Margin="0,0,0,2"/>
+   <TextBlock x:Name="DetailHint" Foreground="{DynamicResource LinearMuted}" TextWrapping="Wrap" FontSize="11" Margin="0,0,0,4"/>
+   <WrapPanel x:Name="DetailChoices"/>
+  </StackPanel>
   <CheckBox x:Name="CollapsedCodec" Content="{DynamicResource Ui.CollapsedCodec}" Margin="0,0,0,7"/>
   <TextBlock x:Name="BatteryThresholdTitle" FontWeight="SemiBold" Margin="0,0,0,3"/>
   <DockPanel Margin="0,0,0,2">
@@ -92,6 +118,7 @@
   <Border Height="1" Background="{DynamicResource LinearBorder}" Margin="0,3,0,11"/>
   <TextBlock Text="{DynamicResource Ui.Appearance}" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,6"/>
   <CheckBox x:Name="Compact" Content="{DynamicResource Ui.CompactTabs}"/>
+  <CheckBox x:Name="SectionFirstMode"/>
   <CheckBox x:Name="AutoClipboard"/>
   <TextBlock x:Name="ThemeTitle" Margin="0,4,0,4"/>
   <StackPanel x:Name="Themes" Orientation="Horizontal" Margin="0,0,0,6"/>
@@ -100,6 +127,14 @@
   <StackPanel x:Name="Palette" Orientation="Horizontal" Margin="0,0,0,15"/>
   <Border Height="1" Background="{DynamicResource LinearBorder}" Margin="0,2,0,11"/>
   <TextBlock x:Name="TabsTitle" FontSize="16" FontWeight="SemiBold"/>
+  <StackPanel x:Name="StartupSectionControls" Margin="0,6,0,4">
+   <DockPanel LastChildFill="True">
+    <ComboBox x:Name="StartupSectionChoice" Style="{StaticResource OptionsLocaleSelect}" Width="176" DockPanel.Dock="Right" Margin="8,0,0,0"/>
+    <TextBlock x:Name="StartupSectionLabel" VerticalAlignment="Center" TextWrapping="Wrap"/>
+   </DockPanel>
+   <TextBlock x:Name="StartupSectionHint" Foreground="{DynamicResource LinearMuted}" FontSize="11" TextWrapping="Wrap" Margin="0,4,0,6"/>
+   <TextBlock x:Name="TabChoiceTitle" FontWeight="SemiBold"/>
+  </StackPanel>
   <WrapPanel x:Name="TabChoices" Margin="0,5,0,12"/>
   <Border Height="1" Background="{DynamicResource LinearBorder}" Margin="0,1,0,11"/>
   <TextBlock Text="{DynamicResource Ui.GameOverlay}" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,5"/>
