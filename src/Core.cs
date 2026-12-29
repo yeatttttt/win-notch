@@ -33,7 +33,7 @@ internal sealed partial class Core : IDisposable
         OpenSettings();
     }
 
-    void OpenSettings(Options.ReopenState? reopen=null,Exception? reloadWarning=null)
+    void OpenSettings(Options.ReopenState? reopen=null,Exception? reloadWarning=null,Func<bool>? keyboardAdmission=null)
     {
         if(quitting||window.PageScroll.Content is Options)return;
         var baseline=preferences;
@@ -48,11 +48,12 @@ internal sealed partial class Core : IDisposable
             // Durable field patch already succeeded. Preserve newer runtime
             // position/recording/pin/last-section fields during application.
             preferences=Preferences.MergeOptions(preferences,before,edited,dockLockRevision==lockRevisionAtSave);
+            var keyboard=window.BeginSettingsKeyboardReopen(options);using var keyboardScope=keyboard.Scope;
             Apply();
             // Locale and some layout changes rebuild the workspace. Reopen the
             // same category with only uncommitted explicit drafts, never old
             // persisted ordinary values or a stale full snapshot.
-            if(!ReferenceEquals(window.PageScroll.Content,options)&&window.Expanded&&!quitting)OpenSettings(state);
+            if(!ReferenceEquals(window.PageScroll.Content,options)&&window.Expanded&&!quitting)OpenSettings(state,keyboardAdmission:keyboard.Admission);
         };
         options.ReloadRequested+=async state=>
         {
@@ -67,12 +68,13 @@ internal sealed partial class Core : IDisposable
             catch(Exception ex){warning=ex;Trace.TraceWarning(ex.Message);}
             finally{options.EndReload();}
             if(!ReferenceEquals(window.PageScroll.Content,options))return;
+            var keyboard=window.BeginSettingsKeyboardReopen(options);using var keyboardScope=keyboard.Scope;
             window.ClosePage();try{Apply();}catch(Exception ex){warning=ex;Trace.TraceWarning(ex.Message);}
-            if(!quitting&&window.Expanded)OpenSettings(state,warning);
+            if(!quitting&&window.Expanded)OpenSettings(state,warning,keyboard.Admission);
         };
         if(reopen!=null)options.RestoreReopenState(reopen);
         if(reloadWarning!=null)options.ShowReloadWarning(reloadWarning);
-        window.OpenPage(Ui.Pick("Настройки","Settings"),options);
+        window.OpenPage(Ui.Pick("Настройки","Settings"),options,reopen==null?null:keyboardAdmission??(()=>false));
     }
 
     void Apply()

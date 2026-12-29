@@ -23,6 +23,19 @@ public partial class Capsule
         else Host.ReleaseKeyboardInput(this,restorePrevious);
     }
 
+    void ReleaseForKeyboardRoute(bool restorePrevious=false)
+    {if(keyboardRouteTransfers==0)ReleaseAllKeyboardInput(restorePrevious);}
+
+    // Settings persistence is asynchronous. Capture admission when the actual
+    // completion runs, never on a stale Save click; a synchronous rebuild may
+    // transfer this exact still-foreground lease, not reactivate after alt-tab.
+    internal (IDisposable? Scope,Func<bool> Admission) BeginSettingsKeyboardReopen(Options original)
+    {
+        long ticket=KeyboardInputRevision;
+        bool admitted=ReferenceEquals(PageScroll.Content,original)&&OwnsKeyboardInput(original,ticket);
+        return (admitted?BeginKeyboardRouteTransfer():null,()=>admitted&&OwnsKeyboardInput(original,ticket));
+    }
+
     sealed class KeyboardRouteTransfer(Action finish):IDisposable
     {
         public void Dispose()=>finish();

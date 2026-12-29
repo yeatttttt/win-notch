@@ -132,7 +132,7 @@ public partial class Capsule
             // before publishing the new routing mode. In particular legacy Home
             // must never be enumerated against a section-first button array.
             retiringWorkspace=true;
-            ReleaseAllKeyboardInput();
+            ReleaseForKeyboardRoute();
             if(inlineTool)
             {
                 ClosePage();
@@ -638,7 +638,7 @@ public partial class Capsule
             if(remember)RememberSection(tab);
             return;
         }
-        ReleaseAllKeyboardInput(restorePrevious:remember||explicitRoute);
+        ReleaseForKeyboardRoute(restorePrevious:remember||explicitRoute);
         if (playerHost != null) playerHost.Child = null;
         if (calendar?.Parent is Border calendarHost) calendarHost.Child = null;
         if(compactTab==CompactTab.Files)transfer?.Files.ResetSelectionOnLeave();

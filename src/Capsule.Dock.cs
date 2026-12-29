@@ -258,11 +258,18 @@ public partial class Capsule
         {
             if (pressedTab is CompactTab tab)
             {
-                if(SectionFirstMode)OpenCollapsedSection(tab);
-                else { Toggle(); if (compactMode) Navigate(tab); }
+                ClickCollapsedTab(tab);
             }
             else ClickBody();
         }
+    }
+
+    // The real dock click is deliberate; programmatic/startup expansion is not.
+    internal void ClickCollapsedTab(CompactTab tab)
+    {
+        if(SectionFirstMode)OpenCollapsedSection(tab);
+        else { Toggle(); if(compactMode)Navigate(tab); }
+        if(tab==CompactTab.Tools&&Expanded&&!PageOpen&&compactMode&&compactTab==CompactTab.Tools)FocusPinnedKeyboardSurface();
     }
 
     void DockLost(object sender, MouseEventArgs e)

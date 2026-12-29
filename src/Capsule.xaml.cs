@@ -338,6 +338,7 @@ public partial class Capsule : Window
     }
     Point toolOrigin;
     internal void OpenPage(string title, FrameworkElement content) => OpenContent(title, content, false);
+    internal void OpenPage(string title, FrameworkElement content,Func<bool>? keyboardAdmission) => OpenContent(title, content, false,keyboardAdmission);
     internal void OpenTool(string title, FrameworkElement content) => OpenContent(title, content, true);
 
     internal void OpenRecordingSetup(Widgets.RecordingSetup setup)
@@ -352,12 +353,12 @@ public partial class Capsule : Window
         OpenTool(Ui.Pick("Запись экрана","Screen recording"),setup);
     }
 
-    void OpenContent(string title, FrameworkElement content, bool utility)
+    void OpenContent(string title, FrameworkElement content, bool utility,Func<bool>? keyboardAdmission=null)
     {
         if(ReferenceEquals(PageScroll.Content,content)&&PageOpen)return;
         void Abandon(){if(content is IDisposable disposable)disposable.Dispose();}
         if (gameActive || sliding || CurrentWidget is Widgets.AgendaPage{IsDialogOpen:true} || PageScroll.Content is Options{BlocksNavigation:true}) {Abandon();return;}
-        if(!AllowDictationNavigation(()=>OpenContent(title,content,utility),Abandon))return;
+        if(!AllowDictationNavigation(()=>OpenContent(title,content,utility,keyboardAdmission),Abandon))return;
         using var keyboardTransfer=BeginKeyboardRouteTransfer();
         if (PageOpen) ClosePage();
         if (!Expanded) Toggle();
@@ -420,7 +421,7 @@ public partial class Capsule : Window
         Page.Visibility = Visibility.Visible;
         if(parallelSettings)RefreshCompactNavigation();
         Panel.Visibility = inlineTool ? Visibility.Visible : Visibility.Hidden;
-        bool keyboard=RequestKeyboardInput(content);
+        bool keyboard=(keyboardAdmission?.Invoke()??true)&&RequestKeyboardInput(content);
         UpdateShape();
         long ticket=KeyboardInputRevision;
         if(keyboard)Dispatcher.BeginInvoke(() =>

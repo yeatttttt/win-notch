@@ -161,8 +161,26 @@ internal static class KeyboardInputCheck
             Check(lease.Owner==null&&shell.RequestKeyboardInput(ocr,ocr),"explicit new mounted OCR click acquires fresh lease");shell.Toggle();
             Check(!shell.Expanded&&lease.Owner==null&&fake.Foreground==202&&!fake.Activatable&&!shell.RequestKeyboardInput(ocr),"intentional collapse restores current original fake app; no stale hidden input");
             shell.OpenCollapsedSection(Capsule.CompactTab.Tools);ocr=(ParallelImageReader)tools.ActivePinnedView!;
-            Check(shell.RequestKeyboardInput(ocr,ocr)&&lease.Owns(ocr),"fresh reopened pin can receive deliberate input");shell.SetGameActive(true);
+            Check(lease.Owner==null&&!fake.Activatable&&fake.Foreground==202,"programmatic collapsed Tools expansion remains passive");shell.Toggle();
+            shell.ClickCollapsedTab(Capsule.CompactTab.Tools);ocr=(ParallelImageReader)tools.ActivePinnedView!;
+            Check(lease.Owns(ocr)&&fake.Activatable&&fake.Foreground==101,"actual collapsed Tools dock click grants pinned editor lease without second click");shell.SetGameActive(true);
             Check(lease.Owner==null&&!fake.Activatable&&shell.PlanKeyboardPointer(ocr)==null&&!shell.RequestKeyboardInput(ocr),"game/pass-through transition clears, never activates editor");
+            shell.SetGameActive(false);if(!shell.Expanded)shell.OpenCollapsedSection(Capsule.CompactTab.Calendar);
+            fake.Foreground=202;var options=new Options(prefs);shell.OpenPage("fixture Settings",options);
+            Check(lease.Owns(options)&&fake.Foreground==101,"explicit Settings open owns foreground");
+            int transitions=fake.Activations.Count;var permit=shell.BeginSettingsKeyboardReopen(options);
+            using(permit.Scope)
+            {
+                var changed=prefs with{English=!prefs.English};shell.Configure(changed);
+                Check(permit.Admission()&&fake.Foreground==101,"actual Settings rebuild retains exact still-current lease");
+                options=new Options(changed);shell.OpenPage("fixture rebuilt Settings",options,permit.Admission);
+                Check(lease.Owns(options)&&fake.Activations.Count==transitions,"replacement Settings receives transfer without foreground flicker");
+            }
+            shell.ClosePage();Check(fake.Foreground==202&&lease.Owner==null,"rebuilt Settings close restores original foreground");
+            options=new Options(prefs);shell.OpenPage("fixture Settings",options);fake.Foreground=203;lease.Release();
+            permit=shell.BeginSettingsKeyboardReopen(options);transitions=fake.Activations.Count;
+            using(permit.Scope){shell.ClosePage();shell.Configure(prefs);options=new Options(prefs);shell.OpenPage("fixture reopened Settings",options,permit.Admission);}
+            Check(lease.Owner==null&&fake.Foreground==203&&fake.Activations.Count==transitions,"async Settings save/reload after external focus change reopens passively");shell.ClosePage();
             Check(PresentationSource.FromVisual(shell)==null&&!shell.IsVisible&&!shell.OutsideHookActive&&pasteCalls==0,"detached fixture never opens HWND, intercepts input or touches clipboard");
             Check(agenda.Read().GetAwaiter().GetResult().Single()==entry,"calendar title data remains exactly fixture original");
         }
