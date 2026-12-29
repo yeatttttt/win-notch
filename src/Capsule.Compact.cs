@@ -225,6 +225,7 @@ public partial class Capsule
         {
             var label = tab == CompactTab.Files && VisibleTab(CompactTab.Clipboard) ? Ui.Pick("Буфер и файлы","Clipboard & files") : sectionFirst?SectionTabName(tab):TabName(tab);
             var button = CompactNavButton(icons[(int)(tab == CompactTab.Files && VisibleTab(CompactTab.Clipboard) ? CompactTab.Clipboard : tab)], label);
+            if(sectionFirst)button.Style=(Style)FindResource("SectionNav");
             button.Click += (_,_) =>
             {
                 if (Expanded && preview)
@@ -357,8 +358,8 @@ public partial class Capsule
             var button = compactButtons[(int)tab];
             var active = compactTab == tab;
             button.Visibility = HeaderTab(tab) ? Visibility.Visible : Visibility.Collapsed;
-            button.SetResourceReference(Control.ForegroundProperty, active ? "Accent" : "LinearMuted");
-            if (active) button.SetResourceReference(Control.BackgroundProperty,"LinearPressed");
+            button.SetResourceReference(Control.ForegroundProperty, active&&!sectionFirst ? "Accent" : "LinearMuted");
+            if (active&&!sectionFirst) button.SetResourceReference(Control.BackgroundProperty,"LinearPressed");
             else button.ClearValue(Control.BackgroundProperty);
             if(button.Content is Grid nav && nav.Children[1] is Border underline) underline.Visibility=active?Visibility.Visible:Visibility.Collapsed;
             System.Windows.Automation.AutomationProperties.SetItemStatus(button, active ? Ui.Pick("Выбрано","Selected") : "");

@@ -250,6 +250,10 @@ internal static class SectionShellCheck
         var clock=Field<TextBlock>(shell,"compactClock");
         var settings=header.Children.OfType<Button>().Single(b=>b.ToolTip?.ToString()==Ui.Pick("Настройки","Settings"));
         var viewport=header.TransformToAncestor(shell.Body).TransformBounds(new Rect(new Point(),header.RenderSize));
+        var active=visible.Where(b=>((System.Windows.Controls.Border)((Grid)b.Content).Children[1]).Visibility==Visibility.Visible).ToArray();
+        Check(active.Length==(buttons[(int)shell.SelectedTab]?.Visibility==Visibility.Visible?1:0)&&
+            visible.All(b=>b.Background is SolidColorBrush brush&&brush.Color.A==0&&b.FocusVisualStyle!=null&&
+                b.Template.FindName("KeyFocus",b)==null),"section navigation has only one underline and a separate keyboard-only focus adorner");
         var time=Inside(shell,clock,"clock");var gear=Inside(shell,settings,"settings");
         var bounds=visible.Select(b=>{var box=Inside(shell,b,"nav "+b.ToolTip);Check(box.Left>=viewport.Left-.5&&box.Right<=viewport.Right+.5&&
             box.Top>=viewport.Top-.5&&box.Bottom<=viewport.Bottom+.5&&Math.Abs(box.Width-box.Height)<.5&&b.Focusable,

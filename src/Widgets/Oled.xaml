@@ -58,6 +58,26 @@
   <Setter Property="Background" Value="Transparent"/><Setter Property="Foreground" Value="{DynamicResource LinearMuted}"/>
   <Setter Property="BorderThickness" Value="0"/><Setter Property="Padding" Value="0"/>
  </Style>
+ <!-- Keyboard focus visuals are WPF adorners, shown by keyboard navigation,
+      not by a mouse click. Section selection itself is the one underline. -->
+ <Style x:Key="SectionNavFocus" TargetType="Control">
+  <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Control">
+   <Rectangle Margin="1" RadiusX="5" RadiusY="5" Stroke="{DynamicResource LinearMuted}" StrokeThickness="1" StrokeDashArray="2,2" IsHitTestVisible="False"/>
+  </ControlTemplate></Setter.Value></Setter>
+ </Style>
+ <Style x:Key="SectionNav" TargetType="Button" BasedOn="{StaticResource LinearNav}">
+  <Setter Property="FocusVisualStyle" Value="{StaticResource SectionNavFocus}"/>
+  <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
+   <Border x:Name="Face" Background="{TemplateBinding Background}" CornerRadius="6" Padding="{TemplateBinding Padding}">
+    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+   </Border>
+   <ControlTemplate.Triggers>
+    <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Face" Property="Background" Value="{DynamicResource LinearHover}"/></Trigger>
+    <Trigger Property="IsPressed" Value="True"><Setter TargetName="Face" Property="Background" Value="{DynamicResource LinearPressed}"/></Trigger>
+    <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Face" Property="Opacity" Value=".45"/></Trigger>
+   </ControlTemplate.Triggers>
+  </ControlTemplate></Setter.Value></Setter>
+ </Style>
  <Style x:Key="LinearSelect" TargetType="ComboBox">
   <Setter Property="Foreground" Value="{DynamicResource LinearText}"/>
   <Setter Property="Background" Value="{DynamicResource LinearSurface}"/>
