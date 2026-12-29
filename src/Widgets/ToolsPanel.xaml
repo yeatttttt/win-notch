@@ -31,7 +31,8 @@
    </Setter>
   </Style>
  </UserControl.Resources>
- <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Style="{DynamicResource OledScroll}">
+ <Grid x:Name="PresentationRoot">
+ <ScrollViewer x:Name="LegacyScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Style="{DynamicResource OledScroll}">
  <StackPanel Margin="8,4,8,4">
   <Border Background="Transparent" Margin="3,0,3,0" Padding="2,2">
    <DockPanel>
@@ -72,4 +73,5 @@
 
  </StackPanel>
 </ScrollViewer>
+ </Grid>
 </UserControl>

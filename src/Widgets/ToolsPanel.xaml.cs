@@ -67,11 +67,13 @@ public partial class ToolsPanel : System.Windows.Controls.UserControl, IDisposab
     {
         DevicesButton.Visibility=DisplayButton.Visibility=SettingsButton.Visibility=enabled?Visibility.Collapsed:Visibility.Visible;
         Toolbox.ParallelPresentation=enabled;
+        ConfigureParallelPresentation(enabled);
     }
 
     internal void RefreshLanguage()
     {
         Status.Text = "";
+        RefreshParallelLanguage();
         RefreshTimer();
     }
 
@@ -89,6 +91,7 @@ public partial class ToolsPanel : System.Windows.Controls.UserControl, IDisposab
             : remaining == TimeSpan.Zero ? Ui.Pick("Время вышло", "Time’s up")
             : Ui.Pick("Таймер", "Timer");
         if (Running) timer.Interval = TimeSpan.FromMilliseconds(countingUp ? 1000 - stopwatch.ElapsedMilliseconds % 1000 : Math.Clamp(remaining.TotalMilliseconds - (seconds-1)*1000, 16, 1000));
+        RefreshParallelTimer();
         CountdownChanged?.Invoke();
     }
 
