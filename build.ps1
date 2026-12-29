@@ -31,8 +31,11 @@ try {
         $checks = '.\checks\bin\Release\net10.0-windows10.0.22621.0\win-x64\Checks.exe'
         if ($Headless -or $Package) {
             # Common release gate, regardless of workflow event or target branch.
-            # --headless already runs note-storage and fake Sony protocol checks.
-            foreach ($suite in '--headless','--note-shutdown','--calendar-spans','--monitor-layout','--antigravity-usage') {
+            # --headless already runs note-storage, both updater safety fixtures,
+            # monitor history, battery/pet demand and fake Sony protocol checks.
+            # The additional audio fixtures use fake endpoints and detached
+            # controls; versioned notes uses exclusively owned temporary fixtures.
+            foreach ($suite in '--headless','--note-shutdown','--notes-versioned','--calendar-spans','--monitor-layout','--audio-route','--mixer-target','--antigravity-usage') {
                 Invoke-BuildStep $checks @($suite)
             }
             if ($Package) {
