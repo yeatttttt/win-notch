@@ -48,7 +48,7 @@ internal static class ParallelLivePolishCheck
         foreach(bool english in new[]{false,true})foreach(bool narrow in new[]{false,true})
         foreach(bool impulse in new[]{false,true})foreach(double dpi in new[]{1d,1.5})
         {
-            var clips=new List<ClipBoardPage.Snippet>{new("const value=42;",0,false),new("https://example.test",0,false),new("Release notes",0,true)};
+            var root=Host(new Border(),english,dpi);var clips=new List<ClipBoardPage.Snippet>{new("const value=42;",0,false),new("https://example.test",0,false),new("Release notes",0,true)};
             var catalog=ClipboardGroupCatalog.Memory();
             var clip=new ClipBoardPage(clips,true,catalog,impulse,parallel:true);
             var files=new FileShelf(Path.Combine("artifacts","not-a-live-shelf"));
@@ -60,7 +60,7 @@ internal static class ParallelLivePolishCheck
                 new("synthetic.docx","Synthetic.docx","\uE8A5","#76AEFF","DOCX"){Size="84 KB"},
                 new("synthetic.png","Synthetic.png","\uEB9F","#BF98FF","PNG"){Size="100 KB"}];
             list.ItemsSource=tiles;
-            var root=Host(view,english,dpi);double width=narrow?346:744;Layout(root,width,224);Layout(root,width,224);
+            root.Child=view;double width=narrow?346:744;Layout(root,width,224);Layout(root,width,224);
             string label=$"{(english?"en":"ru")}-{(narrow?"portrait":"wide")}-{(impulse?"impulse":"classic")}-{dpi*100:0}";
             var marks=Find<FrameworkElement>(clip).Where(x=>Equals(x.Tag,"category-marker")).ToArray();
             Check(marks.Length==clips.Count&&marks.All(mark=>mark.Parent is DockPanel row&&DockPanel.GetDock(mark)==Dock.Left&&
@@ -81,8 +81,38 @@ internal static class ParallelLivePolishCheck
             Snap(root,"files-"+label,dpi);root.Child=null;
         }
     }
+    static void Devices()
+    {
+        foreach(bool english in new[]{false,true})foreach(bool narrow in new[]{false,true})foreach(double dpi in new[]{1d,1.5})
+        {
+            var root=Host(new Border(),english,dpi);int open=0,hardware=0;
+            using var provider=new WinNotch.Headphones.SonyHeadphoneProvider(System.Windows.Threading.Dispatcher.CurrentDispatcher,
+                (_,_)=>{hardware++;throw new InvalidOperationException("Hardware forbidden in synthetic fixture");},seenMarker:"unused-synthetic-marker");
+            using var devices=new Batteries(provider,()=>open++,parallel:true);
+            var readings=new Batteries.DeviceReading[]{
+                new("mouse","Fixture mouse",84),new("older","WH-1000XM5",42),
+                new("sony","WH-1000XM6",null,Connected:false),new("keyboard","Fixture keyboard",70),new("speaker","Fixture speaker",null,Powered:true)};
+            devices.RenderSnapshot(readings,[]);
+            root.Child=devices;double width=narrow?346:744;Layout(root,width,devices.HeightAt(width-20)+20);
+            var cards=Find<DeviceCard>(devices).ToArray();
+            var actions=Find<Button>(devices).Where(x=>Equals(x.Tag,"device-open-sony")).ToArray();
+            string label=$"{(english?"en":"ru")}-{(narrow?"portrait":"wide")}-{dpi*100:0}";
+            Check(cards.Length==readings.Length&&actions.Length==1&&actions[0].IsEnabled&&actions[0].Focusable&&
+                AutomationProperties.GetName(actions[0]).Contains("WH-1000XM6")&&
+                AutomationProperties.GetHelpText(actions[0]).Contains(english?"Right-click":"ПКМ"),
+                label+" single recognized Sony direct action and type override hint");
+            Check(cards.All(c=>Find<Grid>(c).Any(g=>Equals(g.Tag,"device-ring")&&Math.Abs(g.ActualWidth-68)<.5))&&
+                !Find<Button>(devices).Any(x=>Equals(x.Tag,"device-detail-action"))&&hardware==0&&open==0,
+                label+" unchanged real ring geometry, no legacy gear or physical request");
+            var action=actions.Single();action.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(open==1&&hardware==0&&cards.All(c=>AutomationProperties.GetHelpText(c).Contains(english?"Right-click":"ПКМ")),
+                label+" direct offline Sony callback exactly once, ordinary cards only override hint");
+            Snap(root,"devices-"+label,dpi);root.Child=null;
+        }
+    }
+
     internal static void Run()
     {
-        checks=0;ClipboardFiles();Console.WriteLine("Parallel live polish passed: "+checks+" (synthetic only)");
+        checks=0;ClipboardFiles();Devices();Console.WriteLine("Parallel live polish passed: "+checks+" (synthetic only)");
     }
 }

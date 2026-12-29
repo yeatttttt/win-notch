@@ -50,6 +50,18 @@ internal sealed class DeviceCard : Border
 
     internal static Brush ParallelChargeColor(int? level,bool charging)=>charging?Parallel.Positive:level switch{<20=>Parallel.Danger,<50=>Parallel.Warning,_=>Parallel.Ink};
 
+    static readonly ControlTemplate DeviceActionTemplate=(ControlTemplate)System.Windows.Markup.XamlReader.Parse("""
+        <ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" TargetType="Button">
+          <Border x:Name="Face" Background="Transparent" CornerRadius="6">
+            <ContentPresenter HorizontalAlignment="Stretch" VerticalAlignment="Stretch"/>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Face" Property="Background" Value="#121212"/></Trigger>
+            <Trigger Property="IsPressed" Value="True"><Setter TargetName="Face" Property="Background" Value="#242424"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+        """);
+
     internal DeviceCard(string id, string name, int? level, Dictionary<string,int> types, Action? open = null, string? connection = null, bool? charging = null, bool? connected = null,
         bool parallel=false,bool compact=false,bool? powered=null)
     {
@@ -85,7 +97,7 @@ internal sealed class DeviceCard : Border
         var glyph = new TextBlock { FontFamily = new("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = parallel?(compact?15:23):17,
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
             Text = Icons[Kind(id,name,types)] };
-        dial.Children.Add(glyph);
+        if(parallel)glyph.Foreground=Parallel.Ink;dial.Children.Add(glyph);
         var percent = new TextBlock { Text = reading is int p ? $"{p}%" : "—", Foreground = color, FontSize = parallel?(compact?18:21):14,
             FontWeight = FontWeights.SemiBold, TextAlignment = TextAlignment.Center,Tag="device-value" };
         if(parallel){percent.FontFamily=Parallel.Font;System.Windows.Documents.Typography.SetNumeralAlignment(percent,FontNumeralAlignment.Tabular);}
@@ -94,7 +106,18 @@ internal sealed class DeviceCard : Border
         var caption = new TextBlock { Text = name, TextAlignment = TextAlignment.Center, ToolTip = name,
             TextTrimming = TextTrimming.CharacterEllipsis, FontSize = parallel?12:11, Margin = parallel?new(0,5,0,1):new(0) };
         if(parallel){caption.FontFamily=Parallel.Font;caption.Foreground=Parallel.Ink;caption.TextWrapping=TextWrapping.NoWrap;}
-        panel.Children.Add(caption);
+        Button? sonyAction=null;
+        if(parallel&&open!=null)
+        {
+            // One existing contextual action: the card itself, with a small
+            // disclosure cue alongside its name, never another Settings gear.
+            var captionRow=new DockPanel{LastChildFill=true,HorizontalAlignment=HorizontalAlignment.Center};
+            var arrow=Parallel.Text("›",15,Parallel.Ink,true);
+            arrow.VerticalAlignment=VerticalAlignment.Center;arrow.Margin=new(3,3,0,0);
+            arrow.IsHitTestVisible=false;DockPanel.SetDock(arrow,Dock.Right);
+            captionRow.Children.Add(arrow);captionRow.Children.Add(caption);panel.Children.Add(captionRow);
+        }
+        else panel.Children.Add(caption);
         if(parallel)
         {
             string state=connected==false?Ui.Pick("Не подключено","Disconnected"):charging==true?Ui.Pick("Заряжается","Charging"):
@@ -104,7 +127,25 @@ internal sealed class DeviceCard : Border
             status.Height=16;status.TextAlignment=TextAlignment.Center;status.Tag="device-status";status.ToolTip=state;
             panel.Children.Add(status);
             string description=name+" · "+percent.Text+(state.Length>0?" · "+state:"");
-            ToolTip=description;System.Windows.Automation.AutomationProperties.SetName(this,description);
+            string rightHint=Ui.Pick("ПКМ — изменить тип устройства","Right-click — change device type");
+            string hint=description+"\n"+rightHint;
+            if(open!=null)
+            {
+                string openHint=Ui.Pick("Открыть настройки Sony","Open Sony controls");
+                hint=description+"\n"+openHint+"\n"+rightHint;
+                root.Children.Remove(panel);sonyAction=new Button{Tag="device-open-sony",Focusable=true,Content=panel,Padding=new(0),Margin=new(0),BorderThickness=new(0),
+                    Background=Brushes.Transparent,HorizontalContentAlignment=HorizontalAlignment.Stretch,VerticalContentAlignment=VerticalAlignment.Stretch,
+                    Cursor=System.Windows.Input.Cursors.Hand,ToolTip=hint,Template=DeviceActionTemplate,Foreground=Parallel.Ink};
+                sonyAction.SetResourceReference(FocusVisualStyleProperty,"SectionNavFocus");
+                System.Windows.Automation.AutomationProperties.SetName(sonyAction,description+" · "+openHint);
+                System.Windows.Automation.AutomationProperties.SetHelpText(sonyAction,rightHint);
+                sonyAction.Click+=(_,_)=>open();
+                root.Children.Add(sonyAction);Focusable=false;
+            }
+            ToolTip=caption.ToolTip=hint;
+            percent.ToolTip=(percent.ToolTip is string batteryHint?batteryHint+"\n":"")+rightHint;
+            System.Windows.Automation.AutomationProperties.SetName(this,description);
+            System.Windows.Automation.AutomationProperties.SetHelpText(this,rightHint);
         }
         else if (connection != null)
         {
@@ -194,7 +235,7 @@ internal sealed class DeviceCard : Border
         {
             if (e.Key != System.Windows.Input.Key.Escape) return;
             menu.IsOpen = false;
-            Focus();
+            if(sonyAction!=null)sonyAction.Focus();else Focus();
             e.Handled = true;
         };
         Unloaded += (_,_) => menu.IsOpen = false;

@@ -111,8 +111,13 @@ internal sealed class Batteries : StackPanel, IDisposable
             return;
         }
         foreach(var device in entries)
-            cards.Children.Add(new DeviceCard(device.Id,device.Name,device.Level,types,charging:device.Charging,connected:device.Connected,
-                parallel:true,compact:entries.Length>5,powered:device.Powered));
+        {
+            // Use the existing contextual Sony route only for an actually
+            // supported XM6 reading. Disconnected details remain useful.
+            bool supported=sony!=null&&openSony!=null&&Headphones.SonyProtocol.IsXm6(device.Name);
+            cards.Children.Add(new DeviceCard(device.Id,device.Name,device.Level,types,open:supported?openSony:null,
+                charging:device.Charging,connected:device.Connected,parallel:true,compact:entries.Length>5,powered:device.Powered));
+        }
     }
 
     // Discovery mutates the card collection just before the shell requests a fit.
