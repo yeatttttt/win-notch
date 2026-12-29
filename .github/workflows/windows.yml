@@ -49,13 +49,17 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'OLED UI checks failed' }
           & $checks --sony-ui
           if ($LASTEXITCODE -ne 0) { throw 'Sony UI checks failed' }
+          & $checks --design-ui
+          if ($LASTEXITCODE -ne 0) { throw 'Design system UI checks failed' }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: github.event_name == 'pull_request' && github.base_ref == 'nightly'
         with:
           name: WinNotch-nightly-OLED-screenshots
           retention-days: 7
           if-no-files-found: error
-          path: artifacts/oled-*.png
+          path: |
+            artifacts/oled-*.png
+            artifacts/design-review/*.png
       - name: Package the TinyASR helper source
         shell: pwsh
         run: |
