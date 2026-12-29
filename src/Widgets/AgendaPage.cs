@@ -38,6 +38,12 @@ internal sealed class AgendaPage : Grid
 
     internal event Action? SectionHeightChanged;
     internal bool IsDialogOpen=>overlay!=null;
+    internal bool IsDialogSource(DependencyObject? source)
+    {
+        if(overlay==null)return false;
+        for(var node=source;node!=null;node=Windowing.InputTree.Parent(node))if(ReferenceEquals(node,overlay))return true;
+        return false;
+    }
     internal DateTime SelectedDate=>selected;
     internal bool CalendarUnavailable=>readUnavailable;
     internal Agenda.DaySegment[] VisibleSegments=>Agenda.ProjectDay(data,DateOnly.FromDateTime(selected));
@@ -390,10 +396,10 @@ internal sealed class AgendaPage : Grid
     {
         var day=selected;var panel=new StackPanel{Margin=new(0,4,0,4)};
         panel.Children.Add(Oled.Text(Ui.Pick("Название","Title")));
-        var title=Editor(100,Ui.Pick("Название события","Event title"));panel.Children.Add(title);
+        var title=Editor(100,Ui.Pick("Название события","Event title"),parallel:false);panel.Children.Add(title);
         panel.Children.Add(Oled.Text(Ui.Pick("Время","Time")));
-        var time=Editor(5,Ui.Pick("Время (ЧЧ:ММ)","Time (HH:mm)"));time.Text=clock().ToString("HH:mm",CultureInfo.InvariantCulture);panel.Children.Add(time);
-        var save=new Button{Content=Ui.Pick("Добавить","Add"),MinHeight=32,IsDefault=true};var status=Oled.Text("");panel.Children.Add(save);panel.Children.Add(status);
+        var time=Editor(5,Ui.Pick("Время (ЧЧ:ММ)","Time (HH:mm)"),parallel:false);time.Text=clock().ToString("HH:mm",CultureInfo.InvariantCulture);panel.Children.Add(time);
+        var save=new Button{Content=Ui.Pick("Добавить","Add"),MinHeight=32,IsDefault=true};var status=Oled.Text("");status.Margin=new(0,6,0,0);panel.Children.Add(save);panel.Children.Add(status);
         save.Click+=async(_,_)=>{if(string.IsNullOrWhiteSpace(title.Text)||!TimeOnly.TryParseExact(time.Text,"HH:mm",CultureInfo.InvariantCulture,DateTimeStyles.None,out var value))
             {status.Text=Ui.Pick("Введите название и время ЧЧ:ММ.","Enter a title and time in HH:mm format.");return;}
             save.IsEnabled=false;try{RenderEntries(await storage.Add(day+value.ToTimeSpan(),title.Text.Trim()));if(panel.IsVisible)close();}
@@ -827,12 +833,12 @@ internal sealed class AgendaPage : Grid
         ShowOverlay(editing?Ui.Pick("Редактировать событие","Edit event"):Ui.Pick("Добавить событие","Add event"),panel,title);
     }
 
-    static TextBox Editor(int maxLength,string name)
+    static TextBox Editor(int maxLength,string name,bool parallel=true)
     {
-        var box=new TextBox{MaxLength=maxLength,Height=34,Padding=new(8,3,8,3),FontSize=13,FontFamily=Parallel.Font,
+        var box=new TextBox{MaxLength=maxLength,Height=parallel?34:38,Padding=new(8,3,8,3),FontSize=parallel?13:14,
             Margin=new(0,4,0,10),VerticalContentAlignment=VerticalAlignment.Center,
             HorizontalScrollBarVisibility=ScrollBarVisibility.Hidden,VerticalScrollBarVisibility=ScrollBarVisibility.Hidden};
-        AutomationProperties.SetName(box,name);box.GotKeyboardFocus+=(_,_)=>box.BringIntoView();return box;
+        if(parallel)box.FontFamily=Parallel.Font;AutomationProperties.SetName(box,name);box.GotKeyboardFocus+=(_,_)=>box.BringIntoView();return box;
     }
 
     static Button TextAction(string text,string hint,Action run)

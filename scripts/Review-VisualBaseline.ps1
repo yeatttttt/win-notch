@@ -90,6 +90,13 @@ function Get-SectionEvidence {
             "section-shell-$locale-$layout-$edge-parallel-inbox-$state-$scale.png"
         } } } }
         "section-shell-$locale-wide-parallel-inbox-empty-100.png"
+        "section-shell-$locale-portrait-calendar-before-dialog-150.png"
+        "section-shell-$locale-portrait-calendar-dialog-150.png"
+        foreach ($scale in 100,125,150) { foreach ($edge in "top","left","right") { foreach ($layout in "wide","portrait") {
+            "section-shell-$locale-$layout-$edge-parallel-calendar-spans-$scale.png"
+        } } }
+        foreach ($state in "before-edit","detail","edit") { "section-shell-$locale-wide-parallel-calendar-$state-100.png" }
+        "section-shell-$locale-portrait-parallel-calendar-add-150.png"
         foreach ($scale in 100,125,150) { foreach ($edge in "top","left","right") { foreach ($layout in "wide","portrait") {
             "section-shell-$locale-$layout-$edge-parallel-sound-$scale.png"
             "section-shell-$locale-$layout-$edge-parallel-sound-sony-$scale.png"

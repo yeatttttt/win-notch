@@ -131,6 +131,7 @@ public partial class Capsule : Window
         };
         PreviewMouseDown += (_,e) =>
         {
+            if(CurrentWidget is Widgets.AgendaPage{IsDialogOpen:true} calendar&&!calendar.IsDialogSource(e.OriginalSource as DependencyObject)){e.Handled=true;return;}
             if(shelf?.DialogOpen==true && !shelf.IsConfirmationSource(e.OriginalSource as DependencyObject))
             { e.Handled=true;shelf.CancelDeletion(); }
             else if(transfer?.Clipboard.ClearDialogOpen==true&&!transfer.Clipboard.IsClearConfirmationSource(e.OriginalSource as DependencyObject))
@@ -138,6 +139,8 @@ public partial class Capsule : Window
         };
         PreviewKeyDown += (_, e) =>
         {
+            if(CurrentWidget is Widgets.AgendaPage{IsDialogOpen:true} calendar)
+            {if(e.Key==Key.Escape){e.Handled=true;calendar.TryCloseDialog();}else if(!calendar.IsDialogSource(e.OriginalSource as DependencyObject))e.Handled=true;return;}
             if(shelf?.DialogOpen==true)
             {
                 if(e.Key==Key.Escape) { e.Handled=true;shelf.CancelDeletion(); }
@@ -195,7 +198,7 @@ public partial class Capsule : Window
         {
             leave.Stop();
             if (hovering || !preview || dockStart != null) return;
-            if (shelf?.DialogOpen==true || transfer?.Clipboard.ClearDialogOpen==true || HasPopup(Panel) || !previewOrigin.IsEmpty && Host.PointerInside(previewOrigin)) leave.Start();
+            if (shelf?.DialogOpen==true || transfer?.Clipboard.ClearDialogOpen==true || CurrentWidget is Widgets.AgendaPage{IsDialogOpen:true} || HasPopup(Panel) || !previewOrigin.IsEmpty && Host.PointerInside(previewOrigin)) leave.Start();
             else Toggle();
         };
         IsVisibleChanged += (_,_) =>
@@ -238,7 +241,7 @@ public partial class Capsule : Window
 
     private void Pressed(object sender, MouseButtonEventArgs e)
     {
-        if (gameActive || sliding || PageOpen || dragging || shelf?.DialogOpen==true || transfer?.Clipboard.ClearDialogOpen==true) return;
+        if (gameActive || sliding || PageOpen || dragging || shelf?.DialogOpen==true || transfer?.Clipboard.ClearDialogOpen==true || CurrentWidget is Widgets.AgendaPage{IsDialogOpen:true}) return;
         for (var node = e.OriginalSource as DependencyObject; node != null && node != Body; node = InputTree.Parent(node))
             if (node is ButtonBase or RangeBase or ListBoxItem or TextBox or ScrollBar) return;
         BeginDock(e);
@@ -260,6 +263,7 @@ public partial class Capsule : Window
     internal void OpenCollapsedSection(CompactTab tab)=>ToggleCore(tab);
     void ToggleCore(CompactTab? explicitTab)
     {
+        if(Expanded&&CurrentWidget is Widgets.AgendaPage{IsDialogOpen:true})return;
         if (Expanded && PageOpen) ClosePage();
         if (Expanded){shelf?.CancelDeletion();transfer?.Clipboard.CancelClear();}
         toast.Stop();
@@ -299,7 +303,7 @@ public partial class Capsule : Window
 
     void OpenContent(string title, FrameworkElement content, bool utility)
     {
-        if (gameActive || sliding) return;
+        if (gameActive || sliding || CurrentWidget is Widgets.AgendaPage{IsDialogOpen:true}) return;
         if (PageOpen) ClosePage();
         if (!Expanded) Toggle();
         preview = false;
@@ -482,6 +486,7 @@ public partial class Capsule : Window
 
     internal void CloseFromOutside()
     {
+        if(CurrentWidget is Widgets.AgendaPage{IsDialogOpen:true} calendar){calendar.TryCloseDialog();return;}
         if(shelf?.DialogOpen==true){shelf.CancelDeletion();return;}
         if(transfer?.Clipboard.ClearDialogOpen==true){transfer.Clipboard.CancelClear();return;}
         if (PageScroll.Content is Widgets.ImageReader or Widgets.PickerPreview || HasPopup(Panel)) return;

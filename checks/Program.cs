@@ -101,7 +101,7 @@ class Checks
         if (args.Contains("--calendar-spans")) { CalendarSpansCheck.Run(); return 0; }
         if(args.Contains("--antigravity-usage")){AntigravityUsageCheck.Run();return 0;}
         if (args.Contains("--section-core")) { SectionCoreCheck.Run(); return 0; }
-        if (args.Contains("--section-ui")) { SectionCoreCheck.Run(SectionShellCheck.Run,SectionOptionsCheck.Run,SectionPlayerCheck.Run,ClipboardGroupMetadataCheck.RunUi,ParallelInboxCheck.Run); return 0; }
+        if (args.Contains("--section-ui")) { SectionCoreCheck.Run(SectionShellCheck.Run,SectionOptionsCheck.Run,SectionPlayerCheck.Run,ClipboardGroupMetadataCheck.RunUi,ParallelInboxCheck.Run,CalendarPresentationCheck.Run); return 0; }
         if(args.Contains("--monitor-layout")){MonitorLayoutCheck.Run();return 0;}
         if(args.Contains("--monitor-discover")){MonitorLayoutCheck.Discover();return 0;}
         if(args.Contains("--monitor-geometry")){foreach(var row in WindowsMonitorLayoutAdapter.GeometryDiagnostic())Console.WriteLine(row);return 0;}

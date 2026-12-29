@@ -104,34 +104,35 @@ internal static class PagesCheck
                 {
                 Ui.Apply(app.Resources,english);
                 FrameworkElement? detailPage=null;int closedMonth=0;
-                var sectionAgenda=new AgendaPage(storage,(_,content)=>detailPage=content,()=>closedMonth++,true){Height=248};
+                var sectionAgenda=new AgendaPage(storage,(_,content)=>detailPage=content,()=>closedMonth++,true);
                 var fixtures=new[]{new Agenda.Entry(Guid.NewGuid(),DateTime.Today.AddHours(9),"Synthetic design review"),new Agenda.Entry(Guid.NewGuid(),DateTime.Today.AddHours(14).AddMinutes(35),"Another event")};
-                sectionAgenda.RenderEntries(fixtures);
+                sectionAgenda.RenderEntries(fixtures);sectionAgenda.Height=sectionAgenda.HeightAt(width-8);
                 Capture(english?"section-calendar":"section-calendar-ru",sectionAgenda,root=>
                 {
                     root.UpdateLayout();Pump();root.UpdateLayout();
                     var month=Find<MonthWidget>(root).Single();
                     var label=Find<TextBlock>(root).First(t=>t.Text=="Synthetic design review");
                     var clock=Find<TextBlock>(root).First(t=>t.Text=="09:00");
-                    Check(label.ActualWidth>80&&clock.ActualWidth>=40&&Math.Abs(label.TranslatePoint(new Point(),root).Y-clock.TranslatePoint(new Point(),root).Y)<5,
-                        "calendar agenda keeps actual start time beside readable title");
+                    var nameBounds=label.TranslatePoint(new Point(),root);var timeBounds=clock.TranslatePoint(new Point(),root);
+                    Check(label.ActualWidth>80&&clock.ActualWidth>=40&&timeBounds.X+clock.ActualWidth<=nameBounds.X+.5&&Math.Abs(nameBounds.Y+label.ActualHeight/2-timeBounds.Y-clock.ActualHeight/2)<=12,
+                        $"calendar agenda keeps actual start time within its own lane beside two-line title/status ({label.ActualWidth}, {clock.ActualWidth}, {nameBounds}, {timeBounds})");
                     if(portrait)
                     {
                         var full=Find<Button>(root).Single(b=>b.Name=="OpenFullMonth");
                         Check(month.Visibility==Visibility.Collapsed&&full.Visibility==Visibility.Visible&&full.ActualWidth>20,
                             "narrow calendar shows week and accessible full-month action");
                         full.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-                        Check(detailPage is MonthWidget,"full month opens existing date selection view");
-                        var detailRoot=new Border{Child=detailPage};detailRoot.Measure(new Size(300,248));detailRoot.Arrange(new Rect(0,0,300,248));detailRoot.UpdateLayout();
-                        var target=DateTime.Today.ToString("D",System.Globalization.CultureInfo.GetCultureInfo(english?"en-US":"ru-RU"));
-                        Find<Button>(detailRoot).Single(b=>Equals(b.ToolTip,target)).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-                        Check(closedMonth==1,"choosing day in full month returns to agenda");detailRoot.Child=null;
+                        root.UpdateLayout();Pump();root.UpdateLayout();
+                        Check(sectionAgenda.IsDialogOpen&&detailPage==null,"full month opens actual inline native date selection");
+                        var detailMonth=Find<MonthWidget>(root).Single(m=>m.Visibility==Visibility.Visible);
+                        Find<Button>(detailMonth).Single(b=>b.Tag is DateTime day&&day.Date==DateTime.Today).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                        Check(!sectionAgenda.IsDialogOpen&&closedMonth==0&&sectionAgenda.SelectedDate==DateTime.Today,"choosing day returns inline to agenda, never external page");
                         // The selected day replaces week and agenda children. Render the
                         // reconstructed actual view, not its invalidated old layout.
                         root.UpdateLayout();Pump();root.UpdateLayout();
                     }
                     else Check(month.Visibility==Visibility.Visible&&Find<UniformGrid>(month).Any(g=>g.Children.Count==42),"wide calendar keeps all six month weeks");
-                    Check(Find<Button>(root).Any(b=>Equals(b.Content,Ui.Pick("+ Событие","+ Event"))&&b.ActualHeight>=28),"add event remains pinned and reachable");
+                    Check(Find<Button>(root).Any(b=>Equals(b.Content,Ui.Pick("+ Событие","+ Event"))&&b.ActualHeight>=24),"add event remains beside selected date and reachable");
                 });
                 using var source=new LiveData();
                 int cityRequests=0;

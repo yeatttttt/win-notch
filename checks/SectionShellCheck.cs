@@ -122,8 +122,44 @@ internal static class SectionShellCheck
                         var caption=Find<TextBlock>(calendar).Single(t=>t.Text=="Fixture agenda");Inside(shell,caption,"actual agenda title reachable");
                         var month=Find<MonthWidget>(calendar).Single();
                         Check(portrait?month.Visibility==Visibility.Collapsed&&Find<Button>(calendar).Any(b=>b.Name=="OpenFullMonth"&&b.Visibility==Visibility.Visible)&&calendar.Height<210:
-                            month.Visibility==Visibility.Visible&&calendar.Height==248,"actual calendar responsive compact month or week selector");
+                            month.Visibility==Visibility.Visible&&calendar.Height==282,"actual calendar responsive compact month or week selector");
                     }
+                    Capture(shell,$"{lang}-portrait-calendar-before-dialog-150",true,1.5);
+                    var fullMonth=Find<Button>(calendar).Single(b=>b.Name=="OpenFullMonth");fullMonth.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Capture(shell,$"{lang}-portrait-calendar-dialog-150",true,1.5);
+                    Check(calendar.IsDialogOpen&&Find<MonthWidget>(calendar).Count()==2,"actual full-month opens within native calendar modal");
+                    shell.ShowCompactTab(CompactTab.Tools,false);Check(shell.CurrentWidget==calendar&&calendar.IsDialogOpen,"tab switch cannot dismiss inline calendar draft");
+                    shell.Toggle();Check(shell.Expanded&&calendar.IsDialogOpen,"collapse cannot discard active inline calendar modal");
+                    var monthDialog=Find<MonthWidget>(calendar).Single(m=>m.Visibility==Visibility.Visible);
+                    var todayCell=Find<Button>(monthDialog).Single(b=>b.Tag is DateTime day&&day.Date==DateTime.Today);todayCell.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Check(!calendar.IsDialogOpen&&calendar.SelectedDate==DateTime.Today,"choosing actual date closes only inline modal");
+                    var timed=new Agenda.Entry(Guid.NewGuid(),DateTime.Today.AddHours(10),"Fixture timed event",DateTime.Today.AddHours(11));
+                    var span=new Agenda.Entry(Guid.NewGuid(),DateTime.Today.AddDays(-1),"Fixture multiday",DateTime.Today.AddDays(2),true);
+                    calendar.RenderEntries([timed,span]);
+                    foreach(var calendarEdge in new[]{DockEdge.Top,DockEdge.Left,DockEdge.Right})
+                    {
+                        shell.SetDock(new DockPosition("Synthetic",calendarEdge,true));
+                        foreach(bool portrait in new[]{false,true})foreach(double dpi in new[]{1d,1.25,1.5})
+                        {
+                            Capture(shell,$"{lang}-{Layout(portrait)}-{calendarEdge.ToString().ToLowerInvariant()}-parallel-calendar-spans-{dpi*100:0}",portrait,dpi);
+                            CheckNav(shell,portrait,dpi,all:true);
+                            foreach(var title in new[]{timed.Title,span.Title})Inside(shell,Find<TextBlock>(calendar).Single(t=>t.Text==title),"actual calendar interval title");
+                            if(!portrait)Check(Math.Abs(shell.Body.Clip.Bounds.Width-760)<.2&&Math.Abs(shell.Body.Clip.Bounds.Height-(calendarEdge==DockEdge.Top?330:354))<.2,"actual calendar approved 760x330 geometry");
+                        }
+                    }
+                    shell.SetDock(new DockPosition("Synthetic",DockEdge.Top,true));
+                    Capture(shell,$"{lang}-wide-parallel-calendar-before-edit-100",false,1);
+                    var eventAction=Find<Button>(calendar).Single(b=>Equals(b.Tag,timed.Id)&&b.Content is Grid);
+                    eventAction.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Capture(shell,$"{lang}-wide-parallel-calendar-detail-100",false,1);
+                    var editAction=Find<Button>(calendar).Single(b=>System.Windows.Automation.AutomationProperties.GetName(b)==Ui.Pick("Редактировать событие","Edit event"));
+                    editAction.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Capture(shell,$"{lang}-wide-parallel-calendar-edit-100",false,1);
+                    Check(calendar.IsDialogOpen&&Find<System.Windows.Controls.TextBox>(calendar).Any(t=>t.Text==timed.Title),"actual edit form uses existing event data");
+                    shell.CloseFromOutside();Check(!calendar.IsDialogOpen,"outside click cancels edit without storage mutation");
+                    calendar.Edit();Capture(shell,$"{lang}-portrait-parallel-calendar-add-150",true,1.5);
+                    Check(calendar.IsDialogOpen&&Find<System.Windows.Controls.TextBox>(calendar).Any(t=>t.Text.Length==0),"actual add form remains distinct from edit");
+                    Check(calendar.TryCloseDialog(),"explicit cancellation leaves calendar accessible");
                     shell.ShowCompactTab(CompactTab.Tools,false);
                     Check(shell.Tools.DevicesButton.Visibility==Visibility.Collapsed&&shell.Tools.DisplayButton.Visibility==Visibility.Collapsed&&shell.Tools.SettingsButton.Visibility==Visibility.Collapsed,
                         "actual Tools route hides redundant timer shortcuts");

@@ -24,6 +24,8 @@ Parallel Sound uses 620x230 DIP with real master and sessions, 460x180 idle, and
 
 Parallel Devices uses free 68 DIP rings (40 DIP in dense multirow inventory), 760x220 normal /760x300 many /620x200 smaller /460x160 empty, with five real cards per roomy row and centered final row. Reflow and measured fit precede actual overflow scroll. No duplicate Sony controls on battery cards: the verified contextual Sound entry point remains available, including offline presets. Actual unknown/disconnected is not zero; charging requires a true report, and Powered requires explicit source evidence (generic unsupported devices remain unknown).
 
+Parallel Calendar is a 760x330 DIP measured month+agenda with 42 day cells, true spans and independent single event marks. Narrow uses week plus real inline full-month selection; add, details, edit, and captured delete each stay in a native modal overlay with busy/cancel guards. Real start/end, all-day inclusive date entries, stable IDs and atomic update conflict/rollback are kept; legacy point editor retains original field dimensions.
+
 ## Native review and release gate
 - Actual WPF captures RU/EN, wide and narrow, 100/125/150%, top and side when implemented, synthetic fixtures only. Verify fixed sizing and hit targets, overflow accessibility, keyboard focus, motion, route transitions, unavailable/empty/long data, independent settings and rollback. Preserve all prior automated functional gates.
 - Do not use live clipboard, files, account tokens, microphone, monitors, or user preferences for fixtures. Do not claim physical hardware validation from a fixture.

@@ -520,6 +520,7 @@ public partial class Capsule
     internal void ShowCompactTab(CompactTab tab, bool animate = true, bool explicitRoute=false, bool remember=true)
     {
         if (!compactMode || !VisibleTab(tab) && !(sectionFirst && explicitRoute && SectionNavigation.IsRoute(tab))) return;
+        if(sectionFirst&&tab!=CompactTab.Calendar&&CurrentWidget is AgendaPage{IsDialogOpen:true})return;
         bool focusFiles = tab == CompactTab.Files;
         if (tab == CompactTab.Clipboard) tab = CompactTab.Files;
         if (inlineTool) ClosePage();
@@ -576,7 +577,7 @@ public partial class Capsule
     }
     AgendaPage CreateAgendaPage()
     {
-        var page=new AgendaPage(agenda,OpenPage,ClosePage,sectionFirst){VerticalAlignment=VerticalAlignment.Center,Height=248};
+        var page=new AgendaPage(agenda,OpenPage,ClosePage,sectionFirst){VerticalAlignment=VerticalAlignment.Center,Height=sectionFirst?282:248};
         page.SectionHeightChanged+=()=>{if(Expanded&&!PageOpen&&SelectedTab==CompactTab.Calendar)UpdateShape();};
         return page;
     }
