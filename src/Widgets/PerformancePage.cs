@@ -374,7 +374,7 @@ internal sealed class PerformancePage : Grid
     void UpdateSelection()
     {
         var match=detail?.Apps.FirstOrDefault(a=>StringComparer.OrdinalIgnoreCase.Equals(a.Name,selectedApp));
-        selection.Text=match==null?Ui.Pick("Выберите процесс · только просмотр","Select a process · read only"):
+        selection.Text=match==null?(impulse?Ui.Pick("Выберите процесс","Select a process"):Ui.Pick("Выберите процесс · только просмотр","Select a process · read only")):
             $"{match.Name} · {match.Instances}× · "+(match.Cpu is double pct?$"CPU {pct:0.0}%":"CPU —")+
             Ui.Pick(" · Раб. набор "," · Working set ")+Bytes(match.Memory);
         selection.ToolTip=selection.Text+Environment.NewLine+Ui.Pick("Сумма рабочих наборов одноимённых процессов; общие страницы могут учитываться несколько раз.",

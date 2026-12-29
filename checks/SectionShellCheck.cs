@@ -218,6 +218,10 @@ internal static class SectionShellCheck
         var system=(PerformancePage)shell.CurrentWidget!;
         system.RenderDetails(snapshot);
         Check(shell.ImpulsePaletteActive,"opted-in System uses scoped palette");
+        Check(system.SelectionText==Ui.Pick("Выберите процесс","Select a process"),"Impulse process footer omits redundant read-only filler");
+        system.SelectApp(snapshot.Apps[0].Name);
+        Check(system.SelectionText.Contains(snapshot.Apps[0].Name)&&system.SelectionText.Contains("CPU"),"selected process retains actual details");
+        system.SelectApp(null);
         foreach(bool portrait in new[]{false,true})foreach(double dpi in new[]{1d,1.5})
         {
             Capture(shell,$"{lang}-{Layout(portrait)}-impulse-system-{dpi*100:0}",portrait,dpi,portrait?510:1080);
