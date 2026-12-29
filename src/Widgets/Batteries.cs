@@ -72,7 +72,7 @@ internal sealed class Batteries : StackPanel, IDisposable
             {
                 if (info.Level != null) Reported++;
                 bool xm6 = Headphones.SonyProtocol.IsXm6(info.Name) && sony != null && openSony != null;
-                cards.Children.Add(new DeviceCard(id,info.Name,info.Level,types,xm6 ? openSony : null,xm6 ? (sony!.State.Connected ? Ui.Pick("Подключены", "Connected") : Ui.Pick("Не подключены", "Disconnected")) : null,charging.Contains(id)));
+                cards.Children.Add(new DeviceCard(id,info.Name,info.Level,types,xm6 ? openSony : null,xm6 ? (sony!.State.Connected ? Ui.Pick("Подключены", "Connected") : Ui.Pick("Не подключены", "Disconnected")) : null,charging.Contains(id) ? true : null));
             }
             FitCards();
         }

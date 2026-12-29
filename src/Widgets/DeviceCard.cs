@@ -47,7 +47,7 @@ internal sealed class DeviceCard : Border
     internal static Brush ChargeColor(int? level, bool charging)
         => Oled.BrushFrom(charging ? "#45D88C" : level switch { < 20 => "#FF6775", < 50 => "#F2C45D", _ => "#F2F2F3" });
 
-    internal DeviceCard(string id, string name, int? level, Dictionary<string,int> types, Action? open = null, string? connection = null, bool charging = false)
+    internal DeviceCard(string id, string name, int? level, Dictionary<string,int> types, Action? open = null, string? connection = null, bool? charging = null)
     {
         Margin = new(1); Padding = new(3,3,3,4); VerticalAlignment = VerticalAlignment.Top;
         Background = Brushes.Transparent;
@@ -59,7 +59,7 @@ internal sealed class DeviceCard : Border
         root.Children.Add(panel);
         var dial = new Grid { Height = 52, Width = 52, Margin = new(0,0,0,2) };
         panel.Children.Add(dial);
-        var color = ChargeColor(level,charging);
+        var color = ChargeColor(level,charging == true);
         void Arc(double fraction, Brush brush)
         {
             if (fraction <= 0) return;
@@ -74,7 +74,7 @@ internal sealed class DeviceCard : Border
         dial.Children.Add(glyph);
         var percent = new TextBlock { Text = level is int p ? $"{p}%" : "—", Foreground = color, FontSize = 16,
             FontWeight = FontWeights.SemiBold, TextAlignment = TextAlignment.Center };
-        if (charging) percent.ToolTip = Ui.Pick("Заряжается","Charging"); else if (level == null) percent.ToolTip = Ui.Pick("Нет данных о заряде","Battery level unavailable");
+        if (charging == true) percent.ToolTip = Ui.Pick("Заряжается","Charging"); else if (level == null) percent.ToolTip = Ui.Pick("Нет данных о заряде","Battery level unavailable"); else if (charging == null) percent.ToolTip = Ui.Pick("Устройство не сообщает состояние зарядки","Device does not report charging status");
         panel.Children.Add(percent);
         var caption = new TextBlock { Text = name, TextAlignment = TextAlignment.Center, ToolTip = name,
             TextTrimming = TextTrimming.CharacterEllipsis, FontSize = 11, Margin = new(0,2,0,0) };
