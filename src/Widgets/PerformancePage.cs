@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using System.Windows.Controls;
+using System.Windows.Documents;
 using System.Windows.Shapes;
 using System.Windows.Controls.Primitives;
 using WinNotch.Integration;
@@ -54,7 +55,7 @@ internal sealed class PerformancePage : Grid
     readonly Button cpuSort=new(){Content="CPU",Tag="cpu-sort",MinWidth=42,Padding=new(4,2,4,2)},
         ramSort=new(){Content="RAM",Tag="ram-sort",MinWidth=42,Padding=new(4,2,4,2)};
     string? selectedApp;
-    sealed record AppRow(RadioButton Button,TextBlock Amount);
+    sealed record AppRow(RadioButton Button,TextBlock Cpu,TextBlock Ram);
     readonly Dictionary<string,AppRow> appRows=new(StringComparer.OrdinalIgnoreCase);
     bool reorderQueued, synchronizingSelection;
     void QueueAppReorder()
@@ -329,10 +330,23 @@ internal sealed class PerformancePage : Grid
 
     AppRow CreateAppRow(string appName)
     {
-        var row=new DockPanel{Margin=new(4,3,4,3)};
-        var amount=Oled.Label("—","LinearCaption");
-        DockPanel.SetDock(amount,Dock.Right);row.Children.Add(amount);
-        var name=Oled.Label(appName,"LinearBody");name.TextTrimming=TextTrimming.CharacterEllipsis;row.Children.Add(name);
+        // Numeric samples have independent, fixed lanes. The name is the only
+        // flexible column: long process names cannot overlap either measurement.
+        var row=new Grid{Margin=new(4,3,4,3),ClipToBounds=true};
+        row.ColumnDefinitions.Add(new(){Width=new(1,GridUnitType.Star)});
+        row.ColumnDefinitions.Add(new(){Width=new(50)});
+        row.ColumnDefinitions.Add(new(){Width=new(70)});
+        var name=Oled.Label(appName,"LinearBody");name.Tag="process-name";
+        name.TextTrimming=TextTrimming.CharacterEllipsis;name.TextWrapping=TextWrapping.NoWrap;
+        name.VerticalAlignment=VerticalAlignment.Center;name.Margin=new(0,0,6,0);name.ToolTip=appName;row.Children.Add(name);
+        TextBlock Reading(string key,int column)
+        {
+            var value=Oled.Label("—","LinearCaption");value.Tag=key;value.TextWrapping=TextWrapping.NoWrap;
+            value.TextAlignment=TextAlignment.Center;value.VerticalAlignment=VerticalAlignment.Center;
+            Typography.SetNumeralAlignment(value,FontNumeralAlignment.Tabular);
+            SetColumn(value,column);row.Children.Add(value);return value;
+        }
+        var cpu=Reading("process-cpu",1);var ram=Reading("process-ram",2);
         // The global Capsule handler animates all Button clicks; a semantic
         // RadioButton keeps this read-only selection immediate and exclusive.
         var button=new RadioButton{Content=row,Tag=appName,Height=29,Margin=new(0,1,1,1),
@@ -348,7 +362,7 @@ internal sealed class PerformancePage : Grid
         button.PreviewMouseLeftButtonUp+=(_,_)=>QueueAppReorder();
         button.LostKeyboardFocus+=(_,_)=>QueueAppReorder();
         button.PreviewKeyUp+=(_,_)=>QueueAppReorder();
-        return new(button,amount);
+        return new(button,cpu,ram);
     }
 
     void UpdateSelection()
@@ -426,7 +440,8 @@ internal sealed class PerformancePage : Grid
                 }
             }
             var entry=entries.FirstOrDefault(a=>StringComparer.OrdinalIgnoreCase.Equals(a.Name,key));
-            row.Amount.Text=entry==null?"—":$"{(entry.Cpu is double cpu?$"{cpu:0.0}%":"—")}   {Bytes(entry.Memory)}";
+            row.Cpu.Text=entry?.Cpu is double cpu?$"{cpu:0.0}%":"—";
+            row.Ram.Text=entry==null?"—":Bytes(entry.Memory);
         }
         UpdateSelection();
     }

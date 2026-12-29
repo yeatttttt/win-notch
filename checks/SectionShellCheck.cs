@@ -135,13 +135,14 @@ internal static class SectionShellCheck
                     for(int i=0;i<60;i++) shell.Feeds.RecordMetrics(new(24+i%11,51+i%7,32+i%15,null));
                     var system=(PerformancePage)shell.CurrentWidget!;
                     for(int j=0;j<16;j++) system.RenderDetails(new MonitorDetails.Snapshot(8UL<<30,16UL<<30,1048576+j*1000,220000+j*1000,210L<<30,480L<<30,[22,35,7,46,15,66,34,19],
-                        Enumerable.Range(1,8).Select(i=>new MonitorDetails.App($"Fixture app {i}",12.0-i,500000000-i*22000000)).ToArray(),3UL<<30,
+                        Enumerable.Range(1,8).Select(i=>new MonitorDetails.App(i==1?"Fixture exceptionally long process name that must never cover CPU or memory":$"Fixture app {i}",i==1?100.0:12.0-i,i==1?132499741184L:500000000-i*22000000)).ToArray(),3UL<<30,
                         ProcessesAt:DateTimeOffset.Now,VramTotal:16UL<<30));
                     foreach(bool portrait in new[]{false,true})foreach(double dpi in new[]{1d,1.25,1.5})
                     {
                         Capture(shell,$"{lang}-{Layout(portrait)}-system-fallback-{dpi*100:0}",portrait,dpi);
                         CheckNav(shell,portrait,dpi,all:false);
                         Check(system.Stacked==PerformancePage.NeedsStack(system.ActualWidth),"System uses full-width stacked layout only on narrow displays");
+                        CheckProcessColumns(system);
                         if(system.Stacked)
                         {
                             var left=Field<StackPanel>(system,"left");var right=Field<DockPanel>(system,"right");
@@ -166,6 +167,8 @@ internal static class SectionShellCheck
                             scroll.ScrollToTop();shell.Body.UpdateLayout();
                         }
                     }
+                    Capture(shell,$"{lang}-wide-1080-process-100",false,1,1080);
+                    CheckProcessColumns(system);
                     Fold(shell);
                     // The compact screenshots use the real reading graph and only synthetic sources.
                     var readings=new Readings(shell.Feeds){Height=30,VerticalAlignment=VerticalAlignment.Top};
@@ -201,14 +204,40 @@ internal static class SectionShellCheck
             foreach(var child in Find<T>(VisualTreeHelper.GetChild(root,i)))yield return child;
     }
 
+    static void CheckProcessColumns(PerformancePage page)
+    {
+        var rows=Find<System.Windows.Controls.RadioButton>(page).Where(row=>row.Content is Grid).ToArray();
+        Check(rows.Length==7,"ranked process rows are rendered");
+        foreach(var row in rows)
+        {
+            var grid=(Grid)row.Content;
+            var name=grid.Children.OfType<TextBlock>().Single(t=>Equals(t.Tag,"process-name"));
+            var cpu=grid.Children.OfType<TextBlock>().Single(t=>Equals(t.Tag,"process-cpu"));
+            var ram=grid.Children.OfType<TextBlock>().Single(t=>Equals(t.Tag,"process-ram"));
+            Rect Bounds(TextBlock t)=>new(t.TranslatePoint(new Point(),grid),t.RenderSize);
+            var n=Bounds(name);var c=Bounds(cpu);var r=Bounds(ram);
+            Check(n.Right+3<=c.Left&&c.Right<=r.Left+.5&&r.Right<=grid.ActualWidth+.5&&n.Width>25,
+                "process name and reserved numeric lanes do not overlap at actual shell width");
+            Check(Math.Abs(n.Top+n.Height/2-c.Top-c.Height/2)<=1.2&&Math.Abs(c.Top+c.Height/2-r.Top-r.Height/2)<=1.2,
+                "all three process columns share a vertically centered baseline");
+            foreach(var reading in new[]{cpu,ram})
+            {
+                var text=new FormattedText(reading.Text,System.Globalization.CultureInfo.CurrentUICulture,FlowDirection.LeftToRight,
+                    new Typeface(reading.FontFamily,reading.FontStyle,reading.FontWeight,reading.FontStretch),reading.FontSize,System.Windows.Media.Brushes.White,VisualTreeHelper.GetDpi(reading).PixelsPerDip);
+                Check(reading.ActualWidth>=text.WidthIncludingTrailingWhitespace-1.6,"numeric process reading not clipped: "+reading.Text);
+            }
+            Check(name.TextTrimming==TextTrimming.CharacterEllipsis&&name.TextWrapping==TextWrapping.NoWrap&&Equals(name.ToolTip,name.Text),"long process name safely elides, full name available by tooltip");
+        }
+    }
+
     static string Layout(bool portrait)=>portrait?"portrait":"wide";
-    static void Capture(Capsule shell,string name,bool portrait,double zoom)
+    static void Capture(Capsule shell,string name,bool portrait,double zoom,int? physicalWidth=null)
     {
         VisualTreeHelper.SetRootDpi((Visual)shell.Content,new DpiScale(zoom,zoom));
         // Emulate the intended physical work area at the target DPI even when the
         // detached Window itself carries the runner's default native DPI.
         var native=VisualTreeHelper.GetDpi(shell);
-        int hostWidth=(int)Math.Round((portrait?510:1440)/zoom*native.DpiScaleX);
+        int hostWidth=(int)Math.Round((physicalWidth??(portrait?510:1440))/zoom*native.DpiScaleX);
         int hostHeight=(int)Math.Round(1800/zoom*native.DpiScaleY);
         typeof(Capsule).GetField("dockScreen",Hidden)!.SetValue(shell,new Display("Synthetic",new System.Drawing.Rectangle(0,0,hostWidth,hostHeight),true));
         double depth=0;

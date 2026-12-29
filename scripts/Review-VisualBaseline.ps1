@@ -69,6 +69,7 @@ function Get-InteractionEvidence {
 function Get-SectionEvidence {
     # Detached actual WPF fixtures from --section-ui; no approved images invented.
     foreach ($locale in 'en','ru') {
+        "section-shell-$locale-wide-1080-process-100.png"
         foreach ($scale in 100,125,150) {
             foreach ($density in 'compact','standard','detailed') {
                 "section-shell-$locale-collapsed-$density-$scale.png"
