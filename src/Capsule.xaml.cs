@@ -72,11 +72,12 @@ public partial class Capsule : Window
         SavedClip.Visibility = Visibility.Collapsed;
     }
 
-    bool recording;
+    bool recording,recordingShortcut;
     internal void ShowRecording(bool active, bool shortcut)
     {
         if (active) ClearSavedClip();
         recording = active;
+        recordingShortcut=active&&shortcut;
         RecordingStop.ToolTip = Ui.Pick("Остановить запись", "Stop recording") + (shortcut ? " · Ctrl+Shift+F9" : "");
         if (tools != null)
         {
@@ -145,7 +146,7 @@ public partial class Capsule : Window
             e.Handled = true;
             BackTool();
         };
-        RecordingStop.Click += (_,_) => { if (recording) RecordRequested?.Invoke(); };
+        RecordingStop.Click += (_,_) => { if (recording && !gameActive && !sliding) RecordRequested?.Invoke(); };
         SavedClip.Click += (_,_) =>
         {
             var reveal = revealClip;
@@ -666,6 +667,26 @@ public partial class Capsule : Window
         bool column = Side && readings != null && !game;
         bool adaptive=CollapsedLayout.Adaptive(sectionPreferences);
         var density=CollapsedLayout.For(sectionPreferences.Density);
+        bool showRecording=recording&&!Expanded;
+        // The game/slide HWND intentionally passes input through. A stop
+        // button cannot work there; show a passive, explicitly labelled route.
+        bool passiveRecording=showRecording&&(gameActive||sliding);
+        RecordingStop.Visibility=showRecording&&!passiveRecording?Visibility.Visible:Visibility.Collapsed;
+        RecordingStop.IsHitTestVisible=!passiveRecording;
+        RecordingIndicator.Visibility=passiveRecording?Visibility.Visible:Visibility.Collapsed;
+        double recordingSlot=showRecording?32:0;
+        if(passiveRecording)
+        {
+            RecordingIndicatorLabel.Text=recordingShortcut?"REC · Ctrl+Shift+F9":Ui.Pick("REC · трей: Стоп","REC · tray: Stop");
+            string description=recordingShortcut
+                ? Ui.Pick("Запись экрана · остановить Ctrl+Shift+F9", "Screen recording · stop with Ctrl+Shift+F9")
+                : Ui.Pick("Запись экрана · остановить через меню WinNotch в трее", "Screen recording · stop from the WinNotch tray menu");
+            System.Windows.Automation.AutomationProperties.SetName(RecordingIndicatorLabel,description);
+            System.Windows.Automation.AutomationProperties.SetName(RecordingIndicator,description);
+            RecordingIndicator.Margin=new(0);
+            RecordingIndicator.Measure(new Size(double.PositiveInfinity,26));
+            recordingSlot=Math.Ceiling(RecordingIndicator.DesiredSize.Width)+6;
+        }
         Mini.Tag=SectionFirstMode?(toast.IsEnabled?CompactTab.Notifications:CompactTab.Player):null;
         Live.Tag=SectionFirstMode?CompactTab.Tools:null;
         Caption.Visibility=!adaptive || toast.IsEnabled || sectionPreferences.CollapsedMediaTitle ? Visibility.Visible:Visibility.Collapsed;
@@ -710,7 +731,7 @@ public partial class Capsule : Window
             {
                 var dpi=VisualTreeHelper.GetDpi(this);
                 double available=Math.Max(96,Math.Min(Body.Width-20,dockScreen is { } display?display.WorkArea.Width/dpi.DpiScaleX-28:952));
-                double used=CollapsedLayout.Span(density,leading,playerWidth,timerWidth,trailing)+density.Outer+(recording?32:0);
+                double used=CollapsedLayout.Span(density,leading,playerWidth,timerWidth,trailing)+density.Outer+recordingSlot;
                 double excess=Math.Max(0,used-available);
                 if(excess>0&&details&&!toast.IsEnabled&&Caption.Visibility==Visibility.Visible)
                 {
@@ -762,16 +783,16 @@ public partial class Capsule : Window
         }
         if (saved)
             SavedClip.Margin = new(0,Expanded ? height.Target - 40 : (notch ? 3 : 14),0,0);
-        bool showStop = recording && !Expanded;
-        GameHost.Margin=new(0,8,showStop&&game?32:0,0);
-        RecordingStop.Visibility = showStop ? Visibility.Visible : Visibility.Collapsed;
-        if (showStop)
+        GameHost.Margin=new(0,8,showRecording&&game?recordingSlot:0,0);
+        if (showRecording)
         {
-            width.Target += 32;
-            RecordingStop.Margin = new((Body.Width + width.Target) / 2 - 36, (readings?.Margin.Top??(notch?2:8)) + 2, 0, 0);
-            if(readings!=null)readings.Margin = readings.Margin with { Right = 32 };
-            Mini.Margin = Mini.Margin with { Right = Mini.Margin.Right + 32 };
-            Live.Margin = Live.Margin with { Right = Live.Margin.Right + 32 };
+            width.Target += recordingSlot;
+            var margin=new Thickness((Body.Width+width.Target)/2-recordingSlot-4,
+                (readings?.Margin.Top??(notch?2:8))+2,0,0);
+            if(passiveRecording)RecordingIndicator.Margin=margin; else RecordingStop.Margin=margin;
+            if(readings!=null)readings.Margin=readings.Margin with { Right=recordingSlot };
+            Mini.Margin=Mini.Margin with { Right=Mini.Margin.Right+recordingSlot };
+            Live.Margin=Live.Margin with { Right=Live.Margin.Right+recordingSlot };
         }
         LayoutDock();
         if (Expanded && compactMode && (!PageOpen||inlineTool) && Body.Height < height.Target + 4)

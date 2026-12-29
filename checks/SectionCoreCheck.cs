@@ -198,6 +198,7 @@ internal static class SectionCoreCheck
             SetProperty(shell.Tools,"Active",true);shell.LiveTime.Text="25:00";shell.UpdateShape();
             Check(shell.Live.Visibility==Visibility.Visible,"active enabled timer remains visible in compact preset");
             double running=Width(shell);shell.ShowRecording(true,false);
+            int stopRequests=0;shell.RecordRequested+=()=>stopRequests++;
             Check(shell.RecordingStop.Visibility==Visibility.Visible&&Width(shell)>=running+31,"REC stop remains explicit and gets own width");
             foreach(var scale in new[]{1.0,1.25,1.5})
             {
@@ -210,8 +211,27 @@ internal static class SectionCoreCheck
                     Check(double.IsFinite(Width(shell))&&Width(shell)>0&&shell.RecordingStop.Visibility==Visibility.Visible&&
                         (side?Field<TextBlock>(readings,"sideTimer").Visibility==Visibility.Visible:shell.Live.Visibility==Visibility.Visible),
                         $"enabled timer and REC remain on {edge} {scale:P0}");
+                    CheckRecordingMask(shell,scale,edge);
                 }
             }
+            shell.SetDock(new DockPosition("Fixture",DockEdge.Top,true));
+            shell.SetGameActive(true);
+            Check(shell.RecordingStop.Visibility==Visibility.Collapsed&&!shell.RecordingStop.IsHitTestVisible&&
+                shell.RecordingIndicator.Visibility==Visibility.Visible&&!shell.RecordingIndicator.IsHitTestVisible&&
+                shell.RecordingIndicatorLabel.Text.Contains(Ui.Pick("трей","tray"))&&
+                !shell.RecordingIndicatorLabel.Text.Contains("Ctrl+Shift+F9"),
+                "click-through game recording shows passive truthful tray stop route");
+            shell.RecordingStop.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(stopRequests==0,"game click-through cannot invoke impossible stop action");
+            shell.ShowRecording(true,true); // synthetic registration state only
+            Check(shell.RecordingIndicatorLabel.Text.Contains("Ctrl+Shift+F9")&&
+                System.Windows.Automation.AutomationProperties.GetName(shell.RecordingIndicatorLabel).Contains("Ctrl+Shift+F9"),
+                "registered shortcut appears visually and in passive REC accessibility");
+            shell.SetGameActive(false);shell.UpdateShape();
+            Check(shell.RecordingIndicator.Visibility==Visibility.Collapsed&&shell.RecordingStop.Visibility==Visibility.Visible&&
+                shell.RecordingStop.IsHitTestVisible,"leaving game restores actual clickable stop");
+            shell.RecordingStop.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(stopRequests==1,"ordinary stop uses the existing record action exactly once");
             shell.ShowRecording(false,false);SetProperty(shell.Tools,"Active",false);
             shell.SetDock(new DockPosition("Fixture",DockEdge.Top,true));
             shell.Configure(all with{Strip=StripWidgets.None,Density=CollapsedDensity.Compact,LowBatteryThreshold=0});
@@ -227,6 +247,20 @@ internal static class SectionCoreCheck
         {
             shell.Tools.Dispose();shell.StopFeeds();shell.Close();app.Shutdown();temp.Delete(true);
         }
+    }
+
+    static void CheckRecordingMask(Capsule shell,double scale,DockEdge edge)
+    {
+        foreach(string name in new[]{"width","height","radius","attachment","compact","reveal"})
+            Field<WinNotch.Animation.Spring>(shell,name).Advance(2);
+        typeof(Capsule).GetMethod("DrawMask",Hidden)!.Invoke(shell,null);
+        shell.Body.Measure(new System.Windows.Size(shell.Body.Width,shell.Body.Height));
+        shell.Body.Arrange(new Rect(0,0,shell.Body.Width,shell.Body.Height));
+        shell.Body.UpdateLayout();
+        var button=shell.RecordingStop;
+        var center=button.TranslatePoint(new System.Windows.Point(button.ActualWidth/2,button.ActualHeight/2),shell.Body);
+        Check(button.ActualWidth>=26&&button.ActualHeight>=26&&button.IsHitTestVisible&&shell.Body.Clip.FillContains(center),
+            $"actual recording stop hit target inside mask on {edge} {scale:P0}");
     }
 
     static System.Collections.Generic.IEnumerable<T> Find<T>(DependencyObject root) where T:DependencyObject
