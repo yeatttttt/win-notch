@@ -57,6 +57,8 @@ internal static class OledCheck
             home.Time.Text="25:00"; home.WeatherCaption.Text="Berlin";
             Draw(shell, "home");
             CheckFont(home);
+            CheckFactHover(home);
+            CheckOpticalPlay(home,1);
             var initialTransport=TransportCenters(home,shell);
             Check(home.Seek.IsEnabled && Math.Abs(home.Seek.Value - 84d / 236) < .001 && home.Elapsed.Text == "1:24",
                 "Home displays live Player position from the same media state");
@@ -93,15 +95,28 @@ internal static class OledCheck
                     var withSignal=TransportCenters(home,shell);
                     meter.Visibility=Visibility.Collapsed; shell.Player.Display(song with {Playing=false}); home.RenderMedia();
                     Draw(shell, $"paused-{screen}-{scale}", screen, screen * 9 / 16, scale / 100d);
+                    CheckOpticalPlay(home,scale/100d);
                     Check(TransportCenters(home,shell).Zip(withSignal).All(p=>(p.First-p.Second).Length*scale/100d<=1), "transport stable within one physical pixel across signal availability");
                     meter.Visibility=Visibility.Visible; shell.Player.Display(song with {Playing=true,Stamp=System.Diagnostics.Stopwatch.GetTimestamp()});home.RenderMedia();
                 }
             }
-            state.SetValue(shell.Sony, new SonyState());
+            state.SetValue(shell.Sony, new SonyState(Seen:true));
             quick.Render();
             Draw(shell, "no-sony");
-            Check(home.SonyBlock.Visibility == Visibility.Visible && !quick.TransparencyButton.IsEnabled &&
-                Math.Abs(originalVolume - home.Volume.ActualWidth) < .1, "disconnected Sony remains visible and disabled without reflow");
+            Check(home.SonyBlock.Visibility == Visibility.Collapsed && home.Pinned.HasFlag(HomeWidgets.Sony) &&
+                !home.HeadphoneControlsAvailable && !quick.TransparencyButton.IsEnabled &&
+                home.SoundRow.TranslatePoint(new Point(),shell.Body).Y==home.LightRow.TranslatePoint(new Point(),shell.Body).Y,
+                "ever-seen alone does not reserve headphone controls; paired pin retained and sliders compact");
+            var paired=(System.Collections.IDictionary)typeof(SonyHeadphoneProvider).GetField("devices",
+                System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic)!.GetValue(shell.Sony)!;
+            // Inventory-only fixture: no Windows device watcher, transport or Reconcile is invoked.
+            paired.Add("synthetic-paired",null);
+            quick.Render();
+            Draw(shell,"paired-disconnected");
+            Check(home.HeadphoneControlsAvailable && home.SonyBlock.Visibility==Visibility.Visible &&
+                !quick.TransparencyButton.IsEnabled && Math.Abs(originalVolume-home.Volume.ActualWidth)<.1,
+                "recognized paired disconnected headset has neutral disabled control, not a fictional active device");
+            paired.Clear();
             home.Signal.Content = null;
             shell.Player.Display(new());
             home.RenderMedia();
@@ -142,9 +157,10 @@ internal static class OledCheck
                 "duplicate Codex tab hidden by default");
             var menu = home.Customize.ContextMenu;
             var savedPins = home.Pinned;
-            var prefs = new Preferences(PinnedHome: HomeWidgets.Music | HomeWidgets.System);
+            var prefs = new Preferences(PinnedHome: HomeWidgets.Music | HomeWidgets.Devices | HomeWidgets.System);
             var roundTrip = System.Text.Json.JsonSerializer.Deserialize<Preferences>(System.Text.Json.JsonSerializer.Serialize(prefs))!;
-            Check(roundTrip.PinnedHome == prefs.PinnedHome && !roundTrip.ShowPlayerTab && !roundTrip.ShowCodexTab, "pinned Home and tab options round-trip");
+            home.SetPinned(roundTrip.PinnedHome);
+            Check(home.Pinned==(HomeWidgets.Music|HomeWidgets.Devices) && !roundTrip.ShowPlayerTab && !roundTrip.ShowCodexTab && !menu.Items.OfType<System.Windows.Controls.MenuItem>().Any(item=>item.IsCheckable && item.Header as string==Capsule.TabName(Capsule.CompactTab.System)), "legacy System pin discarded, other pins and tab settings preserved");
             home.SetPinned(HomeWidgets.None);
             Draw(shell, "home-empty-pins");
             Check(home.HomePlayer.Visibility == Visibility.Collapsed && home.EmptyHome.Visibility == Visibility.Visible &&
@@ -152,8 +168,8 @@ internal static class OledCheck
             home.SetPinned(HomeWidgets.System | HomeWidgets.Devices);
             home.Render();
             Draw(shell, "home-custom-pins");
-            Check(home.SystemSummary.Visibility == Visibility.Visible && home.DeviceSummary.Visibility == Visibility.Visible && home.SonyBlock.Visibility == Visibility.Collapsed,
-                "selected live summaries replace unpinned controls");
+            Check(home.Pinned==HomeWidgets.Devices && home.DeviceSummary.Visibility == Visibility.Visible && home.SonyBlock.Visibility == Visibility.Collapsed,
+                "device summary remains while retired metrics do not appear");
             home.SetPinned(savedPins);
             ((System.Windows.Controls.MenuItem)menu.Items[menu.Items.Count-2]).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.MenuItem.ClickEvent));
             Check(shell.SelectedTab == Capsule.CompactTab.Player, "hidden dedicated Player remains accessible from Home menu");
@@ -234,6 +250,7 @@ internal static class OledCheck
             shell.ShowCompactTab(Capsule.CompactTab.Files,false);
             Draw(shell, "files-portrait", portrait: true);
             Check(transfer.Files.ActualWidth > 320, "portrait file shelf reachable directly");
+            SettingsInputCheck.Run(shell);
         }
         finally
         {
@@ -322,6 +339,40 @@ internal static class OledCheck
         }
         scene.Freeze();
         return new DrawingImage(scene);
+    }
+
+    static void CheckFactHover(Home home)
+    {
+        foreach(var fact in new[]{home.Quota,home.Timer,home.Forecast})
+        {
+            fact.ApplyTemplate();
+            var hover=fact.Template.Triggers.OfType<Trigger>().Single(t=>t.Property==UIElement.IsMouseOverProperty);
+            Check(hover.Setters.OfType<Setter>().Any(s=>s.Property==System.Windows.Controls.Control.ForegroundProperty &&
+                s.Value is SolidColorBrush brush && brush.Color.R==255 && brush.Color.G==170 && brush.Color.B==98) &&
+                !hover.Setters.OfType<Setter>().Any(s=>s.Property==System.Windows.Controls.Control.BackgroundProperty ||
+                    s.Property==System.Windows.Controls.Border.BackgroundProperty),
+                "Home hover is orange foreground without card fill");
+        }
+    }
+
+    static void CheckOpticalPlay(Home home,double zoom)
+    {
+        home.Play.ApplyTemplate();
+        int n=(int)Math.Round(home.Play.ActualWidth*zoom);
+        var bitmap=new RenderTargetBitmap(n,n,96*zoom,96*zoom,PixelFormats.Pbgra32);
+        bitmap.Render(home.Play);
+        var pixels=new byte[n*n*4];bitmap.CopyPixels(pixels,n*4,0);
+        double total=0,xsum=0,ysum=0;
+        for(int y=3;y<n-3;y++) for(int x=3;x<n-3;x++)
+        {
+            int i=(y*n+x)*4;
+            if(pixels[i+3]<240 || pixels[i]>80 || pixels[i+1]>80 || pixels[i+2]>80)continue;
+            double radius=Math.Sqrt(Math.Pow(x+.5-n/2d,2)+Math.Pow(y+.5-n/2d,2));
+            if(radius>n*.35)continue;
+            total++;xsum+=x+.5;ysum+=y+.5;
+        }
+        Check(total>8 && Math.Abs(xsum/total-n/2d)<=1.1 && Math.Abs(ysum/total-n/2d)<=1.1,
+            "rendered playback glyph optical centroid within one physical pixel "+zoom.ToString("P0"));
     }
 
     static Point[] TransportCenters(Home home,Capsule shell) => new[]{home.Prev,home.Play,home.Next}.Select(b=>b.TranslatePoint(new Point(b.ActualWidth/2,b.ActualHeight/2),shell.Body)).ToArray();
