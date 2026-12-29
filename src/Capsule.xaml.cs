@@ -498,8 +498,7 @@ public partial class Capsule : Window
             tools.Picked += value => Notify(value, "\uE790");
             tools.Finished += () => Notify(Ui.Pick("Таймер завершён", "Timer finished"), "\uE823", true);
         }
-        tools.DevicesButton.Visibility = compactMode && VisibleTab(CompactTab.Devices) ? Visibility.Collapsed : Visibility.Visible;
-        tools.DisplayButton.Visibility = compactMode && VisibleTab(CompactTab.Brightness) ? Visibility.Collapsed : Visibility.Visible;
+        ConfigureToolsSection();
         calendar ??= new Widgets.MonthWidget();
 
 #pragma warning disable WPF0001

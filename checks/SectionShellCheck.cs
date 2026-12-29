@@ -52,13 +52,40 @@ internal static class SectionShellCheck
                     SetProperty(shell.Feeds,"Weather",forecast);
                     shell.Toggle();
                     Check(shell.SelectedTab==CompactTab.Codex&&shell.CurrentWidget is UsagePage,"real general opening selects ready Codex");
-                    ((UsagePage)shell.CurrentWidget!).RenderLimits(windows,DateTime.Now,false);
+                    var usage=(UsagePage)shell.CurrentWidget!;
+                    usage.RenderLimits(windows,DateTime.Now,false);
                     var navReference=new Dictionary<(bool,double),Point[]>();
                     foreach(bool portrait in new[]{false,true}) foreach(double dpi in new[]{1d,1.25,1.5})
                     {
                         Capture(shell,$"{lang}-{Layout(portrait)}-codex-{dpi*100:0}",portrait,dpi);
                         navReference[(portrait,dpi)]=CheckNav(shell,portrait,dpi,all:true);
+                        Check(!Find<PetView>(usage).Any()&&Find<System.Windows.Controls.Border>(usage).Count(b=>Equals(b.Tag,"quota-window"))==2,
+                            "expanded Usage has real quota cards and no mascot");
+                        foreach(var quota in Find<System.Windows.Controls.Border>(usage).Where(b=>Equals(b.Tag,"quota-window")))Inside(shell,quota,"visible complete quota card");
                     }
+                    foreach(string provider in new[]{AiUsageProviders.Claude,AiUsageProviders.Antigravity})
+                    {
+                        Find<Button>(usage).Single(b=>Equals(b.Tag,provider)).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                        Capture(shell,$"{lang}-portrait-usage-{provider}-150",true,1.5);
+                        Check(!Find<System.Windows.Controls.Border>(usage).Any(b=>Equals(b.Tag,"quota-window"))&&
+                            Find<TextBlock>(usage).Any(t=>t.Text==Ui.Pick("Поддержка ещё не подключена. Данные не собираются.","Integration is not configured. No data is collected.")),
+                            "future provider explicitly reports no fabricated quota "+provider);
+                    }
+                    shell.ShowCompactTab(CompactTab.Calendar,false);
+                    var calendar=(AgendaPage)shell.CurrentWidget!;
+                    calendar.RenderEntries([new Agenda.Entry(Guid.NewGuid(),DateTime.Today.AddHours(9),"Fixture agenda")]);
+                    foreach(bool portrait in new[]{false,true}) foreach(double dpi in new[]{1d,1.25,1.5})
+                    {
+                        Capture(shell,$"{lang}-{Layout(portrait)}-calendar-{dpi*100:0}",portrait,dpi);
+                        CompareNav(navReference[(portrait,dpi)],CheckNav(shell,portrait,dpi,all:true));
+                        var caption=Find<TextBlock>(calendar).Single(t=>t.Text=="Fixture agenda");Inside(shell,caption,"actual agenda title reachable");
+                        var month=Find<MonthWidget>(calendar).Single();
+                        Check(portrait?month.Visibility==Visibility.Collapsed&&Find<Button>(calendar).Any(b=>b.Name=="OpenFullMonth"&&b.Visibility==Visibility.Visible)&&calendar.Height<210:
+                            month.Visibility==Visibility.Visible&&calendar.Height==248,"actual calendar responsive compact month or week selector");
+                    }
+                    shell.ShowCompactTab(CompactTab.Tools,false);
+                    Check(shell.Tools.DevicesButton.Visibility==Visibility.Collapsed&&shell.Tools.DisplayButton.Visibility==Visibility.Collapsed&&shell.Tools.SettingsButton.Visibility==Visibility.Collapsed,
+                        "actual Tools route hides redundant timer shortcuts");
                     // Route with no media is honest compact idle rather than a second Home.
                     Fold(shell);shell.OpenCollapsedSection(CompactTab.Player);
                     Check(shell.CurrentWidget is Viewbox&&shell.Player.NoSession&&shell.Player.Height<80,"actual route uses compact idle Player");

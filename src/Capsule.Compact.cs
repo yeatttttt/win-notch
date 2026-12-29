@@ -150,6 +150,7 @@ public partial class Capsule
             }
         }
         Player.ConfigureSectionFirst(SectionFirstMode);
+        ConfigureToolsSection();
         UpdateShape();
     }
 
@@ -421,6 +422,14 @@ public partial class Capsule
         }
         if (sectionFirst&&compactTab==CompactTab.System&&PerformancePage.NeedsStack(w-56))
             h=Math.Min(availableHeight,Math.Max(h,390+extraHeader));
+        if(sectionFirst&&compactTab==CompactTab.Calendar&&compactContent?.Child is AgendaPage planner)
+        {
+            double chrome=HeaderHeight+extraHeader+12;
+            planner.Height=Math.Max(88,Math.Min(availableHeight-chrome,planner.HeightAt(w-24-2*PanelInset)));
+            h=Math.Min(availableHeight,planner.Height+chrome);
+        }
+        if(sectionFirst&&compactTab==CompactTab.Codex&&usage!=null)
+            h=Math.Min(availableHeight,Math.Max(108,Math.Ceiling(usage.HeightAt(w-24-2*PanelInset))+HeaderHeight+extraHeader+10));
         if (compactTab == CompactTab.Player)
         {
             Player.Width = Math.Clamp(w - 56, 320, 620);
@@ -479,9 +488,9 @@ public partial class Capsule
             CompactTab.Home => home ??= CreateHome(),
             CompactTab.Brightness => Oled.Scroll(new BrightnessPanel()),
             CompactTab.Player => playerHost = new Viewbox { Child = Player, StretchDirection = StretchDirection.DownOnly },
-            CompactTab.Calendar => new AgendaPage(agenda, OpenPage, ClosePage) { VerticalAlignment = VerticalAlignment.Center, Height = 248 },
+            CompactTab.Calendar => CreateAgendaPage(),
             CompactTab.System => new PerformancePage(data,sectionFirst),
-            CompactTab.Codex => usage ??= new UsagePage(data),
+            CompactTab.Codex => usage ??= CreateUsagePage(),
             CompactTab.Devices => devicesView ??= Oled.Scroll(devices = new Batteries(Sony, OpenSony, () =>
             {
                 // OS discovery finishes after the page opens. Refit this visible page
@@ -493,12 +502,34 @@ public partial class Capsule
             CompactTab.Files => transfer ??= new TransferPage(new ClipBoardPage(clips, captureText, clipGroups),
                 shelf ??= new FileShelf(shelfStorage), VisibleTab(CompactTab.Clipboard)),
             CompactTab.Mixer => new SoundAndDisplay(),
-            _ => new InboxPage(inbox)
+            _ => new InboxPage(inbox,sectionFirst)
         };
         if(tab==CompactTab.Home && compactCustomize!=null) compactCustomize.ContextMenu=home?.WidgetMenu;
         if (tab == CompactTab.Files) transfer!.SelectFiles(focusFiles);
         if(remember)RememberSection(tab);
         if (animate && compactContent.Child is FrameworkElement view) Transition(view, direction * 24);
         UpdateShape();
+    }
+    AgendaPage CreateAgendaPage()
+    {
+        var page=new AgendaPage(agenda,OpenPage,ClosePage,sectionFirst){VerticalAlignment=VerticalAlignment.Center,Height=248};
+        page.SectionHeightChanged+=()=>{if(Expanded&&!PageOpen&&SelectedTab==CompactTab.Calendar)UpdateShape();};
+        return page;
+    }
+    UsagePage CreateUsagePage()
+    {
+        var page=new UsagePage(data,sectionFirst);
+        page.SectionHeightChanged+=()=>{if(Expanded&&!PageOpen&&SelectedTab==CompactTab.Codex)UpdateShape();};
+        return page;
+    }
+    void ConfigureToolsSection()
+    {
+        if(tools==null)return;
+        tools.ConfigureSectionFirst(SectionFirstMode);
+        if(!SectionFirstMode)
+        {
+            tools.DevicesButton.Visibility=compactMode&&VisibleTab(CompactTab.Devices)?Visibility.Collapsed:Visibility.Visible;
+            tools.DisplayButton.Visibility=compactMode&&VisibleTab(CompactTab.Brightness)?Visibility.Collapsed:Visibility.Visible;
+        }
     }
 }

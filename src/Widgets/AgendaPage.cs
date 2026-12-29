@@ -12,6 +12,8 @@ internal sealed class AgendaPage : Grid
     readonly bool sectionFirst;
     readonly StackPanel week=new();
     readonly Border detail;
+    readonly Button add;
+    internal event Action? SectionHeightChanged;
     readonly TextBlock count=Oled.Label("","LinearCaption");
     bool narrow;
     readonly StackPanel rows = new();
@@ -47,7 +49,7 @@ internal sealed class AgendaPage : Grid
             DockPanel.SetDock(titleRow,Dock.Top);side.Children.Add(titleRow);
         }
         else { DockPanel.SetDock(date,Dock.Top);side.Children.Add(date); }
-        var add = new Button { Content = Ui.Pick("+ Событие", "+ Event"), Margin = new(0,8,0,0) };
+        add = new Button { Content = Ui.Pick("+ Событие", "+ Event"), Margin = new(0,8,0,0) };
         if(sectionFirst){add.Height=28;add.MinHeight=0;add.Padding=new(8,0,8,0);}
         add.Click += (_,_) => Edit();
         DockPanel.SetDock(add, Dock.Bottom);
@@ -75,7 +77,7 @@ internal sealed class AgendaPage : Grid
 
     void Reflow(double width)
     {
-        bool next=width<430;
+        bool next=width<480;
         if(next==narrow)return;
         narrow=next;
         ColumnDefinitions[0].Width=next?new GridLength(0):new GridLength(226);
@@ -87,6 +89,18 @@ internal sealed class AgendaPage : Grid
         detail.BorderThickness=next?new(0,1,0,0):new(1,0,0,0);
         detail.Padding=next?new(0,5,0,0):new(12,0,4,0);
         if(next)RenderWeek();
+    }
+    internal double HeightAt(double width)
+    {
+        if(!sectionFirst)return 248;
+        Reflow(width);
+        if(!narrow)return 248;
+        var room=new Size(Math.Max(1,width-detail.Margin.Left-detail.Margin.Right),double.PositiveInfinity);
+        week.Measure(new Size(width,double.PositiveInfinity));date.Measure(room);count.Measure(room);rows.Measure(room);add.Measure(room);
+        // Fit a minimal useful agenda with zero/one events; multiple events grow
+        // to four rows and beyond that retain the agenda's single scroll surface.
+        return Math.Ceiling(week.DesiredSize.Height+detail.Margin.Top+detail.Margin.Bottom+detail.Padding.Top+detail.Padding.Bottom+
+            Math.Max(date.DesiredSize.Height,count.DesiredSize.Height)+3+Math.Clamp(rows.DesiredSize.Height,28,132)+add.DesiredSize.Height+4);
     }
     void RenderWeek()
     {
@@ -206,6 +220,7 @@ internal sealed class AgendaPage : Grid
             empty.Margin = new(0,8,0,0);
             rows.Children.Add(empty);
         }
+        if(sectionFirst)SectionHeightChanged?.Invoke();
     }
 
     internal void Edit()

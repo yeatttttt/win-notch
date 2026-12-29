@@ -73,8 +73,13 @@ function Get-SectionEvidence {
             foreach ($density in 'compact','standard','detailed') {
                 "section-shell-$locale-collapsed-$density-$scale.png"
             }
+            if ($scale -eq 150) {
+                foreach ($provider in 'claude','antigravity') {
+                    "section-shell-$locale-portrait-usage-$provider-$scale.png"
+                }
+            }
             foreach ($layout in 'wide','portrait') {
-                foreach ($phase in 'codex','player-idle','player-active','weather-explicit','system-fallback') {
+                foreach ($phase in 'codex','player-idle','player-active','weather-explicit','system-fallback','calendar') {
                     "section-shell-$locale-$layout-$phase-$scale.png"
                 }
                 if ($layout -eq 'portrait') {
