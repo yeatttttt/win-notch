@@ -19,16 +19,15 @@ internal sealed class FileShelf : DockPanel
     static readonly Style ParallelShelfItemStyle=(Style)System.Windows.Markup.XamlReader.Parse("""
         <Style xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" TargetType="ListBoxItem">
           <Setter Property="Padding" Value="3,0"/><Setter Property="Margin" Value="0"/><Setter Property="Height" Value="36"/>
-          <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+          <Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="FocusVisualStyle" Value="{DynamicResource SectionNavFocus}"/><Setter Property="Cursor" Value="Hand"/>
           <Setter Property="Template"><Setter.Value>
             <ControlTemplate TargetType="ListBoxItem">
               <Border x:Name="Row" Background="Transparent" BorderBrush="Transparent" BorderThickness="1" CornerRadius="4" Padding="{TemplateBinding Padding}">
                 <ContentPresenter VerticalAlignment="Center"/>
               </Border>
               <ControlTemplate.Triggers>
-                <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Row" Property="Background" Value="{DynamicResource LinearHover}"/></Trigger>
-                <Trigger Property="IsSelected" Value="True"><Setter TargetName="Row" Property="Background" Value="{DynamicResource LinearPressed}"/></Trigger>
-                <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Row" Property="BorderBrush" Value="{DynamicResource LinearNavFocus}"/></Trigger>
+                <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Row" Property="Background" Value="#242424"/></Trigger>
+                <Trigger Property="IsSelected" Value="True"><Setter TargetName="Row" Property="Background" Value="#323232"/></Trigger>
               </ControlTemplate.Triggers>
             </ControlTemplate>
           </Setter.Value></Setter>
@@ -456,13 +455,7 @@ internal sealed class FileShelf : DockPanel
             "MP3" or "FLAC" or "WAV" or "OGG" or "M4A"=>"#FF63B0",
             "MP4" or "WEBM" or "MKV" or "AVI" or "MOV"=>"#189FFF",_=>"#B9BEC8"
         };
-        public string ParallelColor=>Kind switch
-        {
-            "ZIP" or "RAR" or "7Z" or "GZ" or "TAR"=> "#E5C890",
-            "PNG" or "JPG" or "JPEG" or "WEBP" or "GIF" or "SVG" or "BMP"=> "#B9A2F0",
-            "MP3" or "FLAC" or "WAV" or "OGG" or "M4A"=> "#C07BC1",
-            _=> "#D4D5DF"
-        };
+        public string ParallelColor=>Color;
         public string Size { get; init; } = "";
         public DateTime? CreatedAt { get; init; }
         public string Metadata => CreatedAt is { } time

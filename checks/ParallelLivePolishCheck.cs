@@ -1,0 +1,88 @@
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using WinNotch;
+using WinNotch.Widgets;
+using Border=System.Windows.Controls.Border; using ListBox=System.Windows.Controls.ListBox; using Button=System.Windows.Controls.Button;
+using Point=System.Windows.Point;
+using Size=System.Windows.Size;
+using Brush=System.Windows.Media.Brush;
+using Brushes=System.Windows.Media.Brushes;
+using Color=System.Windows.Media.Color;
+
+internal static class ParallelLivePolishCheck
+{
+    static int checks;
+    static void Check(bool success,string label)
+    {if(!success)throw new InvalidOperationException("Parallel live polish: "+label);checks++;Console.WriteLine("OK Parallel live polish "+label);}
+    static IEnumerable<T> Find<T>(DependencyObject root) where T:DependencyObject
+    {
+        if(root is T item)yield return item;
+        for(int i=0;i<VisualTreeHelper.GetChildrenCount(root);i++)foreach(var child in Find<T>(VisualTreeHelper.GetChild(root,i)))yield return child;
+    }
+    static Border Host(FrameworkElement child,bool english,double dpi)
+    {
+        var root=new Border{Child=child,Background=Brushes.Black,Padding=new(10),UseLayoutRounding=true};
+        root.Resources.MergedDictionaries.Add(new ResourceDictionary{Source=new Uri("/WinNotch;component/Widgets/Oled.xaml",UriKind.Relative)});
+        Ui.Apply(root.Resources,english);Oled.Apply(root.Resources,1);VisualTreeHelper.SetRootDpi(root,new DpiScale(dpi,dpi));return root;
+    }
+    static void Layout(Border root,double width,double height)
+    {root.Measure(new Size(width,height));root.Arrange(new Rect(0,0,width,height));root.UpdateLayout();}
+    static void Snap(Border root,string name,double dpi)
+    {
+        Directory.CreateDirectory("artifacts");
+        var bitmap=new RenderTargetBitmap((int)Math.Ceiling(root.ActualWidth*dpi),(int)Math.Ceiling(root.ActualHeight*dpi),dpi*96,dpi*96,PixelFormats.Pbgra32);
+        bitmap.Render(root);var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(bitmap));
+        using var output=File.Create("artifacts/live-polish-"+name+".png");png.Save(output);
+    }
+    static string Hex(Brush? brush)=>brush is SolidColorBrush value?value.Color.ToString():"none";
+    static void ClipboardFiles()
+    {
+        // Detached visual fixture: injected snippet records, local dummy metadata,
+        // never Clipboard.GetData, file opening, shell association or icon handlers.
+        foreach(bool english in new[]{false,true})foreach(bool narrow in new[]{false,true})
+        foreach(bool impulse in new[]{false,true})foreach(double dpi in new[]{1d,1.5})
+        {
+            var clips=new List<ClipBoardPage.Snippet>{new("const value=42;",0,false),new("https://example.test",0,false),new("Release notes",0,true)};
+            var catalog=ClipboardGroupCatalog.Memory();
+            var clip=new ClipBoardPage(clips,true,catalog,impulse,parallel:true);
+            var files=new FileShelf(Path.Combine("artifacts","not-a-live-shelf"));
+            var view=new TransferPage(clip,files,true,impulse,parallel:true);
+            var list=(ListBox)typeof(FileShelf).GetField("list",BindingFlags.Instance|BindingFlags.NonPublic)!.GetValue(files)!;
+            FileShelf.Tile[] tiles=[
+                new("synthetic.pdf","Synthetic.pdf","\uEA90","#FF7979","PDF"){Size="12 KB"},
+                new("synthetic.xlsx","Synthetic.xlsx","\uE80A","#53DA98","XLSX"){Size="28 KB"},
+                new("synthetic.docx","Synthetic.docx","\uE8A5","#76AEFF","DOCX"){Size="84 KB"},
+                new("synthetic.png","Synthetic.png","\uEB9F","#BF98FF","PNG"){Size="100 KB"}];
+            list.ItemsSource=tiles;
+            var root=Host(view,english,dpi);double width=narrow?346:744;Layout(root,width,224);Layout(root,width,224);
+            string label=$"{(english?"en":"ru")}-{(narrow?"portrait":"wide")}-{(impulse?"impulse":"classic")}-{dpi*100:0}";
+            var marks=Find<FrameworkElement>(clip).Where(x=>Equals(x.Tag,"category-marker")).ToArray();
+            Check(marks.Length==clips.Count&&marks.All(mark=>mark.Parent is DockPanel row&&DockPanel.GetDock(mark)==Dock.Left&&
+                mark.TranslatePoint(new Point(mark.ActualWidth,0),row).X<=row.Children.OfType<Button>().Single(b=>Equals(b.Tag,"clip-row")).TranslatePoint(new Point(),row).X+.5&&
+                AutomationProperties.GetName(mark).Length>0),label+" each semantic category mark precedes its snippet");
+            Check(marks.All(mark=>impulse?mark is Border{Width:3}:mark is System.Windows.Shapes.Ellipse{Width:6}),label+" impulse rail and classic dot retain exact shapes");
+            Snap(root,"clipboard-"+label,dpi);
+            if(narrow){view.SelectFiles(true);Layout(root,width,224);}
+            var glyphs=Find<TextBlock>(files).Where(t=>tiles.Any(tile=>tile.Glyph==t.Text)).ToArray();
+            Check(tiles.All(tile=>glyphs.Any(g=>g.Text==tile.Glyph&&Hex(g.Foreground)==(impulse?"#FF"+tile.ImpulseColor[1..]:"#FF"+tile.Color[1..]))),label+" actual distinct type colors and glyphs");
+            list.SelectedItem=tiles[1];Layout(root,width,224);
+            var container=(ListBoxItem)list.ItemContainerGenerator.ContainerFromItem(tiles[1]);
+            var rowBorder=(Border)container.Template.FindName("Row",container);
+            Check(ReferenceEquals(container.Content,tiles[1])&&Hex(rowBorder.Background)=="#FF323232"&&
+                list.SelectedItems.Count==1,label+" visibly selected row with no file side effect");
+            Check(container.Template.Triggers.OfType<Trigger>().Any(t=>t.Property==UIElement.IsMouseOverProperty&&
+                t.Setters.OfType<Setter>().Any(s=>s.Property==Border.BackgroundProperty&&Hex(s.Value as Brush)=="#FF242424")),label+" meaningful hover is distinct from selection");
+            Snap(root,"files-"+label,dpi);root.Child=null;
+        }
+    }
+    internal static void Run()
+    {
+        checks=0;ClipboardFiles();Console.WriteLine("Parallel live polish passed: "+checks+" (synthetic only)");
+    }
+}
