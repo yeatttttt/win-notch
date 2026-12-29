@@ -57,7 +57,6 @@
    <TextBlock x:Name="Status" TextTrimming="CharacterEllipsis"  VerticalAlignment="Center" HorizontalAlignment="Center" Foreground="#FFAE42"/>
   </DockPanel>
   <Border Height="1" Background="{DynamicResource LinearBorder}" Margin="5,0,5,4"/>
-  <TextBlock Text="{DynamicResource Ui.Tools}" Style="{DynamicResource LinearCaption}" Margin="4,0,0,4"/>
   <UniformGrid Columns="4" Height="96">
    <Button Tag="&#xE70F;" Content="{DynamicResource Ui.Note}" Click="NotesClick"/>
    <Button Tag="&#xE8C6;" Content="{DynamicResource Ui.Screenshot}" Click="SnipClick"/>
