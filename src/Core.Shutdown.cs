@@ -4,7 +4,7 @@ namespace WinNotch;
 
 internal sealed partial class Core
 {
-    readonly ShutdownCoordinator shutdown=new(MonitorLayoutController.Shared,Voice.VoiceNote.Session.BlockNewStarts);
+    readonly ShutdownCoordinator shutdown=new(MonitorLayoutController.Shared,Voice.VoiceNote.Session.BlockNewStarts,Widgets.NoteBook.BlockEditingForShutdown);
     bool quitting=>shutdown.InProgress;
 
     internal Task<ShutdownPermit?> PrepareForShutdownAsync()=>

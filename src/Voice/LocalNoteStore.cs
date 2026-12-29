@@ -56,8 +56,11 @@ internal static class LocalNoteStore
 
     // Only called inside the storage queue. Preserve the legacy note and every
     // existing string (including deliberate blank notes); no destructive repair.
-    internal static void Append(string file, string legacy, string transcript) =>
+    internal static void Append(string file, string legacy, string transcript)
+    {
+        ManualNoteDrafts.BeforeAppend(file);
         Write(file, [.. Read(file, legacy), transcript]);
+    }
 
     internal static void AtomicText(string path, string content, bool overwrite)
     {

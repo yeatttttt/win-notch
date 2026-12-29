@@ -106,6 +106,7 @@ class Checks
         if(args.Contains("--monitor-discover")){MonitorLayoutCheck.Discover();return 0;}
         if(args.Contains("--monitor-geometry")){foreach(var row in WindowsMonitorLayoutAdapter.GeometryDiagnostic())Console.WriteLine(row);return 0;}
         if(args.Length==3 && args[0]=="--voice-stream")return VoiceStreamingCheck.Paced(args[1],args[2]).GetAwaiter().GetResult();
+        if (args.Contains("--note-shutdown")) { NoteShutdownCheck.Run(); return 0; }
         if (args.Contains("--note-storage")) { VoiceCheck.TestNotes(); return 0; }
         if (args.Contains("--sony-watch")) return SonyCheck.Watch();
         if (args.Contains("--sony-probe")) return SonyCheck.Probe().GetAwaiter().GetResult();

@@ -16,7 +16,7 @@ internal sealed class ShutdownPermit(Action release):IDisposable
 
 // Shared by tray Quit and updater. Pure injectable lifecycle, no display I/O
 // beyond the controller; no WPF dependencies or OS session-ending interception.
-internal sealed class ShutdownCoordinator(MonitorLayoutController monitors,Func<IDisposable>? blockNewDictation=null)
+internal sealed class ShutdownCoordinator(MonitorLayoutController monitors,Func<IDisposable>? blockNewDictation=null,Func<IDisposable>? blockNoteEditing=null)
 {
     int active;
     internal bool InProgress=>Volatile.Read(ref active)!=0;
@@ -27,6 +27,7 @@ internal sealed class ShutdownCoordinator(MonitorLayoutController monitors,Func<
         if(Interlocked.CompareExchange(ref active,1,0)!=0)return null;
         MonitorShutdownLease? displayLease=null;
         IDisposable? dictationLease=null;
+        IDisposable? noteLease=null;
         bool handed=false;
         void Release()
         {
@@ -34,7 +35,11 @@ internal sealed class ShutdownCoordinator(MonitorLayoutController monitors,Func<
             finally
             {
                 try {dictationLease?.Dispose();}
-                finally {Volatile.Write(ref active,0);}
+                finally
+                {
+                    try {noteLease?.Dispose();}
+                    finally {Volatile.Write(ref active,0);}
+                }
             }
         }
         try
@@ -42,6 +47,7 @@ internal sealed class ShutdownCoordinator(MonitorLayoutController monitors,Func<
             // Reserve voice admission before any await. The existing session
             // can still finish, cancel, retry or discard as explicitly chosen.
             dictationLease=blockNewDictation?.Invoke();
+            noteLease=blockNoteEditing?.Invoke();
             var attempt=await monitors.BeginShutdownAsync();
             displayLease=attempt.Lease;
             // Inform caller of a refused rollback even when no lease granted.

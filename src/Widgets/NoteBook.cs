@@ -15,7 +15,9 @@ internal sealed class NoteBook : Grid, IDisposable
     readonly DispatcherTimer debounce = new() { Interval = TimeSpan.FromMilliseconds(450) };
     readonly string file;
     readonly string legacy;
-    bool switching, loaded, dirty;
+    readonly Button remove,add;
+    Voice.ManualNoteDrafts.Document? document;
+    bool switching, loaded, disposed;
     int version;
 
     internal NoteBook(string? storage = null)
@@ -31,9 +33,9 @@ internal sealed class NoteBook : Grid, IDisposable
         var left = new DockPanel { Margin = new(0,0,8,0) };
         var heading = Oled.Label(Ui.Pick("Заметки", "Notes"), "LinearTitle");
         DockPanel.SetDock(heading, Dock.Top); left.Children.Add(heading);
-        var remove = new Button { Content = Ui.Pick("Удалить","Delete"), Margin = new(0,5,0,0) };
+        remove = new Button { Content = Ui.Pick("Удалить","Delete"), Margin = new(0,5,0,0) };
         DockPanel.SetDock(remove,Dock.Bottom); left.Children.Add(remove);
-        var add = new Button { Content = Ui.Pick("＋ Заметка","＋ Note"), Margin = new(0,6,0,6) };
+        add = new Button { Content = Ui.Pick("＋ Заметка","＋ Note"), Margin = new(0,6,0,6) };
         DockPanel.SetDock(add,Dock.Top);
         left.Children.Add(add);
         ScrollViewer.SetHorizontalScrollBarVisibility(index,ScrollBarVisibility.Disabled);
@@ -51,7 +53,8 @@ internal sealed class NoteBook : Grid, IDisposable
         DockPanel.SetDock(state,Dock.Bottom);
         right.Children.Add(state);
         right.Children.Add(editor);
-        editor.IsEnabled = add.IsEnabled = false;
+        editor.IsEnabled = add.IsEnabled = remove.IsEnabled = false;
+        Voice.ManualNoteDrafts.AdmissionChanged+=AdmissionChanged;
         index.SelectionChanged += (_,_) =>
         {
             if (index.SelectedIndex < 0) return;
@@ -70,6 +73,7 @@ internal sealed class NoteBook : Grid, IDisposable
         }
         remove.Click += (_,_) =>
         {
+            if(disposed || document==null || Voice.ManualNoteDrafts.InputBlocked)return;
             int current = index.SelectedIndex;
             if (current < 0) return;
             if (remove.Tag is not int pending || pending != current)
@@ -83,27 +87,28 @@ internal sealed class NoteBook : Grid, IDisposable
             index.Items.RemoveAt(current);
             if (notes.Count == 0) Append("");
             index.SelectedIndex = Math.Min(current,notes.Count-1);
-            dirty = true;
+            Stage();
             Save();
         };
         add.Click += (_,_) =>
         {
+            if(disposed || document==null || Voice.ManualNoteDrafts.InputBlocked)return;
             Append("");
             index.SelectedIndex = notes.Count - 1;
             index.ScrollIntoView(index.SelectedItem);
             editor.Focus();
-            dirty = true;
+            Stage();
             Save();
         };
         debounce.Tick += (_,_) => Save();
         editor.TextChanged += (_,_) =>
         {
-            if (switching || index.SelectedIndex < 0) return;
+            if (disposed || document==null || switching || index.SelectedIndex < 0) return;
             remove.Tag = null;
             remove.Content = Ui.Pick("Удалить","Delete");
             notes[index.SelectedIndex] = editor.Text;
             ((TextBlock)index.SelectedItem).Text = Title(editor.Text);
-            dirty = true;
+            Stage();
             state.Text = Ui.Pick("Изменения…","Editing…");
             debounce.Stop(); debounce.Start();
         };
@@ -113,45 +118,91 @@ internal sealed class NoteBook : Grid, IDisposable
         };
         Loaded += async (_,_) =>
         {
-            if (loaded) return;
+            if (loaded || disposed) return;
             loaded = true;
             try
             {
-                var items = await Voice.LocalNoteStore.Queue(() => Read(file,legacy));
-                foreach (string text in items) Append(text);
-                if (notes.Count == 0) Append("");
-                index.SelectedIndex = 0;
-                add.IsEnabled = editor.IsEnabled = true;
-                state.Text = Ui.Pick("Автосохранение","Auto-save");
-                if (IsVisible) editor.Focus();
+                var opened=await Voice.ManualNoteDrafts.OpenAsync(file,legacy);
+                if(disposed){Voice.ManualNoteDrafts.Close(opened.Document);return;}
+                document=opened.Document;
+                foreach(string text in opened.Items)Append(text);
+                if(notes.Count==0)Append("");
+                index.SelectedIndex=0;
+                RefreshAdmission();
+                state.Text=opened.Unsaved?NotSaved:Ui.Pick("Автосохранение","Auto-save");
+                if(IsVisible && !Voice.ManualNoteDrafts.InputBlocked)editor.Focus();
             }
-            catch (Exception ex) { state.Text = ex.Message; }
+            catch(Exception)
+            {
+                if(!disposed)state.Text=Ui.Pick("Не удалось открыть заметки. Повторите попытку.","Could not open notes. Try again.");
+            }
         };
     }
 
     static string Title(string text) => string.IsNullOrWhiteSpace(text) ? Ui.Pick("Без названия","Untitled") : text.TrimStart().Split('\n',2)[0].Trim();
     internal static string[] Read(string file, string legacy) => Voice.LocalNoteStore.Read(file,legacy);
     internal static void Write(string file, string[] items) => Voice.LocalNoteStore.Write(file,items);
+    static string NotSaved=>Ui.Pick("Не сохранено · Ctrl+S повторить","Not saved · Ctrl+S to retry");
+
+    void Stage()
+    {
+        if(document is not { } doc)return;
+        Voice.ManualNoteDrafts.Stage(doc,notes.ToArray());
+        version++;
+    }
+
+    void AdmissionChanged()
+    {
+        if(disposed || Dispatcher.HasShutdownStarted)return;
+        if(Dispatcher.CheckAccess())RefreshAdmission();
+        else try{Dispatcher.BeginInvoke(new Action(RefreshAdmission));}catch(InvalidOperationException){}
+    }
+    void RefreshAdmission()
+    {
+        if(disposed)return;
+        bool blocked=Voice.ManualNoteDrafts.InputBlocked;
+        editor.IsReadOnly=blocked;
+        editor.IsEnabled=document!=null;
+        add.IsEnabled=remove.IsEnabled=document!=null && !blocked;
+        if(blocked)debounce.Stop();
+        else if(document is { } doc && Voice.ManualNoteDrafts.IsDirty(doc))state.Text=NotSaved;
+    }
+
     async void Save()
     {
         debounce.Stop();
-        if (!dirty) return;
-        dirty = false;
-        int request = ++version;
-        var snapshot = notes.ToArray();
-        var job = Voice.LocalNoteStore.Queue(() => { Write(file,snapshot); return true; });
+        if(document is not { } doc || !Voice.ManualNoteDrafts.IsDirty(doc))return;
+        int request=++version;
         try
         {
-            await job;
-            if (version == request && !dirty) state.Text = Ui.Pick("Сохранено","Saved");
+            bool saved=await Voice.ManualNoteDrafts.CommitAsync(doc);
+            if(!disposed && version==request)state.Text=saved?Ui.Pick("Сохранено","Saved"):Ui.Pick("Изменения…","Editing…");
         }
-        catch (Exception ex) { dirty = true; state.Text = ex.Message; }
-    }
-    internal static async Task Flush(FrameworkElement? page)
-    {
-        if (page is NoteBook book) book.Save();
-        try { await Voice.LocalNoteStore.Flush(); } catch (Exception ex) { Trace.TraceWarning(ex.Message); }
+        catch(Exception)
+        {
+            if(!disposed && version==request)state.Text=NotSaved;
+        }
     }
 
-    public void Dispose() => Save();
+    internal static IDisposable BlockEditingForShutdown()=>Voice.ManualNoteDrafts.BlockInput();
+    internal static async Task<bool> Flush(FrameworkElement? page)
+    {
+        var book=page as NoteBook;
+        book?.debounce.Stop();
+        bool saved;
+        try{saved=await Voice.ManualNoteDrafts.FlushAsync();}
+        catch(Exception){saved=false;}
+        if(book is {disposed:false} && book.document!=null)
+            book.state.Text=saved?Ui.Pick("Сохранено","Saved"):NotSaved;
+        return saved;
+    }
+
+    public void Dispose()
+    {
+        if(disposed)return;
+        disposed=true;
+        Voice.ManualNoteDrafts.AdmissionChanged-=AdmissionChanged;
+        Save();
+        if(document is { } doc)Voice.ManualNoteDrafts.Close(doc);
+    }
 }

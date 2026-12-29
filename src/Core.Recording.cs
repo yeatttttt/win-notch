@@ -100,7 +100,15 @@ internal sealed partial class Core
     async Task<bool> SettleRecordingForShutdownAsync()
     {
         StopRecording();
-        await Task.WhenAll(recordingTask, Widgets.NoteBook.Flush(window.PageScroll.Content as FrameworkElement));
+        var notes=Widgets.NoteBook.Flush(window.PageScroll.Content as FrameworkElement);
+        await Task.WhenAll(recordingTask,notes);
+        if(!await notes)
+        {
+            MessageBox.Show(Ui.Pick("Заметки не сохранены. WinNotch продолжает работу, черновик остаётся в памяти. Откройте Заметки и повторите сохранение (Ctrl+S), затем повторите выход.",
+                "Notes were not saved. WinNotch will stay open with the draft in memory. Open Notes and retry saving (Ctrl+S), then try exiting again."),
+                "WinNotch",MessageBoxButton.OK,MessageBoxImage.Warning);
+            return false;
+        }
         var draft = Voice.VoiceNote.Session.Current;
         if (draft.State == Voice.DictationSession.Phase.Failed)
         {
