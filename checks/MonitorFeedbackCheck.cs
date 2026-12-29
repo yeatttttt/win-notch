@@ -1,16 +1,20 @@
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Threading;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using WinNotch.Integration;
 using WinNotch.Widgets;
 using Button=System.Windows.Controls.Button;
+using RadioButton=System.Windows.Controls.RadioButton;
+using ButtonBase=System.Windows.Controls.Primitives.ButtonBase;
 using Size=System.Windows.Size;
 
 internal static class MonitorFeedbackCheck
 {
-    internal static void Run()
+    internal static void Run(WinNotch.Capsule shell, PerformancePage actual)
     {
         using var source=new LiveData();
         var now=DateTimeOffset.Now;
@@ -42,8 +46,8 @@ internal static class MonitorFeedbackCheck
                 Check(page.SortMemory==memory&&source.PerformanceHistory.Count==60&&page.PointCount(0)==60,
                     "sort changes presentation only, retains metric history");
             }
-            var process=Find<Button>(page).First(b=>Equals(b.Tag,"Fixture memory"));
-            process.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));border.UpdateLayout();
+            var process=Find<RadioButton>(page).First(b=>Equals(b.Tag,"Fixture memory"));
+            process.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));border.UpdateLayout();
             Check(page.SelectedApp=="Fixture memory"&&page.SelectionText.Contains("2×")&&(page.SelectionText.Contains("Working set")||page.SelectionText.Contains("Раб. набор")),
                 "process row provides read-only details and count");
             // The clicked control must survive an ordinary data refresh even
@@ -52,8 +56,9 @@ internal static class MonitorFeedbackCheck
             var changed=source.MonitorSnapshot! with { Apps=source.MonitorSnapshot!.Apps.Select(a=>
                 a.Name=="Fixture memory"?a with { Memory=150000000, Cpu=8.5 }:a).ToArray() };
             page.RenderDetails(changed);border.UpdateLayout();
-            Check(ReferenceEquals(process,Find<Button>(page).First(b=>Equals(b.Tag,"Fixture memory")))&&
+            Check(ReferenceEquals(process,Find<RadioButton>(page).First(b=>Equals(b.Tag,"Fixture memory")))&&
                 page.SelectedApp=="Fixture memory"&&page.SelectionText.Contains("8"),"selected process control persists while rankings and values update");
+            VerifyNoMotion(page,border);
             source.RecordMonitor(source.MonitorSnapshot! with {ProcessesAt=DateTimeOffset.Now.AddSeconds(-20)});
             page.RenderDetails(source.MonitorSnapshot!);
             Check(page.ProcessFreshnessText.Contains("20")||page.ProcessFreshnessText.Contains("21"),
@@ -65,7 +70,72 @@ internal static class MonitorFeedbackCheck
             var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(target));
             using var output=File.Create(Path.Combine("artifacts",$"oled-system-feedback-{scale*100:0}.png"));
             encoder.Save(output);
-            Console.WriteLine($"OK system feedback, cached first frame and 20 sort toggles @ {scale:P0}");
+            Console.WriteLine($"OK system feedback, cached first frame, 20 sorts and motionless selection @ {scale:P0}");
+        }
+        CheckCapsule(shell,actual,source.MonitorSnapshot!);
+    }
+
+    // Same test through the actual capsule navigation entry point, with the
+    // window still detached. Assert the real spring target, not a mock size.
+    static void CheckCapsule(WinNotch.Capsule shell,PerformancePage page,MonitorDetails.Snapshot sample)
+    {
+        page.RenderDetails(sample);
+        shell.Body.UpdateLayout();
+        var flags=System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic;
+        var expanded=typeof(WinNotch.Capsule).GetProperty("Expanded",flags)!;
+        bool old=(bool)expanded.GetValue(shell)!;
+        expanded.SetValue(shell,true);
+        try
+        {
+            shell.UpdateShape();
+            var width=(WinNotch.Animation.Spring)typeof(WinNotch.Capsule).GetField("width",flags)!.GetValue(shell)!;
+            var height=(WinNotch.Animation.Spring)typeof(WinNotch.Capsule).GetField("height",flags)!.GetValue(shell)!;
+            double priorWidth=width.Target,priorHeight=height.Target;
+            foreach(var row in Find<RadioButton>(page).ToArray())
+            {
+                row.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                shell.Body.UpdateLayout();
+                shell.UpdateShape();
+                Check(priorWidth==width.Target&&priorHeight==height.Target&&Motionless(row),
+                    "actual expanded capsule target does not move on process selection");
+            }
+        }
+        finally { expanded.SetValue(shell,old); }
+    }
+
+    static bool Motionless(RadioButton row)=>
+        row.RenderTransform.Value.IsIdentity&&!row.RenderTransform.HasAnimatedProperties&&
+        !row.HasAnimatedProperties&&row.Opacity==1;
+
+    static void VerifyNoMotion(PerformancePage page,FrameworkElement root)
+    {
+        var rows=Find<RadioButton>(page).ToArray();
+        var scroll=Find<ScrollViewer>(page).First(s=>Find<RadioButton>(s).Any());
+        var bounds=rows.Select(b=>new Rect(b.TranslatePoint(new System.Windows.Point(),root),b.RenderSize)).ToArray();
+        var viewport=scroll.ActualHeight;
+        var offset=scroll.VerticalOffset;
+        void Verify()
+        {
+            root.UpdateLayout();
+            Check(scroll.ActualHeight==viewport&&scroll.VerticalOffset==offset,"process details reserve a fixed slot; list does not jump");
+            Check(rows.Select((row,i)=>Motionless(row)&&
+                new Rect(row.TranslatePoint(new System.Windows.Point(),root),row.RenderSize)==bounds[i]).All(v=>v),
+                "process row size/location/opacity/transform stay unchanged");
+        }
+        for(int i=0;i<20;i++)
+        {
+            var row=rows[i%rows.Length];
+            row.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            Check(row.IsChecked==true&&page.SelectedApp==(string)row.Tag,"single selection changes immediately");
+            Verify();
+        }
+        foreach(int delay in new[]{16,50,90})
+        {
+            var frame=new DispatcherFrame();
+            var timer=new DispatcherTimer(DispatcherPriority.Background){Interval=TimeSpan.FromMilliseconds(delay)};
+            timer.Tick+=(_,_)=>{timer.Stop();frame.Continue=false;};
+            timer.Start();Dispatcher.PushFrame(frame);
+            Verify();
         }
     }
 

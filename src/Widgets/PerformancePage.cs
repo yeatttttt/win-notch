@@ -14,7 +14,7 @@ internal sealed class PerformancePage : Grid
     static readonly Brush FreshInk=Oled.BrushFrom("#72D9A9");
     static readonly ControlTemplate ProcessRowTemplate=(ControlTemplate)System.Windows.Markup.XamlReader.Parse("""
         <ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-          xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" TargetType="Button">
+          xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" TargetType="RadioButton">
           <Border x:Name="Row" Background="{TemplateBinding Background}" CornerRadius="5"
              BorderThickness="1" BorderBrush="Transparent">
             <ContentPresenter HorizontalAlignment="Stretch" VerticalAlignment="Center"/>
@@ -44,7 +44,7 @@ internal sealed class PerformancePage : Grid
     readonly Button cpuSort=new(){Content="CPU",Tag="cpu-sort",MinWidth=42,Padding=new(4,2,4,2)},
         ramSort=new(){Content="RAM",Tag="ram-sort",MinWidth=42,Padding=new(4,2,4,2)};
     string? selectedApp;
-    sealed record AppRow(Button Button,TextBlock Amount);
+    sealed record AppRow(RadioButton Button,TextBlock Amount);
     readonly Dictionary<string,AppRow> appRows=new(StringComparer.OrdinalIgnoreCase);
     bool reorderQueued;
     void QueueAppReorder()
@@ -152,7 +152,9 @@ internal sealed class PerformancePage : Grid
         var labels=Oled.Label(Ui.Pick("Процесс · CPU / рабочий набор","Process · CPU / working set"),"LinearCaption");DockPanel.SetDock(labels,Dock.Top);right.Children.Add(labels);
         processFreshness.Margin=new(0,3,0,2);processFreshness.ToolTip=Ui.Pick("Возраст списка процессов","Age of the process list");
         DockPanel.SetDock(processFreshness,Dock.Top);right.Children.Add(processFreshness);
-        selection.Margin=new(0,5,0,2);selection.TextWrapping=TextWrapping.Wrap;selection.MaxHeight=36;
+        selection.Margin=new(0,5,0,2);selection.TextWrapping=TextWrapping.Wrap;selection.Height=30;
+        selection.TextTrimming=TextTrimming.CharacterEllipsis;
+        apps.MouseLeave+=(_,_)=>QueueAppReorder();
         selection.ToolTip=Ui.Pick("Информация без изменения процессов","Read-only process information");
         DockPanel.SetDock(selection,Dock.Bottom);right.Children.Add(selection);
         right.Children.Add(Oled.Scroll(apps));
@@ -256,7 +258,7 @@ internal sealed class PerformancePage : Grid
     internal void SelectApp(string? name)
     {
         selectedApp=name!=null&&detail?.Apps.Any(a=>StringComparer.OrdinalIgnoreCase.Equals(a.Name,name))==true?name:null;
-        RenderApps();
+        UpdateSelection();
     }
 
     AppRow CreateAppRow(string appName)
@@ -265,10 +267,11 @@ internal sealed class PerformancePage : Grid
         var amount=Oled.Label("—","LinearCaption");
         DockPanel.SetDock(amount,Dock.Right);row.Children.Add(amount);
         var name=Oled.Label(appName,"LinearBody");name.TextTrimming=TextTrimming.CharacterEllipsis;row.Children.Add(name);
-        var button=new Button{Content=row,Tag=appName,Height=29,Margin=new(0,1,1,1),
+        // The global Capsule handler animates all Button clicks; a semantic
+        // RadioButton keeps this read-only selection immediate and exclusive.
+        var button=new RadioButton{Content=row,Tag=appName,Height=29,Margin=new(0,1,1,1),
             ToolTip=Ui.Pick($"Показать данные: {appName}",$"Show details: {appName}"),
-            Padding=new(0),Template=ProcessRowTemplate,Cursor=System.Windows.Input.Cursors.Hand};
-        button.SetResourceReference(StyleProperty,"LinearNav");
+            Padding=new(0),Template=ProcessRowTemplate,Cursor=System.Windows.Input.Cursors.Hand,FocusVisualStyle=null};
         System.Windows.Automation.AutomationProperties.SetName(button,appName);
         button.Click+=(_,_)=>SelectApp(appName);
         // Wait until WPF has completed release/click/focus dispatch before applying
@@ -280,27 +283,39 @@ internal sealed class PerformancePage : Grid
         return new(button,amount);
     }
 
-    void RenderApps()
+    void UpdateSelection()
     {
-        var entries=detail?.Apps??[];
-        var match=entries.FirstOrDefault(a=>StringComparer.OrdinalIgnoreCase.Equals(a.Name,selectedApp));
+        var match=detail?.Apps.FirstOrDefault(a=>StringComparer.OrdinalIgnoreCase.Equals(a.Name,selectedApp));
         selection.Text=match==null?Ui.Pick("Выберите процесс · только просмотр","Select a process · read only"):
             $"{match.Name} · {match.Instances}× · "+(match.Cpu is double pct?$"CPU {pct:0.0}%":"CPU —")+
             Ui.Pick(" · Раб. набор "," · Working set ")+Bytes(match.Memory);
-        selection.ToolTip=Ui.Pick("Сумма рабочих наборов одноимённых процессов; общие страницы могут учитываться несколько раз.",
+        selection.ToolTip=selection.Text+Environment.NewLine+Ui.Pick("Сумма рабочих наборов одноимённых процессов; общие страницы могут учитываться несколько раз.",
             "Sum of working sets for matching processes; shared pages may be counted more than once.");
+        foreach(var (key,row) in appRows)
+        {
+            bool active=match!=null&&StringComparer.OrdinalIgnoreCase.Equals(match.Name,key);
+            row.Button.SetCurrentValue(ToggleButton.IsCheckedProperty,active);
+            row.Button.SetResourceReference(Control.BackgroundProperty,active?"LinearPressed":"LinearSurface");
+            System.Windows.Automation.AutomationProperties.SetItemStatus(row.Button,active?Ui.Pick("Выбрано","Selected"):"");
+        }
+    }
+
+    void RenderApps()
+    {
+        var entries=detail?.Apps??[];
         var rows=sortMemory?entries.OrderByDescending(a=>a.Memory):entries.OrderByDescending(a=>a.Cpu??-1);
         // Reuse controls by process group. If a gesture/focus is active, update
         // numbers in-place but retain the current row order and presence until
         // input has finished. The release handlers above apply the latest order.
-        var existing=apps.Children.OfType<Button>().ToArray();
-        bool interacting=existing.Any(b=>b.IsPressed||b.IsMouseCaptureWithin||b.IsKeyboardFocusWithin);
+        var existing=apps.Children.OfType<RadioButton>().ToArray();
+        bool interacting=apps.IsMouseOver||existing.Any(b=>b.IsPressed||b.IsMouseCaptureWithin||b.IsKeyboardFocusWithin);
         var targets=interacting?existing.Select(b=>(string)b.Tag).ToArray():rows.Take(7).Select(a=>a.Name).ToArray();
         if(targets.Length==0)
         {
             appRows.Clear();apps.Children.Clear();
             apps.Children.Add(Oled.Label(detail?.ProcessesAt!=null?
                 Ui.Pick("Нет процессов","No processes available"):Ui.Pick("Ожидание показаний…","Waiting for readings…"),"LinearCaption"));
+            UpdateSelection();
             return;
         }
         foreach(var old in appRows.Keys.Where(k=>!targets.Contains(k,StringComparer.OrdinalIgnoreCase)).ToArray())
@@ -308,7 +323,7 @@ internal sealed class PerformancePage : Grid
             apps.Children.Remove(appRows[old].Button);
             appRows.Remove(old);
         }
-        if(apps.Children.Count>0 && apps.Children[0] is not Button)apps.Children.Clear();
+        if(apps.Children.Count>0 && apps.Children[0] is not RadioButton)apps.Children.Clear();
         for(int i=0;i<targets.Length;i++)
         {
             var key=targets[i];
@@ -321,10 +336,8 @@ internal sealed class PerformancePage : Grid
             }
             var entry=entries.FirstOrDefault(a=>StringComparer.OrdinalIgnoreCase.Equals(a.Name,key));
             row.Amount.Text=entry==null?"—":$"{(entry.Cpu is double cpu?$"{cpu:0.0}%":"—")}   {Bytes(entry.Memory)}";
-            bool active=StringComparer.OrdinalIgnoreCase.Equals(selectedApp,key)&&entry!=null;
-            row.Button.SetResourceReference(Control.BackgroundProperty,active?"LinearPressed":"LinearSurface");
-            System.Windows.Automation.AutomationProperties.SetItemStatus(row.Button,active?Ui.Pick("Выбрано","Selected"):"");
         }
+        UpdateSelection();
     }
 
     static double? Value(PerformanceSample.Values value,int metric)=>metric switch{0=>value.Cpu,1=>value.Gpu,_=>value.Ram};
