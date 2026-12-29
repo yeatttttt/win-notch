@@ -34,7 +34,19 @@ internal sealed partial class WeatherPage
     TranslateTransform? weatherMotion;
     bool weatherStacked;
     bool hasArrangedWeather;
-    internal bool HasFreshAmbient { get; private set; }
+    bool hasFreshObservation;
+    ScrollViewer? weatherScroller,hourlyScroller;
+    StackPanel? detailLayout,detailContent;
+    TextBlock? detailHeading;
+    Button? detailBack,currentHeroButton;
+    Grid? detailSummary;
+    DockPanel? detailNowLine;
+    WrapPanel? detailMeasures;
+    DateTimeOffset[] shownHours=[];
+    bool shownHoursUtc;
+    internal bool DetailOpen {get;private set;}
+    internal Func<DateTimeOffset> DetailClock {get;set;}=()=>DateTimeOffset.UtcNow;
+    internal bool HasFreshAmbient=>hasFreshObservation&&!DetailOpen;
     internal bool HasForecast { get; private set; }
     internal event Action? SectionHeightChanged,AmbientGeometryChanged;
     internal bool WeatherStacked=>weatherStacked;
@@ -52,12 +64,12 @@ internal sealed partial class WeatherPage
         weatherDivider=new Border{Background=Parallel.Hairline,IsHitTestVisible=false};
         currentWeather.Children.Add(cityHeaderSlot);
         parallelLayout.Children.Add(currentWeather);parallelLayout.Children.Add(weatherDivider);parallelLayout.Children.Add(forecastWeather);
-        Children.Add(Oled.Scroll(parallelLayout));
+        weatherScroller=Oled.Scroll(parallelLayout);Children.Add(weatherScroller);
         SizeChanged+=(_,e)=>{if(e.WidthChanged)FitParallelWeather(e.NewSize.Width);};
         currentWeather.SizeChanged+=(_,_)=>AmbientGeometryChanged?.Invoke();
         IsVisibleChanged+=(_,_)=>SyncWeatherMotion();
         Loaded+=(_,_)=>{source.ForecastChanged-=RefreshParallelWeather;source.ForecastChanged+=RefreshParallelWeather;RefreshParallelWeather();};
-        Unloaded+=(_,_)=>{source.ForecastChanged-=RefreshParallelWeather;StopWeatherMotion();if(CityEditing&&!CitySaving)EndInlineCity(false);};
+        Unloaded+=(_,_)=>{source.ForecastChanged-=RefreshParallelWeather;StopWeatherMotion();if(CityEditing&&!CitySaving)EndInlineCity(false);if(DetailOpen)CloseWeatherDetail(false,notify:false);};
         PreviewKeyDown+=(_,e)=>{if(e.Key==Key.Escape&&TryCloseParallelDetailOrEdit())e.Handled=true;};
         RefreshParallelWeather();
     }
@@ -102,12 +114,17 @@ internal sealed partial class WeatherPage
         // Keep the quiet silhouette in the right part of the current group.
         // On very narrow layouts reduce only the decorative artwork, never text.
         if(weatherArtwork!=null)weatherArtwork.Width=Math.Clamp(currentWidth*.45,65,120);
+        if(DetailOpen)FitDetailSummary(width);
     }
 
     internal double HeightAt(double width)
     {
         if(!parallel)return DesiredSize.Height;
         FitParallelWeather(width);
+        if(DetailOpen&&detailLayout!=null)
+        {
+            detailLayout.InvalidateMeasure();detailLayout.Measure(new Size(Math.Max(1,width),double.PositiveInfinity));return detailLayout.DesiredSize.Height;
+        }
         cityHeaderSlot.ApplyTemplate();
         cityHeaderSlot.InvalidateMeasure();currentWeather.InvalidateMeasure();forecastWeather.InvalidateMeasure();parallelLayout.InvalidateMeasure();
         parallelLayout.Measure(new Size(Math.Max(1,width),double.PositiveInfinity));
@@ -127,7 +144,7 @@ internal sealed partial class WeatherPage
         lastParallelForecast=weather;lastCityQuery=city;lastWeatherFailed=failed;lastForecastUpdated=updated;lastWeatherFetching=fetching;
         HasForecast=weather!=null;
         bool stale=weather!=null&&(failed||updated!=default&&DateTime.Now-updated>TimeSpan.FromMinutes(45));
-        lastWeatherStale=stale;HasFreshAmbient=weather is {} observed&&!stale&&KnownWeather(observed.Code)&&double.IsFinite(observed.Temperature);
+        lastWeatherStale=stale;hasFreshObservation=weather is {} observed&&!stale&&KnownWeather(observed.Code)&&double.IsFinite(observed.Temperature);
         if(!CityEditing)cityHeaderSlot.Content=ParallelCity(weather?.Place??city);
         ForecastHeading();
         if(weather is null)
@@ -151,8 +168,8 @@ internal sealed partial class WeatherPage
         }
         else
         {
-            var hero=new Grid{Height=76,Margin=new(0,0,0,6)};
-            if(HasFreshAmbient)
+            var hero=new Grid{Height=76};
+            if(hasFreshObservation)
             {
                 weatherArtwork=ParallelIllustration(weather.Code,120,78,true);
                 weatherArtwork.HorizontalAlignment=HorizontalAlignment.Right;weatherArtwork.VerticalAlignment=VerticalAlignment.Top;
@@ -186,7 +203,14 @@ internal sealed partial class WeatherPage
                 range.ToolTip=Ui.Pick("Минимум / максимум","Low / high");range.Margin=new(0,3,0,0);condition.Children.Add(range);
             }
             Grid.SetColumn(condition,1);observations.Children.Add(condition);hero.Children.Add(observations);
-            currentWeather.Children.Add(hero);
+            currentHeroButton=new Button{Name="WeatherCurrentDetails",Tag="weather-current-details",Content=hero,Height=76,Margin=new(0,0,0,6),
+                HorizontalAlignment=HorizontalAlignment.Stretch,HorizontalContentAlignment=HorizontalAlignment.Stretch,VerticalContentAlignment=VerticalAlignment.Stretch,
+                Padding=new(0),BorderThickness=new(0),Background=Brushes.Transparent,Template=WeatherHeroTemplate,
+                Cursor=Cursors.Hand,Focusable=true,IsEnabled=!CityEditing,ToolTip=Ui.Pick("Подробности погоды на сегодня","Today's weather details")};
+            currentHeroButton.SetResourceReference(FocusVisualStyleProperty,"SectionNavFocus");
+            AutomationProperties.SetName(currentHeroButton,currentHeroButton.ToolTip.ToString());
+            currentHeroButton.Click+=(_,_)=>OpenWeatherDetail();
+            currentWeather.Children.Add(currentHeroButton);
             currentWeather.Children.Add(new Border{Height=1,Background=Parallel.Hairline,Margin=new(0,0,0,8)});
             var metrics=new StackPanel{Orientation=Orientation.Horizontal};
             metrics.Children.Add(ParallelMetric("WeatherHumidity",Ui.Pick("Влажность","Humidity"),
@@ -218,6 +242,7 @@ internal sealed partial class WeatherPage
             ForecastRows(weather);
         }
         FitParallelWeather(ActualWidth>0?ActualWidth:712);
+        if(DetailOpen)RenderWeatherDetail();
         SyncWeatherMotion();
         SectionHeightChanged?.Invoke();
     }
@@ -239,7 +264,7 @@ internal sealed partial class WeatherPage
         // Old/general route may still use the separate editor. The Parallel
         // shell attaches the durable, expected-query city callback.
         if(SaveCityRequested==null){enterCity();return;}
-        CityEditing=true;expectedCityQuery=lastCityQuery;cityEditGeneration++;
+        CityEditing=true;expectedCityQuery=lastCityQuery;cityEditGeneration++;if(currentHeroButton!=null)currentHeroButton.IsEnabled=false;
         cityDraft=new TextBox{Tag="weather-city-draft",Text=expectedCityQuery,MaxLength=100,MinHeight=30,
             FontFamily=Parallel.Font,FontSize=12,Margin=new(0,0,0,5),HorizontalAlignment=HorizontalAlignment.Stretch};
         AutomationProperties.SetName(cityDraft,Ui.Pick("Город и страна","City and country"));
@@ -314,7 +339,7 @@ internal sealed partial class WeatherPage
     void EndInlineCity(bool restoreFocus)
     {
         if(!CityEditing||CitySaving)return;
-        CityEditing=false;cityEditGeneration++;
+        CityEditing=false;cityEditGeneration++;if(currentHeroButton!=null)currentHeroButton.IsEnabled=true;
         cityDraft=null;citySave=null;cityCancel=null;cityEditStatus=null;
         cityHeaderSlot.Content=ParallelCity(lastParallelForecast?.Place??lastCityQuery);
         FitParallelWeather(ActualWidth>0?ActualWidth:712);SectionHeightChanged?.Invoke();
@@ -328,9 +353,221 @@ internal sealed partial class WeatherPage
     // cancel an already admitted mutation.
     internal bool TryCloseParallelDetailOrEdit()
     {
-        if(!parallel||!CityEditing)return false;
-        if(!CitySaving)EndInlineCity(true);
+        if(!parallel)return false;
+        if(CityEditing){if(!CitySaving)EndInlineCity(true);return true;}
+        if(DetailOpen){CloseWeatherDetail(true);return true;}
+        return false;
+    }
+
+    // Transparent composition uses the exact approved hero geometry; only a
+    // quiet pointer/keyboard affordance is added, never another card or arrow.
+    static readonly ControlTemplate WeatherHeroTemplate=(ControlTemplate)System.Windows.Markup.XamlReader.Parse("""
+        <ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" TargetType="Button">
+          <Border x:Name="Face" Background="Transparent" CornerRadius="6">
+            <ContentPresenter HorizontalAlignment="Stretch" VerticalAlignment="Stretch"/>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Face" Property="Background" Value="#07FFFFFF"/></Trigger>
+            <Trigger Property="IsPressed" Value="True"><Setter TargetName="Face" Property="Background" Value="#12FFFFFF"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+        """);
+
+    internal bool OpenWeatherDetail()
+    {
+        if(!parallel||DetailOpen||CityEditing||lastParallelForecast==null||weatherScroller==null)return false;
+        DetailOpen=true;StopWeatherMotion();
+        detailLayout=new StackPanel{Margin=new(0,4,0,4)};
+        var header=new DockPanel{Height=26,Margin=new(0,0,0,8)};
+        detailBack=new Button{Tag="weather-detail-back",Content="‹",Width=24,Height=24,Padding=new(0),FontSize=18,
+            HorizontalAlignment=HorizontalAlignment.Left,VerticalAlignment=VerticalAlignment.Center,ToolTip=Ui.Pick("Назад к прогнозу на 4 дня","Back to 4-day forecast")};
+        detailBack.SetResourceReference(StyleProperty,"SectionNav");AutomationProperties.SetName(detailBack,detailBack.ToolTip.ToString());
+        detailBack.Click+=(_,_)=>CloseWeatherDetail(true);SetDock(detailBack,Dock.Left);header.Children.Add(detailBack);
+        detailHeading=Parallel.Text("",15,Parallel.Ink,true);detailHeading.VerticalAlignment=VerticalAlignment.Center;detailHeading.Margin=new(5,0,0,0);
+        header.Children.Add(detailHeading);detailLayout.Children.Add(header);
+        detailContent=new StackPanel();detailLayout.Children.Add(detailContent);
+        RenderWeatherDetail();
+        weatherScroller.Content=detailLayout;weatherScroller.ScrollToTop();
+        AmbientGeometryChanged?.Invoke();SectionHeightChanged?.Invoke();
+        if(IsLoaded&&IsVisible)detailBack.Focus();
         return true;
+    }
+
+    void CloseWeatherDetail(bool restoreFocus,bool notify=true)
+    {
+        if(!DetailOpen||weatherScroller==null)return;
+        DetailOpen=false;weatherScroller.Content=parallelLayout;weatherScroller.ScrollToTop();
+        detailLayout=null;detailContent=null;detailHeading=null;detailBack=null;hourlyScroller=null;detailSummary=null;detailNowLine=null;detailMeasures=null;shownHours=[];
+        FitParallelWeather(ActualWidth>0?ActualWidth:712);SyncWeatherMotion();
+        if(notify){AmbientGeometryChanged?.Invoke();SectionHeightChanged?.Invoke();}
+        if(restoreFocus&&IsLoaded&&IsVisible)currentHeroButton?.Focus();
+    }
+
+    void RenderWeatherDetail()
+    {
+        if(!DetailOpen||detailHeading==null||detailContent==null)return;
+        var forecast=lastParallelForecast;
+        var detail=forecast?.Detail;
+        double previousOffset=hourlyScroller?.HorizontalOffset??0;
+        bool hadHourlyFocus=hourlyScroller?.IsKeyboardFocusWithin==true;
+        hourlyScroller=null;detailContent.Children.Clear();detailSummary=null;detailNowLine=null;detailMeasures=null;
+        detailHeading.Text=Ui.Pick("Погода","Weather")+" · "+(forecast?.Place??lastCityQuery);
+        detailHeading.ToolTip=detailHeading.Text;
+        if(forecast==null)
+        {
+            var unavailable=Parallel.Text(lastWeatherFetching?Ui.Pick("Обновляем прогноз","Updating forecast"):Ui.Pick("Погода недоступна","Weather unavailable"),12,Parallel.Muted);
+            unavailable.TextWrapping=TextWrapping.Wrap;detailContent.Children.Add(unavailable);return;
+        }
+        var culture=CultureInfo.GetCultureInfo(Ui.English?"en-US":"ru-RU");
+        var today=forecast.Days.FirstOrDefault();
+        var providerDate=detail?.ProviderDate??(today==null?(DateOnly?)null:DateOnly.FromDateTime(today.Date));
+        // Current reading validity and fetch receipt are different. If the
+        // provider has no usable timezone, say UTC rather than using PC time.
+        string dateLabel=providerDate?.ToString("d MMMM",culture)??"";
+        var currentAt=detail?.CurrentLocalTime??detail?.CurrentValidAtUtc?.ToUniversalTime();
+        if(currentAt is {} time)
+        {
+            dateLabel+=(dateLabel.Length>0?" · ":"")+time.ToString("HH:mm",culture)+(detail?.CurrentLocalTime==null?" UTC":"");
+        }
+        if(lastWeatherStale)dateLabel=(dateLabel.Length>0?dateLabel+" · ":"")+Ui.Pick("Устарело","Stale");
+        if(lastWeatherFetching)dateLabel=(dateLabel.Length>0?dateLabel+" · ":"")+Ui.Pick("Обновляем…","Updating…");
+        if(dateLabel.Length>0)
+        {
+            var stamp=Parallel.Text(dateLabel,10.5,lastWeatherStale?Parallel.Warning:Parallel.Muted);
+            stamp.TextWrapping=TextWrapping.Wrap;stamp.Margin=new(0,0,0,7);detailContent.Children.Add(stamp);
+        }
+        var nowLine=new DockPanel{Margin=new(0,0,0,7)};
+        var temp=Parallel.Text(double.IsFinite(forecast.Temperature)?$"{forecast.Temperature:0}°C":"—",28,Parallel.Ink,true);
+        temp.VerticalAlignment=VerticalAlignment.Center;temp.Margin=new(0,0,12,0);SetDock(temp,Dock.Left);nowLine.Children.Add(temp);
+        var conditionStack=new StackPanel{VerticalAlignment=VerticalAlignment.Center};
+        var conditionLine=new DockPanel();
+        if(KnownWeather(forecast.Code)){var icon=ParallelIllustration(forecast.Code,20,20,false);icon.Margin=new(0,0,6,0);SetDock(icon,Dock.Left);conditionLine.Children.Add(icon);}
+        var condition=Parallel.Text(KnownWeather(forecast.Code)?Condition(forecast.Code):Ui.Pick("Нет данных","Unknown conditions"),12,Parallel.Ink);
+        condition.TextWrapping=TextWrapping.Wrap;condition.TextTrimming=TextTrimming.None;conditionLine.Children.Add(condition);conditionStack.Children.Add(conditionLine);
+        bool hasRange=today!=null&&double.IsFinite(today.Low)&&double.IsFinite(today.High)&&today.Low<=today.High&&
+            (providerDate==null||DateOnly.FromDateTime(today.Date)==providerDate);
+        if(hasRange)
+        {
+            var range=Parallel.Text(Ui.Pick("Мин / макс ","Low / high ")+$"{today!.Low:0} / {today.High:0}°C",11,Parallel.Muted);
+            range.Margin=new(0,3,0,0);range.TextWrapping=TextWrapping.Wrap;conditionStack.Children.Add(range);
+        }
+        nowLine.Children.Add(conditionStack);detailNowLine=nowLine;
+        var measures=new WrapPanel{Margin=new(0,0,0,9)};
+        measures.Children.Add(ParallelMetric("WeatherDetailHumidity",Ui.Pick("Влажность","Humidity"),forecast.Humidity is >=0 and <=100?$"{forecast.Humidity}%":"—"));
+        measures.Children.Add(ParallelMetric("WeatherDetailWind",Ui.Pick("Ветер","Wind"),double.IsFinite(forecast.Wind)&&forecast.Wind>=0?
+            (forecast.Wind/3.6).ToString("0.#",culture)+Ui.Pick(" м/с"," m/s"):"—"));
+        if(lastForecastUpdated!=default)
+        {
+            var receipt=ParallelMetric("WeatherDetailReceipt",Ui.Pick("Получено (ПК)","Received (PC)"),lastForecastUpdated.ToString("HH:mm",culture));
+            measures.Children.Add(receipt);
+        }
+        detailMeasures=measures;detailSummary=new Grid{Margin=new(0,0,0,8)};
+        detailSummary.Children.Add(nowLine);detailSummary.Children.Add(measures);
+        detailContent.Children.Add(detailSummary);FitDetailSummary(ActualWidth>0?ActualWidth:712);
+        detailContent.Children.Add(new Border{Height=1,Background=Parallel.Hairline,Margin=new(0,0,0,8)});
+
+        var head=new DockPanel{Height=24,Margin=new(0,0,0,4)};
+        var hours=detail?.Next24Hours(DetailClock())??Array.Empty<ForecastHour>();
+        var caption=Parallel.Text(Ui.Pick("Следующие 24 ч","Next 24 hours"),14,Parallel.Ink,true);caption.VerticalAlignment=VerticalAlignment.Center;
+        if(hours.Count==0)
+        {
+            shownHours=[];head.Children.Add(caption);detailContent.Children.Add(head);
+            var absent=Parallel.Text(Ui.Pick("Почасовой прогноз недоступен","Hourly forecast unavailable"),11.5,Parallel.Muted);
+            absent.TextWrapping=TextWrapping.Wrap;detailContent.Children.Add(absent);
+        }
+        else
+        {
+            var next=new Button{Tag="weather-hour-next",Content="›",Width=24,Height=24,FontSize=17,Padding=new(0),ToolTip=Ui.Pick("Следующие часы","Next hours")};
+            var previous=new Button{Tag="weather-hour-previous",Content="‹",Width=24,Height=24,FontSize=17,Padding=new(0),ToolTip=Ui.Pick("Предыдущие часы","Previous hours")};
+            foreach(var b in new[]{next,previous}){b.SetResourceReference(StyleProperty,"SectionNav");AutomationProperties.SetName(b,b.ToolTip.ToString());SetDock(b,Dock.Right);head.Children.Add(b);}
+            head.Children.Add(caption);detailContent.Children.Add(head);
+            bool useUtc=hours.Any(h=>h.LocalTime==null);
+            var countLabel=Parallel.Text((culture.Name.StartsWith("ru")?$"Доступно: {hours.Count}":$"Available: {hours.Count}")+
+                (useUtc?Ui.Pick(" · UTC, часовой пояс не подтверждён"," · UTC, city timezone unavailable"):Ui.Pick(" · местное время"," · local city time")),10.5,Parallel.Muted);
+            countLabel.TextWrapping=TextWrapping.Wrap;countLabel.TextTrimming=TextTrimming.None;countLabel.Margin=new(0,0,0,6);detailContent.Children.Add(countLabel);
+            var newInstants=hours.Select(h=>h.ValidAtUtc).ToArray();
+            if(previousOffset>0&&shownHours.Length>0&&shownHoursUtc==useUtc)
+            {
+                int oldIndex=Math.Clamp((int)(previousOffset/84),0,shownHours.Length-1);
+                int newIndex=Array.IndexOf(newInstants,shownHours[oldIndex]);
+                previousOffset=newIndex<0?0:newIndex*84+previousOffset%84;
+            }
+            else previousOffset=0;
+            shownHours=newInstants;shownHoursUtc=useUtc;
+            var rail=new StackPanel{Orientation=Orientation.Horizontal};
+            var duplicateLocal=hours.Where(h=>h.LocalTime!=null).GroupBy(h=>h.LocalTime!.Value.DateTime)
+                .Where(g=>g.Count()>1).Select(g=>g.Key).ToHashSet();
+            DateOnly? precedingDay=null;
+            foreach(var sample in hours)
+            {
+                var display=useUtc?sample.ValidAtUtc.ToUniversalTime():sample.LocalTime!.Value;
+                var day=DateOnly.FromDateTime(display.DateTime);
+                var cell=new StackPanel{Tag="weather-hour",Width=78,Margin=new(0,0,6,0)};
+                var date=Parallel.Text(day!=precedingDay?day.ToString("d MMM",culture):"",10,Parallel.Muted);
+                date.Height=14;date.TextAlignment=TextAlignment.Center;cell.Children.Add(date);
+                precedingDay=day;
+                bool repeated=!useUtc&&duplicateLocal.Contains(display.DateTime);
+                var hour=Parallel.Text(display.ToString("HH:mm",culture)+(repeated?" "+display.ToString("zzz",culture):""),11.5,Parallel.Ink,true);
+                hour.TextAlignment=TextAlignment.Center;cell.Children.Add(hour);
+                if(sample.Code is int code&&KnownWeather(code))
+                {
+                    var weatherIcon=ParallelIllustration(code,23,23,false);weatherIcon.Margin=new(0,5,0,3);cell.Children.Add(weatherIcon);
+                }
+                else
+                {
+                    var iconUnknown=Parallel.Text("—",15,Parallel.Muted);iconUnknown.TextAlignment=TextAlignment.Center;iconUnknown.Height=23;iconUnknown.Margin=new(0,5,0,3);cell.Children.Add(iconUnknown);
+                }
+                string degrees=sample.Temperature is double t&&double.IsFinite(t)?$"{t:0}°":"—";
+                var degree=Parallel.Text(degrees,17,Parallel.Ink,true);degree.TextAlignment=TextAlignment.Center;cell.Children.Add(degree);
+                string precipitation=sample.PrecipitationProbability is >=0 and <=100?$"{sample.PrecipitationProbability}%":"—";
+                var precip=Parallel.Text(Ui.Pick("Ос. ","Precip. ")+precipitation,10,Parallel.Muted);precip.TextAlignment=TextAlignment.Center;precip.Margin=new(0,3,0,2);cell.Children.Add(precip);
+                string full=display.ToString("f",culture)+" "+display.ToString("zzz",culture)+(useUtc?" UTC":"")+
+                    " · "+(sample.Code is int known&&KnownWeather(known)?Condition(known):Ui.Pick("Нет данных","Unknown conditions"))+
+                    " · "+degrees+" · "+Ui.Pick("Вероятность осадков ","Precipitation probability ")+precipitation+
+                    " · "+Ui.Pick("Влажность ","Humidity ")+(sample.Humidity is >=0 and <=100?$"{sample.Humidity}%":"—")+
+                    " · "+Ui.Pick("Ветер ","Wind ")+(sample.WindKmh is double wind&&double.IsFinite(wind)&&wind>=0?
+                        (wind/3.6).ToString("0.#",culture)+Ui.Pick(" м/с"," m/s"):"—");
+                cell.ToolTip=full;AutomationProperties.SetName(cell,full);rail.Children.Add(cell);
+            }
+            hourlyScroller=Oled.Scroll(rail);hourlyScroller.VerticalScrollBarVisibility=ScrollBarVisibility.Disabled;
+            hourlyScroller.HorizontalScrollBarVisibility=ScrollBarVisibility.Auto;hourlyScroller.Focusable=true;
+            AutomationProperties.SetName(hourlyScroller,Ui.Pick("Почасовой прогноз, прокрутка по горизонтали","Hourly forecast, horizontal scrolling"));
+            var scroller=hourlyScroller;
+            void UpdateScroll(){previous.IsEnabled=scroller.HorizontalOffset>.5;next.IsEnabled=scroller.HorizontalOffset<scroller.ScrollableWidth-.5;}
+            previous.Click+=(_,_)=>scroller.ScrollToHorizontalOffset(Math.Max(0,scroller.HorizontalOffset-Math.Max(84,scroller.ViewportWidth-84)));
+            next.Click+=(_,_)=>scroller.ScrollToHorizontalOffset(Math.Min(scroller.ScrollableWidth,scroller.HorizontalOffset+Math.Max(84,scroller.ViewportWidth-84)));
+            scroller.ScrollChanged+=(_,_)=>UpdateScroll();UpdateScroll();detailContent.Children.Add(scroller);
+            if(previousOffset>0)scroller.ScrollToHorizontalOffset(previousOffset);
+            if(hadHourlyFocus&&IsLoaded&&IsVisible)scroller.Focus();
+        }
+        var sourceLine=Parallel.Text("Open-Meteo · GeoNames",10,Parallel.Subtle);sourceLine.Margin=new(0,7,0,0);detailContent.Children.Add(sourceLine);
+    }
+
+    void FitDetailSummary(double width)
+    {
+        if(detailSummary==null||detailNowLine==null||detailMeasures==null)return;
+        bool wide=width>=500;
+        bool alreadyWide=detailSummary.ColumnDefinitions.Count==2;
+        if(detailSummary.RowDefinitions.Count>0&&wide==alreadyWide)return;
+        detailSummary.RowDefinitions.Clear();detailSummary.ColumnDefinitions.Clear();
+        detailSummary.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
+        if(wide)
+        {
+            detailSummary.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});
+            detailSummary.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});
+            Grid.SetRow(detailNowLine,0);Grid.SetColumn(detailNowLine,0);
+            Grid.SetRow(detailMeasures,0);Grid.SetColumn(detailMeasures,1);
+            detailNowLine.Margin=new(0);detailMeasures.Margin=new(0);detailMeasures.HorizontalAlignment=HorizontalAlignment.Right;
+            detailMeasures.VerticalAlignment=VerticalAlignment.Center;
+        }
+        else
+        {
+            detailSummary.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
+            Grid.SetRow(detailNowLine,0);Grid.SetColumn(detailNowLine,0);
+            Grid.SetRow(detailMeasures,1);Grid.SetColumn(detailMeasures,0);
+            detailNowLine.Margin=new(0,0,0,7);detailMeasures.Margin=new(0);
+            detailMeasures.HorizontalAlignment=HorizontalAlignment.Left;detailMeasures.VerticalAlignment=VerticalAlignment.Center;
+        }
     }
 
     static FrameworkElement ParallelMetric(string name,string label,string value)

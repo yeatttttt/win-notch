@@ -110,10 +110,87 @@ internal static class ParallelWeatherDetailCheck
             root.Child=null;
         }
     }
+    static void Detail()
+    {
+        var now=new DateTimeOffset(2026,12,29,20,30,0,TimeSpan.Zero);
+        foreach(bool en in new[]{false,true})foreach(bool narrow in new[]{false,true})foreach(double dpi in new[]{1d,1.5})
+        {
+            var root=Host(en,dpi);using var data=new LiveData();int writes=0,cityFallback=0;
+            var page=new WeatherPage(data,()=>cityFallback++,parallel:true){DetailClock=()=>now,SaveCityRequested=(_,_)=>{writes++;return Task.CompletedTask;}};
+            string place=en?"Fixture City · Country":"Тестовый город · Страна";
+            double width=narrow?346:744;string label=$"{(en?"en":"ru")}-{(narrow?"portrait":"wide")}-{dpi*100:0}";
+            var samples=Enumerable.Range(-3,28).Select(i=>
+            {
+                var utc=new DateTimeOffset(2026,12,29,21,0,0,TimeSpan.Zero).AddHours(i);
+                return new ForecastHour(utc,utc.ToOffset(TimeSpan.FromHours(3)),i%5==1?null:-9+i%4,i%6==2?null:i%4,
+                    i%4==1?null:7+i%3,i%4==1?null:62+i%4,i%5==0?null:i%4*10);
+            }).ToArray();
+            var detail=new ForecastDetail("Europe/Moscow",TimeSpan.FromHours(3),true,new DateOnly(2026,12,29),now,now.ToOffset(TimeSpan.FromHours(3)),samples);
+            var forecast=new Forecast(place,-9,2,7,68,
+                Enumerable.Range(0,5).Select(i=>new Forecast.Day(new DateTime(2026,12,29).AddDays(i),i%4,-10-i,-7+i)).ToArray()){Detail=detail};
+            root.Child=page;page.RenderParallelState(forecast,false,"Fixture City",DateTime.Now);Layout(root,page,width,dpi,"overview-"+label);
+            var hero=Tagged<Button>(page,"weather-current-details");var city=Find<Button>(page).Single(b=>b.Name=="WeatherChangeCity");
+            var heroBounds=hero.TransformToAncestor(page).TransformBounds(new Rect(new Point(),hero.RenderSize));
+            var cityBounds=city.TransformToAncestor(page).TransformBounds(new Rect(new Point(),city.RenderSize));
+            Check(hero.Focusable&&city.Focusable&&heroBounds.Height==76&&heroBounds.Top>=cityBounds.Bottom-.5&&!page.DetailOpen&&!page.CityEditing,label+" actual hero and inline city are distinct accessible targets");
+            Click(hero);Layout(root,page,width,dpi,"hours-"+label);
+            var cells=Find<StackPanel>(page).Where(x=>Equals(x.Tag,"weather-hour")).ToArray();
+            var times=detail.Next24Hours(now);
+            Check(page.DetailOpen&&!page.HasFreshAmbient&&cells.Length==times.Count&&times.Count==24&&writes==0&&cityFallback==0&&!data.WeatherFetching,
+                label+" detail opens solely cached real 24h UTC forecast, no network/commit or old ambient glow");
+            Check(cells.Select(x=>AutomationProperties.GetName(x)).All(x=>x.Length>0)&&cells.Any(x=>Find<TextBlock>(x).Any(t=>t.Text=="—"))&&
+                cells.Any(x=>Find<TextBlock>(x).Any(t=>t.Text.Contains("30"))),label+" actual unknown values and city-midnight dates remain visible");
+            var scroller=Find<ScrollViewer>(page).Single(s=>AutomationProperties.GetName(s).Contains(en?"Hourly forecast":"Почасовой прогноз"));
+            Check(scroller.ScrollableWidth>120&&scroller.ViewportWidth>250&&Tagged<Button>(page,"weather-hour-next").IsEnabled,label+" horizontal real hours scroll without reducing reachability");
+            Click(Tagged<Button>(page,"weather-hour-next"));Layout(root,page,width,dpi);
+            double prior=scroller.HorizontalOffset;
+            Check(prior>0,label+" explicit next hours actually scrolls");
+            page.RenderParallelState(forecast,true,"Fixture City",DateTime.Now.AddHours(-2));Layout(root,page,width,dpi,"stale-"+label);
+            var current=Find<ScrollViewer>(page).Single(s=>AutomationProperties.GetName(s).Contains(en?"Hourly forecast":"Почасовой прогноз"));
+            Check(current.HorizontalOffset>0&&Find<TextBlock>(page).Any(x=>x.Text.Contains(en?"Stale":"Устарело"))&&!page.HasFreshAmbient,label+" stale refresh preserves actual hour viewport and never claims fresh");
+            var shortSamples=samples.Where(h=>h.ValidAtUtc>=now).Take(5).Select(h=>h with{LocalTime=null}).ToArray();
+            var shortDetail=new ForecastDetail(null,null,false,new DateOnly(2026,12,29),now,null,shortSamples);
+            page.RenderParallelState(forecast with{Detail=shortDetail},false,"Fixture City",DateTime.Now);Layout(root,page,width,dpi,"utc-partial-"+label);
+            Check(Find<StackPanel>(page).Count(x=>Equals(x.Tag,"weather-hour"))==5&&Find<ScrollViewer>(page).Single(s=>AutomationProperties.GetName(s).Contains(en?"Hourly forecast":"Почасовой прогноз")).HorizontalOffset<=.5&&
+                Find<TextBlock>(page).Any(x=>x.Text.Contains(en?"UTC, city timezone unavailable":"UTC, часовой пояс не подтверждён")),label+" partial actual UTC samples only, no padded 24 or fake local time");
+            page.RenderParallelState(forecast with{Detail=null},false,"Fixture City",DateTime.Now);Layout(root,page,width,dpi,"hourly-unavailable-"+label);
+            Check(page.DetailOpen&&!Find<StackPanel>(page).Any(x=>Equals(x.Tag,"weather-hour"))&&
+                Find<TextBlock>(page).Any(x=>x.Text==Ui.Pick("Почасовой прогноз недоступен","Hourly forecast unavailable"))&&
+                Find<TextBlock>(page).Any(x=>x.Text.Contains(en?"Low / high":"Мин / макс"))&&writes==0,
+                label+" unavailable hours preserve actual current and daily range");
+            Check(page.TryCloseParallelDetailOrEdit()&&!page.DetailOpen,label+" Escape returns to real approved overview");
+            Layout(root,page,width,dpi,"back-"+label);
+            Check(Find<Grid>(page).Count(x=>Equals(x.Tag,"weather-forecast-day"))==4&&page.HasFreshAmbient&&writes==0&&!data.WeatherFetching,label+" overview same four actual days and fresh ambient after back, no request");
+            root.Child=null;
+        }
+    }
+
+    static void DstAndGaps()
+    {
+        foreach(bool en in new[]{false,true})
+        {
+            var root=Host(en,1.5);using var data=new LiveData();var now=new DateTimeOffset(2026,10,25,0,0,0,TimeSpan.Zero);
+            var page=new WeatherPage(data,()=>throw new InvalidOperationException("No live route"),parallel:true){DetailClock=()=>now};
+            var hours=new[]{
+                new ForecastHour(now,now.ToOffset(TimeSpan.FromHours(2)),8,3,7,60,10),
+                new ForecastHour(now.AddHours(1),now.AddHours(1).ToOffset(TimeSpan.FromHours(1)),7,3,8,62,null),
+                new ForecastHour(now.AddHours(4),now.AddHours(4).ToOffset(TimeSpan.FromHours(1)),9,0,9,65,0)};
+            var detail=new ForecastDetail("Europe/Berlin",TimeSpan.FromHours(2),true,new DateOnly(2026,10,25),now,now.ToOffset(TimeSpan.FromHours(2)),hours);
+            var forecast=new Forecast("Fixture",8,3,7,60,[new(new DateTime(2026,10,25),3,6,12)]){Detail=detail};
+            root.Child=page;page.RenderParallelState(forecast,false,"Fixture",DateTime.Now);Layout(root,page,346,1.5);
+            Check(page.OpenWeatherDetail(),"DST fixture opens actual cache");Layout(root,page,346,1.5,"dst-"+(en?"en":"ru")+"-portrait-150");
+            var rows=Find<StackPanel>(page).Where(x=>Equals(x.Tag,"weather-hour")).ToArray();
+            Check(rows.Length==3&&Find<TextBlock>(rows[0]).Any(x=>x.Text=="02:00 +02:00")&&
+                Find<TextBlock>(rows[1]).Any(x=>x.Text=="02:00 +01:00")&&Find<TextBlock>(rows[2]).Any(x=>x.Text=="05:00"),
+                "distinct UTC samples show repeated DST hour with actual offsets and no fictitious gap-fill");
+            root.Child=null;
+        }
+    }
+
     internal static void Run()
     {
         checks=0;var prior=SynchronizationContext.Current;SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
-        try{CityEdit();Console.WriteLine("Parallel Weather checks passed: "+checks+" (synthetic only)");}
+        try{CityEdit();Detail();DstAndGaps();Console.WriteLine("Parallel Weather checks passed: "+checks+" (synthetic only)");}
         finally{SynchronizationContext.SetSynchronizationContext(prior);}
     }
 }
