@@ -6,7 +6,7 @@ using System.Windows.Input;
 
 namespace WinNotch.Widgets;
 
-internal sealed class NoteBook : Grid, IDisposable
+internal sealed partial class NoteBook : Grid, IDisposable
 {
     readonly List<string> notes = [];
     readonly ListBox index = new() { Background = Brushes.Transparent, BorderThickness = new(0), Foreground = Brushes.White };
@@ -15,13 +15,15 @@ internal sealed class NoteBook : Grid, IDisposable
     readonly DispatcherTimer debounce = new() { Interval = TimeSpan.FromMilliseconds(450) };
     readonly string file;
     readonly string legacy;
+    readonly bool parallel;
     readonly Button remove,add;
     Voice.ManualNoteDrafts.Document? document;
     bool switching, loaded, disposed;
     int version;
 
-    internal NoteBook(string? storage = null)
+    internal NoteBook(string? storage = null, bool parallel = false)
     {
+        this.parallel=parallel;
         file = storage ?? Voice.LocalNoteStore.FilePath;
         legacy = storage == null ? Voice.LocalNoteStore.LegacyPath : file + ".legacy";
         // A bounded work area keeps long notes inside their own editor scroll,
@@ -53,42 +55,39 @@ internal sealed class NoteBook : Grid, IDisposable
         DockPanel.SetDock(state,Dock.Bottom);
         right.Children.Add(state);
         right.Children.Add(editor);
+        if(parallel)BuildParallel();
         editor.IsEnabled = add.IsEnabled = remove.IsEnabled = false;
         Voice.ManualNoteDrafts.AdmissionChanged+=AdmissionChanged;
         index.SelectionChanged += (_,_) =>
         {
-            if (index.SelectedIndex < 0) return;
+            if(parallel)CancelParallelDelete(false);
+            if (index.SelectedIndex < 0)
+            {
+                if(parallel){switching=true;editor.Clear();switching=false;RefreshParallelSelection();}
+                return;
+            }
             remove.Tag = null;
             remove.Content = Ui.Pick("Удалить","Delete");
             switching = true;
             editor.Text = notes[index.SelectedIndex];
             editor.CaretIndex = editor.Text.Length;
             switching = false;
+            if(parallel){RefreshParallelSelection();RevealParallelSelection();}
         };
-        void Append(string text)
-        {
-            notes.Add(text);
-            index.Items.Add(new TextBlock { Text = Title(text), TextTrimming = TextTrimming.CharacterEllipsis,
-                Padding = new(4), Foreground = Brushes.White });
-        }
+
         remove.Click += (_,_) =>
         {
             if(disposed || document==null || Voice.ManualNoteDrafts.InputBlocked)return;
             int current = index.SelectedIndex;
             if (current < 0) return;
+            if(parallel){BeginParallelDelete(current);return;}
             if (remove.Tag is not int pending || pending != current)
             {
                 remove.Tag = current;
                 remove.Content = Ui.Pick("Удалить?","Confirm?");
                 return;
             }
-            index.SelectedIndex = -1;
-            notes.RemoveAt(current);
-            index.Items.RemoveAt(current);
-            if (notes.Count == 0) Append("");
-            index.SelectedIndex = Math.Min(current,notes.Count-1);
-            Stage();
-            Save();
+            DeleteSelected(current);
         };
         add.Click += (_,_) =>
         {
@@ -98,45 +97,77 @@ internal sealed class NoteBook : Grid, IDisposable
             index.ScrollIntoView(index.SelectedItem);
             editor.Focus();
             Stage();
+            if(parallel)SetNoteState(NoteVisualState.Editing,Ui.Pick("Изменения…","Editing…"));
             Save();
         };
         debounce.Tick += (_,_) => Save();
         editor.TextChanged += (_,_) =>
         {
             if (disposed || document==null || switching || index.SelectedIndex < 0) return;
+            if(parallel)CancelParallelDelete(false);
             remove.Tag = null;
             remove.Content = Ui.Pick("Удалить","Delete");
             notes[index.SelectedIndex] = editor.Text;
-            ((TextBlock)index.SelectedItem).Text = Title(editor.Text);
+            if(parallel){((ParallelNoteRow)index.SelectedItem).Update(editor.Text);RefreshParallelSelection();}
+            else ((TextBlock)index.SelectedItem).Text = Title(editor.Text);
             Stage();
-            state.Text = Ui.Pick("Изменения…","Editing…");
+            SetNoteState(NoteVisualState.Editing,Ui.Pick("Изменения…","Editing…"));
             debounce.Stop(); debounce.Start();
         };
         editor.PreviewKeyDown += (_,e) =>
         {
             if (e.Key == Key.S && Keyboard.Modifiers == ModifierKeys.Control) { e.Handled = true; Save(); }
         };
-        Loaded += async (_,_) =>
+        Loaded += async (_,_) => await LoadBookAsync();
+        if(parallel)SetNoteState(NoteVisualState.Loading,Ui.Pick("Чтение заметок…","Loading notes…"));
+    }
+
+    void Append(string text)
+    {
+        notes.Add(text);
+        if(parallel)index.Items.Add(new ParallelNoteRow(text));
+        else index.Items.Add(new TextBlock { Text = Title(text), TextTrimming = TextTrimming.CharacterEllipsis,
+            Padding = new(4), Foreground = Brushes.White });
+    }
+
+    void DeleteSelected(int current)
+    {
+        if(disposed||document==null||Voice.ManualNoteDrafts.InputBlocked||index.SelectedIndex!=current||current<0||current>=notes.Count)return;
+        index.SelectedIndex=-1;
+        notes.RemoveAt(current);
+        index.Items.RemoveAt(current);
+        if(notes.Count==0&&!parallel)Append("");
+        index.SelectedIndex=Math.Min(current,notes.Count-1);
+        Stage();
+        if(parallel){CancelParallelDelete(false);RefreshParallelSelection();SetNoteState(NoteVisualState.Editing,Ui.Pick("Изменения…","Editing…"));}
+        Save();
+    }
+
+    async Task LoadBookAsync(bool retry=false)
+    {
+        if(disposed||document!=null||loadInProgress||loaded&&!retry)return;
+        if(retry&&(!parallel||visualState!=NoteVisualState.OpenFailed||Voice.ManualNoteDrafts.InputBlocked))return;
+        loaded=true;loadInProgress=true;
+        if(parallel)SetNoteState(NoteVisualState.Loading,Ui.Pick("Чтение заметок…","Loading notes…"));
+        try
         {
-            if (loaded || disposed) return;
-            loaded = true;
-            try
-            {
-                var opened=await Voice.ManualNoteDrafts.OpenAsync(file,legacy);
-                if(disposed){Voice.ManualNoteDrafts.Close(opened.Document);return;}
-                document=opened.Document;
-                foreach(string text in opened.Items)Append(text);
-                if(notes.Count==0)Append("");
-                index.SelectedIndex=0;
-                RefreshAdmission();
-                state.Text=opened.Unsaved?NotSaved:Ui.Pick("Автосохранение","Auto-save");
-                if(IsVisible && !Voice.ManualNoteDrafts.InputBlocked)editor.Focus();
-            }
-            catch(Exception)
-            {
-                if(!disposed)state.Text=Ui.Pick("Не удалось открыть заметки. Повторите попытку.","Could not open notes. Try again.");
-            }
-        };
+            var opened=await Voice.ManualNoteDrafts.OpenAsync(file,legacy);
+            if(disposed){Voice.ManualNoteDrafts.Close(opened.Document);return;}
+            document=opened.Document;
+            foreach(string text in opened.Items)Append(text);
+            if(notes.Count==0&&!parallel)Append("");
+            index.SelectedIndex=notes.Count>0?0:-1;
+            RefreshAdmission();
+            SetNoteState(opened.Unsaved?NoteVisualState.SaveFailed:NoteVisualState.Ready,
+                opened.Unsaved?NotSaved:Ui.Pick("Автосохранение","Auto-save"));
+            if(IsVisible&&!Voice.ManualNoteDrafts.InputBlocked&&index.SelectedIndex>=0)editor.Focus();
+        }
+        catch(Exception)
+        {
+            if(!disposed)SetNoteState(NoteVisualState.OpenFailed,
+                Ui.Pick("Не удалось открыть заметки. Повторите попытку.","Could not open notes. Try again."));
+        }
+        finally {loadInProgress=false;if(parallel&&!disposed)RefreshParallelSelection();}
     }
 
     static string Title(string text) => string.IsNullOrWhiteSpace(text) ? Ui.Pick("Без названия","Untitled") : text.TrimStart().Split('\n',2)[0].Trim();
@@ -162,10 +193,11 @@ internal sealed class NoteBook : Grid, IDisposable
         if(disposed)return;
         bool blocked=Voice.ManualNoteDrafts.InputBlocked;
         editor.IsReadOnly=blocked;
-        editor.IsEnabled=document!=null;
+        editor.IsEnabled=document!=null && (!parallel||index.SelectedIndex>=0);
         add.IsEnabled=remove.IsEnabled=document!=null && !blocked;
         if(blocked)debounce.Stop();
-        else if(document is { } doc && Voice.ManualNoteDrafts.IsDirty(doc))state.Text=NotSaved;
+        else if(document is { } doc && Voice.ManualNoteDrafts.IsDirty(doc))SetNoteState(NoteVisualState.SaveFailed,NotSaved);
+        if(parallel){if(blocked)CancelParallelDelete(false);RefreshParallelSelection();}
     }
 
     async void Save()
@@ -176,11 +208,12 @@ internal sealed class NoteBook : Grid, IDisposable
         try
         {
             bool saved=await Voice.ManualNoteDrafts.CommitAsync(doc);
-            if(!disposed && version==request)state.Text=saved?Ui.Pick("Сохранено","Saved"):Ui.Pick("Изменения…","Editing…");
+            if(!disposed && version==request)SetNoteState(saved?NoteVisualState.Saved:NoteVisualState.Editing,
+                saved?Ui.Pick("Сохранено","Saved"):Ui.Pick("Изменения…","Editing…"));
         }
         catch(Exception)
         {
-            if(!disposed && version==request)state.Text=NotSaved;
+            if(!disposed && version==request)SetNoteState(NoteVisualState.SaveFailed,NotSaved);
         }
     }
 
@@ -196,7 +229,7 @@ internal sealed class NoteBook : Grid, IDisposable
         // TextChanged was delivered on the UI dispatcher before continuation.
         saved=saved&&!Voice.ManualNoteDrafts.HasPendingDirty;
         if(book is {disposed:false} && book.document!=null)
-            book.state.Text=saved?Ui.Pick("Сохранено","Saved"):NotSaved;
+            book.SetNoteState(saved?NoteVisualState.Saved:NoteVisualState.SaveFailed,saved?Ui.Pick("Сохранено","Saved"):NotSaved);
         return saved;
     }
 
