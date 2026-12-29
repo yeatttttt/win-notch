@@ -11,7 +11,7 @@ namespace WinNotch;
 
 public partial class Capsule : Window
 {
-    readonly Spring width = new(104), height = new(30), radius = new(15), reveal = new(0), compact = new(0);
+    readonly Spring width = new(104), height = new(30), radius = new(15), reveal = new(0), compact = new(0), attachment = new(0);
     readonly Stopwatch time = new();
     readonly DispatcherTimer toast = new() { Interval = TimeSpan.FromSeconds(2) };
     readonly DispatcherTimer dwell = new() { Interval = TimeSpan.FromMilliseconds(240) };
@@ -672,6 +672,8 @@ public partial class Capsule : Window
         Live.Opacity = Math.Max(0, 1 - reveal.Value * 3);
         if (details) Mini.Visibility = Visibility.Visible;
         radius.Target = style == CapsuleStyle.Notch ? (Expanded ? compactMode && !PageOpen ? NotchRadius : 18 : 10) : Expanded ? 32 : Side ? 13 : height.Target / 2;
+        attachment.Target = style == CapsuleStyle.Notch && !DockDragging && !DockAnimating &&
+            (Position.Edge == DockEdge.Top || Side && !Expanded) ? 1 : 0;
         reveal.Target = Expanded ? 1 : 0;
         compact.Target = details ? 1 : 0;
         UpdateReveal();
@@ -679,7 +681,7 @@ public partial class Capsule : Window
         ModeChanged?.Invoke();
         if (animating || !IsVisible) return;
         if (!DockAnimating && width.Value == width.Target && height.Value == height.Target && reveal.Value == reveal.Target
-            && radius.Value == radius.Target && compact.Value == compact.Target) return;
+            && radius.Value == radius.Target && compact.Value == compact.Target && attachment.Value == attachment.Target) return;
         animating = true;
         lastDraw = TimeSpan.MinValue;
         time.Restart();
@@ -695,7 +697,7 @@ public partial class Capsule : Window
         var dt = SystemParameters.ClientAreaAnimation ? time.Elapsed.TotalSeconds : 2;
         time.Restart();
         bool moving = width.Advance(dt) | height.Advance(dt) | radius.Advance(dt) |
-                      reveal.Advance(dt) | compact.Advance(dt);
+                      reveal.Advance(dt) | compact.Advance(dt) | attachment.Advance(dt);
         if (!Morphing) DrawMask();
         if (DockAnimating) moving |= AdvanceDockMotion();
         AlignDock();
@@ -725,34 +727,47 @@ public partial class Capsule : Window
     void DrawMask()
     {
         double x = (952 - width.Value) / 2, w = width.Value, h = height.Value, r = radius.Value;
-        if (style == CapsuleStyle.Island || Expanded && Position.Edge != DockEdge.Top || Position.Edge == DockEdge.Bottom)
+        if (style == CapsuleStyle.Island)
         {
-            Mask.Rect = new(x, style == CapsuleStyle.Island ? 8 : 0, w, h);
+            Mask.Rect = new(x, 8, w, h);
             Mask.RadiusX = Mask.RadiusY = r;
             Body.Clip = Mask;
             return;
         }
-        Body.Clip = AttachedNotch(x, w, h, r, reveal.Value);
+        Mask.Rect = new(x,0,w,h);
+        Mask.RadiusX = Mask.RadiusY = r;
+        if (attachment.Value <= .001)
+        {
+            Body.Clip = Mask;
+            return;
+        }
+        // The signed upper edge offset interpolates from a concave shoulder to
+        // a normal convex rounded corner. No translated shoulder survives a drag.
+        Body.Clip = AttachedNotch(x, w, h, r, reveal.Value, attachment.Value);
     }
 
-    internal static Geometry AttachedNotch(double x, double w, double h, double r, double reveal)
+    internal static Geometry AttachedNotch(double x, double w, double h, double r, double reveal, double attached = 1)
     {
-        r = Math.Min(r, h / 2);
-        double shoulder = Math.Min(Math.Max(0, x), Math.Min(r * (.7 + .95 * reveal), h * .22));
-        double shoulderDepth = Math.Min(h - r, shoulder * 1.62);
+        r = Math.Clamp(r, 0, Math.Min(w,h) / 2);
+        attached = Math.Clamp(attached,0,1);
+        double shoulder = Math.Min(Math.Max(0,x), Math.Min(6 + 6 * Math.Clamp(reveal,0,1),h * .20));
+        double shoulderDepth = Math.Min(h-r,shoulder * 1.05);
+        double topOffset = r * (1-attached) - shoulder * attached;
+        double topDepth = r * (1-attached) + shoulderDepth * attached;
+        const double curve = .5522847498;
         var shape = new StreamGeometry();
         using (var ctx = shape.Open())
         {
-            ctx.BeginFigure(new Point(x-shoulder, 0), true, true);
-            ctx.BezierTo(new Point(x-shoulder*.27, 0), new Point(x, shoulderDepth*.5),
-                new Point(x, shoulderDepth), true, false);
-            ctx.LineTo(new Point(x, h-r), true, false);
-            ctx.QuadraticBezierTo(new Point(x, h), new Point(x+r, h), true, false);
-            ctx.LineTo(new Point(x+w-r, h), true, false);
-            ctx.QuadraticBezierTo(new Point(x+w, h), new Point(x+w, h-r), true, false);
-            ctx.LineTo(new Point(x+w, shoulderDepth), true, false);
-            ctx.BezierTo(new Point(x+w, shoulderDepth*.5), new Point(x+w+shoulder*.27, 0),
-                new Point(x+w+shoulder, 0), true, false);
+            ctx.BeginFigure(new Point(x+topOffset, 0), true, true);
+            ctx.BezierTo(new Point(x+topOffset*(1-curve),0), new Point(x,topDepth*(1-curve)),
+                new Point(x,topDepth), true, false);
+            ctx.LineTo(new Point(x,h-r),true,false);
+            ctx.BezierTo(new Point(x,h-r*(1-curve)),new Point(x+r*(1-curve),h),new Point(x+r,h),true,false);
+            ctx.LineTo(new Point(x+w-r,h),true,false);
+            ctx.BezierTo(new Point(x+w-r*(1-curve),h),new Point(x+w,h-r*(1-curve)),new Point(x+w,h-r),true,false);
+            ctx.LineTo(new Point(x+w,topDepth),true,false);
+            ctx.BezierTo(new Point(x+w,topDepth*(1-curve)),new Point(x+w-topOffset*(1-curve),0),
+                new Point(x+w-topOffset,0),true,false);
         }
         shape.Freeze();
         return shape;

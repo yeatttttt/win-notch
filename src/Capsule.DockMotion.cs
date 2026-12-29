@@ -53,17 +53,18 @@ public partial class Capsule
         if (progress < 1 && SystemParameters.ClientAreaAnimation) return true;
         StopDockMotion();
         if (dockScreen != null) PlaceDock(dockScreen);
-        return false;
+        return attachment.Value != attachment.Target;
     }
 
     void StopDockMotion()
     {
         if (!DockAnimating) return;
         dockClock.Reset();
-        Height = Side ? 952 : 376;
+        Height = Side ? Math.Max(952,Body.Height) : Body.Height;
         SetStripOpacity(1);
         readings?.Orient(CounterAngle);
         RotateIndicators(CounterAngle);
+        UpdateShape();
         DrawMask();
         AlignDock();
     }
@@ -118,7 +119,9 @@ public partial class Capsule
             morphClip.Rect = new(center.X - length / 2, center.Y - height.Value / 2, length, height.Value);
             morphClip.RadiusX = radius.Value * stretch + rounding * (1 - stretch);
             morphClip.RadiusY = morphClip.RadiusX * height.Value / thickness;
-            if (Body.Clip != morphClip) Body.Clip = morphClip;
+            if (style == CapsuleStyle.Notch && attachment.Value > .001)
+                Body.Clip = AttachedNotch(center.X - length / 2,length,height.Value,morphClip.RadiusX,0,attachment.Value);
+            else if (Body.Clip != morphClip) Body.Clip = morphClip;
             SetStripOpacity(Smooth((phase - .3) / .62));
         }
         // Animate inside the final HWND whenever possible. Move the native window

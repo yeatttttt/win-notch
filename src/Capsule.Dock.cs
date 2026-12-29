@@ -205,6 +205,7 @@ public partial class Capsule
             leave.Stop();
             dwell.Stop();
             Body.Cursor = Cursors.SizeAll;
+            UpdateShape();
         }
         if (lastPointer == cursor) return;
         lastPointer = cursor;
@@ -285,6 +286,7 @@ public partial class Capsule
     void RestoreDock()
     {
         SyncInput();
+        UpdateShape();
         var screens = Display.All();
         if ((screens.Find(s => s.DeviceName == Position.Monitor) ?? screens.Find(s => s.Primary)) is { } screen)
             PlaceDock(screen);
