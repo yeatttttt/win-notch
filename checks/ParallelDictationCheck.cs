@@ -76,10 +76,15 @@ internal static class ParallelDictationCheck
             Layout("loading");
             Check(page.ParallelPresentation&&page.PresentationStage==VoiceNote.DictationVisualStage.Loading&&session.Current.State==DictationSession.Phase.Idle&&page.ProgressTrack?.Visibility==Visibility.Visible&&!Shown(page.Record)&&page.Result.Text=="","detached loading presents no live recording and starts no session");
             readyField.SetValue(page,true);
-            page.Status.Text=english?"The first recording may need to download the local model.":"Первый запуск может потребовать загрузку локальной модели.";
+            page.Status.Text=english?"First use may download the local model. Recognition then runs offline.":"При первом запуске может понадобиться загрузка локальной модели. Дальше распознавание работает офлайн.";
             page.VaultCaption.Text=VoiceNote.Describe(default);
             page.PresentStage(VoiceNote.DictationVisualStage.Ready);page.RefreshSession();Layout("ready");
             Check(page.Record.IsEnabled&&Shown(page.Record)&&page.ProgressTrack?.Visibility==Visibility.Collapsed&&page.Glow.Opacity==0,"ready state exposes native Start without fake capture");
+            Check(page.Record.Foreground==Brushes.Black&&page.Record.Template.Triggers.OfType<Trigger>().Any(t=>t.Property==UIElement.IsMouseOverProperty&&
+                t.Setters.OfType<Setter>().Any(v=>v.Property==Border.BackgroundProperty&&v.Value is SolidColorBrush brush&&brush.Color.R>190)),
+                "white Start retains high contrast on native hover");
+            Check(VisibleText(english?"Obsidian path":"Путь Obsidian")||Find<Button>(page).Any(b=>Shown(b)&&b.Content as string==(english?"Obsidian path":"Путь Obsidian")),
+                "vault disclosure names the Obsidian path rather than ambiguous Change");
             Check(page.VaultPath.Visibility==Visibility.Collapsed&&VisibleText(english?"Obsidian optional":"Obsidian необязателен"),"local Notes default, optional vault collapsed");
             Click(Named(english?"Change Obsidian path":"Изменить путь Obsidian"));Layout("vault");
             Check(page.VaultPath.Visibility==Visibility.Visible&&page.VaultPath.IsEnabled,"explicit disclosure reveals editable vault path");
@@ -98,7 +103,9 @@ internal static class ParallelDictationCheck
             Check(VisibleText(english?"Waiting for the first words":"Ожидаем первые слова"),"no-partial state is a placeholder not fabricated transcript");
             Check(AutomationProperties.GetName(page.Record)==(english?"Stop dictation":"Остановить диктовку"),"Stop action has specific accessible name");
             var stopContent=(StackPanel)page.Record.Content;
-            Check(stopContent.Children.Count==2&&((FrameworkElement)stopContent.Children[0]).Margin.Right>=5&&page.Record.ActualWidth>=60,"Stop icon/label spacing and usable hit area");
+            Check(stopContent.Children.Count==2&&((FrameworkElement)stopContent.Children[0]).Margin.Right>=5&&page.Record.ActualWidth>=60&&page.Record.Padding.Left<=5&&page.Record.ActualHeight>=25,"Stop icon/label spacing and compact usable hit area");
+            Check(page.Glow.Opacity>=.9&&page.Result.Margin.Left>=2&&page.Glow.Background is LinearGradientBrush,
+                "active recording has a stronger real gradient edge, not artificial text");
             var stopPosition=page.Record.TranslatePoint(new Point(),root);
             var transcriptPosition=page.TranscriptFrame!.TranslatePoint(new Point(),root);
             var elapsedPosition=page.ElapsedText!.TranslatePoint(new Point(),root);

@@ -69,7 +69,7 @@ public partial class VoiceNote : UserControl, IDisposable
                 if (closed) return;vaultLoadFailed=true;
                 Status.Text = Ui.Pick("Не удалось прочитать путь. Можно записать в Заметки.", "Could not read the vault path. You can record into Notes.");
             }
-            finally { if (!closed) { ready = true;if(parallel&&PresentationStage==DictationVisualStage.Loading&&session.Current.State==DictationSession.Phase.Idle){if(!vaultLoadFailed)Status.Text=Ui.Pick("Первый запуск может потребовать загрузку локальной модели.","The first recording may need to download the local model.");PresentStage(DictationVisualStage.Ready);}RefreshSession(); } }
+            finally { if (!closed) { ready = true;if(parallel&&PresentationStage==DictationVisualStage.Loading&&session.Current.State==DictationSession.Phase.Idle){if(!vaultLoadFailed)Status.Text=Ui.Pick("При первом запуске может понадобиться загрузка локальной модели. Дальше распознавание работает офлайн.","First use may download the local model. Recognition then runs offline.");PresentStage(DictationVisualStage.Ready);}RefreshSession(); } }
         };
         clock.Tick += async (_, _) =>
         {
@@ -83,14 +83,14 @@ public partial class VoiceNote : UserControl, IDisposable
     void DescribeInput()
     {
         VaultCaption.Text = string.IsNullOrWhiteSpace(VaultPath.Text)
-            ? Ui.Pick("Сохранение в Заметки · Obsidian необязателен","Save to Notes · Obsidian optional")
+            ? Ui.Pick("Сохранение локально в Заметки · Obsidian необязателен","Save locally to Notes · Obsidian optional")
             : Ui.Pick("Obsidian, если доступен; иначе Заметки","Obsidian if available; otherwise Notes");
     }
 
     internal static string Describe(ObsidianNotes.Destination plan) =>
         plan.Available ? Ui.Pick("Сохранение в Obsidian · при ошибке в Заметки", "Save to Obsidian · fall back to Notes")
-        : plan.Requested ? Ui.Pick("Сохранение в Заметки · Obsidian недоступен", "Save to Notes · Obsidian unavailable")
-        : Ui.Pick("Сохранение в Заметки · Obsidian необязателен","Save to Notes · Obsidian optional");
+        : plan.Requested ? Ui.Pick("Сохранение локально в Заметки · Obsidian недоступен", "Save locally to Notes · Obsidian unavailable")
+        : Ui.Pick("Сохранение локально в Заметки · Obsidian необязателен","Save locally to Notes · Obsidian optional");
 
     async Task<ObsidianNotes.Destination> PrepareDestination()
     {

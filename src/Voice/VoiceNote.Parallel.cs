@@ -12,7 +12,7 @@ public partial class VoiceNote
     readonly bool parallel;
     TextBlock? parallelTitle, elapsed, listenPlaceholder, activityGlyph;
     Grid? transcriptFrame,progressTrack;
-    Border? progressSegment;
+    Border? progressSegment;GradientStop? glowBand;
     TranslateTransform? progressMotion;
     StackPanel? activity,visitVault,confirmation;
     DockPanel? footer,elapsedRow;
@@ -49,9 +49,24 @@ public partial class VoiceNote
         return label;
     }
 
+    static readonly ControlTemplate PrimaryVoiceAction=(ControlTemplate)System.Windows.Markup.XamlReader.Parse("""
+      <ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+          xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" TargetType="Button">
+        <Border x:Name="Face" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="6" Padding="{TemplateBinding Padding}">
+          <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+        </Border>
+        <ControlTemplate.Triggers>
+          <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Face" Property="Background" Value="#E2E2E5"/></Trigger>
+          <Trigger Property="IsPressed" Value="True"><Setter TargetName="Face" Property="Background" Value="#D2D2D6"/></Trigger>
+          <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Face" Property="BorderBrush" Value="#0A84FF"/></Trigger>
+          <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Face" Property="Opacity" Value=".48"/></Trigger>
+        </ControlTemplate.Triggers>
+      </ControlTemplate>
+      """);
     static void VoiceAction(Button button,string text, bool primary=false, bool danger=false)
     {
         button.Content=text;button.FontFamily=ParallelStyle.Font;button.FontSize=11.5;
+        if(primary)button.Template=PrimaryVoiceAction;else button.ClearValue(Control.TemplateProperty);
         button.Width=double.NaN;button.Height=double.NaN;button.MinHeight=26;
         button.Padding=new(8,3,8,3);button.Margin=new(0,0,0,0);
         button.Background=primary?ParallelStyle.Ink:danger?WinNotch.Widgets.Oled.BrushFrom("#25171A"):ParallelStyle.Fill;
@@ -85,17 +100,18 @@ public partial class VoiceNote
 
         transcriptFrame=new Grid{Height=108,ClipToBounds=true,Margin=new(0,0,0,1)};
         Glow.CornerRadius=new(8);Glow.Opacity=0;Glow.IsHitTestVisible=false;
+        glowBand=new GradientStop(Color.FromRgb(231,130,148),.42);
         Glow.Background=new LinearGradientBrush(new GradientStopCollection
         {
-            new(Color.FromRgb(91,45,57),0),new(Color.FromRgb(168,76,96),.42),new(Color.FromRgb(86,37,48),1)
+            new(Color.FromRgb(120,51,75),0),glowBand,new(Color.FromRgb(142,52,78),1)
         },new Point(0,0),new Point(1,1));
         Result.Background=ParallelStyle.Fill;Result.Foreground=ParallelStyle.Ink;Result.FontFamily=ParallelStyle.Font;
-        Result.FontSize=12.5;Result.Padding=new(4,4,4,4);Result.Margin=new(1);
+        Result.FontSize=12.5;Result.Padding=new(4,4,4,4);Result.Margin=new(2);
         Result.BorderThickness=new(1);Result.IsReadOnly=true;Result.AcceptsReturn=true;Result.TextWrapping=TextWrapping.Wrap;
         Result.VerticalScrollBarVisibility=ScrollBarVisibility.Auto;Result.HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled;
         transcriptFrame.Children.Add(Glow);transcriptFrame.Children.Add(Result);
         listenPlaceholder=VoiceLabel(Ui.Pick("Ожидаем первые слова…","Waiting for the first words…"),12.5,ParallelStyle.Muted);
-        listenPlaceholder.Margin=new(11,10,10,0);listenPlaceholder.VerticalAlignment=VerticalAlignment.Top;
+        listenPlaceholder.Margin=new(12,11,10,0);listenPlaceholder.VerticalAlignment=VerticalAlignment.Top;
         listenPlaceholder.IsHitTestVisible=false;listenPlaceholder.Visibility=Visibility.Collapsed;
         transcriptFrame.Children.Add(listenPlaceholder);body.Children.Add(transcriptFrame);
         Result.TextChanged+=(_,_)=>UpdatePlaceholder();
@@ -114,7 +130,7 @@ public partial class VoiceNote
 
         visitVault=new StackPanel{Margin=new(0,8,0,0)};
         var vaultLine=new DockPanel();
-        vaultToggle=new Button();VoiceAction(vaultToggle,Ui.Pick("Изменить","Change"));vaultToggle.Margin=new(6,0,0,0);
+        vaultToggle=new Button();VoiceAction(vaultToggle,Ui.Pick("Путь Obsidian","Obsidian path"));vaultToggle.Margin=new(6,0,0,0);
         DockPanel.SetDock(vaultToggle,Dock.Right);vaultLine.Children.Add(vaultToggle);
         VaultCaption.FontFamily=ParallelStyle.Font;VaultCaption.FontSize=11;VaultCaption.Foreground=ParallelStyle.Muted;
         VaultCaption.TextWrapping=TextWrapping.Wrap;VaultCaption.VerticalAlignment=VerticalAlignment.Center;VaultCaption.Margin=new(0,0,0,0);
@@ -207,7 +223,7 @@ public partial class VoiceNote
         face.Children.Add(new TextBlock{Text=stop?"\uE71A":"\uE720",FontFamily=new("Segoe Fluent Icons, Segoe MDL2 Assets"),
             FontSize=12,VerticalAlignment=VerticalAlignment.Center,Margin=new(0,0,6,0)});
         face.Children.Add(new TextBlock{Text=label,FontFamily=ParallelStyle.Font,FontSize=11.5,VerticalAlignment=VerticalAlignment.Center});
-        Record.Content=face;Record.MinWidth=stop?68:104;Record.ToolTip=label;
+        Record.Content=face;Record.MinWidth=stop?60:104;Record.Padding=stop?new(5,2,5,2):new(8,3,8,3);Record.ToolTip=label;
         AutomationProperties.SetName(Record,stop?Ui.Pick("Остановить диктовку","Stop dictation"):label);
     }
 
@@ -250,7 +266,7 @@ public partial class VoiceNote
         ApplyProgress(preparing||finalizing);
         visitVault.Visibility=(readyToStart&&!saved||failedSave)&&!discardId.HasValue?Visibility.Visible:Visibility.Collapsed;
         VaultPath.Visibility=visitVault.Visibility==Visibility.Visible&&vaultExpanded?Visibility.Visible:Visibility.Collapsed;
-        vaultToggle.Content=vaultExpanded?Ui.Pick("Скрыть","Hide"):Ui.Pick("Изменить","Change");
+        vaultToggle.Content=vaultExpanded?Ui.Pick("Скрыть путь","Hide path"):Ui.Pick("Путь Obsidian","Obsidian path");
         AutomationProperties.SetName(vaultToggle,vaultExpanded?Ui.Pick("Скрыть путь Obsidian","Hide Obsidian path"):Ui.Pick("Изменить путь Obsidian","Change Obsidian path"));
         vaultToggle.IsEnabled=VaultPath.IsEnabled&&!discardId.HasValue;
         elapsedRow.Visibility=recording?Visibility.Visible:Visibility.Collapsed;
@@ -273,9 +289,13 @@ public partial class VoiceNote
         if(!parallel)return;
         if(glowing==activeGlow)return;
         glowing=activeGlow;Glow.BeginAnimation(OpacityProperty,null);
-        Glow.Opacity=activeGlow ? .78 : 0;
+        Glow.Opacity=activeGlow ? .95 : 0;
+        if(glowBand!=null){glowBand.BeginAnimation(GradientStop.OffsetProperty,null);glowBand.Offset=.42;}
         if(activeGlow&&IsLoaded&&IsVisible&&SystemParameters.ClientAreaAnimation)
-            Glow.BeginAnimation(OpacityProperty,new DoubleAnimation(.55,.84,TimeSpan.FromMilliseconds(2100)){AutoReverse=true,RepeatBehavior=RepeatBehavior.Forever});
+        {
+            Glow.BeginAnimation(OpacityProperty,new DoubleAnimation(.72,1,TimeSpan.FromMilliseconds(2100)){AutoReverse=true,RepeatBehavior=RepeatBehavior.Forever});
+            glowBand?.BeginAnimation(GradientStop.OffsetProperty,new DoubleAnimation(.12,.88,TimeSpan.FromMilliseconds(1900)){AutoReverse=true,RepeatBehavior=RepeatBehavior.Forever});
+        }
     }
 
     void ApplyProgress(bool visible,bool reflow=false)
