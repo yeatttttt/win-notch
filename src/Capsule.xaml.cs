@@ -217,7 +217,12 @@ public partial class Capsule : Window
         };
         IsVisibleChanged += (_,_) =>
         {
-            if (IsVisible) { SyncInput(); UpdateShape(); return; }
+            if (IsVisible)
+            {
+                BeginFirstAppearance(SectionFirstMode&&SystemParameters.ClientAreaAnimation);
+                SyncInput();UpdateShape();return;
+            }
+            EndFirstAppearance();
             if (Body.IsMouseCaptured) Body.ReleaseMouseCapture();
             dragLeave.Stop();
             EndFileDrag(false);

@@ -226,8 +226,38 @@ internal static class ParallelLivePolishCheck
         }
     }
 
+    static void FirstAppearance()
+    {
+        var animation=Capsule.FirstAppearanceAnimation();
+        Check(animation.From==.72&&animation.To==1&&animation.Duration.TimeSpan==TimeSpan.FromMilliseconds(160)&&
+            animation.FillBehavior==System.Windows.Media.Animation.FillBehavior.Stop&&
+            animation.EasingFunction is System.Windows.Media.Animation.CubicEase{EasingMode:System.Windows.Media.Animation.EasingMode.EaseOut},
+            "first appearance has bounded 160ms native easing and no lingering animated base");
+        foreach(bool motion in new[]{true,false})
+        {
+            var shell=new Capsule(Path.Combine("artifacts","appearance-fixture-storage"),dismissOnOutsideClick:false);
+            try
+            {
+                shell.Configure(new WinNotch.Settings.Preferences(SectionFirst:true,AutoClipboard:false,GameOverlay:false));
+                var body=shell.Body;var transform=body.RenderTransform;var clip=body.Clip;bool interactive=body.IsHitTestVisible;
+                bool started=shell.BeginFirstAppearance(motion);
+                Check(started==motion&&body.HasAnimatedProperties==motion&&
+                    (double)body.GetAnimationBaseValue(UIElement.OpacityProperty)==1&&
+                    ReferenceEquals(body.RenderTransform,transform)&&ReferenceEquals(body.Clip,clip)&&body.IsHitTestVisible==interactive&&
+                    !shell.Sliding&&!shell.IsVisible,
+                    motion?"first visual fade leaves actual geometry and input state untouched":
+                        "reduced motion is immediately fully opaque, no animation");
+                Check(!shell.BeginFirstAppearance(true),"first appearance is consumed; repeated show and fold cannot restart fade");
+                typeof(Capsule).GetMethod("EndFirstAppearance",BindingFlags.Instance|BindingFlags.NonPublic)!.Invoke(shell,null);
+                Check(!body.HasAnimatedProperties&&body.Opacity==1&&!shell.BeginFirstAppearance(true),
+                    "hide cancels fade to full opacity without rearming first appearance");
+            }
+            finally{shell.Close();}
+        }
+    }
+
     internal static void Run()
     {
-        checks=0;ClipboardFiles();Devices();Quotas();GameOverlay();RecordingChrome();Console.WriteLine("Parallel live polish passed: "+checks+" (synthetic only)");
+        checks=0;ClipboardFiles();Devices();Quotas();GameOverlay();RecordingChrome();FirstAppearance();Console.WriteLine("Parallel live polish passed: "+checks+" (synthetic only)");
     }
 }
