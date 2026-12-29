@@ -93,7 +93,7 @@ public partial class Capsule
     {
         dockScreen = screen;
         if (DockAnimating) return;
-        if(PageOpen&&PageScroll.Content is Widgets.SonyPage){SizeSonyPage();UpdateShape();}
+        if(PageOpen&&!inlineTool&&PageScroll.Content is Widgets.SonyPage){SizeSonyPage();UpdateShape();}
         else if(PageOpen&&inlineTool&&SizeInlineUtility(PageScroll.Content))UpdateShape();
         AlignDock();
         Host.Place(this, screen, Position.Edge);

@@ -495,6 +495,18 @@ internal sealed class SonyPage : Grid, IDisposable
     internal Task AmbientIdle=>ambientWriter.WhenIdle;
     internal bool ParallelPresentation=>parallel;
     internal event Action? SectionHeightChanged;
+    internal bool ConnectedSnapshot=>provider.State.Connected;
+    internal Button? BackAction {get;private set;}
+    internal void AttachBack(string section,Action back)
+    {
+        if(!parallel||BackAction!=null||Header.Child is not Grid hero)return;
+        hero.Children.Remove(retry);hero.ColumnDefinitions[2].Width=GridLength.Auto;
+        var actions=new StackPanel{Orientation=Orientation.Horizontal,VerticalAlignment=VerticalAlignment.Center,Margin=new(8,0,0,0)};
+        actions.Children.Add(retry);
+        var button=BackAction=PageButton("‹ "+section,back,true);button.Background=Brushes.Transparent;button.Foreground=Parallel.Muted;button.Margin=new(6,0,0,0);button.Padding=new(4,0,2,0);
+        System.Windows.Automation.AutomationProperties.SetName(button,Ui.Pick("Назад: ","Back to ")+section);
+        actions.Children.Add(button);Grid.SetColumn(actions,2);hero.Children.Add(actions);
+    }
     readonly Slider[] bands = new Slider[10];
     readonly LatestWriter<int[]> eqWriter;
     static ControlTemplate? verticalFader,parallelVerticalFader;

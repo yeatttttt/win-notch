@@ -284,7 +284,9 @@ public partial class Capsule : Window
     }
 
     bool inlineTool, closingTool, inlineFitQueued;
-    bool ParallelUtility(object? content)=>sectionFirst&&content is Widgets.ParallelQrPage or Widgets.ParallelImageReader or Widgets.PickerPreview;
+    FrameworkElement? inlineOwner;
+    bool InlineSony=>inlineTool&&PageScroll.Content is Widgets.SonyPage{ParallelPresentation:true};
+    bool ParallelUtility(object? content)=>sectionFirst&&content is Widgets.ParallelQrPage or Widgets.ParallelImageReader or Widgets.PickerPreview or Widgets.SonyPage{ParallelPresentation:true};
     bool SizeInlineUtility(object? content) =>
         content is Widgets.NoteBook or Widgets.Toolbox.QrContent or Voice.VoiceNote || ParallelUtility(content);
     Style? oldPageButtonStyle;
@@ -314,7 +316,8 @@ public partial class Capsule : Window
 #pragma warning disable WPF0001
         if (ThemeMode != ThemeMode.Dark) ThemeMode = ThemeMode.Dark;
 #pragma warning restore WPF0001
-        inlineTool = utility && compactMode && compactTab == CompactTab.Tools && compactContent != null;
+        bool sonyDetail=sectionFirst&&content is Widgets.SonyPage{ParallelPresentation:true}&&compactTab is CompactTab.Mixer or CompactTab.Devices;
+        inlineTool = compactMode && compactContent!=null && (utility && compactTab==CompactTab.Tools||sonyDetail);
         if (inlineTool)
         {
             var host = compactContent!;
@@ -327,18 +330,21 @@ public partial class Capsule : Window
             Page.Height = double.NaN;
             Page.VerticalAlignment = VerticalAlignment.Stretch;
             Page.HorizontalAlignment = HorizontalAlignment.Stretch;
-            host.Child = null;
+            inlineOwner=(FrameworkElement)host.Child;host.Child = null;
             var layer = new Grid { ClipToBounds = true };
-            layer.Children.Add(tools!);
+            if(ParallelUtility(content))inlineOwner.Visibility=Visibility.Hidden;
+            layer.Children.Add(inlineOwner);
             layer.Children.Add(Page);
             host.Child = layer;
         }
-        if(content is Widgets.SonyPage)SizeSonyPage();
+        if(content is Widgets.SonyPage&&!inlineTool)SizeSonyPage();
         PageTitle.Text = title;
         bool settingsPage=content is Options;
         bool parallelTool=inlineTool&&ParallelUtility(content);
         SetNativeUtilityPageStyle(parallelTool);
-        Page.RowDefinitions[0].Height=new(parallelTool?36:settingsPage?44:54);
+        Page.Children.OfType<DockPanel>().Single().Visibility=sonyDetail?Visibility.Collapsed:Visibility.Visible;
+        Page.Children.OfType<Border>().Single().Visibility=sonyDetail?Visibility.Collapsed:Visibility.Visible;
+        Page.RowDefinitions[0].Height=new(sonyDetail?0:parallelTool?36:settingsPage?44:54);
         PageScroll.Margin=parallelTool?new Thickness(0,0,0,8):settingsPage?new Thickness(8,0,8,7):new Thickness(14,0,14,17);
         PageScroll.VerticalScrollBarVisibility = content is Options or Widgets.SonyPage ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto;
         PageScroll.Content = content;
@@ -445,7 +451,8 @@ public partial class Capsule : Window
         {
             inlineTool = closingTool = false;
             ((Grid)Page.Parent).Children.Clear();
-            compactContent!.Child = tools;
+            if(inlineOwner!=null)inlineOwner.Visibility=Visibility.Visible;
+            compactContent!.Child = inlineOwner??tools;inlineOwner=null;
             Page.Width = 408;
             Page.Height = 324;
             Page.Margin = new(0,8,0,0);
@@ -823,7 +830,7 @@ public partial class Capsule : Window
             height.Target=Page.Height+18;
         }
         if (bar && Side && !Expanded) height.Target = parallel?CollapsedLayout.SideDepth(sectionPreferences.Density):extra ? 40 : 38;
-        if(SectionFirstMode&&Expanded&&!PageOpen&&!dragging)
+        if(SectionFirstMode&&Expanded&&(!PageOpen||InlineSony)&&!dragging)
         {
             // The Parallel C silhouette includes upright content; the side
             // attachment's 12 DIP along-edge shoulders lie outside that content.
@@ -863,10 +870,10 @@ public partial class Capsule : Window
         }
         Live.Opacity = Math.Max(0, 1 - reveal.Value * 3);
         if (details) Mini.Visibility = Visibility.Visible;
-        radius.Target = SectionFirstMode&&!game&&!PageOpen?(Expanded?16:8):
+        radius.Target = SectionFirstMode&&!game&&(!PageOpen||InlineSony)?(Expanded?16:8):
             style == CapsuleStyle.Notch ? (Expanded ? compactMode && !PageOpen ? NotchRadius : 18 : 10) : Expanded ? 32 : Side ? 13 : height.Target / 2;
         attachment.Target = style == CapsuleStyle.Notch && !DockDragging && !DockAnimating &&
-            (Position.Edge == DockEdge.Top || Side && (!Expanded||SectionFirstMode&&!PageOpen)) ? 1 : 0;
+            (Position.Edge == DockEdge.Top || Side && (!Expanded||SectionFirstMode&&(!PageOpen||InlineSony))) ? 1 : 0;
         reveal.Target = Expanded ? 1 : 0;
         compact.Target = details ? 1 : 0;
         UpdateReveal();
@@ -939,7 +946,7 @@ public partial class Capsule : Window
         }
         // The signed upper edge offset interpolates from a concave shoulder to
         // a normal convex rounded corner. No translated shoulder survives a drag.
-        if(SectionFirstMode&&Expanded&&Side&&!PageOpen&&h>24)
+        if(SectionFirstMode&&Expanded&&Side&&(!PageOpen||InlineSony)&&h>24)
         {
             // Rotate the SHAPE only. Keep the actual WPF header/content upright.
             var edge=AttachedNotch(12,h-24,w,r,1,attachment.Value).Clone();

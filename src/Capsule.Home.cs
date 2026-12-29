@@ -14,7 +14,17 @@ public partial class Capsule
     void OpenSony()
     {
         if (gameActive || sliding) return;
-        OpenPage(Ui.Pick("Управление наушниками", "Headphone controls"),new SonyPage(Sony));
+        OpenSonyDetail(new SonyPage(Sony,sectionFirst));
+    }
+    internal void OpenSonyDetail(SonyPage page)
+    {
+        if(gameActive||sliding){page.Dispose();return;}
+        if(page.ParallelPresentation&&compactMode&&compactTab is CompactTab.Mixer or CompactTab.Devices)
+        {
+            page.AttachBack(SectionTabName(compactTab),ClosePage);
+            page.SectionHeightChanged+=RefitInlineTool;
+        }
+        OpenPage(Ui.Pick("Управление наушниками","Headphone controls"),page);
     }
     void RenderSony()
     {

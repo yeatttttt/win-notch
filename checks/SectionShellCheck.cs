@@ -364,6 +364,7 @@ internal static class SectionShellCheck
                     CheckImpulsePalette(shell,p,lang,folder.FullName);
                     CheckParallelInbox(shell,lang);
                     CheckParallelSound(shell,lang,folder.FullName);
+                    CheckParallelSonyDetails(shell,lang,folder.FullName);
                     CheckParallelDevices(shell,lang);
                     Fold(shell);
                     // The compact screenshots use the real reading graph and only synthetic sources.
@@ -472,6 +473,60 @@ internal static class SectionShellCheck
         shell.ShowCompactTab(CompactTab.System,false,remember:false);
     }
 
+
+    static void CheckParallelSonyDetails(Capsule shell,string lang,string folder)
+    {
+        var field=typeof(WinNotch.Headphones.SonyHeadphoneProvider).GetField("current",Hidden)!;
+        var old=(WinNotch.Headphones.SonyState)field.GetValue(shell.Sony)!;
+        var baseline=new WinNotch.Headphones.SonyState(Seen:true,Connected:true,Ready:true,Noise:new(WinNotch.Headphones.NoiseMode.Ambient,12,false,0x17),
+            Eq:new(0xa0,4,new int[]{3,2,1,0,-1,-2,-3,1,0,-1}),Dsee:true,Speak:true,Sensitivity:0,Timeout:1,Power:0x10,
+            Wearing:true,BackgroundMusic:true,Room:1,Cinema:false,Sources:[new("111111111111","Synthetic PC",true,true),new("222222222222","Synthetic phone",true,false),
+            new("333333333333","Synthetic laptop",false,false)],SourceSwitchEnabled:true,MaxConnections:2,Model:"WH-1000XM6",Firmware:"3.1.5",Codec:"AAC");
+        try
+        {
+            field.SetValue(shell.Sony,baseline);shell.ShowCompactTab(CompactTab.Mixer,false,remember:false);var origin=(SoundAndDisplay)shell.CurrentWidget!;origin.RenderSony();
+            int writes=0;
+            var detail=new SonyPage(shell.Sony,true,ambientCommand:(_,_)=>{writes++;return Task.FromResult(false);},presetStorage:Path.Combine(folder,"synthetic-sony-presets.json"));
+            shell.OpenSonyDetail(detail);
+            Check(shell.PageOpen&&ReferenceEquals(shell.PageScroll.Content,detail)&&origin.Visibility==Visibility.Hidden&&detail.BackAction!=null,"native contextual Sound detail owns the workspace, no hidden focused controls");
+            foreach(var edge in new[]{DockEdge.Top,DockEdge.Left,DockEdge.Right})
+            {
+                shell.SetDock(new DockPosition("Synthetic",edge,true));
+                foreach(bool portrait in new[]{false,true})foreach(double dpi in new[]{1d,1.25,1.5})
+                {
+                    Capture(shell,$"{lang}-{Layout(portrait)}-{edge.ToString().ToLowerInvariant()}-parallel-sony-detail-{dpi*100:0}",portrait,dpi);
+                    if(portrait)CheckPlayerNav(shell,portrait,dpi,CompactTab.Mixer);else CheckNav(shell,portrait,dpi,all:true);
+                    Inside(shell,detail.Header,"actual pinned Sony header");Inside(shell,detail.BackAction!,"actual contextual Back to Sound");
+                    Check(detail.AmbientLevel.Value==12&&detail.AmbientLevel.IsEnabled&&detail.DetailScroller.ViewportHeight>0&&writes==0,"actual confirmed ambient controls native and no implicit device write");
+                    if(!portrait)Check(Math.Abs(shell.Body.Clip.Bounds.Width-760)<.2&&detail.DetailScroller.ScrollableHeight<1,"roomy Sony detail fits its real content without phantom scroll");
+                    else Check(Math.Abs(detail.DetailScroller.ScrollableHeight-Math.Max(0,detail.DetailScroller.ExtentHeight-detail.DetailScroller.ViewportHeight))<1,"narrow Sony scroll exists only when actual content exceeds measured viewport");
+                }
+            }
+            foreach(int tab in new[]{1,2})
+            {
+                detail.SelectSection(tab);var name=tab==1?"eq":"multipoint";
+                foreach(var edge in new[]{DockEdge.Top,DockEdge.Right})
+                {
+                    shell.SetDock(new DockPosition("Synthetic",edge,true));
+                    foreach(bool portrait in new[]{false,true})
+                    {
+                        double dpi=portrait?1.5:1;Capture(shell,$"{lang}-{Layout(portrait)}-{edge.ToString().ToLowerInvariant()}-parallel-sony-{name}-{dpi*100:0}",portrait,dpi);
+                        Inside(shell,detail.BackAction!,"Back stays in native Sony header across sections");
+                        Check(Find<Border>(detail).Count(b=>Equals(b.Tag,"sony-detail-tab-marker")&&b.Visibility==Visibility.Visible)==1,"one selected actual Sony subtab");
+                    }
+                }
+            }
+            detail.SelectSection(0);field.SetValue(shell.Sony,baseline with{Busy=true});detail.RenderState();
+            Capture(shell,$"{lang}-portrait-right-parallel-sony-waiting-150",true,1.5);Check(!detail.AmbientLevel.IsEnabled,"pending actual headphone confirmation disables new ambient interaction");
+            field.SetValue(shell.Sony,new WinNotch.Headphones.SonyState(Seen:true,Model:"WH-1000XM6"));detail.RenderState();
+            shell.SetDock(new DockPosition("Synthetic",DockEdge.Top,true));Capture(shell,$"{lang}-wide-top-parallel-sony-disconnected-100",false,1);
+            Check(Math.Abs(shell.Body.Clip.Bounds.Width-620)<.2&&shell.Body.Clip.Bounds.Height<300&&!detail.AmbientLevel.IsEnabled,"offline Sony uses measured compact page and no false enabled controls");
+            detail.BackAction!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(!shell.PageOpen&&ReferenceEquals(shell.CurrentWidget,origin)&&origin.Visibility==Visibility.Visible&&shell.SelectedTab==CompactTab.Mixer&&writes==0,
+                "actual Back restores same Sound owner without a device command");
+        }
+        finally{if(shell.PageOpen)shell.ClosePage();field.SetValue(shell.Sony,old);shell.ShowCompactTab(CompactTab.System,false,remember:false);}
+    }
 
     static void CheckParallelSound(Capsule shell,string lang,string folder)
     {

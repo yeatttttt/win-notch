@@ -141,6 +141,12 @@ function Get-SectionEvidence {
             foreach ($layout in 'wide','portrait') {
                 foreach ($edge in 'left','right') { "section-shell-$locale-$layout-$edge-codex-$scale.png"; "section-shell-$locale-$layout-$edge-parallel-system-$scale.png"; foreach ($phase in 'player-idle','player-active') { "section-shell-$locale-$layout-$edge-$phase-$scale.png" } }
                 foreach ($edge in 'top','left','right') { "section-shell-$locale-$layout-$edge-parallel-weather-$scale.png" }
+                foreach ($edge in 'top','left','right') { "section-shell-$locale-$layout-$edge-parallel-sony-detail-$scale.png" }
+                if (($layout -eq 'wide' -and $scale -eq 100) -or ($layout -eq 'portrait' -and $scale -eq 150)) {
+                    foreach ($edge in 'top','right') { foreach ($state in 'eq','multipoint') { "section-shell-$locale-$layout-$edge-parallel-sony-$state-$scale.png" } }
+                }
+                if ($layout -eq 'wide' -and $scale -eq 100) { "section-shell-$locale-wide-top-parallel-sony-disconnected-100.png" }
+                if ($layout -eq 'portrait' -and $scale -eq 150) { "section-shell-$locale-portrait-right-parallel-sony-waiting-150.png" }
                 if ($scale -eq 150) { foreach ($edge in 'top','left','right') { foreach ($state in 'paused','long-title') { "section-shell-$locale-$layout-$edge-player-$state-$scale.png" } } }
                 if ($scale -eq 150) { foreach ($state in 'unknown','stale','empty','loading','error','long') { "section-shell-$locale-$layout-parallel-weather-$state-$scale.png" } }
                 foreach ($phase in 'codex','player-idle','player-active','weather-explicit','system-fallback','calendar') {

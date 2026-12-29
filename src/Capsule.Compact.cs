@@ -417,10 +417,10 @@ public partial class Capsule
         double availableHeight = dockScreen is { } screen ? screen.WorkArea.Height / dpi.DpiScaleY - 64 : 540;
         if(sectionFirst&&Side)availableHeight=Math.Max(136,availableHeight-24);
         if(sectionFirst&&inlineTool&&PageOpen&&ParallelUtility(PageScroll.Content))
-        {double nativeWidth=PageScroll.Content is ParallelQrPage?520:PageScroll.Content is ParallelImageReader?620:460;availableWidth=Math.Min(availableWidth,nativeWidth-(Side?0:24));}
+        {double nativeWidth=PageScroll.Content is SonyPage sonyDetail?sonyDetail.ConnectedSnapshot?760:620:PageScroll.Content is ParallelQrPage?520:PageScroll.Content is ParallelImageReader?620:460;availableWidth=Math.Min(availableWidth,nativeWidth-(Side?0:24));}
         if(sectionFirst&&compactTab==CompactTab.Player)availableWidth=Math.Min(availableWidth,Side?440:416);
         if(sectionFirst&&compactTab==CompactTab.Notifications)availableWidth=Math.Min(availableWidth,Side?620:596);
-        if(sectionFirst&&compactTab==CompactTab.Devices&&devices!=null)
+        if(sectionFirst&&compactTab==CompactTab.Devices&&devices!=null&&!InlineSony)
         {double nativeWidth=!devices.HasSnapshot?620:devices.DisplayCount==0?460:devices.DisplayCount<5?620:760;availableWidth=Math.Min(availableWidth,nativeWidth-(Side?0:24));}
         if(sectionFirst&&compactTab==CompactTab.Mixer&&compactContent?.Child is SoundAndDisplay soundWidth)
         {double nativeWidth=soundWidth.HasSony?760:soundWidth.HasSnapshot&&!soundWidth.HasSessions?460:620;availableWidth=Math.Min(availableWidth,nativeWidth-(Side?0:24));}
