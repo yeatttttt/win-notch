@@ -1,5 +1,6 @@
 using Point = System.Windows.Point;
 using Size = System.Windows.Size;
+using Color = System.Windows.Media.Color;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
@@ -57,7 +58,7 @@ internal static class OledCheck
             home.Time.Text="25:00"; home.WeatherCaption.Text="Berlin";
             Draw(shell, "home");
             CheckFont(home);
-            CheckFactHover(home);
+            CheckFactHover(shell,home,"en");
             CheckOpticalPlay(home,shell,1);
             var initialTransport=TransportCenters(home,shell);
             Check(home.Seek.IsEnabled && Math.Abs(home.Seek.Value - 84d / 236) < .001 && home.Elapsed.Text == "1:24",
@@ -140,6 +141,8 @@ internal static class OledCheck
             home.Reset.Text = "· 02:14";
             home.Temperature.Text = "−14°"; home.Time.Text="25:00"; home.WeatherCaption.Text="Казань"; home.Remaining.Text="56%";home.Reset.Text="до 13:35";
             Draw(shell, "ru");
+            CheckFactHover(shell,home,"ru");
+            Check(home.Reset.Visibility==Visibility.Visible && home.Reset.ActualWidth>=home.Reset.DesiredSize.Width-.5,"actual reset date fits; optional left word gives up room first");
             CheckFont(home);
             state.SetValue(shell.Sony, connected with { Noise = new(NoiseMode.Ambient, 10, false, 0x17) });
             ((SonyQuick)home.SonyControl.Content).Render();
@@ -289,6 +292,8 @@ internal static class OledCheck
             display.SetValue(shell, new WinNotch.Windowing.Display("Portrait Test",new System.Drawing.Rectangle(0,0,510,1180),true));
             shell.ShowCompactTab(Capsule.CompactTab.Home,false);
             Draw(shell, "home-portrait", portrait: true);
+            home.WeatherCaption.Text="Нижний Новгород, Нижегородская область";home.Reset.Text="до 03.01 13:35";
+            foreach(double scale in new[]{1.25,1.5}) Draw(shell,$"facts-narrow-long-{scale*100:0}",1920,1080,scale,portrait:true);
             home.SetPinned(HomeWidgets.Sony|HomeWidgets.Volume);Draw(shell,"home-portrait-sony-volume",portrait:true);home.SetPinned(savedPins);
             shell.ShowCompactTab(Capsule.CompactTab.Clipboard,false);
             Draw(shell, "transfer-portrait", portrait: true);
@@ -388,18 +393,88 @@ internal static class OledCheck
         return new DrawingImage(scene);
     }
 
-    static void CheckFactHover(Home home)
+    static Color ColorOf(TextBlock text)=>(text.Foreground as SolidColorBrush)!.Color;
+    static double Distance(Color a,Color b)=>Math.Sqrt(Math.Pow(a.R-b.R,2)+Math.Pow(a.G-b.G,2)+Math.Pow(a.B-b.B,2));
+
+    static void CheckFactHover(Capsule shell,Home home,string locale)
     {
-        foreach(var fact in new[]{home.Quota,home.Timer,home.Forecast})
+        var facts=new (System.Windows.Controls.Button Button,TextBlock Label,TextBlock Icon,TextBlock Value,Color Tint,string Name)[]
         {
-            fact.ApplyTemplate();
-            var hover=fact.Template.Triggers.OfType<Trigger>().Single(t=>t.Property==UIElement.IsMouseOverProperty);
-            Check(hover.Setters.OfType<Setter>().Any(s=>s.Property==System.Windows.Controls.Control.ForegroundProperty &&
-                s.Value is SolidColorBrush brush && brush.Color.R==255 && brush.Color.G==170 && brush.Color.B==98) &&
-                !hover.Setters.OfType<Setter>().Any(s=>s.Property==System.Windows.Controls.Control.BackgroundProperty ||
-                    s.Property==System.Windows.Controls.Border.BackgroundProperty),
-                "Home hover is orange foreground without card fill");
+            (home.Quota,home.QuotaCaption,home.CodexIcon,home.Remaining,Color.FromRgb(185,162,240),"codex"),
+            (home.Timer,home.TimerCaption,home.TimerIcon,home.Time,Color.FromRgb(233,168,107),"timer"),
+            (home.Forecast,home.WeatherCaption,home.WeatherIcon,home.Temperature,Color.FromRgb(138,191,232),"weather")
+        };
+        foreach(double zoom in new[]{1d,1.25,1.5})
+        {
+            Draw(shell,$"facts-{locale}-{zoom*100:0}",1920,1080,zoom);
+            foreach(var fact in facts)
+            {
+                fact.Button.ApplyTemplate();
+                var face=(Border)fact.Button.Template.FindName("StatusFace",fact.Button);
+                var value=ColorOf(fact.Value); var detail=ColorOf(home.QuotaDetail); var reset=ColorOf(home.Reset);
+                var resting=ColorOf(fact.Label);
+                var iconResting=ColorOf(fact.Icon);
+                var point=fact.Value.TranslatePoint(new Point(),shell.Body);
+                fact.Button.RaiseEvent(new System.Windows.Input.MouseEventArgs(System.Windows.Input.Mouse.PrimaryDevice,0)
+                    { RoutedEvent=UIElement.MouseEnterEvent, Source=fact.Button });
+                if(SystemParameters.ClientAreaAnimation)
+                {
+                    foreach(var text in new[]{fact.Label,fact.Icon})
+                    {
+                        var clock=home.FactColorClocks[text];
+                        Check(clock.Timeline.Duration.HasTimeSpan && clock.Timeline.Duration.TimeSpan==TimeSpan.FromMilliseconds(150),"semantic hover animates for 150ms");
+                        clock.Controller!.Pause();
+                        clock.Controller.SeekAlignedToLastTick(TimeSpan.Zero,System.Windows.Media.Animation.TimeSeekOrigin.BeginTime);
+                    }
+                    Check(Distance(ColorOf(fact.Label),resting)<1 && Distance(ColorOf(fact.Icon),iconResting)<1,"hover starts without a color jump");
+                    foreach(var text in new[]{fact.Label,fact.Icon})home.FactColorClocks[text].Controller!.SeekAlignedToLastTick(TimeSpan.FromMilliseconds(50),System.Windows.Media.Animation.TimeSeekOrigin.BeginTime);
+                    var middle=ColorOf(fact.Label);
+                    Check(Distance(middle,resting)>2 && Distance(middle,fact.Tint)>2,"hover has a real intermediate hue");
+                    foreach(var text in new[]{fact.Label,fact.Icon})home.FactColorClocks[text].Controller!.SeekAlignedToLastTick(TimeSpan.FromMilliseconds(150),System.Windows.Media.Animation.TimeSeekOrigin.BeginTime);
+                }
+                Check(Distance(ColorOf(fact.Label),fact.Tint)<1 && Distance(ColorOf(fact.Icon),fact.Tint)<1,"only semantic "+fact.Name+" targets settle to expected color");
+                Check(ColorOf(fact.Value)==value && ColorOf(home.QuotaDetail)==detail && ColorOf(home.Reset)==reset &&
+                    (fact.Value.TranslatePoint(new Point(),shell.Body)-point).Length<.1 && face.Background is SolidColorBrush bg && bg.Color==Colors.Transparent,
+                    "numeric readings, reset metadata and layout stay neutral without fill");
+                Draw(shell,$"hover-{locale}-{fact.Name}-{zoom*100:0}",1920,1080,zoom);
+                CheckFactPaint(shell,fact.Label,fact.Icon,fact.Value,fact.Tint,value,zoom);
+                fact.Button.RaiseEvent(new System.Windows.Input.MouseEventArgs(System.Windows.Input.Mouse.PrimaryDevice,0)
+                    { RoutedEvent=UIElement.MouseLeaveEvent, Source=fact.Button });
+                if(SystemParameters.ClientAreaAnimation)
+                {
+                    foreach(var text in new[]{fact.Label,fact.Icon}) { var clock=home.FactColorClocks[text];clock.Controller!.Pause();clock.Controller.SeekAlignedToLastTick(TimeSpan.FromMilliseconds(75),System.Windows.Media.Animation.TimeSeekOrigin.BeginTime); }
+                    Check(Distance(ColorOf(fact.Label),resting)>1 && Distance(ColorOf(fact.Label),fact.Tint)>1,"leave also animates smoothly");
+                    foreach(var text in new[]{fact.Label,fact.Icon})home.FactColorClocks[text].Controller!.SeekAlignedToLastTick(TimeSpan.FromMilliseconds(150),System.Windows.Media.Animation.TimeSeekOrigin.BeginTime);
+                }
+                Check(Distance(ColorOf(fact.Label),resting)<1 && Distance(ColorOf(fact.Icon),iconResting)<1,"leave restores neutral semantic colors");
+                bool enabled=fact.Button.IsEnabled;fact.Button.IsEnabled=false;
+                fact.Button.RaiseEvent(new System.Windows.Input.MouseEventArgs(System.Windows.Input.Mouse.PrimaryDevice,0){RoutedEvent=UIElement.MouseEnterEvent, Source=fact.Button});
+                Check(Distance(ColorOf(fact.Label),resting)<1 && Distance(ColorOf(fact.Icon),iconResting)<1,"disabled fact stays neutral");fact.Button.IsEnabled=enabled;
+            }
         }
+        Draw(shell,$"facts-{locale}-rest",1120,480,1);
+    }
+    static void CheckFactPaint(Capsule shell,TextBlock label,TextBlock icon,TextBlock number,Color tint,Color neutral,double zoom)
+    {
+        int w=(int)Math.Ceiling(shell.Body.ActualWidth*zoom),h=(int)Math.Ceiling(shell.Body.ActualHeight*zoom);
+        var bitmap=new RenderTargetBitmap(w,h,96*zoom,96*zoom,PixelFormats.Pbgra32);
+        bitmap.Render(shell.Body);var pixels=new byte[w*h*4];bitmap.CopyPixels(pixels,w*4,0);
+        int Count(TextBlock part,Color expected)
+        {
+            if(part.Visibility==Visibility.Collapsed)return 1;
+            var p=part.TranslatePoint(new Point(),shell.Body);
+            int result=0;
+            for(int y=Math.Max(0,(int)Math.Floor(p.Y*zoom));y<Math.Min(h,(int)Math.Ceiling((p.Y+part.ActualHeight)*zoom));y++)
+            for(int x=Math.Max(0,(int)Math.Floor(p.X*zoom));x<Math.Min(w,(int)Math.Ceiling((p.X+part.ActualWidth)*zoom));x++)
+            {
+                int i=(y*w+x)*4;
+                if(pixels[i+3]<230)continue;
+                if(Distance(Color.FromRgb(pixels[i+2],pixels[i+1],pixels[i]),expected)<40)result++;
+            }
+            return result;
+        }
+        Check(Count(label,tint)>0 && Count(icon,tint)>0 && Count(number,neutral)>0 && Count(number,tint)==0,
+            "actual rendered semantic hover pixels are tinted and reading pixels are neutral");
     }
 
     static void CheckOpticalPlay(Home home,Capsule shell,double zoom)
@@ -505,6 +580,14 @@ internal static class OledCheck
                 Check(Math.Abs(cover.X-edge-24)<1.1 && Math.Abs(cover.Y-92)<1.1 && Math.Abs(depth-244)<2, "actual cover and shell match instrument reference coordinates");
                 var centers=TransportCenters(h,shell);
                 Check(centers.Zip(new[]{550d,592d,634d}).All(p=>Math.Abs(p.First.X-edge-p.Second)<1.1 && Math.Abs(p.First.Y-110)<1.1),"transport reference centers");
+            }
+            if(h.Pinned.HasFlag(HomeWidgets.Codex|HomeWidgets.Timer|HomeWidgets.Weather))
+            {
+                var columns=h.StatusGrid.ColumnDefinitions.Select(c=>c.ActualWidth).ToArray();
+                var timerCenter=h.TimerFace.TranslatePoint(new Point(h.TimerFace.ActualWidth/2,0),shell.Body).X;
+                var contentCenter=h.StatusGrid.TranslatePoint(new Point(h.StatusGrid.ActualWidth/2,0),shell.Body).X;
+                Check(columns.Max()-columns.Min()<1 && Math.Abs(timerCenter-contentCenter)*zoom<=1.1,
+                    "equal fact slots and actual semantic timer center within one physical pixel "+zoom.ToString("P0"));
             }
             foreach(var element in new FrameworkElement[]{h.SonyBlock,h.PinRow,h.Inline,h.LightRow,h.SoundRow})
             { if(element.Visibility!=Visibility.Visible)continue;var bottom=element.TranslatePoint(new Point(element.ActualWidth/2,element.ActualHeight),shell.Body);Check(bottom.Y<=depth-1,"actual target mask contains visible Home row: "+element.Name); }

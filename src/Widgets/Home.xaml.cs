@@ -33,9 +33,9 @@ public partial class Home : UserControl
         data = source;
         FontFamily=Instrument.Font;
         QuotaCaption.Text="Codex"; QuotaDetail.Text=Ui.Pick("осталось","left"); TimerCaption.Text=Ui.Pick("Таймер","Timer");
-        TintFact(Quota, Oled.BrushFrom("#C5A1FF").Color, QuotaCaption, CodexIcon);
-        TintFact(Timer, Oled.BrushFrom("#FFAA62").Color, TimerCaption, TimerIcon);
-        TintFact(Forecast, Oled.BrushFrom("#75BCFF").Color, WeatherCaption, WeatherIcon);
+        TintFact(Quota, Oled.BrushFrom("#B9A2F0").Color, QuotaCaption, CodexIcon);
+        TintFact(Timer, Oled.BrushFrom("#E9A86B").Color, TimerCaption, TimerIcon);
+        TintFact(Forecast, Oled.BrushFrom("#8ABFE8").Color, WeatherCaption, WeatherIcon);
 
         if(!SystemParameters.ClientAreaAnimation) Quota.Style=Timer.Style=Forecast.Style=(Style)Resources["StatusStill"];
         HomeGrid.SizeChanged += (_,_) => FitWidth(HomeGrid.ActualWidth);
@@ -103,14 +103,15 @@ public partial class Home : UserControl
 
     // Tint only semantic labels/icons. Numeric readings keep their original
     // foreground, and the button's hit target/background never changes.
-    static void TintFact(Button button,Color hover,params TextBlock[] fields)
+    internal readonly Dictionary<TextBlock,System.Windows.Media.Animation.AnimationClock> FactColorClocks=new();
+    void TintFact(Button button,Color hover,params TextBlock[] fields)
     {
         var channels=fields.Select(field=>
         {
             var rested=(field.Foreground as SolidColorBrush)?.Color??Color.FromRgb(169,175,185);
             var brush=new SolidColorBrush(rested);
             field.Foreground=brush;
-            return (Brush:brush,Rested:rested);
+            return (Field:field,Brush:brush,Rested:rested);
         }).ToArray();
         void Paint(bool over)
         {
@@ -120,9 +121,16 @@ public partial class Home : UserControl
                 var target=over&&button.IsEnabled?hover:channel.Rested;
                 channel.Brush.BeginAnimation(SolidColorBrush.ColorProperty,null);
                 channel.Brush.Color=target;
+                FactColorClocks.Remove(channel.Field);
                 if(SystemParameters.ClientAreaAnimation&&current!=target)
-                    channel.Brush.BeginAnimation(SolidColorBrush.ColorProperty,new System.Windows.Media.Animation.ColorAnimation(current,target,TimeSpan.FromMilliseconds(150))
-                    { FillBehavior=System.Windows.Media.Animation.FillBehavior.Stop });
+                {
+                    var animation=new System.Windows.Media.Animation.ColorAnimation(current,target,TimeSpan.FromMilliseconds(150))
+                    { FillBehavior=System.Windows.Media.Animation.FillBehavior.Stop,
+                      EasingFunction=new System.Windows.Media.Animation.CubicEase { EasingMode=System.Windows.Media.Animation.EasingMode.EaseOut } };
+                    var clock=(System.Windows.Media.Animation.AnimationClock)animation.CreateClock(true);
+                    FactColorClocks[channel.Field]=clock;
+                    channel.Brush.ApplyAnimationClock(SolidColorBrush.ColorProperty,clock);
+                }
             }
         }
         button.MouseEnter+=(_,_)=>Paint(true);
@@ -213,8 +221,7 @@ public partial class Home : UserControl
         StatusGrid.ColumnDefinitions[1].Width=On(HomeWidgets.Timer)?new(1,GridUnitType.Star):new(0);
         StatusGrid.ColumnDefinitions[2].Width=On(HomeWidgets.Weather)?new(1,GridUnitType.Star):new(0);
         StatusGrid.Visibility=V(p.Status);
-        Reset.Visibility=V(width>=610||!On(HomeWidgets.Timer));
-        QuotaDetail.Visibility=V(width>=610||!On(HomeWidgets.Timer));
+        FitFactText(width);
         TimerCaption.Visibility=V(width>=480||!On(HomeWidgets.Codex));
         Time.Margin=TimerCaption.Visibility==Visibility.Collapsed?new(6,0,0,0):new(0);
         WeatherCaption.Visibility=V(width>=580||!On(HomeWidgets.Codex));
@@ -251,6 +258,23 @@ public partial class Home : UserControl
         if (!p.Sound&&!p.Light) { Inline.Child=null; Inline.Visibility=Visibility.Collapsed; }
     }
 
+    void FitFactText(double width)
+    {
+        bool codex=pinned.HasFlag(HomeWidgets.Codex);
+        int slots=(codex?1:0)+(pinned.HasFlag(HomeWidgets.Timer)?1:0)+(pinned.HasFlag(HomeWidgets.Weather)?1:0);
+        if(!codex||slots==0)return;
+        double available=width/slots-8-28-2;
+        double TextWidth(TextBlock value) => new FormattedText(value.Text??"",System.Globalization.CultureInfo.CurrentUICulture,
+            FlowDirection.LeftToRight,new Typeface(value.FontFamily,value.FontStyle,value.FontWeight,value.FontStretch),value.FontSize,
+            Brushes.White,VisualTreeHelper.GetDpi(this).PixelsPerDip).WidthIncludingTrailingWhitespace+value.Margin.Left+value.Margin.Right;
+        double core=TextWidth(QuotaCaption)+TextWidth(Remaining);
+        bool showReset=Reset.Text.Length>0&&core+TextWidth(Reset)<=available;
+        // The actual quota and reset date outrank the optional word "left".
+        Reset.Visibility=showReset?Visibility.Visible:Visibility.Collapsed;
+        QuotaDetail.Visibility=core+(showReset?TextWidth(Reset):0)+TextWidth(QuotaDetail)<=available
+            ?Visibility.Visible:Visibility.Collapsed;
+    }
+
     static readonly Geometry PlayShape = Geometry.Parse("M2,2 L22,14 L2,26 Z");
     static readonly Geometry PauseShape = Geometry.Parse("M2,2 H8 V26 H2 Z M15,2 H21 V26 H15 Z");
 
@@ -285,6 +309,7 @@ public partial class Home : UserControl
             Reset.Text = Ui.Pick("до ","at ") + reset.ToLocalTime().ToString(reset.ToLocalTime().Date==DateTime.Today?"HH:mm":"dd.MM HH:mm");
         }
         else Reset.Text = "";
+        FitFactText(fitWidth);
         Quota.ToolTip = data.QuotaHint; PetButton.ToolTip=Ui.Pick("Показать или скрыть питомца","Toggle pet");
         Time.Text = string.IsNullOrEmpty(tools.TimeLabel.Text) ? "–:––" : tools.TimeLabel.Text;
         Timer.ToolTip = tools.Active && !tools.Running ? Ui.Pick("Таймер на паузе", "Timer paused") : Ui.Pick("Таймер", "Timer");
