@@ -23,6 +23,7 @@ internal static class VoiceCheck
         finally { vault.Delete(true); }
         TestLocalNotes();
         TestDraftSession();
+        VoiceDestinationCheck.Run();
         VoiceStreamingCheck.TestProtocolAndLease();
     }
 
@@ -146,15 +147,15 @@ internal static class VoiceCheck
             var unblock = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             var hold = LocalNoteStore.QueueAsync(()=>unblock.Task);
             using var shutdownAdmission=session.BlockNewStarts();
-            var retry = session.Retry(token,default,local,legacy)!;
+            var retry = session.Retry(token,local,legacy)!;
             CheckLocal(session.Current.State==DictationSession.Phase.Retrying &&
-                session.Retry(token,default,local,legacy)==null &&
+                session.Retry(token,local,legacy)==null &&
                 session.Begin()==null && !session.Discard(token,true),
                 "in-flight retry rejects duplicate requests, recording and discard");
             unblock.SetResult(true); hold.GetAwaiter().GetResult();
             var saved = retry.GetAwaiter().GetResult();
             CheckLocal(saved.Saved is { InVault:false } && session.Current.State==DictationSession.Phase.Idle &&
-                session.Retry(token,default,local,legacy)==null &&
+                session.Retry(token,local,legacy)==null &&
                 LocalNoteStore.Read(local,legacy).SequenceEqual([text]),"successful retry commits exactly once and releases session");
             using (var reopened=new VoiceNote(session))
                 CheckLocal(reopened.Result.Text!=text && reopened.Retry.Visibility==System.Windows.Visibility.Collapsed,

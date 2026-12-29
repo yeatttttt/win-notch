@@ -85,14 +85,15 @@ internal sealed class DictationSession
         return Persist(id,transcript,target,local,legacy);
     }
 
-    internal Task<VoiceNote.FinishedNote>? Retry(Guid id, ObsidianNotes.Destination target,
-        string? local = null, string? legacy = null)
+    internal Task<VoiceNote.FinishedNote>? Retry(Guid id, string? local = null, string? legacy = null)
     {
         string text;
+        ObsidianNotes.Destination target;
         lock (gate)
         {
             if (id!=state.Id || state.State!=Phase.Failed || state.Draft is not { } pending) return null;
             text = pending.Text;
+            target = pending.Target;
             state = state with { State=Phase.Retrying };
         }
         Changed?.Invoke();

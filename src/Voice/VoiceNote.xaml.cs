@@ -13,7 +13,11 @@ public partial class VoiceNote : UserControl, IDisposable
     VoiceCaptureRun? active;
     VoicePreview? preview;
     ObsidianNotes.Destination destination;
-    Task<ObsidianNotes.Destination>? preparingDestination;
+    Task? preparingDestination;
+    readonly VoiceDestinationSelection destinationSelection;
+    readonly Func<IProgress<VoiceSnapshot>,VoiceCaptureRun> createCapture;
+    VoiceDestinationSelection.Editor vaultEditor=new(null,"");
+    bool loadingDestination,updatingVaultPresentation,showingRetryDestination;
     internal static readonly DictationSession Session = new();
     readonly DictationSession session;
     bool closed, finishing, ready, busy, awaitingOther;
@@ -37,9 +41,11 @@ public partial class VoiceNote : UserControl, IDisposable
     public VoiceNote() : this(Session,false) { }
     internal VoiceNote(bool parallel) : this(Session,parallel) { }
 
-    internal VoiceNote(DictationSession shared,bool parallel=false)
+    internal VoiceNote(DictationSession shared,bool parallel=false,VoiceDestinationSelection? destinationSelection=null,
+        Func<IProgress<VoiceSnapshot>,VoiceCaptureRun>? createCapture=null)
     {
-        session = shared;this.parallel=parallel;
+        session = shared;this.parallel=parallel;this.destinationSelection=destinationSelection??new();
+        this.createCapture=createCapture??(progress=>new VoiceCaptureRun(progress));
         InitializeComponent();
         if(parallel)BuildParallel();
         Discard.Content = Ui.Pick("Удалить черновик", "Discard draft");
@@ -47,30 +53,8 @@ public partial class VoiceNote : UserControl, IDisposable
         VaultCaption.TextWrapping = TextWrapping.Wrap;
         DescribeInput();
         if(parallel){Status.Text=Ui.Pick("Чтение настроек…","Reading settings…");PresentStage(DictationVisualStage.Loading);}
-        VaultPath.TextChanged += (_,_) => { if (VaultPath.IsEnabled) DescribeInput(); };
-        Loaded += async (_, _) =>
-        {
-            if (ready || closed) return;
-            session.Changed -= SessionChanged;
-            session.Changed += SessionChanged;
-            RefreshSession();
-            bool vaultLoadFailed=false;
-            try
-            {
-                string configured = await Task.Run(ObsidianNotes.LoadVault);
-                if (closed) return;
-                VaultPath.Text = configured;
-                destination = await Task.Run(() => ObsidianNotes.Plan(configured));
-                if (closed) return;
-                VaultCaption.Text = Describe(destination);
-            }
-            catch (Exception ex) when (ObsidianNotes.IsStorageFailure(ex))
-            {
-                if (closed) return;vaultLoadFailed=true;
-                Status.Text = Ui.Pick("Не удалось прочитать путь. Можно записать в Заметки.", "Could not read the vault path. You can record into Notes.");
-            }
-            finally { if (!closed) { ready = true;if(parallel&&PresentationStage==DictationVisualStage.Loading&&session.Current.State==DictationSession.Phase.Idle){if(!vaultLoadFailed)Status.Text=Ui.Pick("При первом запуске может понадобиться загрузка локальной модели. Дальше распознавание работает офлайн.","First use may download the local model. Recognition then runs offline.");PresentStage(DictationVisualStage.Ready);}RefreshSession(); } }
-        };
+        VaultPath.TextChanged += (_,_) => { if (!updatingVaultPresentation&&VaultPath.IsEnabled) DescribeInput(); };
+        Loaded += async (_, _) => await LoadDestinationAsync();
         clock.Tick += async (_, _) =>
         {
             if (time.Elapsed.TotalSeconds >= Microphone.MaxSeconds) { await Finish(); return; }
@@ -80,8 +64,75 @@ public partial class VoiceNote : UserControl, IDisposable
         RefreshSession();
     }
 
+    internal async Task LoadDestinationAsync()
+    {
+        if(ready||closed||loadingDestination)return;
+        loadingDestination=true;
+        session.Changed-=SessionChanged;
+        session.Changed+=SessionChanged;
+        RefreshSession();
+        try
+        {
+            var loaded=await Task.Run(destinationSelection.Load);
+            if(closed)return;
+            ShowDestination(loaded);
+            if(loaded.Reason!=VoiceDestinationSelection.Review.None)Status.Text=ReviewStatus(loaded.Reason);
+            else if(parallel&&PresentationStage==DictationVisualStage.Loading&&session.Current.State==DictationSession.Phase.Idle)
+                Status.Text=Ui.Pick("При первом запуске может понадобиться загрузка локальной модели. Дальше распознавание работает офлайн.","First use may download the local model. Recognition then runs offline.");
+        }
+        finally
+        {
+            loadingDestination=false;
+            if(!closed)
+            {
+                ready=true;
+                if(parallel&&PresentationStage==DictationVisualStage.Loading&&session.Current.State==DictationSession.Phase.Idle)PresentStage(DictationVisualStage.Ready);
+                RefreshSession();
+            }
+        }
+    }
+
+    static string ReviewStatus(VoiceDestinationSelection.Review review)=>review switch
+    {
+        VoiceDestinationSelection.Review.Changed=>Ui.Pick("Путь Obsidian обновился. Проверьте место сохранения и нажмите «Начать» снова.","The Obsidian path changed. Review the destination and press Start again."),
+        VoiceDestinationSelection.Review.Conflict=>Ui.Pick("Путь изменён в настройках. Ваше изменение не сохранено. Проверьте обновлённый путь и нажмите «Начать» снова.","The path changed in Settings. Your edit was not saved. Review the refreshed path and press Start again."),
+        VoiceDestinationSelection.Review.InitialUnavailable=>Ui.Pick("Путь Obsidian не прочитан. При начале записи проверим снова.","Could not read the Obsidian path. Start will check again."),
+        VoiceDestinationSelection.Review.SaveUnavailable=>Ui.Pick("Путь Obsidian не сохранён. Нажмите «Начать» снова, чтобы записать в Заметки без изменения настроек.","The Obsidian path was not saved. Press Start again to record into Notes without changing Settings."),
+        _=>Ui.Pick("Путь Obsidian не прочитан. Нажмите «Начать» снова, чтобы записать в Заметки без изменения настроек.","Could not read the Obsidian path. Press Start again to record into Notes without changing Settings.")
+    };
+
+    void ShowVaultText(string text,string caption,string? actualPath=null)
+    {
+        updatingVaultPresentation=true;
+        try{VaultPath.Text=text;VaultCaption.Text=caption;VaultCaption.ToolTip=actualPath;}
+        finally{updatingVaultPresentation=false;}
+    }
+
+    void ShowDestination(VoiceDestinationSelection.Result selection)
+    {
+        vaultEditor=selection.Editor;showingRetryDestination=false;
+        string caption=vaultEditor.LocalOffered?Ui.Pick("Следующая запись — в Заметки · настройки не изменятся","Next recording: Notes · Settings unchanged"):
+            selection.Reason==VoiceDestinationSelection.Review.InitialUnavailable?Ui.Pick("Место сохранения ещё не проверено","Destination not verified yet"):Describe(selection.Target);
+        if(selection.Reason is VoiceDestinationSelection.Review.Changed or VoiceDestinationSelection.Review.Conflict) vaultExpanded=true;
+        ShowVaultText(vaultEditor.Text,caption,selection.Target.Path);
+    }
+
+    void ShowRetryDestination(ObsidianNotes.Destination target)
+    {
+        showingRetryDestination=true;
+        if(target.Available&&target.Path!=null)vaultExpanded=true;
+        // Retry belongs to the failed transcript, not the current path editor.
+        // The global setting may already point at a different vault.
+        ShowVaultText(target.Path??"",target.Available
+            ? Ui.Pick("Повтор: исходный Obsidian · иначе Заметки","Retry: original Obsidian · otherwise Notes")
+            : Ui.Pick("Повтор: локально в Заметки","Retry: locally in Notes"),target.Path);
+    }
+
     void DescribeInput()
     {
+        VaultCaption.ToolTip=null;
+        if(vaultEditor.LocalOffered&&string.Equals(vaultEditor.Text,VaultPath.Text,StringComparison.Ordinal))
+        {VaultCaption.Text=Ui.Pick("Следующая запись — в Заметки · настройки не изменятся","Next recording: Notes · Settings unchanged");return;}
         VaultCaption.Text = string.IsNullOrWhiteSpace(VaultPath.Text)
             ? Ui.Pick("Сохранение локально в Заметки · Obsidian необязателен","Save locally to Notes · Obsidian optional")
             : Ui.Pick("Obsidian, если доступен; иначе Заметки","Obsidian if available; otherwise Notes");
@@ -92,21 +143,13 @@ public partial class VoiceNote : UserControl, IDisposable
         : plan.Requested ? Ui.Pick("Сохранение локально в Заметки · Obsidian недоступен", "Save locally to Notes · Obsidian unavailable")
         : Ui.Pick("Сохранение локально в Заметки · Obsidian необязателен","Save locally to Notes · Obsidian optional");
 
-    async Task<ObsidianNotes.Destination> PrepareDestination()
+    async Task<VoiceDestinationSelection.Result> PrepareDestination()
     {
-        string target = VaultPath.Text.Trim().Trim('"');
-        var plan = await Task.Run(() => ObsidianNotes.Plan(target));
-        bool settingError = false;
-        // A bad path or an inaccessible setting must never prevent recording.
-        // Leave the previous setting untouched if the new path is malformed.
-        if (plan.Path != null || !plan.Requested)
-        {
-            try { await Task.Run(() => ObsidianNotes.SetVault(plan.Path ?? "")); }
-            catch (Exception ex) when (ObsidianNotes.IsStorageFailure(ex)) { settingError = true; }
-        }
-        if (!closed) VaultCaption.Text = Describe(plan) +
-            (settingError ? Ui.Pick(" · путь не сохранён"," · preference not saved") : "");
-        return plan;
+        var editor=vaultEditor;
+        string input=VaultPath.Text;
+        var selected=await Task.Run(()=>destinationSelection.Prepare(editor,input));
+        if(!closed)ShowDestination(selected);
+        return selected;
     }
 
     void SessionChanged()
@@ -139,7 +182,13 @@ public partial class VoiceNote : UserControl, IDisposable
             PresentStage(snapshot.LastSaved.HasValue?DictationVisualStage.Saved:DictationVisualStage.Ready,snapshot.LastSaved);
         Retry.Visibility = Discard.Visibility = pending ? Visibility.Visible : Visibility.Collapsed;
         Retry.IsEnabled = Discard.IsEnabled = ready && !busy && pending;
-        VaultPath.IsEnabled = ready && !busy && !saving && !otherActive;
+        if(!pending&&!saving&&!otherActive&&showingRetryDestination)
+        {
+            showingRetryDestination=false;
+            ShowVaultText(vaultEditor.Text,"",vaultEditor.Snapshot?.Value);
+            DescribeInput();
+        }
+        VaultPath.IsEnabled = ready && !busy && !saving && !otherActive && !pending;
         Record.IsEnabled = (ready && !busy && snapshot.State == DictationSession.Phase.Idle) ||
             active != null && snapshot.State==DictationSession.Phase.Recording;
         if(parallel){if(discardId is Guid id&&(!pending||snapshot.Id!=id))discardId=null;ApplyParallelPresentation();}
@@ -191,10 +240,27 @@ public partial class VoiceNote : UserControl, IDisposable
         {
             Status.Text=Ui.Pick("Подготовка TinyASR…","Preparing TinyASR…");
             PresentStage(DictationVisualStage.Preparing);
-            preparingDestination=PrepareDestination();
-            destination=await preparingDestination;
-            preparingDestination=null;
+            var selecting=PrepareDestination();
+            preparingDestination=selecting;
+            VoiceDestinationSelection.Result selected;
+            try{selected=await selecting;}
+            finally{preparingDestination=null;}
             if(closed || lifetime.IsCancellationRequested)return;
+            if(!selected.CanStart)
+            {
+                // Require a new deliberate Start after a changed/unknown
+                // destination; no capture/model worker has been constructed.
+                await session.CancelAfter(token,Task.CompletedTask);
+                recordingToken=null;
+                if(!closed&&!lifetime.IsCancellationRequested)
+                {
+                    Status.Text=ReviewStatus(selected.Reason);
+                    PresentStage(DictationVisualStage.Ready);Busy(false);
+                }
+                return;
+            }
+            destination=selected.Target;
+            Status.Text=Ui.Pick("Подготовка TinyASR… · ","Preparing TinyASR… · ")+Describe(destination);
             // Each update is a true recognizer snapshot, and only the latest
             // pending revision may be posted to the UI (no typing simulation).
             preview=new VoicePreview(action=>Dispatcher.BeginInvoke(action,DispatcherPriority.Background),update=>
@@ -202,7 +268,7 @@ public partial class VoiceNote : UserControl, IDisposable
                 if(closed || active!=run)return;
                 PresentTranscript(update.Text);
             });
-            run=active=new VoiceCaptureRun(preview);
+            run=active=createCapture(preview);
             await run.Started; // native Ready plus successful capture.Start
             if(closed || lifetime.IsCancellationRequested)return;
             if(!session.Recording(token))throw new InvalidOperationException("Dictation session unavailable.");
@@ -250,7 +316,7 @@ public partial class VoiceNote : UserControl, IDisposable
         }
     }
 
-    internal record FinishedNote(string Text, ObsidianNotes.SavedNote? Saved, Exception? SaveError);
+    internal record FinishedNote(string Text, ObsidianNotes.SavedNote? Saved, Exception? SaveError, ObsidianNotes.Destination Target=default);
     // The real Stop path and synthetic transcript checks both use this FIFO
     // entry. Queue immediately: a subsequent Notes page reads after this job.
     internal static Task<FinishedNote> Complete(Task<string> transcript, ObsidianNotes.Destination target,
@@ -261,9 +327,9 @@ public partial class VoiceNote : UserControl, IDisposable
         string? local, string? legacy)
     {
         var text = await transcript;
-        if (string.IsNullOrWhiteSpace(text)) return new FinishedNote("",null,null);
-        try { return new FinishedNote(text,ObsidianNotes.SaveResolved(target,text,local,legacy),null); }
-        catch (Exception ex) { return new FinishedNote(text,null,ex); }
+        if (string.IsNullOrWhiteSpace(text)) return new FinishedNote("",null,null,target);
+        try { return new FinishedNote(text,ObsidianNotes.SaveResolved(target,text,local,legacy),null,target); }
+        catch (Exception ex) { return new FinishedNote(text,null,ex,target); }
     }
 
     async Task Finish()
@@ -313,6 +379,7 @@ public partial class VoiceNote : UserControl, IDisposable
         else
         {
             Status.Text = Ui.Pick("Не сохранено. Текст останется до выхода из WinNotch. ", "Not saved. Text is kept until WinNotch exits. ") + note.SaveError?.Message;
+            ShowRetryDestination(note.Target);
             Retry.Visibility = Discard.Visibility = Visibility.Visible;PresentStage(DictationVisualStage.FailedSave);
         }
     }
@@ -330,9 +397,9 @@ public partial class VoiceNote : UserControl, IDisposable
         Busy(true);if(parallel){Status.Text=Ui.Pick("Сохранение…","Saving…");PresentStage(DictationVisualStage.Finishing);}
         try
         {
-            destination = await PrepareDestination();
-            if (closed) return;
-            var task = session.Retry(snapshot.Id,destination);
+            // The original final transcript owns its frozen destination even
+            // when reopened from a different page or after Settings changed.
+            var task = session.Retry(snapshot.Id);
             if (task != null)
             {
                 var completed = await task;
