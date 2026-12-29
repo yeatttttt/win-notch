@@ -85,13 +85,15 @@ function Get-SectionEvidence {
         foreach ($scale in 100,125,150) {
             foreach ($density in 'compact','standard','detailed') {
                 "section-shell-$locale-collapsed-$density-$scale.png"
+                foreach ($edge in 'left','right') { "section-shell-$locale-$edge-collapsed-$density-$scale.png" }
             }
             if ($scale -eq 150) {
-                foreach ($provider in 'claude','antigravity') {
-                    "section-shell-$locale-portrait-usage-$provider-$scale.png"
+                foreach ($state in 'critical','partial-stale','absent') {
+                    "section-shell-$locale-portrait-usage-$state-$scale.png"
                 }
             }
             foreach ($layout in 'wide','portrait') {
+                foreach ($edge in 'left','right') { "section-shell-$locale-$layout-$edge-codex-$scale.png" }
                 foreach ($phase in 'codex','player-idle','player-active','weather-explicit','system-fallback','calendar') {
                     "section-shell-$locale-$layout-$phase-$scale.png"
                 }

@@ -38,7 +38,7 @@ internal static class SectionShellCheck
                 try
                 {
                     string lang=en?"en":"ru";
-                    var p=new Preferences(SectionFirst:true,SectionHiddenTabs:0,Compact:false,AutoClipboard:false,English:en,Accent:1,
+                    var p=new Preferences(SectionFirst:true,SectionHiddenTabs:0,Compact:false,AutoClipboard:false,English:en,Accent:6,
                         PinnedHome:HomeWidgets.Music|HomeWidgets.Codex);
                     shell.CapsuleMode=CapsuleStyle.Notch;
                     SetProperty(shell.Feeds,"CodexInstalled",true);
@@ -63,6 +63,18 @@ internal static class SectionShellCheck
                             "expanded Usage has real quota cards and no mascot");
                         foreach(var quota in Find<System.Windows.Controls.Border>(usage).Where(b=>Equals(b.Tag,"quota-window")))Inside(shell,quota,"visible complete quota card");
                     }
+                    foreach(var edge in new[]{DockEdge.Left,DockEdge.Right})
+                    {
+                        shell.SetDock(new DockPosition("Synthetic",edge,true));
+                        foreach(bool portrait in new[]{false,true})foreach(double dpi in new[]{1d,1.25,1.5})
+                        {
+                            Capture(shell,$"{lang}-{Layout(portrait)}-{edge.ToString().ToLowerInvariant()}-codex-{dpi*100:0}",portrait,dpi);
+                            CheckNav(shell,portrait,dpi,all:true);
+                            Check(Find<Border>(usage).Count(b=>Equals(b.Tag,"quota-window"))==2,"side AI stays upright with two real horizons");
+                            foreach(var quota in Find<Border>(usage).Where(b=>Equals(b.Tag,"quota-window")))Inside(shell,quota,"side quota card");
+                        }
+                    }
+                    shell.SetDock(new DockPosition("Synthetic",DockEdge.Top,true));
                     foreach(string provider in new[]{AiUsageProviders.Claude,AiUsageProviders.Antigravity,AiUsageProviders.Cursor})
                     {
                         var column=Find<System.Windows.Controls.Border>(usage).Single(b=>Equals(b.Tag,provider));
@@ -203,8 +215,30 @@ internal static class SectionShellCheck
                         {
                             Capture(shell,$"{lang}-collapsed-{density.ToString().ToLowerInvariant()}-{dpi*100:0}",false,dpi);
                             Check(shell.Live.Visibility==Visibility.Visible&&readings.VisibleBatteryAlerts==2,"timer and actual alerts remain in "+density);
+                            Check(Math.Abs(Target(shell,"height")-32)<.01,"Parallel top collapsed is exactly 32 DIP at every density");
+                            Check(Field<QuotaPair>(readings,"pair").Visibility==Visibility.Visible&&
+                                ((TextBlock)Field<QuotaPair>(readings,"pair").Children[2]).Text=="54%","collapsed value is minimum known horizon, not arbitrary 5-hour");
+
                         }
                     }
+                    foreach(var edge in new[]{DockEdge.Left,DockEdge.Right})
+                    {
+                        shell.SetDock(new DockPosition("Synthetic",edge,true));
+                        foreach(var density in Enum.GetValues<CollapsedDensity>())
+                        {
+                            shell.Configure(p with{Density=density,Strip=StripWidgets.Codex|StripWidgets.Player|StripWidgets.Timer|StripWidgets.Clock|StripWidgets.Devices,CollapsedQuotaReset=false});
+                            readings.Update();
+                            foreach(double dpi in new[]{1d,1.25,1.5})
+                            {
+                                Capture(shell,$"{lang}-{edge.ToString().ToLowerInvariant()}-collapsed-{density.ToString().ToLowerInvariant()}-{dpi*100:0}",false,dpi);
+                                Check(Math.Abs(Target(shell,"height")-CollapsedLayout.SideDepth(density))<.01&&
+                                    Field<QuotaPair>(readings,"sidePair").Visibility==Visibility.Visible&&
+                                    Field<TextBlock>(readings,"sideTimer").Visibility==Visibility.Visible&&readings.VisibleBatteryAlerts==2,
+                                    $"actual {edge} {density} has exact thickness, upright quota/timer and alerts");
+                            }
+                        }
+                    }
+                    shell.SetDock(new DockPosition("Synthetic",DockEdge.Top,true));
                     SetProperty(shell.Tools,"Active",false);
                 }
                 finally{shell.Tools.Dispose();shell.StopFeeds();shell.Close();}
@@ -344,24 +378,35 @@ internal static class SectionShellCheck
         int hostWidth=(int)Math.Round((physicalWidth??(portrait?510:1440))/zoom*native.DpiScaleX);
         int hostHeight=(int)Math.Round(1800/zoom*native.DpiScaleY);
         typeof(Capsule).GetField("dockScreen",Hidden)!.SetValue(shell,new Display("Synthetic",new System.Drawing.Rectangle(0,0,hostWidth,hostHeight),true));
+        // Arrange the actual native root at its intended HWND extent, not
+        // just the inner Body (its side placement is a real render transform).
+        var root=(FrameworkElement)shell.Content;
         double depth=0;
-        for(int i=0;i<2;i++)
+        for(int i=0;i<3;i++)
         {
             shell.UpdateShape();
             foreach(string field in new[]{"width","height","radius","reveal","compact","attachment"})Field<Spring>(shell,field).Advance(2);
             typeof(Capsule).GetMethod("UpdateReveal",Hidden)!.Invoke(shell,null);
             typeof(Capsule).GetMethod("DrawMask",Hidden)!.Invoke(shell,null);
+            typeof(Capsule).GetMethod("AlignDock",Hidden)!.Invoke(shell,null);
             depth=Target(shell,"height");
+            var size=new Size(shell.Width,Math.Max(shell.Height,depth+4));
+            root.Measure(size);root.Arrange(new Rect(new Point(),size));root.UpdateLayout();
             shell.Body.Measure(new Size(952,Math.Max(376,depth+4)));shell.Body.Arrange(new Rect(0,0,952,Math.Max(376,depth+4)));shell.Body.UpdateLayout();
         }
-        var bodyHeight=Math.Max(376,depth+4);
-        var bmp=new RenderTargetBitmap((int)Math.Ceiling(952*zoom),(int)Math.Ceiling(bodyHeight*zoom),96*zoom,96*zoom,PixelFormats.Pbgra32);
-        bmp.Render(shell.Body);
-        var bounds=shell.Body.Clip.Bounds;
+        var bmp=new RenderTargetBitmap((int)Math.Ceiling(root.ActualWidth*zoom),(int)Math.Ceiling(root.ActualHeight*zoom),96*zoom,96*zoom,PixelFormats.Pbgra32);
+        bmp.Render(root);
+        var bounds=shell.Body.TransformToAncestor(root).TransformBounds(shell.Body.Clip.Bounds);
         int left=Math.Max(0,(int)Math.Floor((bounds.Left-5)*zoom));
         int right=Math.Min(bmp.PixelWidth,(int)Math.Ceiling((bounds.Right+5)*zoom));
+        int top=Math.Max(0,(int)Math.Floor((bounds.Top-5)*zoom));
         int bottom=Math.Min(bmp.PixelHeight,(int)Math.Ceiling((bounds.Bottom+5)*zoom));
-        var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(new CroppedBitmap(bmp,new Int32Rect(left,0,right-left,bottom))));
+        Check(right>left&&bottom>top,"actual shell clip projects into viewport");
+        BitmapSource frame=new CroppedBitmap(bmp,new Int32Rect(left,top,right-left,bottom-top));
+        var pixels=new byte[frame.PixelWidth*frame.PixelHeight*4];frame.CopyPixels(pixels,frame.PixelWidth*4,0);
+        Check(Enumerable.Range(0,pixels.Length/4).Any(i=>pixels[4*i+3]>64&&(pixels[4*i]+pixels[4*i+1]+pixels[4*i+2])>200),
+            "actual WPF frame contains visible rendered ink: "+name);
+        var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(frame));
         using var output=File.Create("artifacts/section-shell-"+name+".png");png.Save(output);
     }
     static Rect Inside(Capsule shell,FrameworkElement element,string name)
@@ -388,6 +433,7 @@ internal static class SectionShellCheck
             visible.All(b=>b.Background is SolidColorBrush brush&&brush.Color.A==0&&b.FocusVisualStyle!=null&&
                 b.Template.FindName("KeyFocus",b)==null),"section navigation has only one underline and a separate keyboard-only focus adorner");
         var time=Inside(shell,clock,"clock");var gear=Inside(shell,settings,"settings");
+        if(shell.SelectedTab==CompactTab.Codex){var refresh=Field<Button>(shell,"compactRefresh");var r=Inside(shell,refresh,"AI refresh action");Check(!r.IntersectsWith(gear)&&!r.IntersectsWith(time),"refresh stays apart from clock and gear");}
         var bounds=visible.Select(b=>{var box=Inside(shell,b,"nav "+b.ToolTip);Check(box.Left>=viewport.Left-.5&&box.Right<=viewport.Right+.5&&
             box.Top>=viewport.Top-.5&&box.Bottom<=viewport.Bottom+.5&&Math.Abs(box.Width-box.Height)<.5&&b.Focusable,
             $"square keyboard-reachable {b.ToolTip} {box} inside viewport {viewport} at {dpi:P0}");return box;}).ToArray();
