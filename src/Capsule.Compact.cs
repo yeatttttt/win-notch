@@ -316,7 +316,7 @@ public partial class Capsule
             Player.Width = Math.Clamp(w - 56, 320, 620);
             h = Math.Min(availableHeight, Math.Max(h, Player.Height + 44 + (split ? HeaderHeight : 0)));
         }
-        if (Position.Edge != DockEdge.Top) h = Math.Min(availableHeight,Math.Max(h,364 + (split ? HeaderHeight : 0)));
+        // An edge move changes screen placement, never the expanded content size.
         if (compactTabs != null) Grid.SetRow(compactTabs, split ? 1 : 0);
         if (compactClock != null) TickCompactClock(null, EventArgs.Empty);
         if (workspace != null && compactMode)

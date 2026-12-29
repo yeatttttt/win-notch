@@ -190,6 +190,20 @@ internal static class OledCheck
             Draw(shell, "devices");
             Check(cards.Columns == 3 && cards.Children.Cast<DeviceCard>().All(c => c.Background == System.Windows.Media.Brushes.Transparent),
                 "device grid fits the exact number of entries without gray tiles");
+            // Use the real size calculator before and after the same-display dock change.
+            // No pointer capture or physical window movement is necessary.
+            foreach(var tab in new[]{Capsule.CompactTab.Home,Capsule.CompactTab.System,Capsule.CompactTab.Devices})
+            {
+                shell.ShowCompactTab(tab,false);
+                shell.SetDock(new DockPosition("",DockEdge.Top));
+                var topSize=shell.FitCompact();
+                foreach(var edge in new[]{DockEdge.Bottom,DockEdge.Left,DockEdge.Right})
+                {
+                    shell.SetDock(new DockPosition("",edge));
+                    Check(shell.FitCompact()==topSize,$"{tab} preserves expanded dimensions at {edge}");
+                }
+                shell.SetDock(new DockPosition("",DockEdge.Top));
+            }
             var display = typeof(Capsule).GetField("dockScreen",
                 System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
             display.SetValue(shell, new WinNotch.Windowing.Display("Portrait Test",new System.Drawing.Rectangle(0,0,510,1180),true));
