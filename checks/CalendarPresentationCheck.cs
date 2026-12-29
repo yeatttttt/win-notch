@@ -164,6 +164,13 @@ internal static class CalendarPresentationCheck
                 Click(fcell);
                 Check(!page.IsDialogOpen&&page.SelectedDate.Month==12,"full month selection updates agenda and closes");
                 page.SelectDate(Now.Date);Layout(root,page,712,1);
+                var details=Find<Button>(page).First(x=>x.Tag is Guid&&AutomationProperties.GetName(x).StartsWith("Team offsite."));
+                Click(details);Layout(root,page,712,1);Capture(root,lang+"-details-100",1);
+                Click(ByName(page,en?"Edit event":"Редактировать событие"));Layout(root,page,300,1.5);
+                Check(Box(page,en?"Start date":"Дата начала").Text=="2026-11-20"&&Box(page,en?"End date":"Дата окончания").Text=="2026-11-24","localised all-day Edit prefilled");
+                Capture(root,lang+"-edit-allday-narrow-150",1.5);
+                Click(ByContent(page,en?"Cancel":"Отмена"));
+                Layout(root,page,712,1);
                 page.Edit();Layout(root,page,712,1);
                 var title=Box(page,en?"Event title":"Название события");
                 var start=Box(page,en?"Start date and time":"Дата и время начала");
@@ -212,16 +219,87 @@ internal static class CalendarPresentationCheck
             active.Edit();Layout(host,active,712,1);
             Box(active,"Event title").Text="Synthetic all-day save";
             Click(ByName(active,"All-day event"));
-            Box(active,"Start date and time").Text="2026-11-22";
-            Box(active,"End date and time").Text="2026-11-24";
+            Box(active,"Start date").Text="2026-11-22";
+            Box(active,"End date").Text="2026-11-24";
             Pump();Click(ByContent(active,"Add event"));WaitFor(()=>!active.IsDialogOpen,"all-day form save closes");
             var allSaved=storage.Read().GetAwaiter().GetResult().Single(x=>x.Title=="Synthetic all-day save");
             Check(allSaved.AllDay&&allSaved.FirstDay==Day(22)&&allSaved.LastDay==Day(24)&&allSaved.DayCount==3,"actual inclusive all-day save");
             Layout(host,active,712,1);
             var info=Find<Button>(active).First(x=>x.Tag is Guid id&&id==allSaved.Id&&AutomationProperties.GetName(x).StartsWith("Synthetic all-day save."));
             Click(info);Layout(host,active,712,1);Capture(host,"en-details-100",1);
-            Check(active.IsDialogOpen,"real read-only detail opens");
-            Check(active.TryCloseDialog(),"close details without write");
+            Check(active.IsDialogOpen,"real details open with atomic Edit action");
+            var sidecar=Path.ChangeExtension(file,".spans.json");
+            var beforeCancel=File.ReadAllBytes(file);var beforeCancelMeta=File.ReadAllBytes(sidecar);
+            Click(ByName(active,"Edit event"));Layout(host,active,712,1);
+            Check(Box(active,"Event title").Text=="Synthetic all-day save"&&Box(active,"Start date").Text=="2026-11-22"&&
+                Box(active,"End date").Text=="2026-11-24","all-day Edit prefilled inclusive dates and title");
+            Box(active,"Event title").Text="Cancelled edit";Box(active,"Start date").Text="2026-11-21";Pump();
+            Capture(host,"en-edit-allday-100",1);Click(ByContent(active,"Cancel"));
+            Check(File.ReadAllBytes(file).SequenceEqual(beforeCancel)&&File.ReadAllBytes(sidecar).SequenceEqual(beforeCancelMeta),
+                "Cancel edit leaves calendar and sidecar byte-identical");
+
+            void EditExisting(Agenda.Entry entry,double width=712,double dpi=1)
+            {
+                active.SelectDate(entry.FirstDay.ToDateTime(TimeOnly.MinValue));Layout(host,active,width,dpi);
+                var row=Find<Button>(active).First(x=>x.Tag is Guid id&&id==entry.Id&&AutomationProperties.GetName(x).StartsWith(entry.Title+"."));
+                Click(row);Layout(host,active,width,dpi);Click(ByName(active,"Edit event"));Layout(host,active,width,dpi);
+            }
+
+            EditExisting(allSaved,300,1.5);
+            Box(active,"Event title").Text="Edited all-day range";Box(active,"Start date").Text="2026-11-21";Box(active,"End date").Text="2026-11-25";
+            Pump();Capture(host,"en-edit-allday-narrow-150",1.5);Click(ByContent(active,"Save"));WaitFor(()=>!active.IsDialogOpen,"all-day edit commits");
+            var changedAll=storage.Read().GetAwaiter().GetResult().Single(x=>x.Id==allSaved.Id);
+            Check(changedAll.AllDay&&changedAll.Title=="Edited all-day range"&&changedAll.DayCount==5&&changedAll.FirstDay==Day(21)&&changedAll.LastDay==Day(25),
+                "all-day Edit preserves stable Id and inclusive range");
+
+            var oldTimed=storage.Read().GetAwaiter().GetResult().Single(x=>x.Title=="Overnight");
+            active.RenderEntries(storage.Read().GetAwaiter().GetResult());EditExisting(oldTimed);
+            Check(Box(active,"Start date and time").Text=="2026-11-22 23:00"&&Box(active,"End date and time").Text=="2026-11-23 01:00",
+                "timed Edit prefills original cross-midnight boundaries");
+            Box(active,"End date and time").Text="2026-11-24 02:15";Box(active,"Event title").Text="Edited timed span";
+            Pump();Click(ByContent(active,"Save"));WaitFor(()=>!active.IsDialogOpen,"timed Edit commits");
+            var edited=storage.Read().GetAwaiter().GetResult().Single(x=>x.Id==oldTimed.Id);
+            Check(edited.Title=="Edited timed span"&&edited.Start==oldTimed.Start&&edited.End==At(24,2,15)&&edited.DayCount==3,
+                "timed multi-day edit stable Id and new exclusive End");
+
+            var point=storage.Add(At(22,6).AddSeconds(37),"Original legacy seconds").GetAwaiter().GetResult().Single(x=>x.Title=="Original legacy seconds");
+            active.RenderEntries(storage.Read().GetAwaiter().GetResult());EditExisting(point);
+            Check(Box(active,"Start date and time").Text=="2026-11-22 06:00"&&ByName(active,"Add duration").IsEnabled,
+                "legacy point Edit does not present an invented duration");
+            Capture(host,"en-edit-point-100",1);
+            Box(active,"Event title").Text="Renamed legacy seconds";Pump();Click(ByContent(active,"Save"));WaitFor(()=>!active.IsDialogOpen,"legacy title edit commits");
+            var renamed=storage.Read().GetAwaiter().GetResult().Single(x=>x.Id==point.Id);
+            Check(renamed.Title=="Renamed legacy seconds"&&renamed.Start==point.Start&&renamed.End==null,
+                "title-only legacy edit preserves exact seconds and null End");
+            EditExisting(renamed);
+            Click(ByName(active,"Add duration"));Layout(host,active,712,1);
+            Check(Box(active,"End date and time").Text=="2026-11-22 07:00","legacy point converts only via explicit Add duration");
+            Click(ByContent(active,"Save"));WaitFor(()=>!active.IsDialogOpen,"explicit point-to-timed conversion commits");
+            var converted=storage.Read().GetAwaiter().GetResult().Single(x=>x.Id==point.Id);
+            Check(converted.End!=null&&converted.Duration==TimeSpan.FromHours(1),"point conversion retains Id and actual duration");
+
+            active.RenderEntries(storage.Read().GetAwaiter().GetResult());EditExisting(edited);
+            Box(active,"Event title").Text="Stale draft kept";Pump();
+            var conflicting=storage.UpdateTimed(edited,edited.Start,edited.End!.Value,"Concurrent fixture change").GetAwaiter().GetResult().Single(x=>x.Id==edited.Id);
+            Click(ByContent(active,"Save"));
+            WaitFor(()=>Find<TextBlock>(active).Any(x=>x.Text.Contains("Calendar refreshed. Close and reopen")),"CAS conflict surfaced and underlying calendar refreshed");
+            Check(active.IsDialogOpen&&!ByContent(active,"Save").IsEnabled&&Box(active,"Event title").Text=="Stale draft kept",
+                "stale edit preserves input but blocks overwrite/retry");
+            Check(storage.Read().GetAwaiter().GetResult().Single(x=>x.Id==edited.Id).Title==conflicting.Title,
+                "CAS conflict never overwrites newer entry");
+            Capture(host,"en-edit-conflict-100",1);Click(ByContent(active,"Cancel"));
+
+            active.RenderEntries(storage.Read().GetAwaiter().GetResult());EditExisting(conflicting);
+            Box(active,"Event title").Text="Draft after I/O error";Pump();
+            var originalSidecar=File.ReadAllBytes(sidecar);File.WriteAllText(sidecar,"{");
+            Click(ByContent(active,"Save"));
+            WaitFor(()=>Find<TextBlock>(active).Any(x=>x.Text=="Could not save. Your input is retained."),"storage failure surfaced, draft preserved");
+            Check(active.IsDialogOpen&&ByContent(active,"Save").IsEnabled&&Box(active,"Event title").Text=="Draft after I/O error"&&
+                File.ReadAllText(sidecar)=="{","failed update never replaces corrupt source");
+            Capture(host,"en-edit-error-100",1);
+            File.WriteAllBytes(sidecar,originalSidecar);
+            Click(ByContent(active,"Save"));WaitFor(()=>!active.IsDialogOpen,"retry after recovery commits once");
+            Check(storage.Read().GetAwaiter().GetResult().Single(x=>x.Id==edited.Id).Title=="Draft after I/O error","failed edit recovered safely with stable Id");
             host.Child=null;
 
             var corrupt=Path.Combine(temp.FullName,"corrupt.json");File.WriteAllText(corrupt,"{");

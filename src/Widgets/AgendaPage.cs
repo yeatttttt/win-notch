@@ -360,7 +360,7 @@ internal sealed class AgendaPage : Grid
 
     string EventDescription(Agenda.Entry entry)
     {
-        if(entry.AllDay)return Ui.Pick("Весь день","All day")+" · "+RangeLabel(entry);
+        if(entry.AllDay)return Ui.Pick("Весь день","All day")+" · "+entry.FirstDay.ToString("d MMM yyyy",culture)+(entry.IsMultiDay?" – "+entry.LastDay.ToString("d MMM yyyy",culture):"");
         string start=entry.Start.ToString("d MMM yyyy HH:mm",culture);
         return entry.End is DateTime end?start+" — "+end.ToString("d MMM yyyy HH:mm",culture):start;
     }
@@ -471,23 +471,30 @@ internal sealed class AgendaPage : Grid
     {
         if(readUnavailable||loading)return;
         var panel=new StackPanel();
-        var title=Parallel.Text(entry.Title,14,Parallel.Ink,true);
-        title.TextWrapping=TextWrapping.Wrap;title.TextTrimming=TextTrimming.None;panel.Children.Add(title);
-        var info=Parallel.Text(EventDescription(entry),12,Parallel.Muted);
-        info.TextWrapping=TextWrapping.Wrap;info.Margin=new(0,7,0,0);panel.Children.Add(info);
-        if(entry.AllDay&&entry.IsMultiDay||entry.Duration is TimeSpan)
+        if(entry.Title.Length>34)
         {
-            var label=entry.AllDay?Ui.Pick($"{entry.DayCount} дн.",$"{entry.DayCount} days"):
-                DurationLabel(entry.Duration!.Value);
-            var duration=Parallel.Text(label,11,Parallel.Muted);duration.Margin=new(0,4,0,0);panel.Children.Add(duration);
+            var title=Parallel.Text(entry.Title,13,Parallel.Ink,true);
+            title.TextWrapping=TextWrapping.Wrap;title.TextTrimming=TextTrimming.None;title.Margin=new(0,0,0,6);panel.Children.Add(title);
         }
-        // There is no transactional Update in the current storage contract.
-        // Details are real read-only data; never emulate Edit by Remove+Add.
-        var buttons=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Margin=new(0,14,0,0)};
-        var remove=ActionButton(Ui.Pick("Удалить","Delete"),danger:true);
-        remove.Click+=(_,_)=>ShowDelete(entry);buttons.Children.Add(remove);
-        var done=ActionButton(Ui.Pick("Закрыть","Close"),solid:true);done.Margin=new(7,0,0,0);done.Click+=(_,_)=>CloseOverlay();buttons.Children.Add(done);
-        panel.Children.Add(buttons);ShowOverlay(Ui.Pick("Событие","Event details"),panel,done);
+        var range=new DockPanel{Margin=new(0,2,0,0)};
+        var kind=Parallel.Text(entry.AllDay?Ui.Pick("Весь день","All day"):entry.End==null?Ui.Pick("Без длительности","Point"):"",10.5,Parallel.Muted);
+        kind.Margin=new(6,0,0,0);kind.VerticalAlignment=VerticalAlignment.Center;
+        DockPanel.SetDock(kind,Dock.Right);range.Children.Add(kind);
+        var rail=new Border{Width=2,CornerRadius=new(1),Background=Parallel.Cpu,Margin=new(0,2,8,2)};
+        DockPanel.SetDock(rail,Dock.Left);range.Children.Add(rail);
+        var dateText=entry.AllDay?(entry.IsMultiDay?entry.FirstDay.ToString("d MMM yyyy",culture)+" – "+entry.LastDay.ToString("d MMM yyyy",culture):
+            entry.FirstDay.ToString("d MMM yyyy",culture)):EventDescription(entry);
+        var info=Parallel.Text(dateText,12);info.TextWrapping=TextWrapping.Wrap;info.TextTrimming=TextTrimming.None;range.Children.Add(info);
+        panel.Children.Add(range);
+        string label=entry.AllDay?Ui.Pick($"{entry.DayCount} календ. дн.",$"{entry.DayCount} calendar days"):
+            entry.Duration is TimeSpan dur?DurationLabel(dur):Ui.Pick("Событие без длительности","Event has no duration");
+        if(entry.AllDay&&entry.Covers(DateOnly.FromDateTime(clock().Date)))label+=" · "+Ui.Pick("включая сегодня","includes today");
+        var summary=Parallel.Text(label,11,Parallel.Muted);summary.Margin=new(0,5,0,0);summary.TextWrapping=TextWrapping.Wrap;panel.Children.Add(summary);
+        var buttons=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Margin=new(0,8,0,0)};
+        var done=ActionButton(Ui.Pick("Закрыть","Close"));done.Click+=(_,_)=>CloseOverlay();buttons.Children.Add(done);
+        var edit=ActionButton(Ui.Pick("Редактировать","Edit event"),solid:true);edit.Margin=new(7,0,0,0);
+        AutomationProperties.SetName(edit,Ui.Pick("Редактировать событие","Edit event"));edit.Click+=(_,_)=>OpenEditor(entry);buttons.Children.Add(edit);
+        panel.Children.Add(buttons);ShowOverlay(entry.Title,panel,done);
     }
 
     void ShowDelete(Agenda.Entry entry)
@@ -524,6 +531,7 @@ internal sealed class AgendaPage : Grid
 
     static string DurationLabel(TimeSpan duration)
     {
+        if(duration>TimeSpan.Zero&&duration<TimeSpan.FromMinutes(1))return Ui.Pick("<1 мин","<1 min");
         long minutes=Math.Max(0,(long)Math.Round(duration.TotalMinutes));
         return minutes>=60?Ui.Pick($"{minutes/60} ч {minutes%60} мин",$"{minutes/60}h {minutes%60}m"):
             Ui.Pick($"{minutes} мин",$"{minutes} min");
@@ -538,21 +546,27 @@ internal sealed class AgendaPage : Grid
         return ok;
     }
 
-    void OpenEditor()
+    void OpenEditor(Agenda.Entry? expected=null)
     {
         var day=selected.Date;
-        var initial=day.AddMinutes(clock().Hour*60+clock().Minute);
-        if(initial> DateTime.MaxValue.AddHours(-1))initial=day;
-        bool allDay=false,syncing=false,customMode=false;
-        long? minutes=60;
-        TimeSpan priorStartTime=initial.TimeOfDay,priorEndTime=initial.AddHours(1).TimeOfDay;
+        bool editing=expected!=null,legacy=expected is {End:null,AllDay:false};
+        var initial=expected?.Start??day.AddMinutes(clock().Hour*60+clock().Minute);
+        if(!editing&&initial>DateTime.MaxValue.AddHours(-1))initial=day;
+        var fallback=initial<=DateTime.MaxValue.AddHours(-1)?initial.AddHours(1):initial;
+        bool allDay=expected?.AllDay??false,pointMode=legacy,syncing=false,timeChanged=false,conflict=false;
+        string conflictMessage="";
+        long? minutes=expected?.Duration is TimeSpan dur?Math.Max(1L,(long)Math.Round(dur.TotalMinutes)):60;
+        bool customMode=!allDay&&!pointMode&&minutes is not (30 or 60 or 120);
+        var initialEnd=allDay&&expected!=null?expected.LastDay.ToDateTime(TimeOnly.MinValue):expected?.End??fallback;
+        TimeSpan priorStartTime=initial.TimeOfDay,priorEndTime=fallback.TimeOfDay;
+        if(!allDay&&expected?.End is DateTime originalEnd)priorEndTime=originalEnd.TimeOfDay;
         var panel=new StackPanel();
         var title=Editor(100,Ui.Pick("Название события","Event title"));
-        title.ToolTip=Ui.Pick("Название события","Event title");title.Height=29;title.Margin=new(0,0,0,6);
+        title.ToolTip=Ui.Pick("Название события","Event title");title.Height=29;title.Margin=new(0,0,0,6);title.Text=expected?.Title??"";
         var titleField=new Grid();
         titleField.Children.Add(title);
         var watermark=Parallel.Text(Ui.Pick("Название события","Event title"),12,Parallel.Muted);
-        watermark.Margin=new(9,0,9,6);watermark.VerticalAlignment=VerticalAlignment.Center;watermark.IsHitTestVisible=false;
+        watermark.Margin=new(9,0,9,6);watermark.VerticalAlignment=VerticalAlignment.Center;watermark.IsHitTestVisible=false;watermark.Visibility=string.IsNullOrEmpty(title.Text)?Visibility.Visible:Visibility.Collapsed;
         titleField.Children.Add(watermark);panel.Children.Add(titleField);
         var allRow=new DockPanel{Height=26,Margin=new(0,0,0,4)};
         var track=new Border{Width=28,Height=16,CornerRadius=new(8),Background=Oled.BrushFrom("#343438"),Padding=new(2)};
@@ -573,9 +587,15 @@ internal sealed class AgendaPage : Grid
         var startLabel=Parallel.Text(Ui.Pick("Начало","Start"),10.5,Parallel.Muted);
         var endLabel=Parallel.Text(Ui.Pick("Окончание","End"),10.5,Parallel.Muted);
         foreach(var box in new[]{start,end}){box.FontSize=11.5;box.Height=29;box.Margin=new(0,4,0,0);box.ToolTip="YYYY-MM-DD HH:mm";}
-        start.Text=DateField(initial,false);end.Text=DateField(initial.AddHours(1),false);
+        start.Text=DateField(initial,allDay);end.Text=DateField(initialEnd,allDay);
         left.Children.Add(startLabel);left.Children.Add(start);right.Children.Add(endLabel);right.Children.Add(end);SetColumn(right,2);fields.Children.Add(left);fields.Children.Add(right);panel.Children.Add(fields);
 
+        Action togglePoint=()=>{};
+        var pointRow=new DockPanel{Height=26,Margin=new(0,0,0,4)};
+        var pointAction=TextAction("",Ui.Pick("Изменить тип длительности","Change duration mode"),()=>togglePoint());
+        DockPanel.SetDock(pointAction,Dock.Right);pointRow.Children.Add(pointAction);
+        var pointHint=Parallel.Text(Ui.Pick("Точечное событие","Point event"),11,Parallel.Muted);pointHint.VerticalAlignment=VerticalAlignment.Center;
+        pointRow.Children.Add(pointHint);panel.Children.Add(pointRow);
         var durationRow=new DockPanel{Height=28,Margin=new(0,0,0,3)};
         var durationLabel=Parallel.Text(Ui.Pick("Длительность","Duration"),10.5,Parallel.Muted);durationLabel.Margin=new(0,0,6,0);durationLabel.VerticalAlignment=VerticalAlignment.Center;
         DockPanel.SetDock(durationLabel,Dock.Left);durationRow.Children.Add(durationLabel);
@@ -594,7 +614,7 @@ internal sealed class AgendaPage : Grid
         durationRow.Children.Add(presets);panel.Children.Add(durationRow);
         var customRow=new DockPanel{Margin=new(0,0,0,4),Visibility=Visibility.Collapsed};
         var custom=Editor(10,Ui.Pick("Длительность в минутах","Duration in minutes"));
-        custom.Height=29;custom.FontSize=12;custom.Margin=new(8,0,0,0);custom.Width=95;
+        custom.Height=29;custom.FontSize=12;custom.Margin=new(8,0,0,0);custom.Width=95;custom.Text=minutes?.ToString(CultureInfo.InvariantCulture)??"";
         DockPanel.SetDock(custom,Dock.Right);customRow.Children.Add(custom);
         var customLabel=Parallel.Text(Ui.Pick("Минуты","Minutes"),11,Parallel.Muted);customLabel.VerticalAlignment=VerticalAlignment.Center;customRow.Children.Add(customLabel);panel.Children.Add(customRow);
         var hint=Parallel.Text("",10.5,Parallel.Muted);hint.TextWrapping=TextWrapping.Wrap;panel.Children.Add(hint);
@@ -602,7 +622,7 @@ internal sealed class AgendaPage : Grid
 
         var actions=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Margin=new(0,6,0,0)};
         var cancel=ActionButton(Ui.Pick("Отмена","Cancel"));cancel.Click+=(_,_)=>CloseOverlay();actions.Children.Add(cancel);
-        var save=ActionButton(Ui.Pick("Добавить","Add event"),solid:true);save.Margin=new(8,0,0,0);save.IsDefault=true;actions.Children.Add(save);
+        var save=ActionButton(editing?Ui.Pick("Сохранить","Save"):Ui.Pick("Добавить","Add event"),solid:true);save.Margin=new(8,0,0,0);save.IsDefault=true;actions.Children.Add(save);
         panel.Children.Add(actions);
 
         void RefreshPreset()
@@ -617,7 +637,7 @@ internal sealed class AgendaPage : Grid
             customButton.Background=customMode?Parallel.Selected:Brushes.Transparent;
             customButton.Foreground=customMode?Parallel.Ink:Parallel.Muted;
             AutomationProperties.SetItemStatus(customButton,customMode?Ui.Pick("Выбрано","Selected"):"");
-            var visibility=!allDay&&customMode?Visibility.Visible:Visibility.Collapsed;
+            var visibility=!allDay&&!pointMode&&customMode?Visibility.Visible:Visibility.Collapsed;
             bool layoutChanged=customRow.Visibility!=visibility;
             customRow.Visibility=visibility;
             if(layoutChanged)SectionHeightChanged?.Invoke();
@@ -625,7 +645,7 @@ internal sealed class AgendaPage : Grid
 
         bool SetEndFromDuration()
         {
-            if(allDay||minutes is not long value||value<=0||!TryEditorDate(start.Text,false,out var t))return false;
+            if(allDay||pointMode||minutes is not long value||value<=0||!TryEditorDate(start.Text,false,out var t))return false;
             DateTime adjusted;
             try{adjusted=t.AddMinutes(value);}catch(ArgumentOutOfRangeException){return false;}
             syncing=true;end.Text=DateField(adjusted,false);syncing=false;return true;
@@ -633,8 +653,8 @@ internal sealed class AgendaPage : Grid
 
         void SetDuration(long value,bool isCustom)
         {
-            if(allDay||overlayBusy)return;
-            minutes=value;customMode=isCustom;
+            if(allDay||pointMode||overlayBusy||conflict)return;
+            timeChanged=true;minutes=value;customMode=isCustom;
             syncing=true;custom.Text=value.ToString(CultureInfo.InvariantCulture);syncing=false;
             SetEndFromDuration();RefreshPreset();Validate(true);
             if(isCustom)custom.Focus();
@@ -647,36 +667,79 @@ internal sealed class AgendaPage : Grid
             hint.Visibility=status.Visibility==Visibility.Visible?Visibility.Collapsed:Visibility.Visible;
         }
 
+        // Preserve exact original civil timestamps for title-only editing. A legacy
+        // point never gains an End just because this UI works at minute precision.
+        bool ReadDraft(out DateTime first,out DateTime last)
+        {
+            if(expected!=null&&!timeChanged)
+            {
+                first=expected.Start;
+                last=expected.AllDay?expected.LastDay.ToDateTime(TimeOnly.MinValue):expected.End??first;
+                return true;
+            }
+            bool valid=TryEditorDate(start.Text,allDay,out first);
+            if(pointMode){last=first;return valid;}
+            return TryEditorDate(end.Text,allDay,out last)&&valid;
+        }
         bool Validate(bool show=true)
         {
             if(overlayBusy)return false;
+            if(conflict){save.IsEnabled=false;if(show)SetEditorStatus(conflictMessage,Parallel.Danger);return false;}
+
             string error="";
-            bool validStart=TryEditorDate(start.Text,allDay,out var first),validEnd=TryEditorDate(end.Text,allDay,out var last);
+            bool validDraft=ReadDraft(out var first,out var last);
             if(string.IsNullOrWhiteSpace(title.Text))error=Ui.Pick("Введите название события.","Enter an event title.");
-            else if(!validStart||!validEnd)error=allDay?Ui.Pick("Введите даты в формате ГГГГ-ММ-ДД.","Enter dates as YYYY-MM-DD."):
+            else if(!validDraft)error=allDay?Ui.Pick("Введите даты в формате ГГГГ-ММ-ДД.","Enter dates as YYYY-MM-DD."):
                 Ui.Pick("Введите дату и время: ГГГГ-ММ-ДД ЧЧ:ММ.","Enter date and time: YYYY-MM-DD HH:mm.");
             else if(allDay&&last.Date<first.Date)
                 error=Ui.Pick("Последний день не может быть раньше первого.","Last day cannot precede first day.");
             else if(allDay&&last.Date==DateTime.MaxValue.Date)error=Ui.Pick("Последний день вне поддерживаемого диапазона.","Last day is outside the supported range.");
-            else if(!allDay&&last<=first)error=Ui.Pick("Окончание должно быть позже начала.","End must be after start.");
-            else if(!allDay&&customMode&&(minutes is null||!long.TryParse(custom.Text,NumberStyles.None,CultureInfo.InvariantCulture,out var m)||m<=0||
+            else if(!allDay&&!pointMode&&last<=first)error=Ui.Pick("Окончание должно быть позже начала.","End must be after start.");
+            else if(!allDay&&!pointMode&&customMode&&(expected==null||timeChanged)&&(minutes is null||!long.TryParse(custom.Text,NumberStyles.None,CultureInfo.InvariantCulture,out var m)||m<=0||
                 m!=minutes.Value||(last-first).TotalMinutes!=m))
                 error=Ui.Pick("Введите допустимую длительность в минутах.","Enter a valid duration in minutes.");
             save.IsEnabled=error.Length==0;
             if(show)SetEditorStatus(error,Parallel.Danger);
-            hint.Text=validStart&&validEnd?
+            hint.Text=validDraft?
+                pointMode?Ui.Pick("Событие без длительности","Event has no duration"):
                 allDay&&last.Date>=first.Date?Ui.Pick($"{(last.Date-first.Date).Days+1} дн. · даты включительно",$"{(last.Date-first.Date).Days+1} days · inclusive dates"):
                 !allDay&&last>first?DurationLabel(last-first)+" · "+Ui.Pick("окончание синхронизируется","end adjusts with duration"):""
                 :"";
             return save.IsEnabled;
         }
 
+        void RefreshMode()
+        {
+            right.Visibility=pointMode?Visibility.Collapsed:Visibility.Visible;
+            SetColumnSpan(left,pointMode?3:1);
+            pointRow.Visibility=legacy&&!allDay?Visibility.Visible:Visibility.Collapsed;
+            pointAction.Content=pointMode?Ui.Pick("+ Длительность","+ Duration"):Ui.Pick("Без длительности","No duration");
+            pointHint.Text=pointMode?Ui.Pick("Точечное событие","Point event"):Ui.Pick("Событие с длительностью","Timed event");
+            AutomationProperties.SetName(pointAction,pointMode?Ui.Pick("Добавить длительность","Add duration"):Ui.Pick("Убрать длительность","Remove duration"));
+            track.Background=allDay?Parallel.Cpu:Oled.BrushFrom("#343438");
+            thumb.Background=allDay?Parallel.Ink:Parallel.Muted;
+            thumb.HorizontalAlignment=allDay?HorizontalAlignment.Right:HorizontalAlignment.Left;
+            AutomationProperties.SetItemStatus(allToggle,allDay?Ui.Pick("Включено","On"):Ui.Pick("Выключено","Off"));
+            start.ToolTip=end.ToolTip=allDay?"YYYY-MM-DD":"YYYY-MM-DD HH:mm";
+            AutomationProperties.SetName(start,allDay?Ui.Pick("Дата начала","Start date"):Ui.Pick("Дата и время начала","Start date and time"));
+            AutomationProperties.SetName(end,allDay?Ui.Pick("Дата окончания","End date"):Ui.Pick("Дата и время окончания","End date and time"));
+            durationRow.Visibility=allDay||pointMode?Visibility.Collapsed:Visibility.Visible;
+            RefreshPreset();SectionHeightChanged?.Invoke();
+        }
+
         chooseDuration=SetDuration;
+        togglePoint=()=>
+        {
+            if(!legacy||allDay||overlayBusy||conflict)return;
+            timeChanged=true;pointMode=!pointMode;
+            if(!pointMode){minutes=60;customMode=false;syncing=true;custom.Text="60";syncing=false;SetEndFromDuration();}
+            RefreshMode();Validate(true);
+        };
         title.TextChanged+=(_,_)=>{watermark.Visibility=string.IsNullOrEmpty(title.Text)?Visibility.Visible:Visibility.Collapsed;if(!syncing)Validate(true);};
-        start.TextChanged+=(_,_)=>{if(syncing||overlayBusy)return;if(!allDay&&minutes.HasValue&&!SetEndFromDuration()){if(TryEditorDate(start.Text,false,out _))minutes=null;}Validate(true);};
+        start.TextChanged+=(_,_)=>{if(syncing||overlayBusy)return;timeChanged=true;if(!allDay&&!pointMode&&minutes.HasValue&&!SetEndFromDuration()){if(TryEditorDate(start.Text,false,out _))minutes=null;}Validate(true);};
         end.TextChanged+=(_,_)=>
         {
-            if(syncing||overlayBusy)return;
+            if(syncing||overlayBusy||pointMode)return;timeChanged=true;
             if(!allDay&&TryEditorDate(start.Text,false,out var t)&&TryEditorDate(end.Text,false,out var e)&&e>t)
             {
                 minutes=(long)(e-t).TotalMinutes;customMode=minutes is not (30 or 60 or 120);
@@ -687,17 +750,18 @@ internal sealed class AgendaPage : Grid
         };
         custom.TextChanged+=(_,_)=>
         {
-            if(syncing||allDay||!customMode||overlayBusy)return;
+            if(syncing||allDay||pointMode||!customMode||overlayBusy)return;timeChanged=true;
             if(long.TryParse(custom.Text,NumberStyles.None,CultureInfo.InvariantCulture,out var n)&&n>0){minutes=n;if(!SetEndFromDuration())minutes=null;}
             else minutes=null;
             Validate(true);
         };
         allToggle.Click+=(_,_)=>
         {
-            if(overlayBusy)return;
-            bool old=allDay;
-            bool validStart=TryEditorDate(start.Text,old,out var firstDate),validEnd=TryEditorDate(end.Text,old,out var lastDate);
-            allDay=!allDay;syncing=true;
+            if(overlayBusy||conflict)return;
+            bool old=allDay,wasPoint=pointMode;
+            timeChanged=true;
+            bool validStart=TryEditorDate(start.Text,old,out var firstDate),validEnd=TryEditorDate(end.Text,old,out var lastDate)&&!wasPoint;
+            allDay=!allDay;pointMode=false;syncing=true;
             if(allDay)
             {
                 if(validStart)priorStartTime=firstDate.TimeOfDay;if(validEnd)priorEndTime=lastDate.TimeOfDay;
@@ -718,36 +782,49 @@ internal sealed class AgendaPage : Grid
                 custom.Text=minutes?.ToString(CultureInfo.InvariantCulture)??"";
             }
             syncing=false;
-            track.Background=allDay?Parallel.Cpu:Oled.BrushFrom("#343438");
-            thumb.Background=allDay?Parallel.Ink:Parallel.Muted;
-            thumb.HorizontalAlignment=allDay?HorizontalAlignment.Right:HorizontalAlignment.Left;
-            AutomationProperties.SetItemStatus(allToggle,allDay?Ui.Pick("Включено","On"):Ui.Pick("Выключено","Off"));
-            start.ToolTip=end.ToolTip=allDay?"YYYY-MM-DD":"YYYY-MM-DD HH:mm";
-            durationRow.Visibility=allDay?Visibility.Collapsed:Visibility.Visible;
-            RefreshPreset();Validate(true);SectionHeightChanged?.Invoke();
+            RefreshMode();Validate(true);
         };
 
         save.Click+=async(_,_)=>
         {
-            if(overlayBusy||readUnavailable||!Validate(true))return;
-            if(!TryEditorDate(start.Text,allDay,out var first)||!TryEditorDate(end.Text,allDay,out var last))return;
+            if(overlayBusy||readUnavailable||conflict||!Validate(true)||!ReadDraft(out var first,out var last))return;
             Busy(true);save.IsEnabled=false;cancel.IsEnabled=false;title.IsEnabled=false;fields.IsEnabled=false;allToggle.IsEnabled=false;
-            durationRow.IsEnabled=false;customRow.IsEnabled=false;++version;
+            durationRow.IsEnabled=false;customRow.IsEnabled=false;pointRow.IsEnabled=false;++version;
             SetEditorStatus(Ui.Pick("Сохранение…","Saving…"),Parallel.Muted);
             try
             {
-                var result=allDay?await storage.AddAllDay(DateOnly.FromDateTime(first),DateOnly.FromDateTime(last),title.Text.Trim()):
-                    await storage.AddTimed(first,last,title.Text.Trim());
+                string name=expected?.Title is string oldTitle&&title.Text==oldTitle?oldTitle:title.Text.Trim();
+                Agenda.Entry[] result;
+                if(expected==null)
+                    result=allDay?await storage.AddAllDay(DateOnly.FromDateTime(first),DateOnly.FromDateTime(last),name):
+                        await storage.AddTimed(first,last,name);
+                else if(allDay)result=await storage.UpdateAllDay(expected,DateOnly.FromDateTime(first),DateOnly.FromDateTime(last),name);
+                else if(pointMode)result=await storage.UpdatePoint(expected,first,name);
+                else result=await storage.UpdateTimed(expected,first,last,name);
                 Busy(false);RenderEntries(result);CloseOverlay();
+            }
+            catch(AgendaConflictException)
+            {
+                // Keep the user's edited input, but never silently overwrite the
+                // concurrent change by refreshing the expected revision and retrying.
+                conflict=true;SetEditorStatus(Ui.Pick("Событие изменилось. Обновление календаря…","Event changed. Refreshing calendar…"),Parallel.Muted);
+                await Refresh();
+                conflictMessage=readUnavailable?Ui.Pick("Событие изменилось или удалено. Не удалось обновить календарь. Закройте форму и повторите чтение.","Event changed or was removed. Could not refresh. Close and retry reading the calendar."):
+                    Ui.Pick("Событие изменилось или удалено. Календарь обновлён. Закройте форму и откройте событие заново.","Event changed or was removed. Calendar refreshed. Close and reopen the event.");
+                ReleaseEditor();save.IsEnabled=false;SetEditorStatus(conflictMessage,Parallel.Danger);
             }
             catch
             {
+                ReleaseEditor();Validate(false);SetEditorStatus(Ui.Pick("Не удалось сохранить. Данные не потеряны.","Could not save. Your input is retained."),Parallel.Danger);
+            }
+            void ReleaseEditor()
+            {
                 Busy(false);title.IsEnabled=true;fields.IsEnabled=true;allToggle.IsEnabled=true;durationRow.IsEnabled=true;
-                customRow.IsEnabled=true;cancel.IsEnabled=true;Validate(false);SetEditorStatus(Ui.Pick("Не удалось сохранить. Данные не потеряны.","Could not save. Your input is retained."),Parallel.Danger);
+                customRow.IsEnabled=true;pointRow.IsEnabled=true;cancel.IsEnabled=true;
             }
         };
-        RefreshPreset();Validate(false);
-        ShowOverlay(Ui.Pick("Добавить событие","Add event"),panel,title);
+        RefreshMode();Validate(false);
+        ShowOverlay(editing?Ui.Pick("Редактировать событие","Edit event"):Ui.Pick("Добавить событие","Add event"),panel,title);
     }
 
     static TextBox Editor(int maxLength,string name)
