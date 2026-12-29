@@ -152,12 +152,12 @@ internal static class SectionShellCheck
                     shell.Player.Display(new Track());
                     Check(Target(shell,"height")<active-30,"closing media automatically shrinks the same actual shell");
                     Fold(shell);
-                    var hidden=p with{SectionHiddenTabs=1<<(int)CompactTab.Weather,LastSection=CompactTab.System};
+                    var hidden=p with{SectionHiddenTabs=1<<(int)CompactTab.Weather,LastSection=CompactTab.System,City="Fixture city"};
                     shell.Configure(hidden);
-                    SetProperty(shell.Feeds,"Weather",forecast);
+                    SetProperty(shell.Feeds,"Weather",forecast);SetProperty(shell.Feeds,"ForecastTime",DateTime.Now);
                     shell.OpenCollapsedSection(CompactTab.Weather);
                     Check(shell.SelectedTab==CompactTab.Weather&&shell.CurrentWidget is WeatherPage,"hidden widget opens actual Weather route");
-                    ((WeatherPage)shell.CurrentWidget!).Render(forecast);
+                    var weatherPage=(WeatherPage)shell.CurrentWidget!;weatherPage.Render(forecast);
                     foreach(bool portrait in new[]{false,true})foreach(double dpi in new[]{1d,1.25,1.5})
                     {
                         Capture(shell,$"{lang}-{Layout(portrait)}-weather-explicit-{dpi*100:0}",portrait,dpi);
@@ -166,7 +166,14 @@ internal static class SectionShellCheck
                             "hidden weather never adds a navigation item");
                         Inside(shell,Field<TextBlock>(shell,"compactContextLabel"),"hidden route context label");
                     }
+                    // The preceding hidden-route checks preserve user routing.
+                    // The approved visual comparison uses Weather visible and active.
+                    shell.Configure(hidden with{SectionHiddenTabs=0});shell.ShowCompactTab(CompactTab.Weather,false,remember:false);
+                    weatherPage=(WeatherPage)shell.CurrentWidget!;
+                    CheckParallelWeather(shell,weatherPage,forecast with{Code=2},lang);
+                    shell.Configure(hidden);
                     Fold(shell);shell.Toggle();Check(shell.SelectedTab==CompactTab.System,"next implicit expansion uses saved System, not hidden Weather");
+                    Check(shell.Body.Background is SolidColorBrush black&&black.Color==Colors.Black,"weather distant light is removed on route/close");
                     Fold(shell);
                     SetProperty(shell.Feeds,"CodexInstalled",false);SetProperty(shell.Feeds,"Limits",Array.Empty<CodexLimits.Window>());
                     shell.Configure(p with{StartupSection=CompactTab.Codex});
@@ -260,6 +267,97 @@ internal static class SectionShellCheck
             }
         }
         finally{folder.Delete(true);}
+    }
+
+    static void CheckParallelWeather(Capsule shell,WeatherPage page,Forecast forecast,string lang)
+    {
+        void Brush(bool valid)
+        {
+            if(!valid){Check(!page.HasFreshAmbient&&shell.Body.Background is SolidColorBrush black&&black.Color==Colors.Black,"unknown/empty/loading/error/stale weather stays strictly black");return;}
+            Check(page.HasFreshAmbient&&shell.Body.Background is RadialGradientBrush,"fresh known condition paints outer capsule, not inner panel");
+            var ink=(RadialGradientBrush)shell.Body.Background;var b=shell.Body.Clip.Bounds;
+            if(!page.WeatherStacked&&b.Width>=700)Check(Math.Abs(b.Width-760)<.1&&Math.Abs(b.Height-(shell.Position.Edge is DockEdge.Left or DockEdge.Right?264:240))<.1,
+                "roomy Weather follows approved 760×240 content and 24-DIP side shoulders");
+            var region=page.ObservationBounds(shell.Body);
+            Check(ink.MappingMode==BrushMappingMode.Absolute&&ink.Center==ink.GradientOrigin&&
+                Math.Abs(ink.Center.X-b.X-b.Width*.228)<.01&&
+                (page.WeatherStacked&&!region.IsEmpty?
+                    Math.Abs(ink.Center.Y-region.Top-region.Height*.4)<.05&&Math.Abs(ink.RadiusY-region.Height*.6)<.05&&
+                        ink.Center.Y+ink.RadiusY<=region.Bottom+.1:
+                    Math.Abs(ink.Center.Y-b.Y-b.Height*.451)<.01&&Math.Abs(ink.RadiusX-b.Width*.23)<.01&&Math.Abs(ink.RadiusY-b.Height*.64)<.01),
+                "distant light maps to actual outer clip; portrait falloff ends before forecast without a separate mask");
+            Check(ink.GradientStops.Select(x=>x.Offset).SequenceEqual(new[]{0d,.22,.50,.73,1})&&
+                ink.GradientStops.Select(x=>x.Color).SequenceEqual(new[]{System.Windows.Media.Color.FromRgb(0x10,0x20,0x2C),System.Windows.Media.Color.FromRgb(0x0E,0x1A,0x25),System.Windows.Media.Color.FromRgb(0x08,0x10,0x18),System.Windows.Media.Color.FromRgb(0x02,0x06,0x0A),Colors.Black}),
+                "exact Rev2.2 distant-light gradient stops with naturally black forecast falloff");
+            Check(!Find<Border>(page).Any(x=>x.Name=="WeatherToday")&&Find<Grid>(page).Count(x=>Equals(x.Tag,"weather-forecast-day"))==4&&
+                Find<Grid>(page).Count(x=>Equals(x.Tag,"weather-range"))==4,"no nested weather card; four real upcoming forecast rows and shared-range bars");
+            var days=forecast.Days.Skip(1).Take(4).ToArray();double low=days.Min(d=>d.Low),high=days.Max(d=>d.High);
+            var ranges=Find<Grid>(page).Where(x=>Equals(x.Tag,"weather-range")).ToArray();
+            for(int i=0;i<ranges.Length;i++)Check(Math.Abs(ranges[i].ColumnDefinitions[0].Width.Value-(days[i].Low-low)/(high-low))<.0001&&Math.Abs(ranges[i].ColumnDefinitions[2].Width.Value-(high-days[i].High)/(high-low))<.0001,"each forecast day uses the one real temperature domain");
+            foreach(var row in Find<Grid>(page).Where(x=>Equals(x.Tag,"weather-forecast-day")))Inside(shell,row,"real forecast row");
+            foreach(var metric in Find<StackPanel>(page).Where(x=>x.Name is "WeatherHumidity" or "WeatherWind"))Inside(shell,metric,"real current observation "+metric.Name);
+        }
+        page.RenderParallelState(forecast,false,"Fixture city",DateTime.Now);
+        foreach(var edge in new[]{DockEdge.Top,DockEdge.Left,DockEdge.Right})
+        {
+            shell.SetDock(new DockPosition("Synthetic",edge,true));
+            foreach(bool portrait in new[]{false,true})foreach(double dpi in new[]{1d,1.25,1.5})
+            {
+                Capture(shell,$"{lang}-{Layout(portrait)}-{edge.ToString().ToLowerInvariant()}-parallel-weather-{dpi*100:0}",portrait,dpi);
+                Brush(true);CheckNav(shell,portrait,dpi,all:true);
+            }
+        }
+        foreach(var (code,state) in new[]{(0,"clear"),(61,"rain"),(71,"snow")})
+        {
+            page.RenderParallelState(forecast with{Code=code},false,"Fixture city",DateTime.Now);
+            foreach(var edge in new[]{DockEdge.Top,DockEdge.Left,DockEdge.Right})
+            {
+                shell.SetDock(new DockPosition("Synthetic",edge,true));
+                Capture(shell,$"{lang}-{edge.ToString().ToLowerInvariant()}-parallel-weather-{state}-100",false,1);
+                Brush(true);
+            }
+        }
+        shell.SetDock(new DockPosition("Synthetic",DockEdge.Top,true));
+        foreach(var (state,value,failed,city,at) in new (string,Forecast?,bool,string,DateTime)[]{
+            ("unknown",forecast with{Code=999},false,"Fixture city",DateTime.Now),
+            ("stale",forecast,true,"Fixture city",DateTime.Now.AddHours(-2)),
+            ("empty",null,false,"",default),
+            ("loading",null,false,"Fixture city",default),
+            ("error",null,true,"Fixture city",default)})
+        {
+            page.RenderParallelState(value,failed,city,at);
+            foreach(bool portrait in new[]{false,true})
+            {
+                Capture(shell,$"{lang}-{Layout(portrait)}-parallel-weather-{state}-150",portrait,1.5);
+                Brush(false);
+                if(value is null)Check(!Find<Grid>(page).Any(r=>Equals(r.Tag,"weather-forecast-day")),"empty/loading/error never fabricates future data");
+            }
+        }
+        string longCity=Ui.Pick("Очень длинное название населённого пункта и региона для проверки обрезания","An exceptionally long city name and region for clipping validation");
+        page.RenderParallelState(forecast with{Place=longCity},false,"Fixture city",DateTime.Now);
+        foreach(bool portrait in new[]{false,true})
+        {
+            Capture(shell,$"{lang}-{Layout(portrait)}-parallel-weather-long-150",portrait,1.5);
+            Brush(true);
+            var city=Find<Button>(page).Single(b=>b.Name=="WeatherChangeCity");
+            Inside(shell,city,"long city action remains reachable");
+            Check(System.Windows.Automation.AutomationProperties.GetName(city).Contains(longCity)&&
+                Find<TextBlock>(city).Any(t=>Equals(t.ToolTip,longCity)&&t.TextTrimming==TextTrimming.CharacterEllipsis),"long city label elides without losing full accessible value");
+        }
+        page.RenderParallelState(forecast,false,"Fixture city",DateTime.Now,fetching:true);
+        Capture(shell,$"{lang}-portrait-parallel-weather-refreshing-150",true,1.5);
+        Check(Find<Button>(page).Any(b=>b.ToolTip?.ToString()==Ui.Pick("Обновляем прогноз","Updating forecast")&&!b.IsEnabled)&&
+            Find<TextBlock>(page).Any(t=>t.Text.Contains(Ui.Pick("Обновляем…","Updating…"))),"real refresh-in-flight is explicit and repeat action disabled");
+        page.RenderParallelState(null,true,"Fixture city",default,fetching:true);
+        Capture(shell,$"{lang}-portrait-parallel-weather-retrying-150",true,1.5);
+        Brush(false);Check(!Find<Button>(page).Any(b=>Equals(b.Content,Ui.Pick("Повторить","Retry"))),"retry in flight cannot launch duplicate work");
+        page.RenderParallelState(forecast,false,"Fixture city",DateTime.Now);
+        // Same user-visible City button, real existing editor, cancel without
+        // ever saving a city or invoking actual weather network activity.
+        Find<Button>(page).Single(b=>b.Name=="WeatherChangeCity").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(shell.PageOpen&&shell.PageScroll.Content is FrameworkElement editor&&Find<System.Windows.Controls.TextBox>(editor).Any(),"actual city selector opens the current native editor");
+        shell.ClosePage();
+        page.RenderParallelState(forecast,false,"Fixture city",DateTime.Now);
     }
 
     static void CheckAlerts(Capsule shell,StackPanel group)

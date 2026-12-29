@@ -73,6 +73,7 @@ internal sealed class LiveData : IDisposable
     public string City { get; private set; } = "";
     public DateTime ForecastTime { get; private set; }
     public bool WeatherFailed { get; private set; }
+    internal bool WeatherFetching=>forecasting;
     public PerformanceSample.Values Load { get; private set; }
     readonly List<PerformanceSample.Values> performanceHistory = new(60);
     internal IReadOnlyList<PerformanceSample.Values> PerformanceHistory => performanceHistory;
@@ -143,6 +144,16 @@ internal sealed class LiveData : IDisposable
         if (!visible) limitsRequest?.Cancel();
         if (visible && active && limitsRequest == null && Environment.TickCount64 >= nextLimits)
             _ = FetchLimits();
+    }
+
+    long lastManualForecast=long.MinValue;
+    internal void RefreshWeather()
+    {
+        if(disposed||!active||forecasting||City.Length==0)return;
+        long now=Environment.TickCount64;
+        if(lastManualForecast!=long.MinValue&&now-lastManualForecast<5000)return;
+        lastManualForecast=now;nextWeather=0;
+        _=FetchWeather();
     }
 
     internal void SetCity(string city)
@@ -252,6 +263,7 @@ internal sealed class LiveData : IDisposable
         string city = City;
         try
         {
+            ForecastChanged?.Invoke();
             var forecast = await Task.Run(() => Forecast.Read(city, lifetime.Token));
             if (city != City || disposed) return;
             Weather = forecast;

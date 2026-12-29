@@ -87,13 +87,17 @@ function Get-SectionEvidence {
                 "section-shell-$locale-collapsed-$density-$scale.png"
                 foreach ($edge in 'left','right') { "section-shell-$locale-$edge-collapsed-$density-$scale.png" }
             }
+            if ($scale -eq 100) { foreach ($edge in 'top','left','right') { foreach ($state in 'clear','rain','snow') { "section-shell-$locale-$edge-parallel-weather-$state-$scale.png" } } }
             if ($scale -eq 150) {
+                foreach ($state in 'refreshing','retrying') { "section-shell-$locale-portrait-parallel-weather-$state-$scale.png" }
                 foreach ($state in 'critical','partial-stale','primary-only','absent') {
                     "section-shell-$locale-portrait-usage-$state-$scale.png"
                 }
             }
             foreach ($layout in 'wide','portrait') {
                 foreach ($edge in 'left','right') { "section-shell-$locale-$layout-$edge-codex-$scale.png" }
+                foreach ($edge in 'top','left','right') { "section-shell-$locale-$layout-$edge-parallel-weather-$scale.png" }
+                if ($scale -eq 150) { foreach ($state in 'unknown','stale','empty','loading','error','long') { "section-shell-$locale-$layout-parallel-weather-$state-$scale.png" } }
                 foreach ($phase in 'codex','player-idle','player-active','weather-explicit','system-fallback','calendar') {
                     "section-shell-$locale-$layout-$phase-$scale.png"
                 }

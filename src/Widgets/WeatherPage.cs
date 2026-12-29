@@ -5,17 +5,19 @@ using WinNotch.Integration;
 
 namespace WinNotch.Widgets;
 
-internal sealed class WeatherPage : DockPanel
+internal sealed partial class WeatherPage : DockPanel
 {
     readonly StackPanel body = new();
     readonly TextBlock status = Oled.Label("", "LinearCaption");
     readonly LiveData source;
     readonly Action enterCity;
+    readonly bool parallel;
 
-    internal WeatherPage(LiveData data, Action enterCity)
+    internal WeatherPage(LiveData data, Action enterCity,bool parallel=false)
     {
         source = data;
-        this.enterCity=enterCity;
+        this.enterCity=enterCity;this.parallel=parallel;
+        if(parallel){BuildParallelWeather();return;}
         Margin = new(8);
         var footer = new DockPanel();
         SetDock(footer, Dock.Bottom);
@@ -68,6 +70,7 @@ internal sealed class WeatherPage : DockPanel
 
     internal void Render(Forecast weather)
     {
+        if(parallel){RenderParallelState(weather,source.WeatherFailed,source.City,source.ForecastTime,source.WeatherFetching);return;}
         status.Text = "Open-Meteo · GeoNames  " + source.ForecastTime.ToString("HH:mm");
         body.Children.Clear();
         var todayCard = new StackPanel { Margin = new(12,7,12,7) };

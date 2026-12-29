@@ -413,6 +413,8 @@ public partial class Capsule
         double availableWidth = dockScreen is { } display ? display.WorkArea.Width / dpi.DpiScaleX - 28 : 952;
         double availableHeight = dockScreen is { } screen ? screen.WorkArea.Height / dpi.DpiScaleY - 64 : 540;
         if(sectionFirst&&Side)availableHeight=Math.Max(136,availableHeight-24);
+        if(sectionFirst&&compactTab==CompactTab.Weather&&weather is { HasForecast:false })
+            availableWidth=Math.Min(availableWidth,Side?620:596);
         int count=NavigationOrder.Count(HeaderTab);
         bool parallel=sectionFirst;
         double headerHeight=parallel?36:HeaderHeight;
@@ -458,6 +460,8 @@ public partial class Capsule
             planner.Height=Math.Max(88,Math.Min(availableHeight-chrome,planner.HeightAt(contentWidth)));
             h=Math.Min(availableHeight,planner.Height+chrome);
         }
+        if(sectionFirst&&compactTab==CompactTab.Weather&&weather!=null)
+            h=Math.Min(availableHeight,Math.Max(weather.HasForecast?240:220,Math.Ceiling(weather.HeightAt(contentWidth))+headerHeight+extraHeader+10));
         if(sectionFirst&&compactTab==CompactTab.Codex&&usage!=null)
             h=Math.Min(availableHeight,Math.Max(parallel?200:108,Math.Ceiling(usage.HeightAt(contentWidth))+headerHeight+extraHeader+12));
         if (compactTab == CompactTab.Player)
@@ -533,7 +537,7 @@ public partial class Capsule
                 // when the real card count or connection state arrives.
                 if (Expanded && !PageOpen && compactTab == CompactTab.Devices) UpdateShape();
             })),
-            CompactTab.Weather => weather ??= new WeatherPage(data, EditCity),
+            CompactTab.Weather => weather ??= CreateWeatherPage(),
             CompactTab.Tools => tools,
             CompactTab.Files => transfer ??= new TransferPage(new ClipBoardPage(clips, captureText, clipGroups,ImpulsePaletteActive),
                 shelf ??= new FileShelf(shelfStorage), VisibleTab(CompactTab.Clipboard),ImpulsePaletteActive),
@@ -550,6 +554,13 @@ public partial class Capsule
     {
         var page=new AgendaPage(agenda,OpenPage,ClosePage,sectionFirst){VerticalAlignment=VerticalAlignment.Center,Height=248};
         page.SectionHeightChanged+=()=>{if(Expanded&&!PageOpen&&SelectedTab==CompactTab.Calendar)UpdateShape();};
+        return page;
+    }
+    WeatherPage CreateWeatherPage()
+    {
+        var page=new WeatherPage(data,EditCity,sectionFirst);
+        page.SectionHeightChanged+=()=>{if(Expanded&&!PageOpen&&SelectedTab==CompactTab.Weather)UpdateShape();};
+        page.AmbientGeometryChanged+=UpdateParallelWeatherInk;
         return page;
     }
     UsagePage CreateUsagePage()
