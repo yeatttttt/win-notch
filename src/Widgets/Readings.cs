@@ -73,7 +73,15 @@ internal sealed class Readings : Grid
         if (!vertical) return;
         sourceArt = cover;
         UpdateArt();
-        sideTimer.Text = timerValue;
+        if(parallel)
+        {
+            sideTimer.Inlines.Clear();
+            sideTimer.Inlines.Add(new System.Windows.Documents.Run("\uE916"){FontFamily=new("Segoe Fluent Icons, Segoe MDL2 Assets"),FontSize=12,Foreground=Parallel.Warning});
+            sideTimer.Inlines.Add(new System.Windows.Documents.LineBreak());
+            sideTimer.Inlines.Add(new System.Windows.Documents.Run(timerValue){Foreground=Parallel.Ink});
+            sideTimer.Height=30;
+        }
+        else {sideTimer.Text=timerValue;sideTimer.Height=16;}
         sideCodec.Text = codec ?? "";
         sideClock.Text=parallel&&stripPreferences.Density!=CollapsedDensity.Detailed?DateTime.Now.ToString("HH\nmm"):DateTime.Now.ToString("HH:mm");
         sideCodec.ToolTip = codec;
@@ -121,6 +129,8 @@ internal sealed class Readings : Grid
         column.Width=parallel?CollapsedLayout.SideDepth(stripPreferences.Density):30;
         sideClock.Width=parallel?column.Width-4:32;
         sideClock.Height=parallel&&stripPreferences.Density!=CollapsedDensity.Detailed?30:16;
+        sideTimer.FontFamily=parallel?Parallel.Font:new FontFamily("Segoe UI Variable Text, Segoe UI");
+        sideTimer.Foreground=parallel?Parallel.Ink:Brushes.Orange;
         sideArt.Width=sideArt.Height=parallel?20:22;
         leadingPanel.Margin=new(0);
         time.FontFamily=weather.FontFamily=sideClock.FontFamily=sideWeather.FontFamily=parallel?Parallel.Font:new FontFamily("Segoe UI Variable Text, Segoe UI");

@@ -697,10 +697,10 @@ public partial class Capsule : Window
         MiniArt.Width=MiniArt.Height=parallel?20:22;
         MiniArt.CornerRadius=new CornerRadius(parallel?4:7);
         LiveTime.FontFamily=Caption.FontFamily;LiveTime.FontSize=parallel?11.5:17;
-        LiveTime.Foreground=parallel?Widgets.Parallel.Ink:Oled.BrushFrom("#FFAE42");
+        LiveTime.Foreground=parallel?Widgets.Parallel.Ink:Widgets.Oled.BrushFrom("#FFAE42");
         if(Live.Children[0] is Grid timerGlyph){timerGlyph.Width=timerGlyph.Height=parallel?16:24;}
-        Ring.StrokeThickness=parallel?2:3;Ring.Stroke=parallel?Widgets.Parallel.Warning:Oled.BrushFrom("#FFAE42");
-        LiveIcon.Foreground=parallel?Widgets.Parallel.Warning:Oled.BrushFrom("#FFAE42");
+        Ring.StrokeThickness=parallel?2:3;Ring.Stroke=parallel?Widgets.Parallel.Warning:Widgets.Oled.BrushFrom("#FFAE42");
+        LiveIcon.Foreground=parallel?Widgets.Parallel.Warning:Widgets.Oled.BrushFrom("#FFAE42");
         Caption.MaxWidth=adaptive&&!toast.IsEnabled?density.Title:double.PositiveInfinity;
         Mini.ToolTip=Caption.Text;
         System.Windows.Automation.AutomationProperties.SetName(Mini,Caption.Text);

@@ -388,7 +388,8 @@ public partial class Capsule
     {
         // Width and the choice of one- or two-row header are per display, not per page.
         var width = parallel?Math.Min(side?760:736,Math.Max(260,availableWidth)):Math.Min(CompactWidth, Math.Max(338, availableWidth));
-        bool split = tabs * (TabSize + TabGap) + 4 > (width - (parallel?0:24) - 2 * PanelInset - 60) / 2;
+        double inset=parallel&&side&&width>=700?24:PanelInset;
+        bool split = tabs * (TabSize + TabGap) + 4 > (width - (parallel?0:24) - 2 * inset - 60) / 2;
         double height = tab switch
         {
             CompactTab.Home => CompactHeight + (width < 560 ? 34 : 0),
@@ -416,7 +417,10 @@ public partial class Capsule
         bool parallel=sectionFirst;
         double headerHeight=parallel?36:HeaderHeight;
         var (w,h,split) = CompactDimensions(compactTab,availableWidth,count,availableHeight,parallel,Side);
-        double contentWidth=w-(parallel?0:24)-2*PanelInset;
+        double inset=parallel&&Side&&w>=700?24:PanelInset;
+        double contentWidth=w-(parallel?0:24)-2*inset;
+        if(compactHeader!=null)compactHeader.Margin=new(inset,0,inset,0);
+        if(compactContent!=null)compactContent.Padding=new(inset,0,inset,0);
         double headerWidth=contentWidth;
         // Keep 24-DIP hit targets. On the smallest display a 2-DIP gap is
         // enough to fit all current tabs on one nav row; wrap if even that fails.

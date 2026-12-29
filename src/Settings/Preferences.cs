@@ -25,7 +25,7 @@ internal enum StripWidgets
 }
 
 internal sealed record Preferences(bool Fullscreen = true, bool Visualizer = true, bool Alerts = true,
-    bool HoverToOpen = true, CapsuleStyle Style = CapsuleStyle.Island, bool Compact = false, int Accent = 0,
+    bool HoverToOpen = true, CapsuleStyle Style = CapsuleStyle.Island, bool Compact = false, int Accent = 6,
     bool GameOverlay = false, GameMetrics Metrics = GameMetrics.All, string Games = "", string GameShortcut = "Alt+=",
     bool English = false, int Theme = 0, string City = "", int HiddenTabs = 0, bool AutoClipboard = true, DockPosition? Position = null,
     StripWidgets Strip = StripWidgets.All, bool RecordSystem = true, bool RecordMic = false,
