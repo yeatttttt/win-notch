@@ -49,6 +49,7 @@ public partial class ToolsPanel : System.Windows.Controls.UserControl, IDisposab
     {
         this.timerFinishedSound=timerFinishedSound;
         InitializeComponent();
+        ParallelImageReader.AttachPasteRoute(this,()=>ActivePinnedView as ParallelImageReader);
         Toolbox.Opened += (title, content) => Opened?.Invoke(title, content);
         timer.Tick += (_, _) => TimerTick();
         Loaded+=(_,_)=>{if(IsVisible)EnsurePinnedView();};

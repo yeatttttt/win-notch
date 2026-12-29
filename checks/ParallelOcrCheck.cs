@@ -119,5 +119,6 @@ internal static class ParallelOcrCheck
             }
         }
         finally{System.Threading.SynchronizationContext.SetSynchronizationContext(oldContext);}
+        ParallelPinnedOcrCheck.Run();
     }
 }

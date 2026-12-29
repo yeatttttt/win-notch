@@ -48,6 +48,29 @@ internal sealed class ParallelImageReader : StackPanel
     internal Button CopyButton=>copy;
     internal bool IsBusy=>busy;
 
+    // ApplicationCommands.Paste owns the native Ctrl+V gesture. Register
+    // at the actual active route as well as the child so focus on a sibling
+    // Tools tile or read-only result cannot make the gesture disappear.
+    // Preview command handling claims only an OCR owner and one operation.
+    internal static void AttachPasteRoute(UIElement scope,Func<ParallelImageReader?> active)
+    {
+        var binding=new CommandBinding(ApplicationCommands.Paste);
+        CanExecuteRoutedEventHandler canExecute=(_,e)=>
+        {
+            if(active() is not {} reader)return;
+            e.CanExecute=!reader.IsBusy;e.Handled=true;
+        };
+        ExecutedRoutedEventHandler execute=(_,e)=>
+        {
+            if(active() is not {} reader)return;
+            e.Handled=true;
+            if(!reader.IsBusy)_=reader.ReadAsync(reader.ops.PasteImage);
+        };
+        binding.PreviewCanExecute+=canExecute;binding.CanExecute+=canExecute;
+        binding.PreviewExecuted+=execute;binding.Executed+=execute;
+        scope.CommandBindings.Add(binding);
+    }
+
     static Button Action(string text,int height=25)
     {
         var button=new Button{Content=text,MinHeight=height,FontFamily=Parallel.Font,FontSize=11,Padding=new(8,3,8,3)};
@@ -64,6 +87,7 @@ internal sealed class ParallelImageReader : StackPanel
         var local=Parallel.Text(Ui.Pick("Распознавание локально, без отправки изображения","Recognized locally, no image upload"),10.5,Parallel.Muted);
         local.TextAlignment=TextAlignment.Center;local.TextWrapping=TextWrapping.Wrap;local.Margin=new(8,4,8,0);prompt.Children.Add(local);
         choose=Action(Ui.Pick("Выбрать файл","Choose image"));paste=Action(Ui.Pick("Вставить","Paste"));
+        paste.ToolTip=Ui.Pick("Вставить изображение (Ctrl+V)","Paste image (Ctrl+V)");
         choose.Margin=new(0,0,5,0);pickActions.Children.Add(choose);pickActions.Children.Add(paste);
         DockPanel.SetDock(pickActions,Dock.Bottom);pickPanel.Children.Add(pickActions);pickPanel.Children.Add(prompt);
         pickBorder.Child=pickPanel;Children.Add(pickBorder);
@@ -85,11 +109,7 @@ internal sealed class ParallelImageReader : StackPanel
         panes.Children.Add(samplePane);panes.Children.Add(divider);panes.Children.Add(textPane);Children.Add(panes);
         status.Margin=new(0,7,0,0);status.TextWrapping=TextWrapping.Wrap;status.Visibility=Visibility.Collapsed;Children.Add(status);
 
-        PreviewKeyDown+=async(_,e)=>
-        {
-            if(e.Key!=Key.V||Keyboard.Modifiers!=ModifierKeys.Control)return;
-            e.Handled=true;await ReadAsync(ops.PasteImage);
-        };
+        AttachPasteRoute(this,()=>this);
         DataObject.AddPastingHandler(this,(_,e)=>
         {
             if(!e.SourceDataObject.GetDataPresent(DataFormats.Bitmap)&&!e.SourceDataObject.GetDataPresent("PNG"))return;
