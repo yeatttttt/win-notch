@@ -221,7 +221,7 @@ internal static class OledCheck
             shell.ShowCompactTab(Capsule.CompactTab.Devices,false);
             var devices = (Batteries)((ScrollViewer)shell.CurrentWidget!).Content;
             var cards = (System.Windows.Controls.Primitives.UniformGrid)devices.Children[1];
-            cards.Children.Add(new DeviceCard("sony","WH-1000XM6",73,[],()=>{},"Connected"));
+            cards.Children.Add(new DeviceCard("sony","WH-1000XM6",73,[],()=>{},Ui.Pick("Подключены","Connected"),connected:true));
             cards.Children.Add(new DeviceCard("demo-keyboard","Desk keyboard",61,[]));
             cards.Children.Add(new DeviceCard("demo-mouse","Wireless mouse",12,[]));
             Draw(shell, "devices");
@@ -230,13 +230,28 @@ internal static class OledCheck
             var deviceScroll = (ScrollViewer)shell.CurrentWidget!;
             cards.Children.Add(new DeviceCard("demo-pc","Laptop",75,[],charging:true));
             cards.Children.Add(new DeviceCard("demo-phone","Phone",null,[]));
+            cards.Children.RemoveAt(0);
+            cards.Children.Insert(0,new DeviceCard("demo-pad","Gamepad",82,[]));
+            int sonyOpens=0;
+            var sonyCard=new DeviceCard("sony-offline","WH-1000XM6",null,[],()=>sonyOpens++,Ui.Pick("Не подключены","Disconnected"),connected:false);
+            cards.Children.RemoveAt(cards.Children.Count-1);
+            cards.Children.Add(sonyCard);
             foreach (double zoom in new[]{1d,1.25,1.5})
             {
                 Draw(shell,$"devices-fit-{zoom:0.00}",zoom:zoom);
                 Check(cards.Columns==5 && deviceScroll.ScrollableHeight<=.01 &&
                     deviceScroll.ComputedVerticalScrollBarVisibility==Visibility.Collapsed,
                     "five battery cards fit actual expanded device page at DPI "+zoom);
+                var action=Buttons(sonyCard).Single(b=>b.Content?.ToString()==Ui.Pick("Подробнее ›","Details ›"));
+                var actionLocal=action.TranslatePoint(new Point(),sonyCard);
+                Check(actionLocal.X>=0&&actionLocal.Y>60&&actionLocal.X+action.ActualWidth<=sonyCard.ActualWidth+1&&
+                    actionLocal.Y+action.ActualHeight<=sonyCard.ActualHeight+1&&Math.Abs(actionLocal.X+action.ActualWidth/2-sonyCard.ActualWidth/2)<=1,
+                    "rightmost disconnected Sony action is centered inside its card below the battery/name");
+                Check(action.Focusable && action.ToolTip?.ToString()?.Contains(Ui.Pick("подключите наушники","Connect headphones")) == true && action.IsEnabled,
+                    "disconnected Sony details action honestly describes local vs live controls");
+                action.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
             }
+            Check(sonyOpens==3,"disconnected Sony card details route through actual button");
             for(int i=0;i<7;i++) cards.Children.Add(new DeviceCard("overflow-"+i,"Device "+i,40,[]));
             Draw(shell,"devices-overflow");
             Check(deviceScroll.ScrollableHeight>1 && deviceScroll.ComputedVerticalScrollBarVisibility==Visibility.Visible,
@@ -302,6 +317,21 @@ internal static class OledCheck
             shell.ShowCompactTab(Capsule.CompactTab.Files,false);
             Draw(shell, "files-portrait", portrait: true);
             Check(transfer.Files.ActualWidth > 320, "portrait file shelf reachable directly");
+            // Same five devices on a narrow portrait display: genuine extra row must remain reachable.
+            shell.ShowCompactTab(Capsule.CompactTab.Devices,false);
+            while(cards.Children.Count>3) cards.Children.RemoveAt(cards.Children.Count-1);
+            cards.Children.Add(new DeviceCard("demo-pc","Laptop",75,[],charging:true));
+            cards.Children.Add(sonyCard);
+            foreach(double zoom in new[]{1d,1.25,1.5})
+            {
+                Draw(shell,$"devices-portrait-five-{zoom:0.00}",zoom:zoom,portrait:true);
+                Check(deviceScroll.ScrollableHeight>1,"narrow five-device layout retains genuine overflow at DPI "+zoom);
+                deviceScroll.ScrollToEnd(); shell.Body.UpdateLayout();
+                var action=Buttons(sonyCard).Single(b=>b.Content?.ToString()==Ui.Pick("Подробнее ›","Details ›"));
+                var actionPosition=action.TranslatePoint(new Point(),deviceScroll);
+                Check(actionPosition.Y>=-1 && actionPosition.Y+action.ActualHeight<=deviceScroll.ViewportHeight+1,
+                    "narrow device list can scroll to disconnected Sony details action");
+            }
             SettingsInputCheck.Run(shell);
         }
         finally

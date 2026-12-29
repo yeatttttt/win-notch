@@ -23,9 +23,9 @@ internal sealed class Batteries : StackPanel, IDisposable
     {
         this.sony = sony;
         this.openSony = openSony;
-        Margin = new(2,2,2,1);
+        Margin = new(2,1,2,0);
         Children.Add(new TextBlock { Text = Ui.Pick("Заряд устройств", "Device batteries"), FontSize = 13,
-            FontWeight = FontWeights.SemiBold, Margin = new(0,0,0,4) });
+            FontWeight = FontWeights.SemiBold, Margin = new(0,0,0,2) });
         Children.Add(cards);
         refresh.Tick += async (_,_) => await Read();
         IsVisibleChanged += async (_,_) =>
@@ -71,7 +71,7 @@ internal sealed class Batteries : StackPanel, IDisposable
             {
                 if (info.Level != null) Reported++;
                 bool xm6 = Headphones.SonyProtocol.IsXm6(info.Name) && sony != null && openSony != null;
-                cards.Children.Add(new DeviceCard(id,info.Name,info.Level,types,xm6 ? openSony : null,xm6 ? (sony!.State.Connected ? Ui.Pick("Подключены", "Connected") : Ui.Pick("Не подключены", "Disconnected")) : null,charging.Contains(id) ? true : null));
+                cards.Children.Add(new DeviceCard(id,info.Name,info.Level,types,xm6 ? openSony : null,xm6 ? (sony!.State.Connected ? Ui.Pick("Подключены", "Connected") : Ui.Pick("Не подключены", "Disconnected")) : null,charging.Contains(id) ? true : null, xm6 ? sony!.State.Connected : null));
             }
             FitCards(ActualWidth);
         }

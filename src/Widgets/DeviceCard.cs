@@ -47,9 +47,9 @@ internal sealed class DeviceCard : Border
     internal static Brush ChargeColor(int? level, bool charging)
         => Oled.BrushFrom(charging ? "#45D88C" : level switch { < 20 => "#FF6775", < 50 => "#F2C45D", _ => "#F2F2F3" });
 
-    internal DeviceCard(string id, string name, int? level, Dictionary<string,int> types, Action? open = null, string? connection = null, bool? charging = null)
+    internal DeviceCard(string id, string name, int? level, Dictionary<string,int> types, Action? open = null, string? connection = null, bool? charging = null, bool? connected = null)
     {
-        Margin = new(1); Padding = new(2,1,2,2); VerticalAlignment = VerticalAlignment.Top;
+        Margin = new(1); Padding = new(2,0,2,0); VerticalAlignment = VerticalAlignment.Top;
         Background = Brushes.Transparent;
         Focusable = true;
         System.Windows.Automation.AutomationProperties.SetName(this, name);
@@ -57,14 +57,14 @@ internal sealed class DeviceCard : Border
         var root = new Grid();
         Child = root;
         root.Children.Add(panel);
-        var dial = new Grid { Height = 46, Width = 46, Margin = new(0,0,0,1) };
+        var dial = new Grid { Height = 42, Width = 42, Margin = new(0,0,0,0) };
         panel.Children.Add(dial);
         var color = ChargeColor(level,charging == true);
         void Arc(double fraction, Brush brush)
         {
             if (fraction <= 0) return;
-            dial.Children.Add(new Ellipse { Width = 42, Height = 42, Stroke = brush, StrokeThickness = 3,
-                StrokeDashCap = PenLineCap.Round, StrokeDashArray = new DoubleCollection { Math.PI * 39 / 3 * .76 * fraction, 60 },
+            dial.Children.Add(new Ellipse { Width = 38, Height = 38, Stroke = brush, StrokeThickness = 3,
+                StrokeDashCap = PenLineCap.Round, StrokeDashArray = new DoubleCollection { Math.PI * 35 / 3 * .76 * fraction, 60 },
                 RenderTransformOrigin = new(.5,.5), RenderTransform = new RotateTransform(133.2) });
         }
         Arc(1, Oled.BrushFrom("#343441")); Arc(Math.Clamp(level ?? 0,0,100)/100d, color);
@@ -72,12 +72,12 @@ internal sealed class DeviceCard : Border
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
             Text = Icons[Kind(id,name,types)] };
         dial.Children.Add(glyph);
-        var percent = new TextBlock { Text = level is int p ? $"{p}%" : "—", Foreground = color, FontSize = 15,
+        var percent = new TextBlock { Text = level is int p ? $"{p}%" : "—", Foreground = color, FontSize = 14,
             FontWeight = FontWeights.SemiBold, TextAlignment = TextAlignment.Center };
         if (charging == true) percent.ToolTip = Ui.Pick("Заряжается","Charging"); else if (level == null) percent.ToolTip = Ui.Pick("Нет данных о заряде","Battery level unavailable"); else if (charging == null) percent.ToolTip = Ui.Pick("Устройство не сообщает состояние зарядки","Device does not report charging status");
         panel.Children.Add(percent);
         var caption = new TextBlock { Text = name, TextAlignment = TextAlignment.Center, ToolTip = name,
-            TextTrimming = TextTrimming.CharacterEllipsis, FontSize = 11, Margin = new(0,1,0,0) };
+            TextTrimming = TextTrimming.CharacterEllipsis, FontSize = 11, Margin = new(0,0,0,0) };
         panel.Children.Add(caption);
         if (connection != null)
         {
@@ -88,11 +88,22 @@ internal sealed class DeviceCard : Border
         }
         if (open != null)
         {
-            var gear = SonyUi.Gear(Ui.Pick("Настройки наушников Sony", "Sony headphone settings"),open);
-            gear.Width = gear.Height = 25;
-            gear.HorizontalAlignment = HorizontalAlignment.Right;
-            gear.VerticalAlignment = VerticalAlignment.Top;
-            root.Children.Add(gear);
+            // A card-local action is visibly attached to its device, unlike the global gear.
+            // SonyPage can show connection information and edit local presets even while disconnected.
+            bool offline = connected == false;
+            var action = new Button
+            {
+                Content = offline ? Ui.Pick("Подробнее ›", "Details ›") : Ui.Pick("Управление ›", "Controls ›"),
+                FontSize = 10.5, Height = 20, MinHeight = 0, Padding = new(7,0,7,0),
+                HorizontalAlignment = HorizontalAlignment.Center, Margin = new(0,1,0,0),
+                ToolTip = offline ? Ui.Pick("Сведения Sony и локальные пресеты. Для управления подключите наушники.",
+                    "Sony details and local presets. Connect headphones for live controls.") :
+                    Ui.Pick("Управление звуком Sony", "Sony headphone controls")
+            };
+            System.Windows.Automation.AutomationProperties.SetName(action, offline ? Ui.Pick("Сведения о наушниках Sony", "Sony headphone details") :
+                Ui.Pick("Управление звуком Sony", "Sony headphone controls"));
+            action.Click += (_,_) => open();
+            panel.Children.Add(action);
         }
 
         // Automatic detection remains the default. Override is a secondary action,
