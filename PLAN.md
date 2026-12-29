@@ -276,3 +276,8 @@ Windows 11 x64, SDK 10.0.405 из .tools, Release win-x64, Rust GNU. Сборк�
 - Компактный заряд и честное состояние зарядки; исправлены поля календаря, иллюстрации погоды, объяснение уведомлений и границы кнопок утилит.
 - Release x64: 0 ошибок, 0 предупреждений. Все 6 режимов проверок прошли: headless, oled-ui, sony-ui, design-ui, pages-ui, redesign. Проверки синтетические и с локальным сенсорным опросом, без захвата мыши, записи содержимого буфера или реального управления устройствами. Визуальный результат ожидает оценки владельца; stable/main не менялись.
 - System process selector: a hovered/focused row holds only its own slot; real incoming rows replace the empty state. Keyboard and UI Automation share the normal selection path. Verified by Release x64 and isolated WPF checks at 100/125/150%; physical desktop input and real process actions were not used.
+
+## Nightly: интервалы локального календаря (core, отдельный эксперимент)
+
+- `Agenda`: прежние точечные события, локальные начало/конец и 30/60/120-минутные пресеты, all-day диапазоны, исключительная граница End, статусы и ограниченные проекции пересекающихся событий по дням. UI ещё не подключён, статус all-day отсутствует. Формат прежнего calendar.json сохранён, companion хранит длительности по Id + исходному Start, старый бинарник не уничтожает companion при своей записи.
+- Контракт, поведение DST и rollback: `docs/calendar-event-spans.md`. Release win-x64 0 ошибок/предупреждений; `--calendar-spans` 47/47 на временных файлах, включая симуляцию rollback, незавершённый commit и повреждённый JSON. Реальный календарь и UI не открывались.
