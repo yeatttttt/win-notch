@@ -52,7 +52,7 @@ internal static class DesignSystemCheck
             var monitor = new PerformancePage(source);
             Capture("monitor-empty", monitor, 680, 292);
             for(int i=0;i<60;i++) source.RecordMetrics(new(24+((i*11)%23),32+((i*7)%27),46+(i%5),4400));
-            for(int j=0;j<16;j++)monitor.RenderDetails(new MonitorDetails.Snapshot(8UL<<30,16UL<<30,(1+j%7*.5)*1048576,100000+j%4*130000,210L<<30,480L<<30,Enumerable.Range(0,20).Select(i=>(double?)((i+1)*17%100)).ToArray(),Enumerable.Range(0,9).Select(i=>new MonitorDetails.App($"Example app {i+1}",9.5-i,610000000-i*42000000)).ToArray(), 3UL<<30));
+            for(int j=0;j<16;j++)monitor.RenderDetails(new MonitorDetails.Snapshot(8UL<<30,16UL<<30,(1+j%7*.5)*1048576,100000+j%4*130000,210L<<30,480L<<30,Enumerable.Range(0,20).Select(i=>(double?)((i+1)*17%100)).ToArray(),Enumerable.Range(0,9).Select(i=>new MonitorDetails.App($"Example app {i+1}",9.5-i,610000000-i*42000000)).ToArray(), 3UL<<30, ProcessesAt:DateTimeOffset.Now));
             monitor.Render();
             Capture("monitor", monitor, 680, 292);
             var latest=source.MonitorSnapshot! with { Download=1234567, Cores=[4,12,25,67] };
