@@ -175,7 +175,7 @@ internal sealed partial class WeatherPage
             metrics.Children.Add(ParallelMetric("WeatherWind",Ui.Pick("Ветер","Wind"),
                 double.IsFinite(weather.Wind)&&weather.Wind>=0?(weather.Wind/3.6).ToString("0.#",CultureInfo.GetCultureInfo(Ui.English?"en-US":"ru-RU"))+Ui.Pick(" м/с"," m/s"):"—"));
             currentWeather.Children.Add(metrics);
-            var footer=new DockPanel{Margin=new(0,13,0,0)};
+            var footer=new DockPanel{Margin=new(0,9,0,0)};
             if(city.Length>0)
             {
                 var refresh=new Button{Content="\uE72C",FontFamily=new("Segoe Fluent Icons, Segoe MDL2 Assets"),FontSize=14,
