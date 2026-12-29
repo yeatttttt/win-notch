@@ -10,7 +10,7 @@ public partial class Player
     internal bool NoSession => track.SessionId == 0;
     readonly DispatcherTimer progress = new() { Interval = TimeSpan.FromMilliseconds(250) };
     Slider? scrubInput;
-    LatestWriter<(int SessionId, double Value)>? seekWriter;
+    LatestWriter<(int SessionId,long ContentRevision,double Value)>? seekWriter;
 
     internal void Bind(MediaService media)
     {
@@ -20,8 +20,8 @@ public partial class Player
         progress.Tick += (_,_) => ShowTime();
         seekWriter = new(async request =>
         {
-            if (request.SessionId == track.SessionId)
-                await media.Send(Command.Seek, request.SessionId, request.Value);
+            if (track.MatchesPresentation(request.SessionId,request.ContentRevision))
+                await media.Send(Command.Seek, request.SessionId, request.Value,request.ContentRevision);
         }, 100);
         seekWriter.Settled += EndSeek;
         AttachSeek(Seek);
@@ -49,7 +49,7 @@ public partial class Player
         if (track.SessionId == 0 || !track.Seek) return;
         Seek.SetCurrentValue(Slider.ValueProperty, value);
         Elapsed.Text = Format(value * track.Length);
-        seekWriter?.Submit((track.SessionId, value));
+        seekWriter?.Submit((track.SessionId,track.ContentRevision,value));
     }
 
     void EndSeek()
@@ -114,13 +114,13 @@ public partial class Player
 
     internal void Display(Track value)
     {
-        if (track.SessionId != value.SessionId)
+        if (track.SessionId != value.SessionId||track.ContentRevision!=value.ContentRevision)
         {
             seekWriter?.CancelPending();
             if (scrubInput?.IsMouseCaptured == true) scrubInput.ReleaseMouseCapture();
             scrubInput = null;
         }
-        bool changed = track.SessionId != value.SessionId || track.Title != value.Title;
+        bool changed = track.SessionId != value.SessionId || track.ContentRevision!=value.ContentRevision || track.Title != value.Title;
         bool sourceChanged=track.SessionId!=value.SessionId||!string.Equals(SourceName.Text,value.Source,StringComparison.Ordinal);
         track = value;
         if (changed && IsVisible && !sectionFirst) Capsule.Transition(NowPlaying, 16);

@@ -425,3 +425,5 @@ Windows Event1026 / NullReferenceException после отключения се�
 
 - P0 explicit keyboard ownership: passive capsule noactivate native style was never lifted for inline Calendar/pinned Notes/OCR. One scoped current-route lease, verified actual foreground, stale async revision, conditional intentional restore, passive only on hide/deactivation/game. Release x64 0/0, --keyboard-input-core 41/41 fake-native + actual detached route fixtures (included in --section-ui). No native HWND/physical input; separate guarded --keyboard-native-opt-in diagnostic prepared and not run while desktop in use. Actual keyboard acceptance pending. See docs/keyboard-focus-lease.md.
 
+
+- Media cover stability: bounded latest-only GSMTC metadata worker and dispatcher delivery, last verified same-presentation art retained during decode/seek, one bounded missing-art readback, known contradictory presentation revision rejects late art/queued seeks; absent optional fields do not imply a new track. Synthetic red/green actual detached WPF 37/37, no real media/audio. See docs/media-metadata-pump.md.

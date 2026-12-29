@@ -13,15 +13,29 @@ internal enum Command { Previous, Toggle, Next, Seek }
 
 internal sealed record Track(string Source = "", string Title = "", string Artist = "", ImageSource? Art = null,
     bool Playing = false, bool Toggle = false, bool Previous = false, bool Next = false, bool Seek = false,
-    double Start = 0, double End = 0, double Position = 0, double Rate = 1, long Stamp = 0, int SessionId = 0)
+    double Start = 0, double End = 0, double Position = 0, double Rate = 1, long Stamp = 0, int SessionId = 0, long ContentRevision = 0)
 {
+    internal bool MatchesPresentation(int session,long revision)=>SessionId==session&&ContentRevision==revision;
     internal double Length => Math.Max(0, End - Start);
     internal double Current => Math.Clamp(Position - Start +
         (Playing ? Stopwatch.GetElapsedTime(Stamp).TotalSeconds * Rate : 0), 0, Length);
 }
 
-internal sealed class MediaService(Dispatcher dispatcher) : IDisposable
+internal sealed class MediaService : IDisposable
 {
+    readonly Dispatcher dispatcher;
+    readonly MediaMetadataProjection presentation=new();
+    readonly MediaMetadataPump metadata;
+    readonly LatestMediaDelivery<Track> delivery;
+    long lastSeek;
+    internal MediaService(Dispatcher dispatcher)
+    {
+        this.dispatcher=dispatcher;
+        metadata=new(ObserveMetadata,FinishMetadata,SeekSettling);
+        delivery=new(action=>dispatcher.InvokeAsync(action),value=>{if(!stopped)Changed?.Invoke(value);});
+    }
+    bool SeekSettling()
+    {long stamp=Volatile.Read(ref lastSeek);return stamp!=0&&Stopwatch.GetElapsedTime(stamp)<TimeSpan.FromMilliseconds(450);}
     Manager? manager;
     Session? session;
     Track track = new();
@@ -36,7 +50,14 @@ internal sealed class MediaService(Dispatcher dispatcher) : IDisposable
     internal void Start() => Queue(Change.Reset);
     void Sessions(Manager sender, SessionsChangedEventArgs args) => Queue(Change.Select);
     void Current(Manager sender, CurrentSessionChangedEventArgs args) => Queue(Change.Select);
-    void Properties(Session sender, MediaPropertiesChangedEventArgs args) => Queue(Change.Metadata);
+    void Properties(Session sender, MediaPropertiesChangedEventArgs args)
+    {
+        if(stopped)return;
+        // Invalidate immediately on provider event, before a queued Refresh
+        // can acquire the transport mutex. An older cover completion must not
+        // win the mutex race and publish ahead of this newer observation.
+        Interlocked.Increment(ref version);metadata.Invalidate();Queue(Change.Metadata);
+    }
     void Timeline(Session sender, TimelinePropertiesChangedEventArgs args) => Queue(Change.Timeline);
     void Playback(Session sender, PlaybackInfoChangedEventArgs args) => Queue(Change.Select);
 
@@ -105,7 +126,10 @@ internal sealed class MediaService(Dispatcher dispatcher) : IDisposable
             Seek = c?.IsPlaybackPositionEnabled == true && end > start,
             Start = start, End = end, Position = pos, Rate = rate, Stamp = Stopwatch.GetTimestamp()
         });
-        if ((changes & Change.Metadata) != 0) _ = ReadMetadata(session, ++version);
+        if ((changes & Change.Metadata) != 0)
+        {
+            var owner=session;metadata.Queue(Interlocked.Increment(ref version),token=>ReadMetadata(owner,token));
+        }
     }
 
     static string FriendlyName(string id)
@@ -115,53 +139,67 @@ internal sealed class MediaService(Dispatcher dispatcher) : IDisposable
         return name.Split('.').Last();
     }
 
-    // Art retrieval can be much slower than playback commands.
-    async Task ReadMetadata(Session owner, int request)
+    // Provider operations are individually bounded. Cancellation also asks
+    // WinRT to cancel native work; a badly behaved external provider may not
+    // honor it. No provider work is awaited under the transport state mutex.
+    static async Task<MediaMetadata?> ReadMetadata(Session owner,CancellationToken token)
     {
-        try
+        using var limit=CancellationTokenSource.CreateLinkedTokenSource(token);limit.CancelAfter(TimeSpan.FromSeconds(5));
+        var data=await owner.TryGetMediaPropertiesAsync().AsTask(limit.Token);
+        if(data==null)return null;
+        var identity=new MediaIdentity(data.Title??"",data.Artist??"",data.Subtitle??"",data.AlbumTitle??"",data.AlbumArtist??"",
+            data.TrackNumber,data.AlbumTrackCount,data.PlaybackType?.ToString()??"",string.Join("\u001f",data.Genres??[]));
+        var thumbnail=data.Thumbnail;
+        if(thumbnail==null)return new(identity);
+        return new(identity,async cancellation=>
         {
-            var data = await owner.TryGetMediaPropertiesAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5));
-            if (data == null) { await ApplyMetadata(request, "", "", null); return; }
-            await ApplyMetadata(request, data.Title, data.Artist, null);
-            if (data.Thumbnail == null || request != Volatile.Read(ref version)) return;
-            using var stream = await data.Thumbnail.OpenReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5));
-            if (stream.Size is 0 or > 8388608) return;
-            using var input = stream.AsStreamForRead();
-            var art = new BitmapImage();
-            art.BeginInit();
-            art.CacheOption = BitmapCacheOption.OnLoad;
-            art.DecodePixelWidth = 160;
-            art.StreamSource = input;
-            art.EndInit();
-            art.Freeze();
-            await ApplyMetadata(request, data.Title, data.Artist, art);
-        }
-        catch (Exception ex) { Trace.TraceWarning(ex.Message); }
+            using var timeout=CancellationTokenSource.CreateLinkedTokenSource(cancellation);timeout.CancelAfter(TimeSpan.FromSeconds(5));
+            using var stream=await thumbnail.OpenReadAsync().AsTask(timeout.Token);
+            if(stream.Size is 0 or >8388608)return null;
+            using var input=stream.AsStreamForRead();
+            var art=new BitmapImage();
+            art.BeginInit();art.CacheOption=BitmapCacheOption.OnLoad;art.DecodePixelWidth=160;art.StreamSource=input;art.EndInit();
+            cancellation.ThrowIfCancellationRequested();art.Freeze();return art;
+        });
     }
 
-    async Task ApplyMetadata(int request, string title, string artist, ImageSource? art)
+    async Task<bool?> ObserveMetadata(int request,MediaIdentity identity)
     {
         await mutex.WaitAsync();
         try
         {
-            if (request == version && !stopped)
-                Publish(track with { Title = title, Artist = artist, Art = art });
+            if(request!=Volatile.Read(ref version)||stopped)return null;
+            var next=presentation.Observe(track,identity);
+            if(next!=track)Publish(next);
+            return next.Art!=null;
         }
-        finally { mutex.Release(); }
+        finally{mutex.Release();}
+    }
+    async Task FinishMetadata(int request,MediaIdentity identity,ImageSource? art)
+    {
+        await mutex.WaitAsync();
+        try
+        {
+            if(request!=Volatile.Read(ref version)||stopped)return;
+            var next=presentation.Finish(track,identity,art);
+            if(next!=track)Publish(next);
+        }
+        finally{mutex.Release();}
     }
 
     void Publish(Track value)
-    {
-        track = value;
-        dispatcher.InvokeAsync(() => { if (!stopped) Changed?.Invoke(value); });
-    }
+    {track=value;delivery.Offer(value);}
 
-    internal Task<bool> Send(Command command, int expected, double fraction = 0) => Task.Run(async () =>
+    // A queued scrub for proven old presentation cannot seek its replacement
+    // inside the same GSMTC session. No claim of a provider-level track ID.
+    internal Task<bool> Send(Command command, int expected, double fraction = 0,long? expectedContentRevision=null) => Task.Run(async () =>
     {
         await mutex.WaitAsync();
         try
         {
-            if (stopped || session == null || sessionId != expected) return false;
+            if (stopped || session == null || sessionId != expected ||
+                (command==Command.Seek&&expectedContentRevision.HasValue&&!track.MatchesPresentation(expected,expectedContentRevision.Value)))return false;
+            if(command==Command.Seek&&track.Seek)Volatile.Write(ref lastSeek,Stopwatch.GetTimestamp());
             var controls = session.GetPlaybackInfo()?.Controls;
             var op = command switch
             {
@@ -177,13 +215,13 @@ internal sealed class MediaService(Dispatcher dispatcher) : IDisposable
         }
         catch (Exception ex) { Trace.TraceWarning(ex.Message); }
         finally { mutex.Release(); Queue(Change.Select); }
-        _ = dispatcher.InvokeAsync(() => CommandFailed?.Invoke());
+        if(!stopped)_ = dispatcher.InvokeAsync(() => {if(!stopped)CommandFailed?.Invoke();});
         return false;
     });
 
     void Select(Session? next)
     {
-        version++;
+        Interlocked.Increment(ref version);metadata.Invalidate();presentation.Reset();Volatile.Write(ref lastSeek,0);
         sessionId++;
         if (session != null)
         {
@@ -210,7 +248,7 @@ internal sealed class MediaService(Dispatcher dispatcher) : IDisposable
 
     public void Dispose()
     {
-        stopped = true;
+        stopped = true;metadata.Dispose();delivery.Close();
         _ = Task.Run(async () =>
         {
             await mutex.WaitAsync();
