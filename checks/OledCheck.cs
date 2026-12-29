@@ -142,7 +142,7 @@ internal static class OledCheck
             home.Temperature.Text = "−14°"; home.Time.Text="25:00"; home.WeatherCaption.Text="Казань"; home.Remaining.Text="56%";home.Reset.Text="до 13:35";
             Draw(shell, "ru");
             CheckFactHover(shell,home,"ru");
-            Check(home.Reset.Visibility==Visibility.Visible && home.Reset.ActualWidth>=home.Reset.DesiredSize.Width-.5,"actual reset date fits; optional left word gives up room first");
+            Check(home.Reset.Visibility==Visibility.Visible && home.Reset.ActualWidth+home.Reset.Margin.Left+home.Reset.Margin.Right>=home.Reset.DesiredSize.Width-.5,"actual reset date fits; optional left word gives up room first");
             CheckFont(home);
             state.SetValue(shell.Sony, connected with { Noise = new(NoiseMode.Ambient, 10, false, 0x17) });
             ((SonyQuick)home.SonyControl.Content).Render();

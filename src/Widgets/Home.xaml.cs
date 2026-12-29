@@ -263,7 +263,7 @@ public partial class Home : UserControl
         bool codex=pinned.HasFlag(HomeWidgets.Codex);
         int slots=(codex?1:0)+(pinned.HasFlag(HomeWidgets.Timer)?1:0)+(pinned.HasFlag(HomeWidgets.Weather)?1:0);
         if(!codex||slots==0)return;
-        double available=width/slots-8-28-2;
+        double available=width/slots-8-28-2-10; // retain breathing room for WPF layout rounding and full reset
         double TextWidth(TextBlock value) => new FormattedText(value.Text??"",System.Globalization.CultureInfo.CurrentUICulture,
             FlowDirection.LeftToRight,new Typeface(value.FontFamily,value.FontStyle,value.FontWeight,value.FontStretch),value.FontSize,
             Brushes.White,VisualTreeHelper.GetDpi(this).PixelsPerDip).WidthIncludingTrailingWhitespace+value.Margin.Left+value.Margin.Right;
