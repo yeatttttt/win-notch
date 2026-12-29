@@ -1,9 +1,12 @@
 using Microsoft.Win32;
+using System.Collections.Generic;
+using System.Linq;
 using System.IO;
 using System.IO.Compression;
 using System.Net.Http;
 using System.Net.Http.Json;
 using System.Reflection;
+using System.Reflection.PortableExecutable;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
@@ -20,6 +23,13 @@ internal sealed class Updates
     const string Installer = "WinNotch-x64.msi";
     const string Archive = "WinNotch-x64.zip";
     const long MaxPayload = 300_000_000;
+    const long MaxNotice = 4_000_000;
+    // Keep in sync with the ZIP manifest checked by build.ps1.
+    static readonly string[] PortableFiles =
+    [
+        "WinNotch.exe", "NOTICE.txt", "DOTNET-LICENSE.txt", "DOTNET-NOTICES.txt",
+        "ZXING-LICENSE.txt", "TINYASR-LICENSE.txt", "MONTSERRAT-OFL.txt"
+    ];
     static readonly Version Current = typeof(Updates).Assembly.GetName().Version!;
     static readonly HttpClient Client = new() { Timeout = TimeSpan.FromSeconds(30) };
     static string Staging => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WinNotch", "Updates");
@@ -46,6 +56,7 @@ internal sealed class Updates
         if (busy) return;
         busy = true;
         bool installing = false;
+        bool portable = false;
         try
         {
             var update = await Task.Run(FindLatest);
@@ -56,7 +67,12 @@ internal sealed class Updates
             }
 
             if (!manual && update == offered) return;
-            if (MessageBox.Show(Ui.Pick($"Доступна версия {update.ToString(3)}. Скачать и установить её? WinNotch перезапустится после загрузки.", $"Download and install version {update.ToString(3)}? WinNotch will restart after the download."),
+            var target = Environment.ProcessPath!;
+            portable = !IsInstalled(target);
+            var prompt = portable
+                ? Ui.Pick($"Доступна версия {update.ToString(3)}. Скачать и проверить полный портативный ZIP? Распаковка вручную; текущая версия останется запущенной.", $"Download and verify the complete portable ZIP for {update.ToString(3)}? Manual extraction is required; the current version stays running.")
+                : Ui.Pick($"Доступна версия {update.ToString(3)}. Скачать и установить её? WinNotch перезапустится после загрузки.", $"Download and install version {update.ToString(3)}? WinNotch will restart after the download.");
+            if (MessageBox.Show(prompt,
                 Ui.Pick("Обновление WinNotch", "WinNotch update"), MessageBoxButton.YesNo, MessageBoxImage.Information) != MessageBoxResult.Yes)
             {
                 offered = update;
@@ -64,8 +80,15 @@ internal sealed class Updates
             }
 
             installing = true;
-            var target = Environment.ProcessPath!;
-            var staging = await Task.Run(() => Download(update, target));
+            var staging = await Task.Run(() => Download(update, target, !portable));
+            if (portable)
+            {
+                // A portable directory may also contain arbitrary user files.
+                // No partial in-place replacement, updater process or shutdown.
+                offered = update;
+                ShowPortableReady(Path.Combine(staging, Archive));
+                return;
+            }
             ShutdownPermit? permit=null;
             try
             {
@@ -103,7 +126,9 @@ internal sealed class Updates
         {
             Trace.TraceWarning(ex.ToString());
             if (manual || installing)
-                Show(Ui.Pick("Не удалось обновить WinNotch. Проверьте подключение и повторите попытку через меню в трее.", "Could not update WinNotch. Check your connection and try again from the tray menu."));
+                Show(portable
+                    ? Ui.Pick("Не удалось скачать или проверить полный ZIP. Текущая версия не изменена. Повторите попытку через трей или скачайте полный ZIP и SHA256SUMS.txt из официального релиза WinNotch.", "Could not download or validate the complete ZIP. The current version was not changed. Retry from the tray or obtain the complete ZIP and SHA256SUMS.txt from the official WinNotch release.")
+                    : Ui.Pick("Не удалось обновить WinNotch. Проверьте подключение и повторите попытку через меню в трее.", "Could not update WinNotch. Check your connection and try again from the tray menu."));
         }
         finally { busy = false; }
     }
@@ -134,23 +159,24 @@ internal sealed class Updates
             string.Equals(Path.GetFullPath(target), Path.GetFullPath(Path.Combine(folder, "WinNotch.exe")), StringComparison.OrdinalIgnoreCase);
     }
 
-    static async Task<string> Download(Version version, string target)
+    static async Task<string> Download(Version version, string target, bool installed)
     {
         var staging = Directory.CreateDirectory(Path.Combine(Staging, Guid.NewGuid().ToString("N"))).FullName;
         try
         {
             var baseUrl = Releases + "v" + version.ToString(3) + "/";
-            var name = IsInstalled(target) ? Installer : Archive;
+            var name = installed ? Installer : Archive;
             using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(10));
             var checksums = Path.Combine(staging, "SHA256SUMS.txt");
             await Fetch(baseUrl + "SHA256SUMS.txt", checksums, 4096, timeout.Token);
             var expected = ReadHash(File.ReadAllLines(checksums), name);
             var payload = Path.Combine(staging, name);
             await Fetch(baseUrl + name, payload, MaxPayload, timeout.Token);
-            using (var file = File.OpenRead(payload))
-                if (!SHA256.HashData(file).AsSpan().SequenceEqual(expected))
-                    throw new InvalidDataException(Ui.Pick("Контрольная сумма пакета не совпадает.", "Package checksum mismatch."));
-            File.Copy(target, Path.Combine(staging, Worker));
+            VerifyHash(payload, expected);
+            if (installed)
+                File.Copy(target, Path.Combine(staging, Worker));
+            else
+                VerifyPortablePackage(payload, version);
             return staging;
         }
         catch
@@ -214,15 +240,13 @@ internal sealed class Updates
             try
             {
                 canRestart = true;
-                var installed = IsInstalled(target);
-                var name = installed ? Installer : Archive;
-                var payload = Path.Combine(staging, name);
-                var hash = ReadHash(File.ReadAllLines(Path.Combine(staging, "SHA256SUMS.txt")), name);
-                using (var file = File.OpenRead(payload))
-                    if (!SHA256.HashData(file).AsSpan().SequenceEqual(hash))
-                        throw new InvalidDataException(Ui.Pick("Контрольная сумма пакета не совпадает.", "Package checksum mismatch."));
+                // A stale or directly invoked worker must also refuse portable
+                // changes. Only the installed MSI path may mutate this target.
+                RequireInstalledUpdate(IsInstalled(target));
+                var payload = Path.Combine(staging, Installer);
+                var hash = ReadHash(File.ReadAllLines(Path.Combine(staging, "SHA256SUMS.txt")), Installer);
+                VerifyHash(payload, hash);
 
-                if (installed)
                 {
                     // Windows Installer runs outside this process's redirected filesystem.
                     string physicalPayload = PhysicalPath(payload);
@@ -242,10 +266,6 @@ internal sealed class Updates
                         return 0;
                     }
                     VerifyVersion(target, expected);
-                }
-                else
-                {
-                    ReplacePortable(payload, target, expected);
                 }
             }
             finally { mutex.ReleaseMutex(); }
@@ -275,7 +295,7 @@ internal sealed class Updates
         var buffer = new StringBuilder(32768);
         uint length = GetFinalPathNameByHandleW(file.SafeFileHandle, buffer, (uint)buffer.Capacity, 0);
         if (length == 0 || length >= buffer.Capacity)
-            throw new IOException(Ui.Pick("Не удалось определить фактический путь к пакету MSI.", "Could not resolve the MSI package path."));
+            throw new IOException(Ui.Pick("Не удалось определить фактический путь к пакету.", "Could not resolve the package path."));
         string physical = buffer.ToString();
         return physical.StartsWith(@"\\?\UNC\", StringComparison.OrdinalIgnoreCase) ? @"\\" + physical[8..]
             : physical.StartsWith(@"\\?\", StringComparison.Ordinal) ? physical[4..] : physical;
@@ -285,20 +305,119 @@ internal sealed class Updates
     static extern uint GetFinalPathNameByHandleW(Microsoft.Win32.SafeHandles.SafeFileHandle file,
         StringBuilder path, uint capacity, uint flags);
 
-    internal static void ReplacePortable(string archivePath, string target, Version expected)
+    internal static void RequireInstalledUpdate(bool installed)
     {
-        var folder = Path.GetDirectoryName(target)!;
-        var replacement = Path.Combine(folder, $".WinNotch-{Guid.NewGuid():N}.exe");
+        if (!installed)
+            throw new InvalidOperationException(Ui.Pick("Портативную версию нужно обновлять полной распаковкой проверенного ZIP в новую пустую папку. Текущие файлы не изменены.", "Portable updates require extracting a verified complete ZIP into a new empty folder. Existing files are unchanged."));
+    }
+
+    internal static void VerifyHash(string path, byte[] expected)
+    {
+        using var file = File.OpenRead(path);
+        if (!SHA256.HashData(file).AsSpan().SequenceEqual(expected))
+            throw new InvalidDataException(Ui.Pick("Контрольная сумма пакета не совпадает.", "Package checksum mismatch."));
+    }
+
+    // Validate the full distribution, including notices. Read every entry in
+    // bounded chunks; only a uniquely owned temporary EXE is extracted for
+    // version inspection, never to the existing portable application folder.
+    internal static void VerifyPortablePackage(string archivePath, Version expected)
+    {
+        var folder = Path.GetDirectoryName(Path.GetFullPath(archivePath))!;
+        var probe = Path.Combine(folder, $".verify-{Guid.NewGuid():N}.exe");
+        bool owned = false;
         try
         {
             using var archive = ZipFile.OpenRead(archivePath);
-            var exe = archive.GetEntry("WinNotch.exe") ?? throw new InvalidDataException(Ui.Pick("В архиве отсутствует WinNotch.exe.", "WinNotch.exe is missing from the archive."));
-            if (exe.Length is <= 0 or > MaxPayload) throw new InvalidDataException(Ui.Pick("Недопустимый размер файла обновления.", "Invalid update file size."));
-            exe.ExtractToFile(replacement);
-            VerifyVersion(replacement, expected);
-            File.Replace(replacement, target, null);
+            var entries = new Dictionary<string, ZipArchiveEntry>(StringComparer.Ordinal);
+            if (archive.Entries.Count != PortableFiles.Length) throw InvalidPortable();
+            long total = 0;
+            foreach (var entry in archive.Entries)
+            {
+                // Exact root names reject case variants, aliases, directory
+                // entries, path traversal/ADS and duplicate files.
+                uint attributes = unchecked((uint)entry.ExternalAttributes);
+                uint unixType = (attributes >> 16) & 0xF000;
+                var dos = (FileAttributes)(attributes & 0xFFFF);
+                if (!PortableFiles.Contains(entry.FullName, StringComparer.Ordinal) ||
+                    !entries.TryAdd(entry.FullName, entry) ||
+                    (unixType != 0 && unixType != 0x8000) ||
+                    (dos & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
+                    throw InvalidPortable();
+                long limit = entry.FullName == "WinNotch.exe" ? MaxPayload : MaxNotice;
+                if (entry.Length <= 0 || entry.Length > limit || entry.Length > MaxPayload - total)
+                    throw InvalidPortable();
+                total += entry.Length;
+            }
+            if (PortableFiles.Any(name => !entries.ContainsKey(name))) throw InvalidPortable();
+
+            using (var output = new FileStream(probe, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                owned = true;
+                CopyEntry(entries["WinNotch.exe"], output);
+            }
+            try
+            {
+                using var image = File.OpenRead(probe);
+                using var pe = new PEReader(image);
+                var headers = pe.PEHeaders;
+                // The distributed single-file apphost is native, not a
+                // framework-dependent managed .dll with an entry point.
+                if (headers.CorHeader != null || headers.PEHeader?.Magic != PEMagic.PE32Plus ||
+                    headers.CoffHeader.Machine != Machine.Amd64 ||
+                    !headers.CoffHeader.Characteristics.HasFlag(Characteristics.ExecutableImage) ||
+                    headers.CoffHeader.Characteristics.HasFlag(Characteristics.Dll))
+                    throw InvalidPortable();
+            }
+            catch (BadImageFormatException) { throw InvalidPortable(); }
+            VerifyVersion(probe, expected);
+            foreach (string name in PortableFiles.Skip(1))
+                CopyEntry(entries[name], Stream.Null);
         }
-        finally { File.Delete(replacement); }
+        finally
+        {
+            if (owned) File.Delete(probe);
+        }
+    }
+
+    static void CopyEntry(ZipArchiveEntry entry, Stream destination)
+    {
+        using var input = entry.Open();
+        byte[] buffer = new byte[64 * 1024];
+        long readTotal = 0;
+        int read;
+        while ((read = input.Read(buffer, 0, buffer.Length)) > 0)
+        {
+            if (read > entry.Length - readTotal) throw InvalidPortable();
+            destination.Write(buffer, 0, read);
+            readTotal += read;
+        }
+        if (readTotal != entry.Length) throw InvalidPortable();
+    }
+
+    static InvalidDataException InvalidPortable() => new(Ui.Pick(
+        "ZIP не содержит полный и допустимый набор файлов WinNotch и лицензий.",
+        "The ZIP does not contain the complete, valid WinNotch and license files."));
+
+    static void ShowPortableReady(string archivePath)
+    {
+        // The archive remains in the existing update staging area. Only an
+        // explicit user action opens its folder; no extraction or restart.
+        string text = Ui.Pick(
+            $"Полный ZIP проверен по SHA-256 и составу:\n{archivePath}\n\nСкопируйте ZIP в удобное место (старые загрузки очищаются при следующем запуске спустя сутки). Распакуйте ВСЕ файлы в новую пустую папку, завершите текущую версию через трей и запустите WinNotch.exe из новой папки. Для отката сохраните прежнюю папку.\n\nОткрыть папку загрузки?",
+            $"The complete ZIP passed SHA-256 and package checks:\n{archivePath}\n\nCopy it to a permanent location (old downloads are cleaned on startup after one day). Extract ALL files into a new empty folder, quit the current version from the tray, and run WinNotch.exe from the new folder. Keep the old folder for rollback.\n\nOpen the download folder?");
+        if (MessageBox.Show(text, "WinNotch", MessageBoxButton.YesNo, MessageBoxImage.Information) == MessageBoxResult.Yes)
+        {
+            try
+            {
+                Process.Start(new ProcessStartInfo(Path.GetDirectoryName(PhysicalPath(archivePath))!) { UseShellExecute = true })?.Dispose();
+            }
+            catch (Exception ex)
+            {
+                Trace.TraceWarning(ex.ToString());
+                Show(Ui.Pick($"Откройте папку вручную: {Path.GetDirectoryName(archivePath)}", $"Open the folder manually: {Path.GetDirectoryName(archivePath)}"));
+            }
+        }
     }
 
     static void VerifyVersion(string path, Version expected)

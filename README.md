@@ -45,7 +45,7 @@ Both downloads include .NET 10 and WPF. On the first launch of each version, .NE
 
 WinNotch checks GitHub Releases 45 seconds after launch and every 15 minutes after that. To check manually, right-click the tray icon and choose **Check for updates…**.
 
-After you approve an update, WinNotch downloads the appropriate MSI or ZIP, verifies its SHA-256 checksum, installs the update, and restarts. Portable copies update in place. If you are updating manually, quit WinNotch from the tray first. Versions 0.1.1 and earlier require a one-time manual update to 0.1.2.
+After you approve an update, an installed WinNotch downloads and verifies the MSI, installs it, and restarts after safe shutdown. For portable copies, WinNotch downloads and checks the **complete ZIP**, including license notices, but does not replace the running executable or restart. Copy the verified ZIP to a permanent location, extract all files into a new empty folder, quit the old version from the tray, and run the new WinNotch.exe. Keep the old folder for rollback; if you previously enabled autostart, enable it for the new copy. Older portable versions that still offer in-place updates must be updated manually using the full release ZIP and SHA256SUMS.txt. Versions 0.1.1 and earlier require a one-time manual update to 0.1.2.
 
 ### Move and pin the capsule
 
