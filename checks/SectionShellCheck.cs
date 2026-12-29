@@ -2039,14 +2039,46 @@ internal static class SectionShellCheck
                     Console.WriteLine($"SPACING {label} width={clip.Width:F1} outerLeft={left:F1} outerRight={right:F1} leading={readings.LeadingWidth:F1}/{Field<StackPanel>(readings,"leadingPanel").ActualWidth:F1} trailing={readings.TrailingWidth:F1}/{Field<StackPanel>(readings,"trailingPanel").ActualWidth:F1} actualReadings={readings.ActualWidth:F1} {gaps}");
                     Check(items.Zip(items.Skip(1)).All(q=>Gap(q.First.view,q.Second.view)>=2.5),"no populated group overlap on first native frame "+label);
                     Check(Math.Abs(left-right)<1.1,"symmetric actual outer inset "+label);
+                    double wideWidth=clip.Width;
+                    Capture(shell,$"quota-spacing-{lang}-portrait-{density.ToString().ToLowerInvariant()}-{dpi*100:0}",true,dpi);
+                    var narrowItems=items.Where(item=>item.view.Visibility==Visibility.Visible).ToArray();
+                    Console.WriteLine($"NARROW {label} width={shell.Body.Clip.Bounds.Width:F1} monitor={510/dpi:F1} fit={Field<int>(readings,"topFit")}");
+                    Check(shell.Body.Clip.Bounds.Width<=510/dpi+.1,"responsive actual strip fits narrow monitor "+label);
+                    Check(narrowItems.Zip(narrowItems.Skip(1)).All(q=>Gap(q.First.view,q.Second.view)>=2.5),"no narrow populated groups overlap "+label);
+                    foreach(var item in narrowItems)Inside(shell,item.view,"narrow visible route "+item.name);
+                    Check(pair.Visibility==Visibility.Visible&&cpu.Visibility==Visibility.Visible&&gpu.Visibility==Visibility.Visible&&ram.Visibility==Visibility.Visible&&
+                        weather.Visibility==Visibility.Visible&&clock.Visibility==Visibility.Visible&&batteries.Children.Count==2&&
+                        Find<TextBlock>(batteries).Any(t=>t.Text=="4%")&&batteries.Children.OfType<FrameworkElement>().Any(e=>e.ToolTip?.ToString()?.Contains("12%")==true),
+                        "all configured modules and both critical battery identities, 4% visible and 12% accessible "+label);
+                    Check(pair.ToolTip?.ToString()?.Contains("69%")==true&&weather.ToolTip?.ToString()?.Contains("7°")==true,"all hidden optional data accessible in honest full tooltip "+label);
+                    var saved=Field<Preferences>(shell,"sectionPreferences");
+                    Check(saved.Density==density&&saved.CollapsedQuotaReset&&saved.CollapsedWeatherTemperature&&saved.CollapsedBatteryPercent,"responsive projection never overwrites saved density or toggles "+label);
+                    Capture(shell,$"quota-spacing-{label}-restored",false,dpi);
+                    Check(Math.Abs(shell.Body.Clip.Bounds.Width-wideWidth)<.2&&Field<int>(readings,"topFit")==0,"automatic wide restoration without preference rewrite "+label);
                     if(density==CollapsedDensity.Detailed&&dpi==1.5)
                     {
-                        Capture(shell,$"quota-spacing-{lang}-portrait-detailed-150",true,dpi);
-                        Console.WriteLine($"NARROW {lang} width={shell.Body.Clip.Bounds.Width:F1} available={510/dpi-28:F1}");
+                        Capture(shell,$"quota-spacing-{lang}-portrait-detailed-side-transition-150",true,dpi);
+                        shell.SetDock(new DockPosition("Synthetic",DockEdge.Right,true));Capture(shell,$"quota-spacing-{lang}-right-detailed-restored-150",true,dpi);
+                        Check(Field<QuotaPair>(readings,"sidePair").Density==CollapsedDensity.Detailed&&Field<TextBlock>(readings,"sideReset").Text.Contains("10"+Ui.Pick("ч","h")),"side restores actual upright detail after top responsive projection");
+                        shell.SetDock(new DockPosition("Synthetic",DockEdge.Top,true));
                     }
                 }
+                // All nine independently enabled modules, including actual
+                // synthetic active timer and media; never send native commands.
+                shell.EnsureWorkspace();SetProperty(shell.Tools,"Active",true);shell.LiveTime.Text="25:00";shell.LiveIcon.Text="\uE916";
+                shell.Playing=true;shell.Caption.Text="Synthetic long media title";
+                shell.MiniCover.ImageSource=new DrawingImage(new GeometryDrawing(System.Windows.Media.Brushes.MediumPurple,null,new RectangleGeometry(new Rect(0,0,20,20))));
+                shell.Configure(p with{Density=CollapsedDensity.Detailed,Strip=StripWidgets.All});readings.Update();
+                Capture(shell,$"quota-spacing-{lang}-portrait-all-active-150",true,1.5);
+                Console.WriteLine($"NARROW ALL {lang} width={shell.Body.Clip.Bounds.Width:F1} monitor=340 fit={Field<int>(readings,"topFit")}");
+                Check(shell.Body.Clip.Bounds.Width<=340.1,"all enabled modules including active timer and media fit narrow monitor");
+                Check(shell.Live.Visibility==Visibility.Visible&&readings.VisibleBatteryAlerts==2,"all-active fit preserves real timer and both battery signals");
+                var activeTargets=new FrameworkElement[]{shell.MiniArt,Field<QuotaPair>(readings,"pair"),Field<Gauge>(readings,"cpu"),Field<Gauge>(readings,"gpu"),Field<Gauge>(readings,"ram"),shell.Live,Field<StackPanel>(readings,"batteries"),Field<TextBlock>(readings,"weather"),Field<TextBlock>(readings,"time")};
+                var actualTargets=activeTargets.Select(t=>Inside(shell,t,"actual visible all-active module")).ToArray();
+                Check(actualTargets.Zip(actualTargets.Skip(1)).All(q=>q.Second.Left-q.First.Right>=2.5),"no all-active target overlaps on narrow monitor");
+                SetProperty(shell.Tools,"Active",false);shell.Playing=false;
             }
-            finally{shell.StopFeeds();shell.Close();}
+            finally{shell.Tools?.Dispose();shell.StopFeeds();shell.Close();}
         }}
         finally{folder.Delete(true);}
     }

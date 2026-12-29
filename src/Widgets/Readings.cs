@@ -46,6 +46,13 @@ internal sealed class Readings : Grid
     readonly StackPanel leadingPanel;
     readonly QuotaPair pair = new(false), sidePair = new(true);
     bool parallel;
+    int topFit;double topFitBudget=-1;string? topFitKey;bool fittingTop;
+    bool CompactingTop=>parallel&&!vertical;
+    internal double TopGroupGap=>CompactingTop&&topFit>=6?topFit>=7?4:6:density.Group;
+    bool SuppressTopReset=>CompactingTop&&topFit>=3;
+    int widthBatch;bool widthPending;
+    void SignalWidth(){if(fittingTop)return;if(widthBatch>0){widthPending=true;return;}WidthChanged?.Invoke();}
+    void EndWidthBatch(){if(--widthBatch==0&&widthPending){widthPending=false;SignalWidth();}}
     readonly Gauge quota = new(17, "#BB9BFF", true), cpu = new(16, "#C6A0FF"), gpu = new(16, "#55DAFA"), ram = new(16, "#68E7AE");
     readonly TextBlock time=Label(),weather=Label(),countdown=Label();
     readonly StackPanel batteries=new(){Orientation=Orientation.Horizontal,VerticalAlignment=VerticalAlignment.Center,Visibility=Visibility.Collapsed};
@@ -123,9 +130,11 @@ internal sealed class Readings : Grid
 
     internal void Configure(StripWidgets widgets,Preferences? preferences=null)
     {
+        widthBatch++;try{
         selection = widgets;
         bool repaint=preferences!=null&&(stripPreferences.CollapsedBatteryPercent!=preferences.CollapsedBatteryPercent || stripPreferences.Density!=preferences.Density || stripPreferences.SectionFirst!=preferences.SectionFirst);
         if(preferences!=null)stripPreferences=preferences;
+        if(topFit!=0){topFit=0;repaint=true;}topFitBudget=-1;topFitKey=null;
         adaptive=CollapsedLayout.Adaptive(stripPreferences);
         parallel=stripPreferences.SectionFirst;
         density=CollapsedLayout.For(stripPreferences.Density,parallel);
@@ -172,7 +181,8 @@ internal sealed class Readings : Grid
         UpdateGaps();
         UpdateTrailing(true);
         Update();
-        WidthChanged?.Invoke();
+        SignalWidth();
+        }finally{EndWidthBatch();}
     }
 
     void RecalculateLeading()
@@ -183,7 +193,7 @@ internal sealed class Readings : Grid
         foreach (var gauge in new[] { cpu, gpu, ram })
         {
             if (gauge.Visibility != Visibility.Visible) continue;
-            double gap = first ? (leadingWidth > 0 ? (adaptive?density.Group:12) : 0) : (parallel?density.Group:adaptive?density.Inner:5);
+            double gap = first ? (leadingWidth > 0 ? (adaptive?TopGroupGap:12) : 0) : (parallel?TopGroupGap:adaptive?density.Inner:5);
             gauge.Margin = new(gap,0,0,0);
             leadingWidth += gauge.Width + gap;
             first = false;
@@ -214,7 +224,7 @@ internal sealed class Readings : Grid
         {
             if (vertical || adaptive || !e.WidthChanged) return;
             TrailingWidth = e.NewSize.Width;
-            WidthChanged?.Invoke();
+            SignalWidth();
         };
         right.Children.Add(batteries);
         right.Children.Add(weather);
@@ -285,10 +295,12 @@ internal sealed class Readings : Grid
 
     internal void Orient(int angle)
     {
+        widthBatch++;try{
         Rotate(angle);
         double previous = countdownWidth;
         bool changed = vertical != (angle != 0);
         vertical = angle != 0;
+        if(changed&&topFit!=0){topFit=0;topFitBudget=-1;topFitKey=null;pair.Density=stripPreferences.Density;UpdateBatteries(true);RenderTopWeather();}
         column.LayoutTransform = new RotateTransform(angle);
         column.Visibility = vertical ? Visibility.Visible : Visibility.Collapsed;
         Children[0].Visibility = Children[1].Visibility = vertical ? Visibility.Collapsed : Visibility.Visible;
@@ -304,8 +316,10 @@ internal sealed class Readings : Grid
             label.FontSize = angle == 0 ? parallel?11.5:12 : 9.5;
             label.TextAlignment = TextAlignment.Center;
         }
+        if(changed){RecalculateLeading();UpdateGaps();topFitBudget=-1;topFitKey=null;}
         UpdateTrailing(true);
-        if (changed || previous != countdownWidth) WidthChanged?.Invoke();
+        if (changed || previous != countdownWidth) SignalWidth();
+        }finally{EndWidthBatch();}
     }
 
     void UpdateCountdown()
@@ -315,7 +329,7 @@ internal sealed class Readings : Grid
         string text = detail && selection.HasFlag(StripWidgets.Codex)
             ? CodexLimits.Countdown(limit?.Reset, DateTimeOffset.Now) : "";
         bool show = text.Length > 0;
-        countdown.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        countdown.Visibility = show&&!SuppressTopReset ? Visibility.Visible : Visibility.Collapsed;
         sideReset.Text = text.Replace(' ', '\n');
         if(parallel){
             sideReset.FontSize=10;sideReset.Height=25;
@@ -324,15 +338,49 @@ internal sealed class Readings : Grid
             countdown.FontFamily=Parallel.Font;countdown.FontSize=11.5;countdown.Foreground=Parallel.Muted;
         }else{countdown.ClearValue(TextBlock.FontFamilyProperty);countdown.FontSize=13;countdown.Foreground=Oled.BrushFrom("#E6E6E9");}
         countdown.Text = text;
-        if (show) countdown.Measure(new Size(double.PositiveInfinity,30));
-        countdownWidth = !show ? 0 : vertical ? 33 : countdown.DesiredSize.Width;
+        if (show&&!SuppressTopReset) countdown.Measure(new Size(double.PositiveInfinity,30));
+        countdownWidth = !show||SuppressTopReset ? 0 : vertical ? 33 : countdown.DesiredSize.Width;
+    }
+
+
+    void RenderTopWeather()
+    {
+        bool showTemp=stripPreferences.CollapsedWeatherTemperature&&(!parallel||stripPreferences.Density!=CollapsedDensity.Compact)&&(!CompactingTop||topFit<2);
+        weather.Text = data.Weather is { } w ? WeatherPage.Icon(w.Code)+(showTemp?$" {w.Temperature:0}°":"") : stripPreferences.CollapsedWeatherTemperature?"☁ —":"☁";
+    }
+
+    // Display-width fallback is local to the collapsed top presentation. It
+    // drops only optional detail, not selected modules or the persisted S/M/L.
+    // Preserve both critical battery icons and <=5% label, all route targets.
+    internal void FitTopDetails(double budget)
+    {
+        if(!CompactingTop||widthBatch>0)return;
+        budget=Math.Max(0,budget);
+        string key=$"{selection}|{stripPreferences.Density}|{stripPreferences.CollapsedQuotaReset}|{stripPreferences.CollapsedWeatherTemperature}|{stripPreferences.CollapsedBatteryPercent}|{time.Text}|{data.Weather?.Temperature}|{data.Weather?.Code}|{string.Join(",",data.Limits.Select(w=>$"{w.Remaining}:{CodexLimits.Countdown(w.Reset,DateTimeOffset.Now)}"))}|{string.Join(",",data.LowBattery.Select(d=>$"{d.Level}:{d.Kind}"))}";
+        if(Math.Abs(topFitBudget-budget)<.1&&key==topFitKey)return;
+        topFitBudget=budget;topFitKey=key;fittingTop=true;
+        try
+        {
+            void Stage(int stage)
+            {
+                if(topFit==stage)return;bool repaintBattery=(topFit>=4)!=(stage>=4);topFit=stage;
+                pair.Density=stage>=5?CollapsedDensity.Compact:stage>=1&&stripPreferences.Density==CollapsedDensity.Detailed?CollapsedDensity.Standard:stripPreferences.Density;
+                UpdateCountdown();RecalculateLeading();RenderTopWeather();if(repaintBattery)UpdateBatteries(true);UpdateGaps();UpdateTrailing(true);
+            }
+            double Need()=>LeadingWidth+TrailingWidth+(LeadingWidth>0&&TrailingWidth>0?TopGroupGap:0);
+            Stage(0);
+            // Only after optional labels are exhausted do tightly constrained
+            // displays reduce inter-group gaps, still keeping distinct targets.
+            for(int stage=1;stage<=7&&Need()>budget+.1;stage++)Stage(stage);
+        }
+        finally{fittingTop=false;}
     }
 
     void UpdateGaps()
     {
         bool clock = selection.HasFlag(StripWidgets.Clock);
         bool forecast = selection.HasFlag(StripWidgets.Weather);
-        double gap=adaptive?density.Group:12;
+        double gap=adaptive?TopGroupGap:12;
         batteries.Margin = new(0,0,forecast || clock ? gap : 0,0);
         weather.Margin = new(0,0,clock ? gap : 0,0);
     }
@@ -347,7 +395,7 @@ internal sealed class Readings : Grid
         double next=trailingPanel.DesiredSize.Width;
         if(Math.Abs(next-TrailingWidth)<.01)return;
         TrailingWidth=next;
-        WidthChanged?.Invoke();
+        SignalWidth();
     }
 
     internal void UpdateBatteries(bool force=false)
@@ -388,7 +436,7 @@ internal sealed class Readings : Grid
                 string hint=d.Name+" · "+d.Level+"%";
                 string glyph=DeviceCard.Icons[Math.Clamp(d.Kind,0,DeviceCard.Icons.Length-1)];
                 bool show=CollapsedLayout.BatteryText(stripPreferences.CollapsedBatteryPercent&&(!parallel||stripPreferences.Density!=CollapsedDensity.Compact),d.Level);
-                var row=Badge(glyph,$"{d.Level}%",hint,false,show);
+                var row=Badge(glyph,$"{d.Level}%",hint,false,show&&(!CompactingTop||topFit<4||d.Level<=5));
                 row.Margin=new(batteries.Children.Count==0?0:adaptive?density.Inner+2:8,0,0,0);
                 batteries.Children.Add(row);
                 sideBatteries.Children.Add(Badge(glyph,$"{d.Level}%",hint,true,show));
@@ -404,17 +452,18 @@ internal sealed class Readings : Grid
             sideBatteries.Height=sideBatteries.Children.OfType<FrameworkElement>().Sum(cell=>cell.Height);
             visChanged=true;
         }
-        if(visChanged){UpdateGaps();UpdateTrailing(true);WidthChanged?.Invoke();}
+        if(visChanged){UpdateGaps();UpdateTrailing(true);SignalWidth();}
     }
     internal void Update()
     {
+        widthBatch++;try{
         string oldWeather=weather.Text,oldTime=time.Text;
         UpdateArt();
         double previous = countdownWidth;
         UpdateCountdown();
-        if (previous != countdownWidth) WidthChanged?.Invoke();
+        if (previous != countdownWidth) SignalWidth();
         pair.Update(data.Limits,data.LimitsFailed);sidePair.Update(data.Limits,data.LimitsFailed);
-        if(parallel){double old=leadingWidth;RecalculateLeading();if(Math.Abs(old-leadingWidth)>.01)WidthChanged?.Invoke();}
+        if(parallel){double old=leadingWidth;RecalculateLeading();if(Math.Abs(old-leadingWidth)>.01)SignalWidth();}
         sideQuota.Set(data.DisplayLimit?.Remaining);
         sideReset.ToolTip = sideQuota.ToolTip = data.QuotaHint;
         quota.Set(data.DisplayLimit?.Remaining);
@@ -429,7 +478,7 @@ internal sealed class Readings : Grid
         Paint(ram, "RAM", data.Load.Ram);
         UpdateBatteries();
         bool showTemp=stripPreferences.CollapsedWeatherTemperature&&(!parallel||stripPreferences.Density!=CollapsedDensity.Compact);
-        weather.Text = data.Weather is { } w ? WeatherPage.Icon(w.Code)+(showTemp?$" {w.Temperature:0}°":"") : stripPreferences.CollapsedWeatherTemperature?"☁ —":"☁";
+        RenderTopWeather();
         weather.ToolTip = data.Weather is { } known?$"{known.Place} · {known.Temperature:0}°":Ui.Pick("Выберите город во вкладке «Погода»", "Set a city in Weather");
         System.Windows.Automation.AutomationProperties.SetName(weather,(string)weather.ToolTip);
         sideCpu.Set(data.Load.Cpu); sideGpu.Set(data.Load.Gpu); sideRam.Set(data.Load.Ram);
@@ -449,5 +498,6 @@ internal sealed class Readings : Grid
         time.Text=DateTime.Now.ToString("HH:mm");
         sideClock.Text=parallel&&stripPreferences.Density!=CollapsedDensity.Detailed?DateTime.Now.ToString("HH\nmm"):time.Text;
         UpdateTrailing(oldWeather!=weather.Text||oldTime!=time.Text);
+        }finally{EndWidthBatch();}
     }
 }

@@ -873,6 +873,13 @@ public partial class Capsule : Window
                     Mini.Width=Math.Max(MiniArt.Width,Mini.Width-reduction);
                     playerWidth=Mini.Width; excess=Math.Max(0,excess-reduction);
                 }
+                if(parallel&&!Expanded)
+                {
+                    int externalGroups=(playerWidth>0?1:0)+(timerWidth>0?1:0);
+                    double budget=available-density.Outer-recordingSlot-playerWidth-timerWidth-externalGroups*density.Group;
+                    readings.FitTopDetails(budget);
+                    leading=readings.LeadingWidth;trailing=readings.TrailingWidth;gap=readings.TopGroupGap;
+                }
                 int groups=new[]{leading,playerWidth,timerWidth,trailing}.Count(v=>v>0);
                 if(excess>0&&groups>1&&!parallel)gap=Math.Max(2,gap-excess/(groups-1));
             }
