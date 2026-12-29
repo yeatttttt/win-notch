@@ -46,9 +46,9 @@ internal sealed class Readings : Grid
     readonly StackPanel leadingPanel;
     readonly QuotaPair pair = new(false), sidePair = new(true);
     bool parallel;
-    int topFit;double topFitBudget=-1;string? topFitKey;bool fittingTop;
+    int topFit,topFitExternalGroups;double topFitBudget=-1;string? topFitKey;bool fittingTop,wideDetailedSpacing;
     bool CompactingTop=>parallel&&!vertical;
-    internal double TopGroupGap=>CompactingTop&&topFit>=6?topFit>=7?4:6:density.Group;
+    internal double TopGroupGap=>CompactingTop?topFit>=6?topFit>=7?4:6:wideDetailedSpacing?10:density.Group:density.Group;
     bool SuppressTopReset=>CompactingTop&&topFit>=3;
     int widthBatch;bool widthPending;
     void SignalWidth(){if(fittingTop)return;if(widthBatch>0){widthPending=true;return;}WidthChanged?.Invoke();}
@@ -134,7 +134,7 @@ internal sealed class Readings : Grid
         selection = widgets;
         bool repaint=preferences!=null&&(stripPreferences.CollapsedBatteryPercent!=preferences.CollapsedBatteryPercent || stripPreferences.Density!=preferences.Density || stripPreferences.SectionFirst!=preferences.SectionFirst);
         if(preferences!=null)stripPreferences=preferences;
-        if(topFit!=0){topFit=0;repaint=true;}topFitBudget=-1;topFitKey=null;
+        if(topFit!=0){topFit=0;repaint=true;}wideDetailedSpacing=false;topFitBudget=-1;topFitKey=null;
         adaptive=CollapsedLayout.Adaptive(stripPreferences);
         parallel=stripPreferences.SectionFirst;
         density=CollapsedLayout.For(stripPreferences.Density,parallel);
@@ -300,7 +300,7 @@ internal sealed class Readings : Grid
         double previous = countdownWidth;
         bool changed = vertical != (angle != 0);
         vertical = angle != 0;
-        if(changed&&topFit!=0){topFit=0;topFitBudget=-1;topFitKey=null;pair.Density=stripPreferences.Density;UpdateBatteries(true);RenderTopWeather();}
+        if(changed&&(topFit!=0||wideDetailedSpacing)){topFit=0;wideDetailedSpacing=false;topFitBudget=-1;topFitKey=null;pair.Density=stripPreferences.Density;UpdateBatteries(true);RenderTopWeather();}
         column.LayoutTransform = new RotateTransform(angle);
         column.Visibility = vertical ? Visibility.Visible : Visibility.Collapsed;
         Children[0].Visibility = Children[1].Visibility = vertical ? Visibility.Collapsed : Visibility.Visible;
@@ -352,13 +352,13 @@ internal sealed class Readings : Grid
     // Display-width fallback is local to the collapsed top presentation. It
     // drops only optional detail, not selected modules or the persisted S/M/L.
     // Preserve both critical battery icons and <=5% label, all route targets.
-    internal void FitTopDetails(double budget)
+    internal void FitTopDetails(double budget,int externalGroups)
     {
         if(!CompactingTop||widthBatch>0)return;
         budget=Math.Max(0,budget);
         string key=$"{selection}|{stripPreferences.Density}|{stripPreferences.CollapsedQuotaReset}|{stripPreferences.CollapsedWeatherTemperature}|{stripPreferences.CollapsedBatteryPercent}|{time.Text}|{data.Weather?.Temperature}|{data.Weather?.Code}|{string.Join(",",data.Limits.Select(w=>$"{w.Remaining}:{CodexLimits.Countdown(w.Reset,DateTimeOffset.Now)}"))}|{string.Join(",",data.LowBattery.Select(d=>$"{d.Level}:{d.Kind}"))}";
-        if(Math.Abs(topFitBudget-budget)<.1&&key==topFitKey)return;
-        topFitBudget=budget;topFitKey=key;fittingTop=true;
+        if(Math.Abs(topFitBudget-budget)<.1&&key==topFitKey&&externalGroups==topFitExternalGroups)return;
+        topFitBudget=budget;topFitKey=key;topFitExternalGroups=externalGroups;fittingTop=true;
         try
         {
             void Stage(int stage)
@@ -368,7 +368,20 @@ internal sealed class Readings : Grid
                 UpdateCountdown();RecalculateLeading();RenderTopWeather();if(repaintBattery)UpdateBatteries(true);UpdateGaps();UpdateTrailing(true);
             }
             double Need()=>LeadingWidth+TrailingWidth+(LeadingWidth>0&&TrailingWidth>0?TopGroupGap:0);
-            Stage(0);
+            void WideSpacing(bool enabled)
+            {
+                if(wideDetailedSpacing==enabled)return;wideDetailedSpacing=enabled;
+                RecalculateLeading();UpdateGaps();UpdateTrailing(true);
+            }
+            WideSpacing(false);Stage(0);
+            // The chosen Large treatment is only for a roomy top strip with
+            // every enabled detail still visible. No saved density mutation.
+            if(stripPreferences.Density==CollapsedDensity.Detailed&&Need()<=budget+.1)
+            {
+                WideSpacing(true);
+                // The caller reserves 8 DIP for the external media/timer gaps.
+                if(Need()+2*externalGroups>budget+.1)WideSpacing(false);
+            }
             // Only after optional labels are exhausted do tightly constrained
             // displays reduce inter-group gaps, still keeping distinct targets.
             for(int stage=1;stage<=7&&Need()>budget+.1;stage++)Stage(stage);

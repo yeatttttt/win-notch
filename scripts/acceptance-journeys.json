@@ -278,7 +278,8 @@
         "empty provider overview has no unbound reset label or fake timer",
         "reset ink and baseline alignment:",
         "no all-active target overlaps on narrow monitor",
-        "automatic wide restoration without preference rewrite"
+        "automatic wide restoration without preference rewrite",
+        "wide Large uses approved 10-DIP module gaps; S/M remain 8 DIP"
       ],
       "frames": [
         "section-shell-en-portrait-usage-absent-150.png",

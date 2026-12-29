@@ -2040,11 +2040,16 @@ internal static class SectionShellCheck
                     Console.WriteLine($"SPACING {label} width={clip.Width:F1} outerLeft={left:F1} outerRight={right:F1} leading={readings.LeadingWidth:F1}/{Field<StackPanel>(readings,"leadingPanel").ActualWidth:F1} trailing={readings.TrailingWidth:F1}/{Field<StackPanel>(readings,"trailingPanel").ActualWidth:F1} actualReadings={readings.ActualWidth:F1} {gaps}");
                     Check(items.Zip(items.Skip(1)).All(q=>Gap(q.First.view,q.Second.view)>=2.5),"no populated group overlap on first native frame "+label);
                     Check(Math.Abs(left-right)<1.1,"symmetric actual outer inset "+label);
+                    double expectedGroup=density==CollapsedDensity.Detailed?10:8;
+                    Check(Math.Abs(Gap(cpu,gpu)-expectedGroup)<.2&&Math.Abs(Gap(ram,batteries)-expectedGroup)<.2&&Math.Abs(Gap(weather,clock)-expectedGroup)<.2,"wide Large uses approved 10-DIP module gaps; S/M remain 8 DIP "+label);
                     double wideWidth=clip.Width;
                     Capture(shell,$"quota-spacing-{lang}-portrait-{density.ToString().ToLowerInvariant()}-{dpi*100:0}",true,dpi);
                     var narrowItems=items.Where(item=>item.view.Visibility==Visibility.Visible).ToArray();
                     Console.WriteLine($"NARROW {label} width={shell.Body.Clip.Bounds.Width:F1} monitor={510/dpi:F1} fit={Field<int>(readings,"topFit")}");
                     Check(shell.Body.Clip.Bounds.Width<=510/dpi+.1,"responsive actual strip fits narrow monitor "+label);
+                    var stage=Field<int>(readings,"topFit");bool roomy=Field<bool>(readings,"wideDetailedSpacing");
+                    double fitGap=roomy?10:stage>=7?4:stage>=6?6:8;
+                    Check((!roomy||density==CollapsedDensity.Detailed&&stage==0)&&Math.Abs(Gap(cpu,gpu)-fitGap)<.2,"10-DIP treatment only with all Large details fitted; narrow fallback stays local "+label);
                     Check(narrowItems.Zip(narrowItems.Skip(1)).All(q=>Gap(q.First.view,q.Second.view)>=2.5),"no narrow populated groups overlap "+label);
                     foreach(var item in narrowItems)Inside(shell,item.view,"narrow visible route "+item.name);
                     Check(pair.Visibility==Visibility.Visible&&cpu.Visibility==Visibility.Visible&&gpu.Visibility==Visibility.Visible&&ram.Visibility==Visibility.Visible&&
@@ -2060,14 +2065,14 @@ internal static class SectionShellCheck
                     {
                         if(compareOption)
                         {
-                            Capture(shell,$"quota-spacing-{lang}-option-current-8-150",false,dpi);
-                            var actualPreset=Field<CollapsedLayout.Preset>(readings,"density");
-                            void SetGroup(CollapsedLayout.Preset preset)
-                            {typeof(Readings).GetField("density",Hidden)!.SetValue(readings,preset);typeof(Readings).GetMethod("RecalculateLeading",Hidden)!.Invoke(readings,null);typeof(Readings).GetMethod("UpdateGaps",Hidden)!.Invoke(readings,null);typeof(Readings).GetMethod("UpdateTrailing",Hidden)!.Invoke(readings,[true]);}
-                            SetGroup(actualPreset with{Group=10});Capture(shell,$"quota-spacing-{lang}-option-concept-10-150",false,dpi);
-                            Console.WriteLine($"OPTION {lang} actual wide 8={wideWidth:F1} vs concept 10={shell.Body.Clip.Bounds.Width:F1} DIP; fixed outer and intra details");
-                            Check(Math.Abs(Gap(cpu,gpu)-10)<.2&&Math.Abs(Gap(ram,batteries)-10)<.2&&Math.Abs(Gap(weather,clock)-10)<.2,"option renders actual 10-DIP module gaps without changing production preset");
-                            SetGroup(actualPreset);
+                            Capture(shell,$"quota-spacing-{lang}-option-current-10-150",false,dpi);
+                            bool actualWide=Field<bool>(readings,"wideDetailedSpacing");
+                            void SetWide(bool value)
+                            {typeof(Readings).GetField("wideDetailedSpacing",Hidden)!.SetValue(readings,value);typeof(Readings).GetMethod("RecalculateLeading",Hidden)!.Invoke(readings,null);typeof(Readings).GetMethod("UpdateGaps",Hidden)!.Invoke(readings,null);typeof(Readings).GetMethod("UpdateTrailing",Hidden)!.Invoke(readings,[true]);}
+                            SetWide(false);Capture(shell,$"quota-spacing-{lang}-option-baseline-8-150",false,dpi);
+                            Console.WriteLine($"OPTION {lang} previous 8={shell.Body.Clip.Bounds.Width:F1} vs approved current 10={wideWidth:F1} DIP; fixed outer and intra details");
+                            Check(Math.Abs(Gap(cpu,gpu)-8)<.2&&Math.Abs(Gap(ram,batteries)-8)<.2&&Math.Abs(Gap(weather,clock)-8)<.2,"fixture historical comparison renders actual 8-DIP module gaps");
+                            SetWide(actualWide);
                         }
                         Capture(shell,$"quota-spacing-{lang}-portrait-detailed-side-transition-150",true,dpi);
                         shell.SetDock(new DockPosition("Synthetic",DockEdge.Right,true));Capture(shell,$"quota-spacing-{lang}-right-detailed-restored-150",true,dpi);
