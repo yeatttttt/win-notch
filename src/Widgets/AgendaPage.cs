@@ -381,7 +381,7 @@ internal sealed class AgendaPage : Grid
 
     internal void Edit()
     {
-        if(loading||readUnavailable||overlayBusy)return;
+        if(sectionFirst&&(loading||readUnavailable||overlayBusy))return;
         if(sectionFirst){OpenEditor();return;}
         EditLegacy();
     }

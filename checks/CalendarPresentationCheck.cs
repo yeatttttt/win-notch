@@ -87,6 +87,9 @@ internal static class CalendarPresentationCheck
             checks=0;
             var file=Path.Combine(temp.FullName,"calendar.json");
             var storage=new Agenda(file);
+            FrameworkElement? legacyForm=null;
+            var legacyPage=new AgendaPage(storage,(_,content)=>legacyForm=content,()=>{},false,()=>Now);
+            legacyPage.Edit();Check(legacyForm!=null,"legacy direct editor remains accessible before Loaded");
             storage.Add(At(22,9),"Legacy point").GetAwaiter().GetResult();
             storage.AddTimed(At(22,10),At(22,11),"Previous meeting").GetAwaiter().GetResult();
             storage.AddTimed(At(22,14,30),At(22,16),"Design review").GetAwaiter().GetResult();
