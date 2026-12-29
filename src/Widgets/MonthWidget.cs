@@ -7,7 +7,7 @@ namespace WinNotch.Widgets;
 internal sealed class MonthWidget : StackPanel
 {
     readonly CultureInfo culture = CultureInfo.GetCultureInfo(Ui.English ? "en-US" : "ru-RU");
-    readonly TextBlock title = new() { FontSize = 17, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+    readonly TextBlock title = Oled.Label("", "LinearTitle");
     readonly UniformGrid calendar = new() { Columns = 7 };
     DateTime month = DateTime.Today.AddDays(1 - DateTime.Today.Day);
     DateTime selected = DateTime.Today;
@@ -22,7 +22,8 @@ internal sealed class MonthWidget : StackPanel
 
     internal MonthWidget()
     {
-        Margin = new(10,4,18,0);
+        Margin = new(4,4,8,0);
+        title.VerticalAlignment = VerticalAlignment.Center;
         var header = new DockPanel();
         AddArrow("›", 1, Ui.Pick("Следующий месяц", "Next month"));
         AddArrow("‹", -1, Ui.Pick("Предыдущий месяц", "Previous month"));
@@ -31,11 +32,15 @@ internal sealed class MonthWidget : StackPanel
 
         var week = new UniformGrid { Columns = 7, Margin = new(0,8,0,4) };
         foreach (string day in new[] { Ui.Pick("ПН", "Mo"), Ui.Pick("ВТ", "Tu"), Ui.Pick("СР", "We"), Ui.Pick("ЧТ", "Th"), Ui.Pick("ПТ", "Fr"), Ui.Pick("СБ", "Sa"), Ui.Pick("ВС", "Su") })
-            week.Children.Add(new TextBlock { Text = day, FontSize = 10, Foreground = Brushes.Gray, HorizontalAlignment = HorizontalAlignment.Center });
+            {
+                var weekday = Oled.Label(day, "LinearCaption");
+                weekday.HorizontalAlignment = HorizontalAlignment.Center;
+                week.Children.Add(weekday);
+            }
         Children.Add(week);
         Children.Add(calendar);
         var today = new Button { Content = Ui.Pick("Сегодня", "Today"), Padding = new(6,2,6,2),
-            Background = Brushes.Transparent, BorderThickness = new(0), Focusable = false };
+            Background = Brushes.Transparent, BorderThickness = new(0) };
         today.SetResourceReference(Control.ForegroundProperty, "Accent");
         today.Click += (_,_) =>
         {
@@ -49,7 +54,7 @@ internal sealed class MonthWidget : StackPanel
 
         void AddArrow(string glyph, int offset, string hint)
         {
-            var button = new Button { Content = glyph, ToolTip = hint, Width = 22, Height = 24, FontSize = 16, BorderThickness = new(0), Background = Brushes.Transparent, Padding = new(0), Focusable = false };
+            var button = new Button { Content = glyph, ToolTip = hint, Width = 24, Height = 24, FontSize = 16, BorderThickness = new(0), Background = Brushes.Transparent, Padding = new(0) };
             System.Windows.Automation.AutomationProperties.SetName(button, hint);
             button.Click += (_,_) => { month = month.AddMonths(offset); RenderMonth(); };
             DockPanel.SetDock(button, Dock.Right);
@@ -77,8 +82,9 @@ internal sealed class MonthWidget : StackPanel
                 Height = 3, Width = 3, CornerRadius = new(2), VerticalAlignment = VerticalAlignment.Bottom, Margin = new(0,0,0,1) });
             var chip = new Border { Child = content, Width = 24, Height = 24, CornerRadius = new(12),
                 Background = date == selected ? accent : Brushes.Transparent };
-            var button = new Button { Content = chip, Height = 27, Background = Brushes.Transparent, BorderThickness = new(0),
-                Padding = new(0), Focusable = false, ToolTip = date.ToString("D", culture) };
+            var button = new Button { Content = chip, Height = 26, Background = Brushes.Transparent, BorderThickness = new(0),
+                Padding = new(0), ToolTip = date.ToString("D", culture) };
+            System.Windows.Automation.AutomationProperties.SetName(button, date.ToString("D", culture));
             button.Click += (_,_) => { selected = date; Selected?.Invoke(date); month = new DateTime(date.Year,date.Month,1); RenderMonth(); };
             calendar.Children.Add(button);
         }

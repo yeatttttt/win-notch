@@ -9,7 +9,7 @@ internal sealed class AgendaPage : Grid
 {
     readonly MonthWidget month = new();
     readonly StackPanel rows = new();
-    readonly TextBlock date = Oled.Text("", 17);
+    readonly TextBlock date = Oled.Label("", "LinearTitle");
     readonly Agenda storage;
     readonly Action<string, FrameworkElement> open;
     readonly Action close;
@@ -26,9 +26,11 @@ internal sealed class AgendaPage : Grid
         ColumnDefinitions.Add(new ColumnDefinition());
         month.Selected += day => { selected = day; Render(); };
         Children.Add(month);
-        var side = new DockPanel { Margin = new(12,6,0,8) };
-        SetColumn(side, 1);
-        Children.Add(side);
+        var side = new DockPanel();
+        var detail = new Border { Child = side, BorderThickness = new(1,0,0,0), Padding = new(12,0,4,0), Margin = new(0,4,0,4) };
+        detail.SetResourceReference(Border.BorderBrushProperty, "LinearBorder");
+        SetColumn(detail, 1);
+        Children.Add(detail);
         DockPanel.SetDock(date, Dock.Top);
         side.Children.Add(date);
         var add = new Button { Content = Ui.Pick("+ Событие", "+ Event"), Margin = new(0,8,0,0) };
@@ -65,7 +67,7 @@ internal sealed class AgendaPage : Grid
         rows.Children.Clear();
         foreach (var entry in data.Where(e => e.Start.Date == selected))
         {
-            var row = new DockPanel { Margin = new(0,12,0,0) };
+            var row = new DockPanel { Margin = new(0,8,0,0) };
             var remove = new Button { Content = "×", ToolTip = Ui.Pick("Удалить", "Delete"), VerticalAlignment = VerticalAlignment.Top };
             remove.Click += async (_,_) =>
             {
@@ -75,15 +77,19 @@ internal sealed class AgendaPage : Grid
             DockPanel.SetDock(remove, Dock.Right);
             row.Children.Add(remove);
             var text = new StackPanel();
-            var time = Oled.Text(entry.Start.ToString("HH:mm"));
-            time.SetResourceReference(TextBlock.ForegroundProperty, "Accent");
+            var time = Oled.Label(entry.Start.ToString("HH:mm"), "LinearCaption");
             text.Children.Add(time);
             text.Children.Add(Oled.Text(entry.Title, 14));
             row.Children.Add(text);
             rows.Children.Add(row);
         }
-        if (rows.Children.Count == 0) rows.Children.Add(new TextBlock { Text = Ui.Pick("Нет событий", "No events"),
-            Foreground = Brushes.DarkGray, Margin = new(0,20,0,0) });
+        if (rows.Children.Count == 0)
+        {
+            var empty = Oled.Label(Ui.Pick("Нет событий", "No events"), "LinearBody");
+            empty.SetResourceReference(TextBlock.ForegroundProperty, "LinearMuted");
+            empty.Margin = new(0,8,0,0);
+            rows.Children.Add(empty);
+        }
     }
 
     void Edit()
