@@ -164,7 +164,7 @@ public partial class Capsule : Window
         {
             leave.Stop();
             if (hovering || !preview || dockStart != null) return;
-            if (!previewOrigin.IsEmpty && Host.PointerInside(previewOrigin)) leave.Start();
+            if (HasPopup(Panel) || !previewOrigin.IsEmpty && Host.PointerInside(previewOrigin)) leave.Start();
             else Toggle();
         };
         IsVisibleChanged += (_,_) =>
@@ -426,7 +426,7 @@ public partial class Capsule : Window
 
     static bool HasPopup(DependencyObject root)
     {
-        if (root is System.Windows.Controls.ComboBox { IsDropDownOpen: true }) return true;
+        if (root is System.Windows.Controls.ComboBox { IsDropDownOpen: true } or System.Windows.Controls.Primitives.Popup { IsOpen: true }) return true;
         for (int i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
             if (HasPopup(VisualTreeHelper.GetChild(root, i))) return true;
         return false;

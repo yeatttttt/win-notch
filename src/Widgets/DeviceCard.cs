@@ -129,8 +129,19 @@ internal sealed class DeviceCard : Border
             };
             choices.Children.Add(choice);
         }
+        Capsule? menuOwner = null;
+        menu.Closed += (_,_) =>
+        {
+            if (menuOwner is { PageOpen:false, IsVisible:true }) Windowing.Host.Input(menuOwner,false);
+            menuOwner = null;
+        };
         void ShowMenu()
         {
+            if (Window.GetWindow(this) is Capsule owner && !owner.IsActive)
+            {
+                menuOwner = owner;
+                Windowing.Host.Input(owner,true);
+            }
             menu.IsOpen = true;
             ((Button)choices.Children[Math.Clamp(types.GetValueOrDefault(id),0,labels.Length-1)]).Focus();
         }

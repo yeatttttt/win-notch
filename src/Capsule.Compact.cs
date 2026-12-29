@@ -43,7 +43,7 @@ public partial class Capsule
     WeatherPage? weather;
     Batteries? devices;
     ScrollViewer? devicesView;
-    const double TabSize = 23, HeaderHeight = 32, PanelInset = 12;
+    const double TabSize = 22.5, HeaderHeight = 32, PanelInset = 12;
     static readonly CompactTab[] Primary = [CompactTab.Home, CompactTab.Player, CompactTab.System,
         CompactTab.Files, CompactTab.Devices, CompactTab.Calendar, CompactTab.Weather, CompactTab.Notifications,
         CompactTab.Codex, CompactTab.Tools, CompactTab.Mixer, CompactTab.Brightness];
@@ -181,6 +181,7 @@ public partial class Capsule
         compactClock.SetResourceReference(TextBlock.ForegroundProperty, "LinearMuted");
         Typography.SetNumeralAlignment(compactClock, FontNumeralAlignment.Tabular);
         compactHeader.Children.Add(compactClock);
+        TickCompactClock(null, EventArgs.Empty);
         clockTimer ??= new DispatcherTimer { Interval = TimeSpan.FromSeconds(15) };
         clockTimer.Tick -= TickCompactClock;
         clockTimer.Tick += TickCompactClock;
@@ -190,12 +191,21 @@ public partial class Capsule
             HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center };
         KeyboardNavigation.SetTabNavigation(compactTabs, KeyboardNavigationMode.Once);
         KeyboardNavigation.SetDirectionalNavigation(compactTabs, KeyboardNavigationMode.Cycle);
-        string[] icons = ["\uE943","\uE8D6","\uE9D9","\uE77F","\uE83F","\uEA8F","\uE787","\uE706","\uE90F","\uE8B7","\uE767","\uE80F","\uE706"];
+        string[] icons = ["\uE943","\uE8D6","\uE9D9","\uE77F","\uE83F","\uEA8F","\uE787","\uE753","\uE90F","\uE8B7","\uE767","\uE80F","\uE706"];
         foreach (var tab in Primary)
         {
             var label = tab == CompactTab.Files && VisibleTab(CompactTab.Clipboard) ? Ui.Pick("Буфер и файлы","Clipboard & files") : TabName(tab);
             var button = CompactNavButton(icons[(int)(tab == CompactTab.Files && VisibleTab(CompactTab.Clipboard) ? CompactTab.Clipboard : tab)], label);
-            button.Click += (_,_) => ShowCompactTab(tab == CompactTab.Files && VisibleTab(CompactTab.Clipboard) ? CompactTab.Clipboard : tab);
+            button.Click += (_,_) =>
+            {
+                if (Expanded && preview)
+                {
+                    preview = false;
+                    leave.Stop();
+                    SyncInput();
+                }
+                ShowCompactTab(tab == CompactTab.Files && VisibleTab(CompactTab.Clipboard) ? CompactTab.Clipboard : tab);
+            };
             compactButtons[(int)tab] = button;
             compactTabs.Children.Add(button);
         }
@@ -251,7 +261,8 @@ public partial class Capsule
             var active = compactTab == tab;
             button.Visibility = VisibleTab(tab) ? Visibility.Visible : Visibility.Collapsed;
             button.SetResourceReference(Control.ForegroundProperty, active ? "Accent" : "LinearMuted");
-            button.SetResourceReference(Control.BackgroundProperty, active ? "LinearPressed" : "LinearSurface");
+            if (active) button.SetResourceReference(Control.BackgroundProperty,"LinearPressed");
+            else button.ClearValue(Control.BackgroundProperty);
             System.Windows.Automation.AutomationProperties.SetItemStatus(button, active ? Ui.Pick("Выбрано","Selected") : "");
         }
     }
@@ -283,7 +294,7 @@ public partial class Capsule
         return (width, Math.Min(height + (split ? HeaderHeight : 0), Math.Max(160, availableHeight)), split);
     }
 
-    (double Width, double Height) FitCompact()
+    internal (double Width, double Height) FitCompact()
     {
         var dpi = VisualTreeHelper.GetDpi(this);
         double availableWidth = dockScreen is { } display ? display.WorkArea.Width / dpi.DpiScaleX - 18 : 952;
