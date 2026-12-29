@@ -4,6 +4,8 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using WinNotch.Widgets;
 using Border = System.Windows.Controls.Border;
+using MenuItem = System.Windows.Controls.MenuItem;
+using ContextMenu = System.Windows.Controls.ContextMenu;
 using ScrollBar = System.Windows.Controls.Primitives.ScrollBar;
 using Size = System.Windows.Size;
 
@@ -56,6 +58,76 @@ internal static class TransferCheck
             Console.WriteLine("OK file metadata, timestamp preservation, missing-file handling");
         }
         finally { source.Delete(true); }
+    }
+    internal static void ClipboardAndPreview()
+    {
+        var code = new ClipBoardPage.Snippet("const count = 42;",0,true);
+        var link = new ClipBoardPage.Snippet("https://example.org/project/releases",0,false);
+        var color = new ClipBoardPage.Snippet("#86C9FF",0,false);
+        var prose = new ClipBoardPage.Snippet("Import data from the new project",0,false);
+        var image = System.Windows.Media.Imaging.BitmapSource.Create(1,1,96,96,PixelFormats.Bgra32,null,new byte[]{27,133,242,255},4);
+        var bitmap = ClipBoardPage.FromImage(image)!;
+        Check(code.Kind == ClipKind.Code && ClipBoardPage.MatchesFilter(code,3) && code.Group == 0 &&
+            ClipBoardPage.MatchesFilter(code,1), "automatic code is not assigned a protected manual group");
+        Check(link.Kind == ClipKind.Link && ClipBoardPage.MatchesFilter(link,ClipBoardPage.Links) &&
+            color.Kind == ClipKind.Color && ClipBoardPage.MatchesFilter(color,ClipBoardPage.Colors) &&
+            prose.Kind == ClipKind.Text && ClipBoardPage.MatchesFilter(prose,ClipBoardPage.PlainText) &&
+            bitmap.Kind == ClipKind.Image && ClipBoardPage.MatchesFilter(bitmap,4), "automatic types match their tabs");
+        Check(ClipClassification.Identify("def render(view):\n    return view",false) == ClipKind.Code &&
+            ClipClassification.Identify("{\"title\":\"Release\"}",false) == ClipKind.Code &&
+            ClipClassification.Identify("Use class labels in the report",false) == ClipKind.Text,
+            "code recognition is conservative around prose");
+        var clips = new List<ClipBoardPage.Snippet> { code,link,color,prose,bitmap };
+        for (int i = 1; i <= 16; i++) clips.Add(new($"Release checklist item {i}",0,false));
+        var page = new ClipBoardPage(clips,true,["Project"]);
+        var root = Root(page);
+        Layout(root,420,206);
+        var copyButton = Find<System.Windows.Controls.Button>(page).First(b => b.ContextMenu != null);
+        Check(copyButton.Focusable && !Find<System.Windows.Controls.ComboBox>(page).Any(), "no row selectors and the context menu has a focusable owner");
+        copyButton.ContextMenu.RaiseEvent(new RoutedEventArgs(ContextMenu.OpenedEvent));
+        var menu = copyButton.ContextMenu;
+        var groups = (MenuItem)menu.Items[2];
+        var project = (MenuItem)groups.Items[groups.Items.Count - 1];
+        Check((string)project.Header == "Project" && menu.Items.Count == 4, "manual groups and existing actions are available from the row menu");
+        project.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        Check(clips[0].Group == 5 && clips[0].Favorite && ClipBoardPage.MatchesFilter(clips[0],3) &&
+            ClipBoardPage.MatchesFilter(clips[0],5), "manual group and automatic type coexist without changing favorites");
+        ClipBoardPage.Remember(clips,code);
+        Check(clips[0].Group == 5, "recopy preserves an explicitly assigned group");
+        copyButton = Find<System.Windows.Controls.Button>(page).First(b => b.ContextMenu != null);
+        copyButton.ContextMenu.RaiseEvent(new RoutedEventArgs(ContextMenu.OpenedEvent));
+        var clear = (MenuItem)((MenuItem)copyButton.ContextMenu.Items[2]).Items[0];
+        clear.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        Check(clips[0].Group == 0 && ClipBoardPage.MatchesFilter(clips[0],3) && clips[0].Favorite,
+            "clearing a group keeps code classification and existing favorite");
+        Layout(root,420,206);
+        Save(root,"clipboard-populated",420,206);
+        var codeTab = Find<System.Windows.Controls.Button>(page).First(b => Equals(b.Tag,3));
+        codeTab.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        Layout(root,420,206);
+        Check(Find<System.Windows.Controls.Button>(page).Count(b => b.ContextMenu != null) == 1,"Code displays only code in this fixture");
+        Save(root,"clipboard-code",420,206);
+        var empty = Root(new ClipBoardPage([],true,[]));
+        Layout(empty,420,190);
+        Save(empty,"clipboard-empty",420,190);
+        Console.WriteLine("OK clipboard classification, row context menu, assignment/clear, favorites and filtered empty states");
+    }
+
+    static IEnumerable<T> Find<T>(DependencyObject root) where T : DependencyObject
+    {
+        if (root is T match) yield return match;
+        for (int i=0; i<VisualTreeHelper.GetChildrenCount(root); i++)
+            foreach (var child in Find<T>(VisualTreeHelper.GetChild(root,i))) yield return child;
+    }
+
+    static void Save(FrameworkElement root, string name, int width, int height)
+    {
+        var target = new System.Windows.Media.Imaging.RenderTargetBitmap(width,height,96,96,PixelFormats.Pbgra32);
+        target.Render(root);
+        var encoder = new System.Windows.Media.Imaging.PngBitmapEncoder();
+        encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(target));
+        using var output = System.IO.File.Create(System.IO.Path.Combine("artifacts",$"oled-{name}.png"));
+        encoder.Save(output);
     }
     static void CheckBar(ScrollBar bar, bool vertical)
     {

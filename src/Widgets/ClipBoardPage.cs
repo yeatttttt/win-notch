@@ -12,6 +12,7 @@ internal sealed class ClipBoardPage : DockPanel
 {
     internal sealed record Snippet(string Text, int Group, bool Favorite, BitmapSource? Image = null)
     {
+        public ClipKind Kind { get; } = ClipClassification.Identify(Text, Image != null);
         public int Bytes => Image == null ? 0 : Image.PixelWidth * Image.PixelHeight * 4;
     }
     const int Budget = 64 * 1024 * 1024;
@@ -51,7 +52,29 @@ internal sealed class ClipBoardPage : DockPanel
     readonly StackPanel filters = new() { Orientation = Orientation.Horizontal };
     readonly TextBlock status = Oled.Text("", 12);
     readonly List<string> labels = [Ui.Pick("Все","All"), Ui.Pick("Избранное","Favorites"), Ui.Pick("Работа","Work"), Ui.Pick("Код","Code"), Ui.Pick("Картинки","Images")];
+    internal const int Links = -1, Colors = -2, PlainText = -3;
     int group;
+    static readonly ResourceDictionary MenuStyles = new()
+        { Source = new Uri("/WinNotch;component/Widgets/ClipboardMenu.xaml",UriKind.Relative) };
+    string FilterLabel(int filter) => filter switch
+    {
+        Links => Ui.Pick("Ссылки","Links"),
+        Colors => Ui.Pick("Цвета","Colors"),
+        PlainText => Ui.Pick("Текст","Text"),
+        _ => labels[filter]
+    };
+
+    internal static bool MatchesFilter(Snippet clip, int filter) => filter switch
+    {
+        0 => true,
+        1 => clip.Favorite,
+        3 => clip.Group == 3 || clip.Kind == ClipKind.Code,
+        4 => clip.Kind == ClipKind.Image,
+        Links => clip.Kind == ClipKind.Link,
+        Colors => clip.Kind == ClipKind.Color,
+        PlainText => clip.Kind == ClipKind.Text,
+        _ => clip.Group == filter
+    };
     static string GroupsPath => System.IO.Path.Combine(Voice.ObsidianNotes.DataFolder,"clipboard-groups.json");
     internal static string[] LoadGroups()
     {
@@ -124,17 +147,18 @@ internal sealed class ClipBoardPage : DockPanel
             for (int i = 0; i < filters.Children.Count; i++)
             {
                 var tab = (Button)filters.Children[i];
-                tab.SetResourceReference(Control.ForegroundProperty,i == group ? "Accent" : "LinearMuted");
-                tab.SetResourceReference(Control.BackgroundProperty,i == group ? "LinearPressed" : "LinearSurface");
-                System.Windows.Automation.AutomationProperties.SetItemStatus(tab,i == group ? Ui.Pick("Выбрано","Selected") : "");
+                bool selected = (int)tab.Tag == group;
+                tab.SetResourceReference(Control.ForegroundProperty,selected ? "Accent" : "LinearMuted");
+                tab.SetResourceReference(Control.BackgroundProperty,selected ? "LinearPressed" : "LinearSurface");
+                System.Windows.Automation.AutomationProperties.SetItemStatus(tab,selected ? Ui.Pick("Выбрано","Selected") : "");
             }
             Render();
         }
-        void AddFilter(string label)
+        void AddFilter(int index)
         {
-            int index = filters.Children.Count;
-            var tab = new Button { Content = label, ToolTip = label, FontSize = 11, Height = 24,
-                Padding = new(6,0,6,0), Margin = new(0,0,2,0), MaxWidth = 125 };
+            string label = FilterLabel(index);
+            var tab = new Button { Tag = index, Content = label, ToolTip = label, FontSize = 11, Height = 24,
+                Padding = new(4,0,4,0), Margin = new(0,0,2,0), MaxWidth = 125 };
             tab.Click += (_,_) => SetGroup(index);
             filters.Children.Add(tab);
         }
@@ -155,12 +179,12 @@ internal sealed class ClipBoardPage : DockPanel
         {
             string label = name.Text.Trim();
             if (!ok.IsEnabled || label.Length == 0) return;
-            if (labels.Contains(label,StringComparer.CurrentCultureIgnoreCase))
+            if (filters.Children.OfType<Button>().Any(b => StringComparer.CurrentCultureIgnoreCase.Equals(b.Content,label)))
             {
                 status.Text = Ui.Pick("Группа уже существует","Group already exists");
                 return;
             }
-            custom.Add(label); labels.Add(label); AddFilter(label);
+            custom.Add(label); labels.Add(label); AddFilter(labels.Count - 1);
             SetGroup(labels.Count - 1);
             name.Clear(); Edit(false);
             ok.IsEnabled = false;
@@ -171,7 +195,8 @@ internal sealed class ClipBoardPage : DockPanel
         }
         name.KeyDown += (_,e) => { if (e.Key == Key.Enter) Submit(); if (e.Key == Key.Escape) Edit(false); };
         ok.Click += (_,_) => Submit();
-        foreach (var label in labels) AddFilter(label);
+        foreach (int id in new[] { 0,1,3,Links,Colors,4,PlainText,2 }) AddFilter(id);
+        for (int id = 5; id < labels.Count; id++) AddFilter(id);
         SetGroup(0);
         status.SetResourceReference(TextBlock.ForegroundProperty,"LinearMuted");
         SetDock(status,Dock.Bottom); Children.Add(status);
@@ -183,13 +208,13 @@ internal sealed class ClipBoardPage : DockPanel
             try
             {
                 var clip = await OnSta(ClipListener.Read);
-                if (clip == null || destination == 4 && clip.Image == null || !Remember(clips,clip))
+                if (clip == null || !Remember(clips,clip))
                 {
                     status.Text = Ui.Pick("Нужен доступный текст или изображение до 64 МБ.","Copy available text or an image up to 64 MB.");
                     return;
                 }
-                clips[0] = clips[0] with { Group = destination >= 2 && destination != 4 ? destination : clips[0].Group,
-                    Favorite = destination == 1 || clips[0].Favorite };
+                if (destination == 1) clips[0] = clips[0] with { Favorite = true };
+                if (!MatchesFilter(clips[0],group)) SetGroup(0);
                 Render();
             }
             catch { status.Text = Ui.Pick("Буфер недоступен.", "Clipboard unavailable."); }
@@ -215,11 +240,12 @@ internal sealed class ClipBoardPage : DockPanel
     {
         rows.Children.Clear();
         status.Text = automatic ? Ui.Pick("Автосбор · до выхода", "Auto capture · until exit") : Ui.Pick("Только до выхода из WinNotch", "Kept until you quit WinNotch");
-        foreach (var clip in clips.Where(c => group == 0 || (group == 1 ? c.Favorite : group == 4 ? c.Image != null : c.Group == group)))
+        foreach (var clip in clips.Where(c => MatchesFilter(c,group)))
         {
             var row = new DockPanel { Margin = new(0,1,0,1), MinHeight = 28 };
             var remove = new Button { Content = "×", ToolTip = Ui.Pick("Удалить", "Remove") };
             remove.Click += (_,_) => { clips.Remove(clip); Render(); };
+            StyleRowAction(remove);
             SetDock(remove, Dock.Right);
             row.Children.Add(remove);
             var star = new Button { Content = clip.Favorite ? "★" : "☆", ToolTip = labels[1], Margin = new(4,0,4,0) };
@@ -229,47 +255,91 @@ internal sealed class ClipBoardPage : DockPanel
                 if (index >= 0) clips[index] = clip with { Favorite = !clip.Favorite };
                 Render();
             };
+            StyleRowAction(star);
             SetDock(star, Dock.Right);
             row.Children.Add(star);
-            var groupButton = new ComboBox { Width = 82, Margin = new(3,0,0,0), VerticalAlignment = VerticalAlignment.Center,
-                ToolTip = Ui.Pick("Переместить в группу","Move to group") };
-            groupButton.SetResourceReference(StyleProperty,"LinearSelect");
-            groupButton.MinHeight = 24;
-            for (int i = 0; i < labels.Count; i++)
-            {
-                if (i is 1 or 4) continue;
-                var option = new ComboBoxItem { Tag = i, Content = i == 0 ? Ui.Pick("Без группы","Ungrouped") : labels[i] };
-                groupButton.Items.Add(option);
-                if (i == clip.Group) groupButton.SelectedItem = option;
-            }
-            groupButton.SelectionChanged += (_,_) =>
-            {
-                int index = clips.IndexOf(clip);
-                if (index < 0 || groupButton.SelectedItem is not ComboBoxItem selected) return;
-                clips[index] = clip with { Group = (int)selected.Tag };
-                Render();
-            };
-            SetDock(groupButton, Dock.Right);
-            row.Children.Add(groupButton);
             var copy = new Button { Content = Preview(clip), Template = PreviewTemplate, HorizontalContentAlignment = HorizontalAlignment.Stretch,
                 Padding = new(5,2,3,2), ToolTip = Ui.Pick("Копировать", "Copy") };
             copy.Background = Brushes.Transparent;
             copy.BorderThickness = new(0);
-            copy.Click += async (_,_) =>
-            {
-                try { status.Text = await OnSta(() => { if (clip.Image != null) Clipboard.SetImage(clip.Image); else Clipboard.SetText(clip.Text); return Ui.Pick("Скопировано", "Copied"); }); }
-                catch { status.Text = Ui.Pick("Буфер недоступен.", "Clipboard unavailable."); }
-            };
+            copy.Click += async (_,_) => await Copy(clip);
+            row.ContextMenu = copy.ContextMenu = BuildMenu(clip);
             row.Children.Add(copy);
             rows.Children.Add(row);
         }
         if (rows.Children.Count == 0)
         {
-            var empty = Oled.Text(automatic && group == 0 ? Ui.Pick("Текст и изображения появятся здесь автоматически.", "Copied text and images appear here automatically.") : Ui.Pick("Выберите группу у записи во вкладке «Все» или добавьте её в избранное кнопкой ☆.",
-                "In All, choose a group or ☆ to add a favorite."), 15);
-            empty.Margin = new(8,38,12,10);
+            var emptyText = group != 0 ? Ui.Pick("В этой категории пока пусто.", "No items in this category yet.") :
+                automatic ? Ui.Pick("Скопированные элементы появятся здесь.", "Copied items appear here automatically.") :
+                Ui.Pick("Добавьте элемент из буфера кнопкой справа.", "Use the button on the right to add a clipboard item.");
+            var empty = Oled.Text(emptyText,13);
+            empty.SetResourceReference(TextBlock.ForegroundProperty,"LinearMuted");
+            empty.Margin = new(5,16,8,10);
             rows.Children.Add(empty);
         }
+    }
+
+    static void StyleRowAction(Button button)
+    {
+        button.SetResourceReference(StyleProperty,"LinearNav");
+        button.Width = 26;
+        button.Height = 26;
+        button.Margin = new(0);
+        System.Windows.Automation.AutomationProperties.SetName(button,(string)button.ToolTip);
+    }
+
+    async Task Copy(Snippet clip)
+    {
+        try
+        {
+            status.Text = await OnSta(() =>
+            {
+                if (clip.Image != null) Clipboard.SetImage(clip.Image);
+                else Clipboard.SetText(clip.Text);
+                return Ui.Pick("Скопировано","Copied");
+            });
+        }
+        catch { status.Text = Ui.Pick("Буфер недоступен.","Clipboard unavailable."); }
+    }
+
+    ContextMenu BuildMenu(Snippet clip)
+    {
+        var menu = new ContextMenu { Style = (Style)MenuStyles["ClipboardMenu"] };
+        MenuItem Entry(string label, Action? action = null)
+        {
+            var item = new MenuItem { Header = label, Style = (Style)MenuStyles["ClipboardMenuItem"] };
+            if (action != null) item.Click += (_,e) => { e.Handled = true; action(); };
+            return item;
+        }
+        void Update(Func<Snippet,Snippet> change)
+        {
+            int index = clips.IndexOf(clip);
+            if (index < 0) return;
+            clips[index] = change(clip);
+            Render();
+        }
+        menu.Opened += (_,_) =>
+        {
+            if (menu.Items.Count > 0) return;
+            async void CopyItem() => await Copy(clip);
+            menu.Items.Add(Entry(Ui.Pick("Копировать","Copy"), CopyItem));
+            menu.Items.Add(Entry(clip.Favorite ? Ui.Pick("Убрать из избранного","Remove from favorites") :
+                Ui.Pick("В избранное","Add to favorites"), () => Update(c => c with { Favorite = !c.Favorite })));
+            var groups = Entry(Ui.Pick("Назначить группу","Assign group"));
+            for (int g = 0; g < labels.Count; g++)
+            {
+                if (g is 1 or 4) continue;
+                int destination = g;
+                var choice = Entry(g == 0 ? Ui.Pick("Автоматически (без группы)","Automatic (no group)") : labels[g],
+                    () => Update(c => c with { Group = destination }));
+                choice.IsCheckable = true;
+                choice.IsChecked = g == clip.Group;
+                groups.Items.Add(choice);
+            }
+            menu.Items.Add(groups);
+            menu.Items.Add(Entry(Ui.Pick("Удалить","Remove"), () => { clips.Remove(clip); Render(); }));
+        };
+        return menu;
     }
 
     internal static FrameworkElement Preview(Snippet clip)
@@ -289,8 +359,7 @@ internal sealed class ClipBoardPage : DockPanel
         var text = Oled.Text(first,12);
         text.TextTrimming = TextTrimming.CharacterEllipsis;
         text.TextWrapping = TextWrapping.NoWrap;
-        if (raw.Length <= 2048 && Uri.TryCreate(raw,UriKind.Absolute,out var url) &&
-            (url.Scheme is "http" or "https") && !string.IsNullOrEmpty(url.Host) && !raw.Any(char.IsWhiteSpace))
+        if (clip.Kind == ClipKind.Link && ClipClassification.Link(raw) is { } url)
         {
             text.Text = "";
             text.Inlines.Add(new System.Windows.Documents.Run(url.Host) { FontWeight = FontWeights.SemiBold });
@@ -298,7 +367,7 @@ internal sealed class ClipBoardPage : DockPanel
             detail.SetResourceReference(System.Windows.Documents.TextElement.ForegroundProperty,"LinearMuted");
             text.Inlines.Add(detail);
         }
-        else if (System.Text.RegularExpressions.Regex.IsMatch(raw,@"^#(?:[0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$",System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+        else if (clip.Kind == ClipKind.Color)
         {
             var color = (Color)ColorConverter.ConvertFromString(raw);
             var row = new StackPanel { Orientation = Orientation.Horizontal };
@@ -309,8 +378,7 @@ internal sealed class ClipBoardPage : DockPanel
             row.Children.Add(text);
             return row;
         }
-        else if (clip.Group == 3 || raw.StartsWith("var ",StringComparison.Ordinal) || raw.StartsWith("const ",StringComparison.Ordinal)
-            || raw.StartsWith("import ",StringComparison.Ordinal) || first.Contains("=>",StringComparison.Ordinal))
+        else if (clip.Group == 3 || clip.Kind == ClipKind.Code)
             text.FontFamily = new FontFamily("Cascadia Mono, Consolas");
         return text;
     }
