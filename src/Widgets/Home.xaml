@@ -191,7 +191,6 @@
   </DockPanel>
   <DockPanel x:Name="PinRow" Grid.Row="6" Grid.ColumnSpan="2" LastChildFill="False">
    <Button x:Name="Customize" DockPanel.Dock="Right" Style="{StaticResource Bare}" Background="#191C21" Height="32" Width="172" Visibility="Collapsed"/>
-   <Button x:Name="SystemSummary" Style="{StaticResource Bare}" Height="28" Margin="0,0,8,0"><TextBlock x:Name="SystemValues" FontSize="12" Margin="6,0"/></Button>
    <Button x:Name="DeviceSummary" Style="{StaticResource Bare}" Height="28"><TextBlock x:Name="DeviceValues" FontSize="12" Margin="6,0"/></Button>
    <TextBlock x:Name="EmptyHome" FontSize="13" Foreground="#A9AFB9" VerticalAlignment="Center" Margin="0,0,8,0"/>
   </DockPanel>

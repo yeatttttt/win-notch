@@ -113,7 +113,6 @@ public partial class Home : UserControl
             (HomeWidgets.Codex, "Codex"),
             (HomeWidgets.Timer, Ui.Pick("Таймер", "Timer")),
             (HomeWidgets.Weather, Ui.Pick("Погода", "Weather")),
-            (HomeWidgets.System, Ui.Pick("Система", "System")),
             (HomeWidgets.Devices, Ui.Pick("Устройства", "Devices"))
         };
         menu.Items.Add(new MenuItem { Header=Ui.Pick("Закрепить на главной","Pin to Home"), Style=(Style)menuStyles["ClipboardMenuItem"], IsEnabled=false });
@@ -131,7 +130,6 @@ public partial class Home : UserControl
         menu.Opened += (_,_)=>codexAction.IsEnabled=data.CodexInstalled==true;
         Customize.ContextMenu = menu;
         Customize.Click += (_,_) => ShowWidgetMenu(Customize);
-        SystemSummary.Click += (_,_) => go(Capsule.CompactTab.System);
         DeviceSummary.Click += (_,_) => go(Capsule.CompactTab.Devices);
         MenuItem OledMenu(string label, Action action)
         { var item = new MenuItem { Header=label, Style = (Style)menuStyles["ClipboardMenuItem"] }; item.Click += (_,_)=>action(); return item; }
@@ -162,7 +160,7 @@ public partial class Home : UserControl
         double volumeRow=sound||side?28:0;
         double lightRow=side?Math.Max(30,28+extra):light?28:0;
         double controlBottom=sony||sound||light?6:0;
-        return new(music,sound,light,sony,status,side,narrow,On(HomeWidgets.System)||On(HomeWidgets.Devices),pinned==HomeWidgets.None,width<400,
+        return new(music,sound,light,sony,status,side,narrow,On(HomeWidgets.Devices),pinned==HomeWidgets.None,width<400,
             controlTop,volumeRow,lightRow,controlBottom,Inline.Visibility==Visibility.Visible?181:0);
     }
     internal double DesiredHeight(double width) => Plan(width).Height;
@@ -208,7 +206,7 @@ public partial class Home : UserControl
         HomeGrid.RowDefinitions[5].Height=new(p.LightRow);
         HomeGrid.RowDefinitions[8].Height=new(p.ControlBottom);
         ControlsSeparator.Visibility=V(p.Music&&(p.Sony||p.Sound||p.Light));
-        SystemSummary.Visibility=V(On(HomeWidgets.System)); DeviceSummary.Visibility=V(On(HomeWidgets.Devices));
+        DeviceSummary.Visibility=V(On(HomeWidgets.Devices));
         EmptyHome.Visibility=Customize.Visibility=V(p.Empty);
         PinRow.Visibility=V(p.Summary||p.Empty);
         PinRow.Margin=p.Empty?new(0,10,0,2):new(0);
@@ -255,8 +253,6 @@ public partial class Home : UserControl
         Forecast.ToolTip = data.Weather?.Place ?? (data.City.Length == 0 ? Ui.Pick("Выбрать город", "Choose city") : data.City);
         WeatherCaption.Text=data.Weather?.Place??(data.City.Length>0?data.City:Ui.Pick("Город","City"));
         Temperature.Text = data.Weather is { } w ? $"{w.Temperature:0}°" : "—";
-        string Percent(double? value) => value.HasValue ? $"{value:0}%" : "–";
-        SystemValues.Text = $"CPU {Percent(data.Load.Cpu)}   GPU {Percent(data.Load.Gpu)}   RAM {Percent(data.Load.Ram)}";
         DeviceValues.Text = Ui.Pick("Заряд: ", "Battery: ") + data.Charge;
         RenderMedia();
     }

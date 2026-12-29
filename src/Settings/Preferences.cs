@@ -13,7 +13,7 @@ internal enum CapsuleStyle { Island, Notch }
 internal enum GameMetrics { Cpu = 1, Gpu = 2, Ram = 4, Clock = 8, Battery = 16, All = Cpu | Gpu | Ram | Clock | Battery }
 
 [Flags]
-internal enum HomeWidgets { None=0, Music=1, Volume=2, Brightness=4, Sony=8, Codex=16, Timer=32, Weather=64, System=128, Devices=256, Default=Music|Volume|Brightness|Sony|Codex|Timer|Weather, All=Default|System|Devices }
+internal enum HomeWidgets { None=0, Music=1, Volume=2, Brightness=4, Sony=8, Codex=16, Timer=32, Weather=64, System=128, Devices=256, Default=Music|Volume|Brightness|Sony|Codex|Timer|Weather, All=Default|Devices }
 [Flags]
 internal enum StripWidgets
 {
@@ -37,7 +37,7 @@ internal sealed record Preferences(bool Fullscreen = true, bool Visualizer = tru
     {
         try
         {
-            if (File.Exists(FileName)) return JsonSerializer.Deserialize<Preferences>(File.ReadAllText(FileName)) ?? new();
+            if (File.Exists(FileName)) { var saved=JsonSerializer.Deserialize<Preferences>(File.ReadAllText(FileName)) ?? new(); return saved with { PinnedHome=saved.PinnedHome & HomeWidgets.All }; }
         }
         catch (Exception ex) { Trace.TraceWarning(ex.Message); }
         return new(Style: CapsuleStyle.Notch, Compact: true, Accent: 1);
@@ -74,7 +74,7 @@ internal sealed record Preferences(bool Fullscreen = true, bool Visualizer = tru
     void SaveCore(bool? startup)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(FileName)!);
-        File.WriteAllText(FileName + ".tmp", JsonSerializer.Serialize(this));
+        File.WriteAllText(FileName + ".tmp", JsonSerializer.Serialize(this with {PinnedHome=PinnedHome & HomeWidgets.All}));
         if (startup.HasValue && startup != Startup())
         {
             using var key = Registry.CurrentUser.CreateSubKey(RunKey);
