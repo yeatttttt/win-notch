@@ -229,7 +229,7 @@ internal sealed class Toolbox : IDisposable
         body.Children.Add(preview);
     },new QrContent());
 
-    internal void ShowImageTool() => Opened?.Invoke(Ui.Pick("Текст с фото","Image to text"), new ImageReader());
+    internal void ShowImageTool(ParallelOcrOperations? operations=null) => Opened?.Invoke(Ui.Pick("Текст с фото","Image to text"), ParallelPresentation ? new ParallelImageReader(operations??ParallelOcrOperations.Native()) : new ImageReader());
 
     internal static async Task<string> Recognize(BitmapSource source)
     {
