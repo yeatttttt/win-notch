@@ -21,6 +21,7 @@ public partial class VoiceNote : UserControl, IDisposable
 
     void GlowRecording(bool active)
     {
+        if(parallel){if(active){PresentStage(DictationVisualStage.Recording);PresentElapsed(time.Elapsed);}else ApplyParallelGlow(false);return;}
         Glow.BeginAnimation(OpacityProperty,null);
         Glow.Opacity = active ? 1 : 0;
         if (TryFindResource("Accent") is SolidColorBrush brush && !Tone.IsFrozen) Tone.Color = brush.Color;
@@ -33,16 +34,19 @@ public partial class VoiceNote : UserControl, IDisposable
         Record.Foreground = active ? Brushes.Black : Brushes.White;
     }
 
-    public VoiceNote() : this(Session) { }
+    public VoiceNote() : this(Session,false) { }
+    internal VoiceNote(bool parallel) : this(Session,parallel) { }
 
-    internal VoiceNote(DictationSession shared)
+    internal VoiceNote(DictationSession shared,bool parallel=false)
     {
-        session = shared;
+        session = shared;this.parallel=parallel;
         InitializeComponent();
+        if(parallel)BuildParallel();
         Discard.Content = Ui.Pick("Удалить черновик", "Discard draft");
         Mode.Text = Ui.Pick("Автоязык · RU / EN / UK","Auto language · RU / EN / UK");
         VaultCaption.TextWrapping = TextWrapping.Wrap;
         DescribeInput();
+        if(parallel){Status.Text=Ui.Pick("Чтение настроек…","Reading settings…");PresentStage(DictationVisualStage.Loading);}
         VaultPath.TextChanged += (_,_) => { if (VaultPath.IsEnabled) DescribeInput(); };
         Loaded += async (_, _) =>
         {
@@ -50,6 +54,7 @@ public partial class VoiceNote : UserControl, IDisposable
             session.Changed -= SessionChanged;
             session.Changed += SessionChanged;
             RefreshSession();
+            bool vaultLoadFailed=false;
             try
             {
                 string configured = await Task.Run(ObsidianNotes.LoadVault);
@@ -61,14 +66,15 @@ public partial class VoiceNote : UserControl, IDisposable
             }
             catch (Exception ex) when (ObsidianNotes.IsStorageFailure(ex))
             {
-                if (closed) return;
+                if (closed) return;vaultLoadFailed=true;
                 Status.Text = Ui.Pick("Не удалось прочитать путь. Можно записать в Заметки.", "Could not read the vault path. You can record into Notes.");
             }
-            finally { if (!closed) { ready = true; RefreshSession(); } }
+            finally { if (!closed) { ready = true;if(parallel&&PresentationStage==DictationVisualStage.Loading&&session.Current.State==DictationSession.Phase.Idle){if(!vaultLoadFailed)Status.Text=Ui.Pick("Первый запуск может потребовать загрузку локальной модели.","The first recording may need to download the local model.");PresentStage(DictationVisualStage.Ready);}RefreshSession(); } }
         };
         clock.Tick += async (_, _) =>
         {
             if (time.Elapsed.TotalSeconds >= Microphone.MaxSeconds) { await Finish(); return; }
+            PresentElapsed(time.Elapsed);
             Status.Text = Ui.Pick($"Идёт запись · {time.Elapsed:mm\\:ss}", $"Recording · {time.Elapsed:mm\\:ss}");
         };
         RefreshSession();
@@ -122,17 +128,21 @@ public partial class VoiceNote : UserControl, IDisposable
             awaitingOther = true;
             Status.Text = saving ? Ui.Pick("Предыдущая запись ещё сохраняется…", "Finishing the previous recording…")
                 : Ui.Pick("Завершается предыдущая диктовка…", "Waiting for the previous dictation…");
+            PresentStage(DictationVisualStage.WaitingOther);
         }
         else if (!busy && awaitingOther && snapshot.State == DictationSession.Phase.Idle)
         {
             awaitingOther = false;
             Status.Text = snapshot.LastSaved is { } saved ? SavedStatus(saved) : Ui.Pick("Можно начать новую запись", "Ready for a new recording");
         }
+        if(parallel&&!busy&&!awaitingOther&&snapshot.State==DictationSession.Phase.Idle&&PresentationStage==DictationVisualStage.WaitingOther)
+            PresentStage(snapshot.LastSaved.HasValue?DictationVisualStage.Saved:DictationVisualStage.Ready,snapshot.LastSaved);
         Retry.Visibility = Discard.Visibility = pending ? Visibility.Visible : Visibility.Collapsed;
         Retry.IsEnabled = Discard.IsEnabled = ready && !busy && pending;
         VaultPath.IsEnabled = ready && !busy && !saving && !otherActive;
         Record.IsEnabled = (ready && !busy && snapshot.State == DictationSession.Phase.Idle) ||
             active != null && snapshot.State==DictationSession.Phase.Recording;
+        if(parallel){if(discardId is Guid id&&(!pending||snapshot.Id!=id))discardId=null;ApplyParallelPresentation();}
     }
 
     void Busy(bool value)
@@ -146,6 +156,7 @@ public partial class VoiceNote : UserControl, IDisposable
         if (closed) return;
         closed=true;
         session.Changed-=SessionChanged;
+        StopParallelVisualMotion();
         GlowRecording(false);
         clock.Stop();
         preview?.Close();
@@ -178,6 +189,7 @@ public partial class VoiceNote : UserControl, IDisposable
         try
         {
             Status.Text=Ui.Pick("Подготовка TinyASR…","Preparing TinyASR…");
+            PresentStage(DictationVisualStage.Preparing);
             preparingDestination=PrepareDestination();
             destination=await preparingDestination;
             preparingDestination=null;
@@ -187,11 +199,7 @@ public partial class VoiceNote : UserControl, IDisposable
             preview=new VoicePreview(action=>Dispatcher.BeginInvoke(action,DispatcherPriority.Background),update=>
             {
                 if(closed || active!=run)return;
-                double offset=Result.VerticalOffset;
-                bool atEnd=offset>=Result.ExtentHeight-Result.ViewportHeight-2;
-                Result.Text=update.Text;
-                if(atEnd)Result.ScrollToEnd();
-                else Result.ScrollToVerticalOffset(offset);
+                PresentTranscript(update.Text);
             });
             run=active=new VoiceCaptureRun(preview);
             await run.Started; // native Ready plus successful capture.Start
@@ -214,7 +222,7 @@ public partial class VoiceNote : UserControl, IDisposable
             if(!closed && !lifetime.IsCancellationRequested)
             {
                 Status.Text=Ui.Pick("Не удалось начать запись. ","Could not start recording. ")+ex.Message;
-                Busy(false);
+                PresentStage(DictationVisualStage.Error);Busy(false);
             }
         }
     }
@@ -237,7 +245,7 @@ public partial class VoiceNote : UserControl, IDisposable
             if(closed)return;
             Status.Text=Ui.Pick("Распознавание прервано. Предварительный текст не сохранён. ",
                 "Recognition interrupted. Preview not saved. ")+ex.Message;
-            Busy(false);
+            PresentStage(DictationVisualStage.Error);Busy(false);
         }
     }
 
@@ -269,6 +277,7 @@ public partial class VoiceNote : UserControl, IDisposable
         try
         {
             Status.Text=Ui.Pick("Завершение распознавания…","Finishing recognition…");
+            PresentStage(DictationVisualStage.Finishing);
             // Queue immediately. The explicit final snapshot, not the last
             // preview, is the sole source of this save.
             run.Stop();
@@ -285,24 +294,25 @@ public partial class VoiceNote : UserControl, IDisposable
         }
         finally
         {
+            if(parallel&&!closed&&PresentationStage==DictationVisualStage.Finishing)PresentStage(DictationVisualStage.Error);
             finishing=false;
             if(closed)lifetime.Cancel();else Busy(false);
         }
     }
 
-    void ShowResult(FinishedNote note)
+    internal void ShowResult(FinishedNote note)
     {
         Result.Text = note.Text;
-        if (note.Text.Length == 0) { Status.Text = Ui.Pick("Речь не распознана.", "No speech detected."); return; }
+        if (note.Text.Length == 0) { Status.Text = Ui.Pick("Речь не распознана.", "No speech detected.");PresentStage(DictationVisualStage.NoSpeech); return; }
         if (note.Saved is { } saved)
         {
             Status.Text = SavedStatus(saved);
-            Retry.Visibility = Discard.Visibility = Visibility.Collapsed;
+            Retry.Visibility = Discard.Visibility = Visibility.Collapsed;PresentStage(DictationVisualStage.Saved,saved);
         }
         else
         {
             Status.Text = Ui.Pick("Не сохранено. Текст останется до выхода из WinNotch. ", "Not saved. Text is kept until WinNotch exits. ") + note.SaveError?.Message;
-            Retry.Visibility = Discard.Visibility = Visibility.Visible;
+            Retry.Visibility = Discard.Visibility = Visibility.Visible;PresentStage(DictationVisualStage.FailedSave);
         }
     }
 
@@ -316,7 +326,7 @@ public partial class VoiceNote : UserControl, IDisposable
     {
         var snapshot = session.Current;
         if (busy || snapshot.State != DictationSession.Phase.Failed) return;
-        Busy(true);
+        Busy(true);if(parallel){Status.Text=Ui.Pick("Сохранение…","Saving…");PresentStage(DictationVisualStage.Finishing);}
         try
         {
             destination = await PrepareDestination();
@@ -329,13 +339,25 @@ public partial class VoiceNote : UserControl, IDisposable
             }
         }
         catch (Exception ex) { if (!closed) Status.Text = ex.Message; }
-        finally { if (!closed) Busy(false); }
+        finally
+        {
+            if(!closed)
+            {
+                if(parallel&&PresentationStage==DictationVisualStage.Finishing&&session.Current.State==DictationSession.Phase.Idle)
+                {
+                    if(session.Current.LastSaved is {} saved){Status.Text=SavedStatus(saved);PresentStage(DictationVisualStage.Saved,saved);}
+                    else {Status.Text=Ui.Pick("Черновик больше недоступен.","Draft no longer available.");PresentStage(DictationVisualStage.Ready);}
+                }
+                Busy(false);
+            }
+        }
     }
 
     private void DiscardClick(object sender, RoutedEventArgs e)
     {
         var snapshot = session.Current;
         if (busy || snapshot.State != DictationSession.Phase.Failed) return;
+        if(parallel){BeginParallelDiscard(snapshot.Id);return;}
         bool confirmed = MessageBox.Show(Ui.Pick("Удалить несохранённый текст? Отменить это действие нельзя.", "Discard the unsaved transcript? This cannot be undone."),
             "WinNotch",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)==MessageBoxResult.Yes;
         if (!session.Discard(snapshot.Id,confirmed)) return;
