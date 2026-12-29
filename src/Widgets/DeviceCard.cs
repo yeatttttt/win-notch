@@ -211,7 +211,7 @@ internal sealed class DeviceCard : Border
         Capsule? menuOwner = null;
         menu.Closed += (_,_) =>
         {
-            if (menuOwner is { PageOpen:false, IsVisible:true }) Windowing.Host.Input(menuOwner,false);
+            if (menuOwner is { PageOpen:false, IsVisible:true }) Windowing.Host.Input(menuOwner,false,this);
             menuOwner = null;
         };
         void ShowMenu()
@@ -219,7 +219,7 @@ internal sealed class DeviceCard : Border
             if (Window.GetWindow(this) is Capsule owner && !owner.IsActive)
             {
                 menuOwner = owner;
-                Windowing.Host.Input(owner,true);
+                Windowing.Host.Input(owner,true,this);
             }
             menu.IsOpen = true;
             ((Button)choices.Children[Math.Clamp(types.GetValueOrDefault(id),0,labels.Length-1)]).Focus();

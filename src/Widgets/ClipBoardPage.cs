@@ -349,13 +349,13 @@ internal sealed partial class ClipBoardPage : DockPanel
     void AcquireGroupInput()
     {
         if(groupInputOwner==null&&Window.GetWindow(this) is Capsule {IsVisible:true,IsActive:false} owner)
-        {groupInputOwner=owner;Windowing.Host.Input(owner,true);}
+        {groupInputOwner=owner;Windowing.Host.Input(owner,true,this);}
     }
     void ReleaseGroupInput()
     {
         if(inlineEditor!=null||openGroupMenus>0||ClearDialogOpen)return;
         var owner=groupInputOwner;groupInputOwner=null;
-        if(owner is {IsVisible:true,PageOpen:false})Windowing.Host.Input(owner,false);
+        if(owner is {IsVisible:true,PageOpen:false})Windowing.Host.Input(owner,false,this);
     }
     void CommitGroupEdit()
     {

@@ -18,6 +18,7 @@ public partial class Capsule
         deferredDictationVisibility=null;
         if (visible == wantsVisible && (sliding ? animate : IsVisible == visible)) return;
         wantsVisible = visible;
+        if(!visible)ReleaseAllKeyboardInput();
         int generation = ++visibilityGeneration;
         double from = IsVisible ? edgeShift.Y : -Body.Height;
         edgeShift.BeginAnimation(TranslateTransform.YProperty, null);

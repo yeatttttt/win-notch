@@ -441,6 +441,8 @@ public partial class ToolsPanel
 
     void NotifyToolsHeight(){pinSide?.InvalidateMeasure();parallelPanes?.InvalidateMeasure();parallelScroll?.InvalidateMeasure();InvalidateMeasure();if(parallelPresentation)SectionHeightChanged?.Invoke();}
 
+    internal Func<PinnedUtility,long?>? KeyboardPinSelecting;
+    internal Action<long>? KeyboardPinCompleted;
     internal ContextMenu CreatePinMenu()
     {
         var menu=new ContextMenu{Background=Oled.BrushFrom("#1A1A1D"),Foreground=Parallel.Ink,BorderBrush=Parallel.Track,
@@ -452,7 +454,12 @@ public partial class ToolsPanel
         {
             var item=new MenuItem{Style=PinMenuStyle,Header=UtilityName(route),Tag=route,IsCheckable=true,IsChecked=route==pinnedUtility,
                 IsEnabled=!pinBusy&&pinRequested!=null};
-            AutomationProperties.SetName(item,UtilityName(route));item.Click+=async (_,_)=>await RequestPinAsync(route);
+            AutomationProperties.SetName(item,UtilityName(route));item.Click+=async (_,_)=>
+            {
+                long? ticket=KeyboardPinSelecting?.Invoke(route);
+                await RequestPinAsync(route);
+                if(ticket.HasValue)KeyboardPinCompleted?.Invoke(ticket.Value);
+            };
             menu.Items.Add(item);
         }
         menu.Closed+=(_,_)=>{if(!pinBusy){pinRestoreFocus=false;if(pinChange is {IsVisible:true,IsEnabled:true})pinChange.Focus();}};

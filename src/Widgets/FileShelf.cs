@@ -57,7 +57,7 @@ internal sealed class FileShelf : DockPanel
         System.Windows.Automation.AutomationProperties.SetName(confirmation,Ui.Pick("Подтверждение удаления копий","Confirm shelf copy removal"));
         list.IsEnabled=bar.IsEnabled=false;
         confirmation.Visibility=Visibility.Visible;
-        if (Window.GetWindow(this) is Capsule capsule && !capsule.IsActive) Windowing.Host.Input(capsule,true);
+        if (Window.GetWindow(this) is Capsule capsule && !capsule.IsActive) Windowing.Host.Input(capsule,true,this);
         if(!cancelDelete.Focus()) Dispatcher.BeginInvoke(()=>
         {
             if(pendingDelete!=null) cancelDelete.Focus();
@@ -210,7 +210,7 @@ internal sealed class FileShelf : DockPanel
     internal void ResetSelectionOnLeave()
     {
         ResetGesture();CancelDeletion(restoreFocus:false);list.UnselectAll();anchor=-1;
-        if(owner is { IsVisible:true, PageOpen:false }) Windowing.Host.Input(owner,false);
+        if(owner is { IsVisible:true, PageOpen:false }) Windowing.Host.Input(owner,false,this);
         owner=null;
     }
 
@@ -303,7 +303,7 @@ internal sealed class FileShelf : DockPanel
     {
         if (Window.GetWindow(this) is not Capsule w) return;
         owner = w;
-        if (!w.IsActive) Windowing.Host.Input(w,true);
+        if (!w.IsActive) Windowing.Host.Input(w,true,this);
         list.Focus();
     }
 

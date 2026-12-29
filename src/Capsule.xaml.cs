@@ -145,6 +145,9 @@ public partial class Capsule : Window
             { e.Handled=true;shelf.CancelDeletion(); }
             else if(transfer?.Clipboard.ClearDialogOpen==true&&!transfer.Clipboard.IsClearConfirmationSource(e.OriginalSource as DependencyObject))
             { e.Handled=true;transfer.Clipboard.CancelClear(); }
+            // Do not swallow successful native input: WPF must still receive
+            // the original mouse event for list selection/caret placement.
+            if(!e.Handled&&e.ChangedButton==MouseButton.Left)ActivatePointerEditor(e.OriginalSource as DependencyObject);
         };
         PreviewKeyDown += (_, e) =>
         {
@@ -191,6 +194,7 @@ public partial class Capsule : Window
         RecordingStop.MouseEnter += (_,_) => dwell.Stop();
         dragLeave.Tick += (_,_) => { dragLeave.Stop(); EndFileDrag(false); };
         SourceInitialized += (_,_) => { Host.Configure(this); ConfigureClipboard(); SyncInput(); };
+        Deactivated+=(_,_)=>ReleaseAllKeyboardInput();
         toast.Tick += (_,_) => { toast.Stop(); UpdateShape(); };
         dwell.Tick += (_,_) =>
         {
@@ -224,6 +228,7 @@ public partial class Capsule : Window
                 BeginFirstAppearance(SectionFirstMode&&SystemParameters.ClientAreaAnimation);
                 SyncInput();UpdateShape();return;
             }
+            ReleaseAllKeyboardInput();
             EndFirstAppearance();
             if (Body.IsMouseCaptured) Body.ReleaseMouseCapture();
             dragLeave.Stop();
@@ -241,7 +246,7 @@ public partial class Capsule : Window
             RestorePageHost();
             EndFrames();
         };
-        Closed += (_,_) => { EndDock(); StopDockMotion(); EndFrames(); StopFeeds(); dragLeave.Stop(); gameStrip.Dispose(); devices?.Dispose(); inbox.Dispose(); outside.Dispose(); (PageScroll.Content as IDisposable)?.Dispose(); tools?.Dispose(); };
+        Closed += (_,_) => { ReleaseAllKeyboardInput();EndDock(); StopDockMotion(); EndFrames(); StopFeeds(); dragLeave.Stop(); gameStrip.Dispose(); devices?.Dispose(); inbox.Dispose(); outside.Dispose(); (PageScroll.Content as IDisposable)?.Dispose(); tools?.Dispose(); };
     }
 
     private void Enter(object sender, MouseEventArgs e)
@@ -264,6 +269,7 @@ public partial class Capsule : Window
     private void Pressed(object sender, MouseButtonEventArgs e)
     {
         if (gameActive || sliding || PageOpen || dragging || shelf?.DialogOpen==true || transfer?.Clipboard.ClearDialogOpen==true || CurrentWidget is Widgets.AgendaPage{IsDialogOpen:true}) return;
+        if(PlanKeyboardPointer(e.OriginalSource as DependencyObject)?.Focus is Widgets.ParallelImageReader)return;
         for (var node = e.OriginalSource as DependencyObject; node != null && node != Body; node = InputTree.Parent(node))
             if (node is ButtonBase or RangeBase or ListBoxItem or TextBox or ScrollBar) return;
         BeginDock(e);
@@ -279,6 +285,7 @@ public partial class Capsule : Window
         }
         if (preview) { preview = false; leave.Stop(); SyncInput(); }
         else Toggle();
+        if(Expanded)FocusPinnedKeyboardSurface();
     }
 
     internal void Toggle()=>ToggleCore(null);
@@ -287,6 +294,7 @@ public partial class Capsule : Window
     {
         if(Expanded&&(CurrentWidget is Widgets.AgendaPage{IsDialogOpen:true}||PageScroll.Content is Options{BlocksNavigation:true}))return;
         if(Expanded&&!AllowDictationNavigation(()=>ToggleCore(explicitTab)))return;
+        if(Expanded)ReleaseAllKeyboardInput(restorePrevious:true);
         if (Expanded && PageOpen) ClosePage();
         if (Expanded){shelf?.CancelDeletion();transfer?.Clipboard.CancelClear();tools?.SuspendPinnedView();if(CurrentWidget is Widgets.WeatherPage weatherPage)weatherPage.TryCloseParallelDetailOrEdit();}
         toast.Stop();
@@ -350,6 +358,7 @@ public partial class Capsule : Window
         void Abandon(){if(content is IDisposable disposable)disposable.Dispose();}
         if (gameActive || sliding || CurrentWidget is Widgets.AgendaPage{IsDialogOpen:true} || PageScroll.Content is Options{BlocksNavigation:true}) {Abandon();return;}
         if(!AllowDictationNavigation(()=>OpenContent(title,content,utility),Abandon))return;
+        using var keyboardTransfer=BeginKeyboardRouteTransfer();
         if (PageOpen) ClosePage();
         if (!Expanded) Toggle();
         tools?.SuspendPinnedView();
@@ -411,15 +420,16 @@ public partial class Capsule : Window
         Page.Visibility = Visibility.Visible;
         if(parallelSettings)RefreshCompactNavigation();
         Panel.Visibility = inlineTool ? Visibility.Visible : Visibility.Hidden;
-        Host.Input(this, true);
+        bool keyboard=RequestKeyboardInput(content);
         UpdateShape();
-        Dispatcher.BeginInvoke(() =>
+        long ticket=KeyboardInputRevision;
+        if(keyboard)Dispatcher.BeginInvoke(() =>
         {
-            if (PageScroll.Content != content || HasPopup(Page)) return;
-            var editor = content is Options ? null : FindEditor(content);
-            if (editor != null) editor.Focus();
-            else { content.Focusable = true; content.Focus(); }
-        }, DispatcherPriority.Input);
+            if(PageScroll.Content!=content||HasPopup(Page)||!OwnsKeyboardInput(content,ticket))return;
+            var editor=content is Options?null:FindEditor(content);
+            if(editor!=null)FocusKeyboardTarget(content,editor);
+            else{content.Focusable=true;FocusKeyboardTarget(content,content);}
+        },DispatcherPriority.Input);
     }
 
 
@@ -528,7 +538,7 @@ public partial class Capsule : Window
         QueueDeferredDictationTransitions();
         Panel.Visibility = Visibility.Visible;
         if (!inline) Transition(workspace!, -18);
-        Host.Input(this, false);
+        ReleaseAllKeyboardInput(restorePrevious:true);
         UpdateShape();
     }
 
@@ -603,7 +613,9 @@ public partial class Capsule : Window
             tools = new() { Sony = Sony, OpenSony = OpenSony, PinnedRecordingFactory = pinnedRecordingFactory };
             tools.CountdownChanged += Countdown;
             tools.SectionHeightChanged+=QueueToolsRefit;
-            tools.PinnedViewChanged+=()=>{QueueToolsRefit();QueueDeferredDictationTransitions();};
+            tools.PinnedViewChanged+=()=>{PruneKeyboardInput();QueueToolsRefit();QueueDeferredDictationTransitions();};
+            tools.KeyboardPinSelecting=BeginExplicitPinKeyboard;
+            tools.KeyboardPinCompleted=ticket=>FocusPinnedKeyboardSurface(ticket);
             tools.Settings += () => SettingsRequested?.Invoke();
             tools.Snipping += Toggle;
             tools.SnippingAdmission=resume=>!gameActive&&!sliding&&PageScroll.Content is not Options{BlocksNavigation:true}&&AllowDictationNavigation(resume);
@@ -775,6 +787,7 @@ public partial class Capsule : Window
     internal void UpdateShape()
     {
         UpdateGame();
+        PruneKeyboardInput();
         bool game = GameOverlayShape;
         bool saved = revealClip != null && !game && !dragging;
         bool banner = saved && !Expanded;

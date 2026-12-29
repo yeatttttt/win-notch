@@ -291,7 +291,7 @@ internal sealed partial class WeatherPage
         if(IsLoaded&&IsVisible)
         {
             if(Window.GetWindow(this) is Capsule owner&&owner.IsVisible&&!owner.IsActive)
-            {cityInputOwner=owner;Windowing.Host.Input(owner,true);}
+            {cityInputOwner=owner;Windowing.Host.Input(owner,true,this);}
             Dispatcher.BeginInvoke(()=>{if(CityEditing&&cityDraft!=null){cityDraft.Focus();cityDraft.SelectAll();}},DispatcherPriority.Input);
         }
     }
@@ -346,7 +346,7 @@ internal sealed partial class WeatherPage
         cityHeaderSlot.Content=ParallelCity(lastParallelForecast?.Place??lastCityQuery);
         FitParallelWeather(ActualWidth>0?ActualWidth:712);SectionHeightChanged?.Invoke();
         if(restoreFocus&&IsLoaded&&IsVisible)cityTitleButton?.Focus();
-        if(cityInputOwner is {IsVisible:true,PageOpen:false} owner)Windowing.Host.Input(owner,false);
+        if(cityInputOwner is {IsVisible:true,PageOpen:false} owner)Windowing.Host.Input(owner,false,this);
         cityInputOwner=null;
     }
 

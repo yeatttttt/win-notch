@@ -100,7 +100,7 @@ internal sealed class AgendaPage : Grid
             SizeChanged+=(_,e)=>{Reflow(e.NewSize.Width);ResizeOverlay(e.NewSize.Width);};
             statusTimer.Tick+=(_,_)=>UpdateStatuses();
             IsVisibleChanged+=(_,_)=>SyncStatusTimer();
-            Unloaded+=(_,_)=>statusTimer.Stop();
+            Unloaded+=(_,_)=>{statusTimer.Stop();if(Window.GetWindow(this) is Capsule owner)owner.ReleaseKeyboardInput(this,restorePrevious:false);};
         }
         Loaded+=async (_,_)=>{SyncStatusTimer();await Refresh();};
         Render();
@@ -452,12 +452,21 @@ internal sealed class AgendaPage : Grid
         month.IsEnabled=false;week.IsEnabled=false;detail.IsEnabled=false;
         ResizeOverlay(ActualWidth);
         SectionHeightChanged?.Invoke();
-        Dispatcher.BeginInvoke(()=>
+        // Calendar's dialog is in the passive workspace, not OpenContent.
+        // Explicit Add/Edit/Details commands must activate its actual HWND
+        // before WPF editor focus; the frame is not an implicit Load request.
+        if(focus==null){content.Focusable=true;focus=content;}
+        if(Window.GetWindow(this) is Capsule owner)
+            _=owner.RequestKeyboardInput(this,focus);
+        else
         {
-            if(overlay==null)return;
-            if(focus is UIElement element&&element.Focusable)element.Focus();
-            else{content.Focusable=true;content.Focus();}
-        },DispatcherPriority.Input);
+            var opened=overlay;
+            Dispatcher.BeginInvoke(()=>
+            {
+                if(!ReferenceEquals(overlay,opened))return;
+                if(focus is UIElement{Focusable:true} element)element.Focus();
+            },DispatcherPriority.Input);
+        }
     }
 
     internal bool TryCloseDialog()
@@ -473,6 +482,7 @@ internal sealed class AgendaPage : Grid
         Children.Remove(overlay);overlay=null;overlayCard=null;overlayClose=null;overlayReflow=null;
         month.IsEnabled=true;week.IsEnabled=true;detail.IsEnabled=true;add.IsEnabled=!loading&&!readUnavailable;
         var focus=restoreFocus;restoreFocus=null;SectionHeightChanged?.Invoke();
+        if(Window.GetWindow(this) is Capsule owner){owner.ReleaseKeyboardInput(this);return;}
         Dispatcher.BeginInvoke(()=>
         {
             if(focus is UIElement element&&element.IsVisible&&element.IsEnabled)element.Focus();

@@ -132,6 +132,7 @@ public partial class Capsule
             // before publishing the new routing mode. In particular legacy Home
             // must never be enumerated against a section-first button array.
             retiringWorkspace=true;
+            ReleaseAllKeyboardInput();
             if(inlineTool)
             {
                 ClosePage();
@@ -221,6 +222,7 @@ public partial class Capsule
         gameActive = active;
         if (active)
         {
+            ReleaseAllKeyboardInput();
             dwell.Stop();
             leave.Stop();
             hovering = false;
@@ -305,7 +307,9 @@ public partial class Capsule
                     leave.Stop();
                     SyncInput();
                 }
+                using var keyboardTransfer=tab==CompactTab.Tools?BeginKeyboardRouteTransfer():null;
                 ShowCompactTab(tab == CompactTab.Files && VisibleTab(CompactTab.Clipboard) ? CompactTab.Clipboard : tab);
+                if(tab==CompactTab.Tools)FocusPinnedKeyboardSurface();
             };
             var nav = new Grid { Width=22, Height=22 };
             nav.Children.Add(sectionFirst&&tab==CompactTab.Codex?AiUsageGlyph(button):new TextBlock{Text=(string)button.Content, FontFamily=button.FontFamily, FontSize=16, HorizontalAlignment=HorizontalAlignment.Center, VerticalAlignment=VerticalAlignment.Center});
@@ -634,6 +638,7 @@ public partial class Capsule
             if(remember)RememberSection(tab);
             return;
         }
+        ReleaseAllKeyboardInput(restorePrevious:remember||explicitRoute);
         if (playerHost != null) playerHost.Child = null;
         if (calendar?.Parent is Border calendarHost) calendarHost.Child = null;
         if(compactTab==CompactTab.Files)transfer?.Files.ResetSelectionOnLeave();
