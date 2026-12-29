@@ -98,6 +98,7 @@ class Checks
     [STAThread] static int Main(string[] args)
     {
         System.IO.Directory.CreateDirectory("artifacts");
+        if (args.Contains("--note-storage")) { VoiceCheck.TestNotes(); return 0; }
         if (args.Contains("--sony-watch")) return SonyCheck.Watch();
         if (args.Contains("--sony-probe")) return SonyCheck.Probe().GetAwaiter().GetResult();
         if (args.Contains("--sony-ui")) { SonyCheck.UiCheck(); return 0; }

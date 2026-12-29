@@ -1,7 +1,6 @@
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Text.Json;
 using System.Windows.Controls;
 using System.Windows.Input;
 
@@ -15,14 +14,14 @@ internal sealed class NoteBook : Grid, IDisposable
     readonly TextBlock state = Oled.Label("", "LinearCaption");
     readonly DispatcherTimer debounce = new() { Interval = TimeSpan.FromMilliseconds(450) };
     readonly string file;
-    static readonly object gate = new();
-    static Task writes = Task.CompletedTask;
+    readonly string legacy;
     bool switching, loaded, dirty;
     int version;
 
     internal NoteBook(string? storage = null)
     {
-        file = storage ?? Path.Combine(Voice.ObsidianNotes.DataFolder, "notes.json");
+        file = storage ?? Voice.LocalNoteStore.FilePath;
+        legacy = storage == null ? Voice.LocalNoteStore.LegacyPath : file + ".legacy";
         // A bounded work area keeps long notes inside their own editor scroll,
         // rather than growing the capsule on every typed line.
         Height = 238;
@@ -118,8 +117,7 @@ internal sealed class NoteBook : Grid, IDisposable
             loaded = true;
             try
             {
-                try { await writes; } catch (Exception ex) { Trace.TraceWarning(ex.Message); }
-                var items = await Task.Run(() => Read(file,storage == null ? Toolbox.Note : file + ".legacy"));
+                var items = await Voice.LocalNoteStore.Queue(() => Read(file,legacy));
                 foreach (string text in items) Append(text);
                 if (notes.Count == 0) Append("");
                 index.SelectedIndex = 0;
@@ -132,15 +130,8 @@ internal sealed class NoteBook : Grid, IDisposable
     }
 
     static string Title(string text) => string.IsNullOrWhiteSpace(text) ? Ui.Pick("Без названия","Untitled") : text.TrimStart().Split('\n',2)[0].Trim();
-    internal static string[] Read(string file, string legacy) => File.Exists(file)
-        ? JsonSerializer.Deserialize<string[]>(File.ReadAllText(file)) ?? []
-        : File.Exists(legacy) ? [File.ReadAllText(legacy)] : [];
-    internal static void Write(string file, string[] items)
-    {
-        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-        File.WriteAllText(file + ".tmp",JsonSerializer.Serialize(items));
-        File.Move(file + ".tmp",file,true);
-    }
+    internal static string[] Read(string file, string legacy) => Voice.LocalNoteStore.Read(file,legacy);
+    internal static void Write(string file, string[] items) => Voice.LocalNoteStore.Write(file,items);
     async void Save()
     {
         debounce.Stop();
@@ -148,8 +139,7 @@ internal sealed class NoteBook : Grid, IDisposable
         dirty = false;
         int request = ++version;
         var snapshot = notes.ToArray();
-        Task job;
-        lock (gate) writes = job = writes.ContinueWith(_ => Write(file,snapshot),TaskScheduler.Default);
+        var job = Voice.LocalNoteStore.Queue(() => { Write(file,snapshot); return true; });
         try
         {
             await job;
@@ -160,7 +150,7 @@ internal sealed class NoteBook : Grid, IDisposable
     internal static async Task Flush(FrameworkElement? page)
     {
         if (page is NoteBook book) book.Save();
-        try { await writes; } catch (Exception ex) { Trace.TraceWarning(ex.Message); }
+        try { await Voice.LocalNoteStore.Flush(); } catch (Exception ex) { Trace.TraceWarning(ex.Message); }
     }
 
     public void Dispose() => Save();

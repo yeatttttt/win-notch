@@ -12,8 +12,10 @@ public partial class VoiceNote : UserControl, IDisposable
     readonly Stopwatch time = new();
     (string Model, string Vad) models;
     Microphone? mic;
-    string vault = "";
+    ObsidianNotes.Destination destination;
     Task<string>? live;
+    bool closed, finishing;
+
     void GlowRecording(bool active)
     {
         Glow.BeginAnimation(OpacityProperty,null);
@@ -27,17 +29,31 @@ public partial class VoiceNote : UserControl, IDisposable
         Record.Background = active ? TryFindResource("Accent") as Brush ?? Brushes.MediumPurple : Brushes.Transparent;
         Record.Foreground = active ? Brushes.Black : Brushes.White;
     }
-    bool closed;
 
     public VoiceNote()
     {
         InitializeComponent();
-        Mode.Text = Ui.Pick("Автоопределение · RU / EN / UK","Auto language · RU / EN / UK");
-        VaultCaption.Text = Ui.Pick("Папка Obsidian · необязательно","Obsidian vault · optional");
+        Mode.Text = Ui.Pick("Автоязык · RU / EN / UK","Auto language · RU / EN / UK");
+        VaultCaption.TextWrapping = TextWrapping.Wrap;
+        DescribeInput();
+        VaultPath.TextChanged += (_,_) => { if (VaultPath.IsEnabled) DescribeInput(); };
         Loaded += async (_, _) =>
         {
-            try { vault = await Task.Run(ObsidianNotes.LoadVault); ShowVault(); }
-            catch (Exception ex) { Status.Text = ex.Message; Record.IsEnabled = true; }
+            try
+            {
+                string configured = await Task.Run(ObsidianNotes.LoadVault);
+                if (closed) return;
+                VaultPath.Text = configured;
+                destination = await Task.Run(() => ObsidianNotes.Plan(configured));
+                if (closed) return;
+                VaultCaption.Text = Describe(destination);
+            }
+            catch (Exception ex) when (ObsidianNotes.IsStorageFailure(ex))
+            {
+                if (closed) return;
+                Status.Text = Ui.Pick("Не удалось прочитать путь. Можно записать в Заметки.", "Could not read the vault path. You can record into Notes.");
+            }
+            finally { if (!closed) Record.IsEnabled = true; }
         };
         clock.Tick += async (_, _) =>
         {
@@ -46,10 +62,33 @@ public partial class VoiceNote : UserControl, IDisposable
         };
     }
 
-    void ShowVault()
+    void DescribeInput()
     {
-        VaultPath.Text = vault;
-        Record.IsEnabled = true;
+        VaultCaption.Text = string.IsNullOrWhiteSpace(VaultPath.Text)
+            ? Ui.Pick("Сохранение в Заметки · Obsidian необязателен","Save to Notes · Obsidian optional")
+            : Ui.Pick("Obsidian, если доступен; иначе Заметки","Obsidian if available; otherwise Notes");
+    }
+
+    internal static string Describe(ObsidianNotes.Destination plan) =>
+        plan.Available ? Ui.Pick("Сохранение в Obsidian · при ошибке в Заметки", "Save to Obsidian · fall back to Notes")
+        : plan.Requested ? Ui.Pick("Сохранение в Заметки · Obsidian недоступен", "Save to Notes · Obsidian unavailable")
+        : Ui.Pick("Сохранение в Заметки · Obsidian необязателен","Save to Notes · Obsidian optional");
+
+    async Task<ObsidianNotes.Destination> PrepareDestination()
+    {
+        string target = VaultPath.Text.Trim().Trim('"');
+        var plan = await Task.Run(() => ObsidianNotes.Plan(target));
+        bool settingError = false;
+        // A bad path or an inaccessible setting must never prevent recording.
+        // Leave the previous setting untouched if the new path is malformed.
+        if (plan.Path != null || !plan.Requested)
+        {
+            try { await Task.Run(() => ObsidianNotes.SetVault(plan.Path ?? "")); }
+            catch (Exception ex) when (ObsidianNotes.IsStorageFailure(ex)) { settingError = true; }
+        }
+        if (!closed) VaultCaption.Text = Describe(plan) +
+            (settingError ? Ui.Pick(" · путь не сохранён"," · preference not saved") : "");
+        return plan;
     }
 
     void Busy(bool busy)
@@ -64,7 +103,9 @@ public partial class VoiceNote : UserControl, IDisposable
         if (closed) return;
         closed = true;
         GlowRecording(false);
-        lifetime.Cancel();
+        // A deliberate Stop has queued final recognition + persistence. Let
+        // that transaction finish even if the user switches to Notes meanwhile.
+        if (!finishing) lifetime.Cancel();
         clock.Stop();
         if (mic is { } recording) _ = Task.Run(recording.Dispose);
         mic = null;
@@ -78,13 +119,11 @@ public partial class VoiceNote : UserControl, IDisposable
         Result.Clear();
         try
         {
-            string target = VaultPath.Text.Trim().Trim('"');
-            await Task.Run(() => ObsidianNotes.SetVault(target));
-            vault = target;
-            Status.Text = Ui.Pick("Проверка модели TinyASR…", "Checking TinyASR model…");
+            destination = await PrepareDestination();
+            if (closed) return;
+            Status.Text = Ui.Pick("Проверка модели TinyASR:", "Checking TinyASR model:");
             models = await Task.Run(async () =>
             {
-                if (target.Length > 0 && !Directory.Exists(target)) throw new DirectoryNotFoundException(Ui.Pick("Папка хранилища недоступна.", "Vault folder unavailable."));
                 using var limit = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
                 limit.CancelAfter(TimeSpan.FromMinutes(8));
                 var prepared = await TinyAsr.Prepare(limit.Token);
@@ -116,7 +155,7 @@ public partial class VoiceNote : UserControl, IDisposable
             _ = WatchWorker(recording,live);
         }
         catch (OperationCanceledException) when (closed) { }
-        catch (Exception ex) { Status.Text = Ui.Pick("Не удалось начать запись. ", "Could not start recording. ") + ex.Message; Busy(false); }
+        catch (Exception ex) { if (!closed) { Status.Text = Ui.Pick("Не удалось начать запись. ", "Could not start recording. ") + ex.Message; Busy(false); } }
     }
 
     async Task WatchWorker(Microphone recording, Task<string> worker)
@@ -135,63 +174,83 @@ public partial class VoiceNote : UserControl, IDisposable
             clock.Stop();
             GlowRecording(false);
             Busy(false);
-            Status.Text = Ui.Pick("Запись прервалась. ", "Recording interrupted. ") + ex.Message;
+            Status.Text = Ui.Pick("Запись прервана. ", "Recording interrupted. ") + ex.Message;
             await Task.Run(recording.Dispose);
             return;
         }
         if (mic == recording) await Finish();
     }
 
+    internal record FinishedNote(string Text, ObsidianNotes.SavedNote? Saved, Exception? SaveError);
+    // The real Stop path and synthetic transcript checks both use this FIFO
+    // entry. Queue immediately: a subsequent Notes page reads after this job.
+    internal static Task<FinishedNote> Complete(Task<string> transcript, ObsidianNotes.Destination target,
+        string? local = null, string? legacy = null) =>
+        LocalNoteStore.QueueAsync(async () =>
+        {
+            var text = await transcript;
+            if (string.IsNullOrWhiteSpace(text)) return new FinishedNote("",null,null);
+            try { return new FinishedNote(text,ObsidianNotes.SaveResolved(target,text,local,legacy),null); }
+            catch (Exception ex) { return new FinishedNote(text,null,ex); }
+        });
+
     async Task Finish()
     {
         if (mic is not { } recording) return;
         mic = null;
+        finishing = true;
         clock.Stop();
         Busy(true);
         GlowRecording(false);
         try
         {
-            Status.Text = Ui.Pick("TinyASR распознаёт запись…", "Transcribing with TinyASR…");
-            await Task.Run(async () => { using (recording) await recording.Finish(); });
-            var text = await live!;
-            if (closed) return;
-            Result.Text = text;
-            if (text.Length == 0) { Status.Text = Ui.Pick("Речь не распознана.", "No speech detected."); return; }
-            if (vault.Length == 0) Status.Text = Ui.Pick("Готово · выделите текст для копирования","Ready · select text to copy");
-            else await Save();
+            Status.Text = Ui.Pick("TinyASR распознаёт запись:", "Transcribing with TinyASR:");
+            var worker = live!;
+            var transcript = Task.Run(async () => { using (recording) await recording.Finish(); return await worker; });
+            var completed = await Complete(transcript,destination);
+            if (!closed) ShowResult(completed);
         }
         catch (OperationCanceledException) when (closed) { }
-        catch (Exception ex) { Status.Text = Ui.Pick("Не удалось распознать запись. ", "Transcription failed. ") + ex.Message; }
-        finally { if (!closed) Busy(false); }
+        catch (Exception ex) { if (!closed) Status.Text = Ui.Pick("Не удалось распознать запись. ", "Transcription failed. ") + ex.Message; }
+        finally
+        {
+            finishing = false;
+            if (closed) lifetime.Cancel(); else Busy(false);
+        }
     }
 
-    async Task Save()
+    void ShowResult(FinishedNote note)
     {
-        string target = vault, text = Result.Text;
-        try
+        Result.Text = note.Text;
+        if (note.Text.Length == 0) { Status.Text = Ui.Pick("Речь не распознана.", "No speech detected."); return; }
+        if (note.Saved is { } saved)
         {
-            var path = await Task.Run(() => ObsidianNotes.Save(target, text));
-            Status.Text = Ui.Pick("Сохранено в Obsidian. ", "Saved to Obsidian. ") + Path.GetFileName(path);
+            Status.Text = saved.InVault
+                ? Ui.Pick("Сохранено в Obsidian. ", "Saved to Obsidian. ") + Path.GetFileName(saved.Path)
+                : saved.FellBack
+                    ? Ui.Pick("Сохранено в Заметки · Obsidian недоступен", "Saved to Notes · Obsidian unavailable")
+                    : Ui.Pick("Сохранено в Заметки", "Saved to Notes");
             Retry.Visibility = Visibility.Collapsed;
         }
-        catch (Exception ex)
+        else
         {
-            Status.Text = Ui.Pick("Расшифровка готова. Не удалось сохранить заметку. ", "Transcribed, but could not save the note. ") + ex.Message;
+            Status.Text = Ui.Pick("Распознано, но не удалось сохранить. ", "Transcribed, but could not save. ") + note.SaveError?.Message;
             Retry.Visibility = Visibility.Visible;
         }
     }
 
     private async void RetryClick(object sender, RoutedEventArgs e)
     {
+        if (Retry.Visibility != Visibility.Visible) return;
         Busy(true);
         try
         {
-            string target = VaultPath.Text.Trim().Trim('"');
-            await Task.Run(() => ObsidianNotes.SetVault(target));
-            vault = target;
-            await Save();
+            destination = await PrepareDestination();
+            if (closed) return;
+            var completed = await Complete(Task.FromResult(Result.Text),destination);
+            if (!closed) ShowResult(completed);
         }
-        catch (Exception ex) { Status.Text = ex.Message; }
-        finally { Busy(false); }
+        catch (Exception ex) { if (!closed) Status.Text = ex.Message; }
+        finally { if (!closed) Busy(false); }
     }
 }
