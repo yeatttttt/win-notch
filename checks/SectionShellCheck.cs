@@ -13,6 +13,7 @@ using WinNotch.Windowing;
 using WinNotch.Media;
 using static WinNotch.Capsule;
 using Button=System.Windows.Controls.Button;
+using MenuItem=System.Windows.Controls.MenuItem;
 using Size=System.Windows.Size;
 using Point=System.Windows.Point;
 
@@ -126,31 +127,73 @@ internal static class SectionShellCheck
                     shell.ShowCompactTab(CompactTab.Tools,false);
                     Check(shell.Tools.DevicesButton.Visibility==Visibility.Collapsed&&shell.Tools.DisplayButton.Visibility==Visibility.Collapsed&&shell.Tools.SettingsButton.Visibility==Visibility.Collapsed,
                         "actual Tools route hides redundant timer shortcuts");
-                    // Route with no media is honest compact idle rather than a second Home.
+                    // Approved single-row 440×180 idle / 440×200 active.
+                    // All configured sections remain reachable via native overflow.
                     Fold(shell);shell.OpenCollapsedSection(CompactTab.Player);
-                    Check(shell.CurrentWidget is Viewbox&&shell.Player.NoSession&&shell.Player.Height<80,"actual route uses compact idle Player");
-                    foreach(bool portrait in new[]{false,true})foreach(double dpi in new[]{1d,1.25,1.5})
+                    Check(shell.CurrentWidget is Viewbox&&shell.Player.NoSession&&shell.Player.Height==140,"actual route uses approved compact idle Player");
+                    var playerNav=new Dictionary<(DockEdge,bool,double),Point[]>();
+                    foreach(var edge in new[]{DockEdge.Top,DockEdge.Left,DockEdge.Right})
                     {
-                        Capture(shell,$"{lang}-{Layout(portrait)}-player-idle-{dpi*100:0}",portrait,dpi);
-                        CompareNav(navReference[(portrait,dpi)],CheckNav(shell,portrait,dpi,all:true));
-                        Check(shell.Player.Seek.Visibility==Visibility.Collapsed&&shell.Player.VolumeStrip.Visibility==Visibility.Collapsed,
-                            "idle player leaves no inactive controls");
+                        shell.SetDock(new DockPosition("Synthetic",edge,true));
+                        foreach(bool portrait in new[]{false,true})foreach(double dpi in new[]{1d,1.25,1.5})
+                        {
+                            string edgeName=edge==DockEdge.Top?"":edge.ToString().ToLowerInvariant()+"-";
+                            Capture(shell,$"{lang}-{Layout(portrait)}-{edgeName}player-idle-{dpi*100:0}",portrait,dpi);
+                            playerNav[(edge,portrait,dpi)]=CheckPlayerNav(shell,portrait,dpi);
+                            CheckPlayerLayout(shell,false);
+                        }
                     }
-                    double idle=Target(shell,"height");
-                    var artwork=new DrawingImage(new GeometryDrawing(Oled.BrushFrom("#504A69"),null,new RectangleGeometry(new Rect(0,0,60,60),6,6)));
-                    shell.Player.Display(new Track(Source:Ui.Pick("Браузер","Browser"),Title:Ui.Pick("Северный ветер","Northern wind"),Artist:Ui.Pick("Мира","Mira"),Art:artwork,
-                        Previous:true,Toggle:true,Next:true,Seek:true,Position:84,End:236,SessionId:7));
-                    Check(Target(shell,"height")>idle+30,"media binding automatically grows actual shell, without navigation");
-                    foreach(bool portrait in new[]{false,true})foreach(double dpi in new[]{1d,1.25,1.5})
+                    var cover=new DrawingGroup();
+                    using(var dc=cover.Open())
                     {
-                        Capture(shell,$"{lang}-{Layout(portrait)}-player-active-{dpi*100:0}",portrait,dpi);
-                        CompareNav(navReference[(portrait,dpi)],CheckNav(shell,portrait,dpi,all:true));
-                        foreach(var control in new FrameworkElement[]{shell.Player.Title,shell.Player.Seek,shell.Player.Toggle,shell.Player.Previous,shell.Player.Next})
-                            Inside(shell,control,"actual active player "+control.Name);
+                        dc.DrawRoundedRectangle(new LinearGradientBrush(System.Windows.Media.Color.FromRgb(41,36,77),System.Windows.Media.Color.FromRgb(210,144,122),90),null,new Rect(0,0,60,60),6,6);
+                        dc.DrawEllipse(Oled.BrushFrom("#F1D4AA"),null,new Point(38,33),10,10);
+                        dc.DrawGeometry(Oled.BrushFrom("#313852"),null,Geometry.Parse("M0 43 L16 29 L36 48 L48 39 L60 48 V60 H0 Z"));
                     }
+                    cover.Freeze();var artwork=new DrawingImage(cover);
+                    var meter=new Meter();meter.UpdateBands(new float[]{.35f,.7f,.5f,.9f,.4f});shell.Player.Meter.Content=meter;
+                    var playing=new Track(Source:Ui.Pick("Браузер","Browser"),Title:Ui.Pick("Северный ветер","Northern wind"),Artist:Ui.Pick("Мира","Mira"),Art:artwork,
+                        Playing:true,Previous:true,Toggle:true,Next:true,Seek:true,Position:84,End:236,Stamp:System.Diagnostics.Stopwatch.GetTimestamp(),SessionId:7);
+                    shell.Player.Display(playing);
+                    foreach(var edge in new[]{DockEdge.Top,DockEdge.Left,DockEdge.Right})
+                    {
+                        shell.SetDock(new DockPosition("Synthetic",edge,true));
+                        foreach(bool portrait in new[]{false,true})foreach(double dpi in new[]{1d,1.25,1.5})
+                        {
+                            string edgeName=edge==DockEdge.Top?"":edge.ToString().ToLowerInvariant()+"-";
+                            Capture(shell,$"{lang}-{Layout(portrait)}-{edgeName}player-active-{dpi*100:0}",portrait,dpi);
+                            CompareNav(playerNav[(edge,portrait,dpi)],CheckPlayerNav(shell,portrait,dpi));
+                            CheckPlayerLayout(shell,true);
+                        }
+                    }
+                    foreach(var (state,track) in new[]{("paused",playing with{Playing=false}),("long-title",playing with{Art=null,Title=Ui.Pick(
+                        "Очень длинное название музыкальной композиции для проверки границ интерфейса","An exceptionally long track title that must stay within the metadata lane")})})
+                    {
+                        shell.Player.Display(track);
+                        foreach(var edge in new[]{DockEdge.Top,DockEdge.Left,DockEdge.Right})
+                        {
+                            shell.SetDock(new DockPosition("Synthetic",edge,true));
+                            foreach(bool portrait in new[]{false,true})
+                            {
+                                Capture(shell,$"{lang}-{Layout(portrait)}-{edge.ToString().ToLowerInvariant()}-player-{state}-150",portrait,1.5);
+                                CompareNav(playerNav[(edge,portrait,1.5)],CheckPlayerNav(shell,portrait,1.5));
+                                CheckPlayerLayout(shell,true);
+                                Check(shell.Player.Meter.Visibility==(track.Playing?Visibility.Visible:Visibility.Collapsed)&&
+                                    shell.Player.Title.Text==track.Title&&Equals(shell.Player.Title.ToolTip,track.Title),"playing/paused and long title remain honest with stable geometry");
+                            }
+                        }
+                    }
+                    shell.SetDock(new DockPosition("Synthetic",DockEdge.Top,true));
+                    Capture(shell,$"{lang}-wide-player-overflow-100",false,1);
+                    var overflow=Field<Button>(shell,"compactOverflow");
+                    CaptureOverflowMenu(overflow.ContextMenu!,lang);
+                    var calendarItem=overflow.ContextMenu!.Items.OfType<MenuItem>().Single(i=>Equals(i.Tag,CompactTab.Calendar));
+                    calendarItem.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                    Check(shell.SelectedTab==CompactTab.Calendar&&shell.CurrentWidget is AgendaPage,"actual overflow menu item navigates to existing section");
+                    shell.ShowCompactTab(CompactTab.Player,false);
                     double active=Target(shell,"height");
                     shell.Player.Display(new Track());
-                    Check(Target(shell,"height")<active-30,"closing media automatically shrinks the same actual shell");
+                    Check(Math.Abs(Target(shell,"height")-active+20)<.1,"closing media shrinks same actual shell to approved idle exactly 20 DIP");
                     Fold(shell);
                     var hidden=p with{SectionHiddenTabs=1<<(int)CompactTab.Weather,LastSection=CompactTab.System,City="Fixture city"};
                     shell.Configure(hidden);
@@ -267,6 +310,58 @@ internal static class SectionShellCheck
             }
         }
         finally{folder.Delete(true);}
+    }
+
+    static void CaptureOverflowMenu(System.Windows.Controls.ContextMenu menu,string lang)
+    {
+        // Native detached context-menu template only: no popup HWND shown,
+        // no simulated physical click or keyboard takeover.
+        menu.ApplyTemplate();menu.Measure(new Size(220,double.PositiveInfinity));
+        var size=menu.DesiredSize;
+        menu.Arrange(new Rect(0,0,Math.Max(1,size.Width),Math.Max(1,size.Height)));menu.UpdateLayout();
+        var bitmap=new RenderTargetBitmap((int)Math.Ceiling(Math.Max(1,menu.ActualWidth)),(int)Math.Ceiling(Math.Max(1,menu.ActualHeight)),96,96,PixelFormats.Pbgra32);
+        bitmap.Render(menu);
+        byte[] pixels=new byte[bitmap.PixelWidth*bitmap.PixelHeight*4];bitmap.CopyPixels(pixels,bitmap.PixelWidth*4,0);
+        Check(Enumerable.Range(0,pixels.Length/4).Any(i=>pixels[4*i+3]>64&&(pixels[4*i]+pixels[4*i+1]+pixels[4*i+2])>200),
+            "actual native overflow menu renders accessible labeled rows while detached");
+        var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(bitmap));
+        using var output=File.Create("artifacts/section-player-"+lang+"-overflow-menu-100.png");png.Save(output);
+    }
+    static Point[] CheckPlayerNav(Capsule shell,bool portrait,double dpi)
+    {
+        var actual=CheckNav(shell,portrait,dpi,all:false);
+        var buttons=Field<Button[]>(shell,"compactButtons");var more=Field<Button>(shell,"compactOverflow");
+        var primary=Enumerable.Range(0,buttons.Length).Where(i=>buttons[i]?.Visibility==Visibility.Visible).Select(i=>(CompactTab)i).ToArray();
+        var secondary=more.ContextMenu!.Items.OfType<MenuItem>().Select(i=>(CompactTab)i.Tag).ToArray();
+        Check(primary.Contains(CompactTab.Player)&&primary.Concat(secondary).Distinct().Count()==11&&
+            SectionNavigation.Order.All(t=>primary.Contains(t)||secondary.Contains(t))&&secondary.Length>0&&
+            more.ContextMenu.Items.OfType<MenuItem>().All(i=>i.IsEnabled&&i.Focusable),
+            "all eleven configured routes reachable; active Player visible, overflow menu real keyboard items");
+        var bound=Inside(shell,more,"actual overflow target");
+        var clock=Field<TextBlock>(shell,"compactClock");
+        Check(!bound.IntersectsWith(Inside(shell,clock,"fixed Player clock"))&&
+            buttons.Where(b=>b?.Visibility==Visibility.Visible).All(b=>!bound.IntersectsWith(Inside(shell,b,"primary Player target"))),
+            "overflow target not occluding primary nav or clock");
+        var context=Field<TextBlock>(shell,"compactContextLabel");
+        if(!shell.Player.NoSession&&shell.Player.HeaderSource.Length>0)
+        {
+            Inside(shell,context,"actual source header label");
+            Check(context.Text==shell.Player.HeaderSource&&Equals(context.ToolTip,shell.Player.HeaderSource),"actual provider source, no unsupported chooser");
+        }
+        return actual.Append(bound.TopLeft).ToArray();
+    }
+    static void CheckPlayerLayout(Capsule shell,bool active)
+    {
+        var b=shell.Body.Clip.Bounds;bool side=shell.Position.Edge is DockEdge.Left or DockEdge.Right;
+        Check(Math.Abs(b.Height-(active?200:180)-(side?24:0))<.2,"Player active/idle nominal content height and side shoulders");
+        if(Target(shell,"width")>=(side?440:416)-.1)Check(Math.Abs(b.Width-440)<.2,"roomy Player exact 440-DIP shape no giant empty width");
+        var play=Inside(shell,shell.Player.Toggle,"actual center transport");
+        Check(Math.Abs(play.Left+play.Width/2-(b.Left+b.Width/2))<.75,"Play/Pause remains centered regardless of state or edge");
+        foreach(var element in new FrameworkElement[]{shell.Player.Title,shell.Player.Seek,shell.Player.Previous,shell.Player.Next})
+            Inside(shell,element,"visible complete Player control "+element.Name);
+        Check(shell.Player.VolumeStrip.Visibility==Visibility.Collapsed&&shell.Player.SonyControl.Visibility==Visibility.Collapsed&&
+            shell.Player.Toggle.IsEnabled==active&&shell.Player.Seek.IsEnabled==active&&shell.Player.Previous.IsEnabled==active&&shell.Player.Next.IsEnabled==active,
+            "only actual media commands, idle controls visible but disabled");
     }
 
     static void CheckParallelWeather(Capsule shell,WeatherPage page,Forecast forecast,string lang)

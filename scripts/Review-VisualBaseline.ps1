@@ -74,6 +74,8 @@ function Get-SectionEvidence {
     foreach ($layout in 'narrow','wide') { foreach($scale in 100,125,150) { "clipboard-group-long-name-$layout-$scale.png" } }
     foreach ($locale in 'en','ru') {
         "section-shell-$locale-wide-1080-process-100.png"
+        "section-shell-$locale-wide-player-overflow-100.png"
+        "section-player-$locale-overflow-menu-100.png"
         "section-shell-$locale-wide-impulse-rollback-100.png"
         foreach ($scale in 100,150) {
             foreach ($layout in 'wide','portrait') {
@@ -95,8 +97,9 @@ function Get-SectionEvidence {
                 }
             }
             foreach ($layout in 'wide','portrait') {
-                foreach ($edge in 'left','right') { "section-shell-$locale-$layout-$edge-codex-$scale.png" }
+                foreach ($edge in 'left','right') { "section-shell-$locale-$layout-$edge-codex-$scale.png"; foreach ($phase in 'player-idle','player-active') { "section-shell-$locale-$layout-$edge-$phase-$scale.png" } }
                 foreach ($edge in 'top','left','right') { "section-shell-$locale-$layout-$edge-parallel-weather-$scale.png" }
+                if ($scale -eq 150) { foreach ($edge in 'top','left','right') { foreach ($state in 'paused','long-title') { "section-shell-$locale-$layout-$edge-player-$state-$scale.png" } } }
                 if ($scale -eq 150) { foreach ($state in 'unknown','stale','empty','loading','error','long') { "section-shell-$locale-$layout-parallel-weather-$state-$scale.png" } }
                 foreach ($phase in 'codex','player-idle','player-active','weather-explicit','system-fallback','calendar') {
                     "section-shell-$locale-$layout-$phase-$scale.png"

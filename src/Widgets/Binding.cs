@@ -25,7 +25,7 @@ public partial class Player
         }, 100);
         seekWriter.Settled += EndSeek;
         AttachSeek(Seek);
-        media.CommandFailed += () => SourceName.Text = Ui.Pick("Плеер отклонил команду", "Player rejected the command");
+        media.CommandFailed += () => { SourceName.Text = Ui.Pick("Плеер отклонил команду", "Player rejected the command"); SectionMetadataChanged?.Invoke(); };
     }
 
     // Home and the detailed player share the same session-specific seek queue.
@@ -116,8 +116,9 @@ public partial class Player
             scrubInput = null;
         }
         bool changed = track.SessionId != value.SessionId || track.Title != value.Title;
+        bool sourceChanged=track.SessionId!=value.SessionId||!string.Equals(SourceName.Text,value.Source,StringComparison.Ordinal);
         track = value;
-        if (changed && IsVisible) Capsule.Transition(NowPlaying, 16);
+        if (changed && IsVisible && !sectionFirst) Capsule.Transition(NowPlaying, 16);
         Title.Text = value.Title.Length > 0 ? value.Title : value.SessionId == 0 ? Ui.Pick("Нет воспроизведения", "Nothing playing") : Ui.Pick("Без названия", "Untitled");
         Artist.Text = value.SessionId == 0 ? Ui.Pick("Включите музыку или видео", "Play music or a video") : value.Artist;
         SourceName.Text = value.Source;
@@ -125,15 +126,20 @@ public partial class Player
         SourceName.Visibility = value.SessionId == 0 ? Visibility.Collapsed : Visibility.Visible;
         Record.Visibility = value.Art == null ? Visibility.Visible : Visibility.Collapsed;
         Cover.ImageSource = value.Art;
-        Previous.IsEnabled = value.Previous;
-        Next.IsEnabled = value.Next;
-        Toggle.IsEnabled = value.Toggle;
-        Toggle.Content = value.Playing ? "\uE769" : "\uE768";
+        Previous.IsEnabled = value.SessionId!=0&&value.Previous;
+        Next.IsEnabled = value.SessionId!=0&&value.Next;
+        Toggle.IsEnabled = value.SessionId!=0&&value.Toggle;
+        if(!sectionFirst)Toggle.Content = value.Playing ? "\uE769" : "\uE768";
+        System.Windows.Automation.AutomationProperties.SetName(Previous,Ui.Pick("Предыдущий трек","Previous track"));
+        System.Windows.Automation.AutomationProperties.SetName(Next,Ui.Pick("Следующий трек","Next track"));
+        System.Windows.Automation.AutomationProperties.SetName(Seek,Ui.Pick("Перемотка","Seek playback"));
         Toggle.ToolTip = value.Playing ? Ui.Pick("Пауза", "Pause") : Ui.Pick("Воспроизвести", "Play");
-        Seek.IsEnabled = value.Seek;
+        System.Windows.Automation.AutomationProperties.SetName(Toggle,Toggle.ToolTip.ToString());
+        Seek.IsEnabled = value.SessionId!=0&&value.Seek;
         Duration.Text = value.Length > 0 ? Format(value.Length) : "–:––";
         ShowTime();
         if(sectionFirst)RefreshDetailLayout();
+        if(sourceChanged)SectionMetadataChanged?.Invoke();
     }
 
     internal void RunProgress(bool visible)

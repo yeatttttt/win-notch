@@ -26,7 +26,7 @@ internal static class SectionPlayerCheck
             foreach(bool portrait in new[]{false,true})
             foreach(double dpi in new[]{1d,1.25,1.5})
             {
-                player.Width=portrait?410:620;
+                player.Width=portrait?288:392;
                 VisualTreeHelper.SetRootDpi(root,new DpiScale(dpi,dpi));
                 var source=english?"Browser":"Браузер";var title=english?"A long synthetic track title":"Длинное название трека для проверки";
                 player.Display(new Track(Source:source,Title:title,Artist:english?"Artist":"Исполнитель",Previous:true,Toggle:true,Next:true,
@@ -40,13 +40,20 @@ internal static class SectionPlayerCheck
                     using var output=File.Create($"artifacts/section-player-{(english?"en":"ru")}-{(portrait?"portrait":"wide")}-{phase}-{dpi*100:0}.png");png.Save(output);
                 }
                 Layout("active");
-                Check(player.Height<=78&&player.Title.Text==title&&player.Previous.IsEnabled&&player.Toggle.IsEnabled&&player.Seek.IsEnabled&&
+                Check(player.Height==160&&player.Title.Text==title&&player.Previous.IsEnabled&&player.Toggle.IsEnabled&&player.Seek.IsEnabled&&
                     player.Seek.Visibility==Visibility.Visible&&player.TransportStrip.Visibility==Visibility.Visible&&player.VolumeStrip.Visibility==Visibility.Collapsed&&
                     player.SonyControl.Visibility==Visibility.Collapsed,"actual media controls only, no duplicate quick controls");
-                var titleEnd=player.NowPlaying.TranslatePoint(new Point(player.NowPlaying.ActualWidth,0),player.PlayerLayout).X;
-                var transportStart=player.TransportStrip.TranslatePoint(new Point(),player.PlayerLayout).X;
-                Check(titleEnd+4<=transportStart&&player.Toggle.ActualHeight>=28&&player.Previous.ActualHeight>=24&&player.Next.ActualHeight>=24&&
-                    player.CoverTile.ActualWidth<=36&&player.Seek.ActualHeight>=14,"title and transport do not overlap; compact real cover");
+                double metadataBottom=player.NowPlaying.TranslatePoint(new Point(0,player.NowPlaying.ActualHeight),player.PlayerLayout).Y;
+                double seekTop=player.Seek.TranslatePoint(new Point(),player.PlayerLayout).Y;
+                double transportTop=player.TransportStrip.TranslatePoint(new Point(),player.PlayerLayout).Y;
+                double toggleCenter=player.Toggle.TranslatePoint(new Point(player.Toggle.ActualWidth/2,0),player.PlayerLayout).X;
+                Check(metadataBottom<=seekTop+.5&&seekTop+player.Seek.ActualHeight<=transportTop+.5&&
+                    Math.Abs(toggleCenter-player.PlayerLayout.ActualWidth/2)<=.5&&
+                    player.Toggle.ActualHeight>=28&&player.Previous.ActualHeight>=24&&player.Next.ActualHeight>=24&&
+                    player.CoverTile.ActualWidth==48&&player.Seek.ActualHeight>=14,
+                    "separate metadata/seek/transport rows, actual Play remains centered and full controls fit approved compact size");
+                Check(player.HeaderSource==source&&player.SourceName.Visibility==Visibility.Collapsed&&ReferenceEquals(player.Meter.Parent,player.NowPlaying),
+                    "actual source label for header, existing visualizer host beside metadata");
                 foreach(var control in new FrameworkElement[]{player.Title,player.Artist,player.Seek,player.Toggle,player.Previous,player.Next})
                 {
                     var p=control.TranslatePoint(new Point(),player);
@@ -54,9 +61,10 @@ internal static class SectionPlayerCheck
                         "rendered "+control.Name+" inside real player bounds");
                 }
                 player.Display(new Track());Layout("idle");
-                Check(player.Height<=44&&player.NoSession&&player.Title.Text==Ui.Pick("Нет воспроизведения","Nothing playing")&&
-                    player.TransportStrip.Visibility==Visibility.Collapsed&&player.Seek.Visibility==Visibility.Collapsed&&
-                    player.VolumeStrip.Visibility==Visibility.Collapsed,"concise honest idle state");
+                Check(player.Height==140&&player.NoSession&&player.Title.Text==Ui.Pick("Нет воспроизведения","No media playing")&&
+                    player.TransportStrip.Visibility==Visibility.Visible&&player.Seek.Visibility==Visibility.Visible&&!player.Seek.IsEnabled&&
+                    !player.Previous.IsEnabled&&!player.Toggle.IsEnabled&&!player.Next.IsEnabled&&
+                    player.VolumeStrip.Visibility==Visibility.Collapsed&&player.Cover.ImageSource==null,"approved honest idle shows only disabled transport/seek, no fabricated media");
             }
             Check(changes>=12,"actual media presence emits a height change notification");
             player.ConfigureSectionFirst(false);

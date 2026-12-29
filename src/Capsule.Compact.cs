@@ -154,6 +154,7 @@ public partial class Capsule
         }
         Panel.Margin=SectionFirstMode?new Thickness(0):new Thickness(0,8,0,0);
         Player.ConfigureSectionFirst(SectionFirstMode);
+        if(SectionFirstMode)MiniMeter.Resources["Accent"]=Widgets.Parallel.Media;else MiniMeter.Resources.Remove("Accent");
         ConfigureToolsSection();
         RefreshScopedPalette();
         UpdateShape();
@@ -255,6 +256,7 @@ public partial class Capsule
             button.Margin = new(0,vertical,TabGap,vertical);
             compactTabs.Children.Add(button);
         }
+        BuildPlayerOverflow();
         compactHeader.Children.Add(compactTabs);
         var settings = CompactNavButton("\uE713", Ui.Pick("Настройки", "Settings"));
         if(sectionFirst)settings.Style=(Style)FindResource("SectionNav");
@@ -278,7 +280,8 @@ public partial class Capsule
         compactCustomize.Click+=(_,_)=>home?.ShowWidgetMenu(compactCustomize);
         compactHeader.Children.Add(compactCustomize);
         compactContextLabel=Oled.Text("",11);
-        compactContextLabel.Foreground=Instrument.Muted;
+        compactContextLabel.Foreground=sectionFirst?Widgets.Parallel.Muted:Instrument.Muted;
+        if(sectionFirst){compactContextLabel.FontFamily=Widgets.Parallel.Font;compactContextLabel.FontSize=10.5;}
         compactContextLabel.HorizontalAlignment=HorizontalAlignment.Right;
         compactContextLabel.VerticalAlignment=VerticalAlignment.Center;
         compactContextLabel.TextAlignment=TextAlignment.Right;
@@ -369,7 +372,7 @@ public partial class Capsule
     {
         if(compactRefresh!=null)compactRefresh.Visibility=sectionFirst&&compactTab==CompactTab.Codex?Visibility.Visible:Visibility.Collapsed;
         if(compactCustomize!=null) compactCustomize.Visibility=!sectionFirst && compactTab==CompactTab.Home?Visibility.Visible:Visibility.Collapsed;
-        if(compactContextLabel!=null){ compactContextLabel.Text=sectionFirst?SectionTabName(compactTab):TabName(compactTab);compactContextLabel.Visibility=sectionFirst&&!HeaderTab(compactTab)?Visibility.Visible:Visibility.Collapsed; }
+        UpdateCompactContext();
         foreach (var tab in NavigationOrder)
         {
             var button = compactButtons[(int)tab];
@@ -413,16 +416,19 @@ public partial class Capsule
         double availableWidth = dockScreen is { } display ? display.WorkArea.Width / dpi.DpiScaleX - 28 : 952;
         double availableHeight = dockScreen is { } screen ? screen.WorkArea.Height / dpi.DpiScaleY - 64 : 540;
         if(sectionFirst&&Side)availableHeight=Math.Max(136,availableHeight-24);
+        if(sectionFirst&&compactTab==CompactTab.Player)availableWidth=Math.Min(availableWidth,Side?440:416);
         if(sectionFirst&&compactTab==CompactTab.Weather&&weather is { HasForecast:false })
             availableWidth=Math.Min(availableWidth,Side?620:596);
         int count=NavigationOrder.Count(HeaderTab);
         bool parallel=sectionFirst;
         double headerHeight=parallel?36:HeaderHeight;
         var (w,h,split) = CompactDimensions(compactTab,availableWidth,count,availableHeight,parallel,Side);
-        double inset=parallel&&Side&&w>=700?24:PanelInset;
+        double inset=parallel&&Side&&(w>=700||compactTab==CompactTab.Player&&w>=440)?24:PanelInset;
         double contentWidth=w-(parallel?0:24)-2*inset;
         if(compactHeader!=null)compactHeader.Margin=new(inset,0,inset,0);
         if(compactContent!=null)compactContent.Padding=new(inset,0,inset,0);
+        bool playerHeader=parallel&&compactTab==CompactTab.Player;
+        if(playerHeader){count=FitPlayerOverflow(contentWidth);split=false;}else RestorePlayerOverflow();
         double headerWidth=contentWidth;
         // Keep 24-DIP hit targets. On the smallest display a 2-DIP gap is
         // enough to fit all current tabs on one nav row; wrap if even that fails.
@@ -466,8 +472,8 @@ public partial class Capsule
             h=Math.Min(availableHeight,Math.Max(parallel?200:108,Math.Ceiling(usage.HeightAt(contentWidth))+headerHeight+extraHeader+12));
         if (compactTab == CompactTab.Player)
         {
-            Player.Width = Math.Clamp(w - 56, 320, 620);
-            var playerHeight=Player.Height + headerHeight+12 + extraHeader;
+            Player.Width = parallel?contentWidth:Math.Clamp(w - 56, 320, 620);
+            var playerHeight=Player.Height + headerHeight+(parallel?4:12) + extraHeader;
             h = Math.Min(availableHeight, sectionFirst?playerHeight:Math.Max(h,playerHeight));
         }
         if (inlineTool && PageOpen && PageScroll.Content is FrameworkElement content && SizeInlineUtility(content))

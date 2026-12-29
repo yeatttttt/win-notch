@@ -66,10 +66,11 @@
          </Thumb>
         </Track.Thumb>
        </Track>
+       <Border x:Name="SeekFocus" BorderBrush="{DynamicResource Accent}" BorderThickness="1" CornerRadius="6" Visibility="Collapsed" IsHitTestVisible="False"/>
       </Grid>
       <ControlTemplate.Triggers>
-
-       <Trigger Property="Tag" Value="section-first"><Setter TargetName="ValueRail" Property="Thickness" Value="2.5"/></Trigger>
+       <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="SeekFocus" Property="Visibility" Value="Visible"/></Trigger>
+       <Trigger Property="Tag" Value="section-first"><Setter TargetName="ValueRail" Property="Thickness" Value="4"/><Setter TargetName="ValueRail" Property="RailBrush" Value="#323232"/></Trigger>
        <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".45"/></Trigger>
       </ControlTemplate.Triggers>
      </ControlTemplate>
@@ -87,6 +88,7 @@
     <ColumnDefinition x:Name="CoverColumn" Width="88"/><ColumnDefinition/>
    </Grid.ColumnDefinitions>
    <Grid x:Name="CoverTile" Width="74" Height="74" HorizontalAlignment="Left">
+    <Border x:Name="ParallelCoverFallback" CornerRadius="8" Background="#121212" Visibility="Collapsed"/>
     <Grid x:Name="Record">
      <Ellipse Stroke="#48484E" StrokeThickness=".8">
       <Ellipse.Fill>
@@ -114,7 +116,7 @@
     <TextBlock x:Name="EmptyMusicGlyph" Visibility="Collapsed" Text="&#xE8D6;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="26"
                Foreground="{DynamicResource LinearMuted}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
    </Grid>
-   <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,6,0">
+   <StackPanel x:Name="MediaInfo" Grid.Column="1" VerticalAlignment="Center" Margin="0,0,6,0">
     <TextBlock x:Name="Title" FontSize="19" FontWeight="SemiBold" Text="{DynamicResource Ui.NothingPlaying}"/>
     <TextBlock x:Name="Artist" Margin="0,4,0,0" FontSize="14" Foreground="{DynamicResource LinearMuted}" Text="{DynamicResource Ui.PlayHint}"/>
     <DockPanel>
