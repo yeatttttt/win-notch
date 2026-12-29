@@ -5,6 +5,7 @@ namespace WinNotch.Widgets;
 public partial class ToolsPanel : System.Windows.Controls.UserControl, IDisposable
 {
     readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromSeconds(1) };
+    readonly Action timerFinishedSound;
     internal Toolbox Toolbox { get; } = new();
 
     TimeSpan duration = TimeSpan.FromMinutes(25), remaining = TimeSpan.FromMinutes(25);
@@ -35,32 +36,35 @@ public partial class ToolsPanel : System.Windows.Controls.UserControl, IDisposab
         if (Active) return;
         if (countingUp) SwitchClock(sender, e);
         var button = (System.Windows.Controls.Button)sender;
-        remaining = duration = TimeSpan.FromMinutes(int.Parse((string)button.CommandParameter));
+        remaining = duration = TimeSpan.FromMinutes(int.Parse((string)button.CommandParameter));ClearDurationDraft();
         TimerClick(sender, e);
     }
     internal event Action? Settings, Finished;
     internal event Action<string, FrameworkElement>? Opened;
     internal event Action<string>? Picked;
 
-    public ToolsPanel()
+    public ToolsPanel():this(()=>System.Media.SystemSounds.Asterisk.Play()) { }
+
+    internal ToolsPanel(Action timerFinishedSound)
     {
+        this.timerFinishedSound=timerFinishedSound;
         InitializeComponent();
         Toolbox.Opened += (title, content) => Opened?.Invoke(title, content);
-        timer.Tick += (_, _) =>
+        timer.Tick += (_, _) => TimerTick();
+    }
+
+    internal void TimerTick()
+    {
+        if(!Running)return;
+        if(countingUp){RefreshTimer();return;}
+        remaining=Stopwatch.GetElapsedTime(Stopwatch.GetTimestamp(),deadline);
+        if(remaining<=TimeSpan.Zero)
         {
-            if (countingUp) { RefreshTimer(); return; }
-            remaining = Stopwatch.GetElapsedTime(Stopwatch.GetTimestamp(), deadline);
-            if (remaining <= TimeSpan.Zero)
-            {
-                Active = false;
-                remaining = TimeSpan.Zero;
-                timer.Stop();
-                Status.Text = "";
-                System.Media.SystemSounds.Asterisk.Play();
-                Finished?.Invoke();
-            }
-            RefreshTimer();
-        };
+            Active=false;remaining=TimeSpan.Zero;timer.Stop();Status.Text="";
+            try{timerFinishedSound();}catch(Exception ex){Trace.TraceWarning(ex.Message);}
+            Finished?.Invoke();
+        }
+        RefreshTimer();
     }
 
     internal void ConfigureSectionFirst(bool enabled)
@@ -98,7 +102,9 @@ public partial class ToolsPanel : System.Windows.Controls.UserControl, IDisposab
     void Adjust(int minutes)
     {
         if (Running) remaining = Stopwatch.GetElapsedTime(Stopwatch.GetTimestamp(), deadline);
-        duration = TimeSpan.FromMinutes(Math.Clamp(duration.TotalMinutes + minutes, 1, 180));
+        if(!Active&&!countingUp&&parallelPresentation&&!CommitDurationInput())return;
+        duration = TimeSpan.FromSeconds(Math.Clamp(duration.TotalSeconds + minutes*60, 1, 10800));
+        ClearDurationDraft();
         remaining = Active
             ? TimeSpan.FromSeconds(Math.Clamp(remaining.TotalSeconds + minutes * 60, 1, 10800))
             : duration;
@@ -116,13 +122,14 @@ public partial class ToolsPanel : System.Windows.Controls.UserControl, IDisposab
         timer.Stop();
         Active = false;
         stopwatch.Reset();
-        remaining = duration;
+        remaining = duration;ClearDurationDraft();
         Status.Text = "";
         RefreshTimer();
     }
 
     void TimerClick(object sender, RoutedEventArgs e)
     {
+        if(!Active&&!countingUp&&parallelPresentation&&!CommitDurationInput())return;
         Active = true;
         if (countingUp)
         {

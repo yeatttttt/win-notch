@@ -25,6 +25,12 @@ public partial class ToolsPanel
     TextBlock? shortcutTitle,pinTitle,parallelClock,parallelTimerState,otherTitle,actionError,pinError,miniClock;
     Button? pinChange,parallelToggle,parallelReset,parallelMore,parallelLess,parallelTimerMode,parallelStopwatchMode,otherOpen,miniToggle,miniReset;
     StackPanel? miniTimer;
+    StackPanel? durationEditor;
+    TextBox? durationInput;
+    Button? thirtyPreset;
+    TextBlock? durationHint;
+    bool durationSyncing,durationDirty;
+    string? durationError;
     System.Windows.Shapes.Path? otherIcon;
     readonly Dictionary<PinnedUtility,Button> routeButtons=new();
     readonly Dictionary<PinnedUtility,TextBlock> routeLabels=new();
@@ -43,7 +49,7 @@ public partial class ToolsPanel
 
     // Only the detached synthetic fixture supplies this route boundary. The
     // normal constructor continues through the real Toolbox/Capsule actions.
-    internal ToolsPanel(Action<PinnedUtility> routeForFixture):this()=>routeOverride=routeForFixture;
+    internal ToolsPanel(Action<PinnedUtility> routeForFixture,Action? timerFinishedSound=null):this(timerFinishedSound??(()=>{}))=>routeOverride=routeForFixture;
 
     internal PinnedUtility CurrentPin=>pinnedUtility;
     internal bool ParallelToolsSplit=>splitTools==true;
@@ -224,6 +230,17 @@ public partial class ToolsPanel
         parallelTimer.Children.Add(parallelClock);
         parallelTimerState=Parallel.Text("",11,Parallel.Muted);
         parallelTimerState.TextAlignment=TextAlignment.Center;parallelTimer.Children.Add(parallelTimerState);
+        durationEditor=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Center,Margin=new(0,6,0,0)};
+        durationHint=Parallel.Text(Ui.Pick("Мин:сек","mm:ss"),10.5,Parallel.Muted);durationHint.Margin=new(0,0,5,0);durationHint.VerticalAlignment=VerticalAlignment.Center;
+        durationEditor.Children.Add(durationHint);
+        durationInput=new TextBox{FontFamily=Parallel.Font,FontSize=12,Width=68,MinHeight=26,TextAlignment=TextAlignment.Center,
+            Padding=new(3,2,3,2),Text=FormatDuration(duration),MaxLength=7,VerticalContentAlignment=VerticalAlignment.Center};
+        durationInput.ToolTip=Ui.Pick("Минуты:секунды, например 00:30","Minutes:seconds, for example 00:30");
+        AutomationProperties.SetName(durationInput,Ui.Pick("Длительность таймера, минуты:секунды","Timer duration minutes:seconds"));
+        durationInput.TextChanged+=(_,_)=>{if(!durationSyncing){durationDirty=true;durationError=null;}};
+        durationInput.LostKeyboardFocus+=(_,_)=>{if(!Active&&!countingUp)CommitDurationInput();};
+        durationInput.PreviewKeyDown+=(_,e)=>{if(e.Key==Key.Enter){e.Handled=true;CommitDurationInput();}};
+        durationEditor.Children.Add(durationInput);parallelTimer.Children.Add(durationEditor);
         var actions=new WrapPanel{HorizontalAlignment=HorizontalAlignment.Center,Margin=new(0,10,0,6)};
         parallelLess=ToolButton("−",()=>Adjust(-1),27,true);parallelLess.Background=Brushes.Transparent;
         parallelLess.Foreground=Parallel.Ink;parallelLess.BorderBrush=Parallel.Track;parallelLess.Margin=new(0,0,4,2);parallelLess.MinWidth=28;
@@ -234,7 +251,12 @@ public partial class ToolsPanel
         parallelTimer.Children.Add(actions);
         var bottom=new WrapPanel{HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
         var presets=new Border{CornerRadius=new(6),Background=Parallel.Fill,Padding=new(2),Margin=new(0,0,4,3)};
-        var presetLine=new StackPanel{Orientation=Orientation.Horizontal};
+        var presetLine=new WrapPanel{Orientation=Orientation.Horizontal};
+        thirtyPreset=ToolButton("",()=>{
+            if(Active)return;if(countingUp)SwitchClock(this,new RoutedEventArgs());
+            duration=remaining=TimeSpan.FromSeconds(30);ClearDurationDraft();TimerClick(this,new RoutedEventArgs());
+        },24);
+        thirtyPreset.FontSize=10.5;thirtyPreset.Padding=new(5,2,5,2);thirtyPreset.Margin=new(0,0,1,0);presetLine.Children.Add(thirtyPreset);
         foreach(var minute in new[]{5,15,25})
         {
             var b=ToolButton("",()=>{if(!Active){var sender=new Button{CommandParameter=minute.ToString(System.Globalization.CultureInfo.InvariantCulture)};Preset(sender,new RoutedEventArgs());}},24);
@@ -443,7 +465,7 @@ public partial class ToolsPanel
         parallelClock.Text=time;AutomationProperties.SetName(parallelClock,countingUp?Ui.Pick("Время секундомера","Stopwatch time"):Ui.Pick("Время таймера","Timer time"));parallelTimerState.Text=Running?Ui.Pick("Работает","Running"):Active?Ui.Pick("Пауза","Paused"):
             !countingUp&&remaining==TimeSpan.Zero?Ui.Pick("Время вышло","Time's up"):Ui.Pick("Готов","Ready");
         parallelToggle.Content=toggle;ToolName(parallelToggle,toggle);parallelReset.Content=reset;ToolName(parallelReset,reset);
-        parallelMore.IsEnabled=parallelLess.IsEnabled=!countingUp;ToolName(parallelMore,Ui.Pick("Добавить минуту","Add minute"));ToolName(parallelLess,Ui.Pick("Убрать минуту","Subtract minute"));
+        parallelMore.IsEnabled=parallelLess.IsEnabled=!countingUp;parallelMore.Visibility=parallelLess.Visibility=countingUp?Visibility.Collapsed:Visibility.Visible;ToolName(parallelMore,Ui.Pick("Добавить минуту","Add minute"));ToolName(parallelLess,Ui.Pick("Убрать минуту","Subtract minute"));
         parallelTimerMode.Content=Ui.Pick("Таймер","Timer");parallelStopwatchMode.Content=Ui.Pick("Секундомер","Stopwatch");
         ToolName(parallelTimerMode,parallelTimerMode.Content.ToString()!);ToolName(parallelStopwatchMode,parallelStopwatchMode.Content.ToString()!);
         parallelTimerMode.Background=countingUp?Brushes.Transparent:Parallel.Selected;parallelStopwatchMode.Background=countingUp?Parallel.Selected:Brushes.Transparent;
@@ -453,11 +475,45 @@ public partial class ToolsPanel
             string label=minutes+Ui.Pick(" мин"," min");b.Content=label;ToolName(b,label);
             b.IsEnabled=!Active;b.Background=!countingUp&&duration.TotalMinutes==minutes?Parallel.Selected:Brushes.Transparent;
         }
+        RefreshDurationEditor();
         if(pinnedUtility==PinnedUtility.Timer)pinTitle.Text=countingUp?Ui.Pick("Секундомер","Stopwatch"):UtilityName(PinnedUtility.Timer);
         bool showMini=pinnedUtility!=PinnedUtility.Timer&&Active;
         miniTimer.Visibility=showMini?Visibility.Visible:Visibility.Collapsed;
         miniClock.Text=(countingUp?Ui.Pick("Секундомер","Stopwatch"):UtilityName(PinnedUtility.Timer))+" · "+time;
         miniToggle.Content=toggle;ToolName(miniToggle,toggle);miniReset.Content=reset;ToolName(miniReset,reset);
         if(miniTimerShown!=showMini){miniTimerShown=showMini;NotifyToolsHeight();}
+    }
+
+    static string FormatDuration(TimeSpan value)=>$"{(int)value.TotalMinutes:00}:{value.Seconds:00}";
+    void ClearDurationDraft(){durationDirty=false;durationError=null;}
+    internal bool CommitDurationInput()
+    {
+        if(durationInput==null||countingUp||Active||!durationDirty)return true;
+        var parts=durationInput.Text.Trim().Split(':');
+        if(parts.Length!=2||!int.TryParse(parts[0],out int minutes)||!int.TryParse(parts[1],out int seconds)||
+            minutes<0||minutes>180||seconds<0||seconds>59||minutes*60+seconds is <1 or >10800)
+        {
+            durationError=Ui.Pick("Введите мин:сек (00:01–180:00)","Use mm:ss (00:01–180:00)");
+            RefreshParallelTimer();return false;
+        }
+        duration=remaining=TimeSpan.FromSeconds(minutes*60+seconds);
+        ClearDurationDraft();RefreshTimer();return true;
+    }
+    void RefreshDurationEditor()
+    {
+        if(durationEditor==null||durationInput==null||durationHint==null||thirtyPreset==null)return;
+        durationEditor.Visibility=countingUp?Visibility.Collapsed:Visibility.Visible;
+        durationInput.IsEnabled=!Active;
+        durationHint.Text=Ui.Pick("Мин:сек","mm:ss");
+        durationInput.ToolTip=Ui.Pick("Минуты:секунды, например 00:30","Minutes:seconds, for example 00:30");
+        AutomationProperties.SetName(durationInput,Ui.Pick("Длительность таймера, минуты:секунды","Timer duration minutes:seconds"));
+        if(!durationDirty){durationSyncing=true;durationInput.Text=FormatDuration(duration);durationSyncing=false;}
+        thirtyPreset.Content=Ui.Pick("30 сек","30 sec");ToolName(thirtyPreset,thirtyPreset.Content.ToString()!);
+        thirtyPreset.IsEnabled=!Active;thirtyPreset.Background=!countingUp&&duration.TotalSeconds==30?Parallel.Selected:Brushes.Transparent;
+        if(durationError!=null&&parallelTimerState!=null)
+        {
+            parallelTimerState.Text=durationError;parallelTimerState.ToolTip=durationError;parallelTimerState.Foreground=Parallel.Danger;
+        }
+        else if(parallelTimerState!=null){parallelTimerState.Foreground=Parallel.Muted;parallelTimerState.ToolTip=null;}
     }
 }
