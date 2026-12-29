@@ -62,7 +62,7 @@ public partial class ToolsPanel
           <Setter Property="BorderBrush" Value="Transparent"/><Setter Property="BorderThickness" Value="1"/>
           <Setter Property="Padding" Value="7,3"/><Setter Property="Margin" Value="0"/>
           <Setter Property="FontFamily" Value="Segoe UI Variable Text, Segoe UI"/><Setter Property="FontSize" Value="12"/>
-          <Setter Property="Cursor" Value="Hand"/><Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+          <Setter Property="Cursor" Value="Hand"/><Setter Property="FocusVisualStyle" Value="{DynamicResource SectionNavFocus}"/>
           <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
             <Border x:Name="Face" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="6" Padding="{TemplateBinding Padding}">
               <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True"/>
@@ -70,7 +70,6 @@ public partial class ToolsPanel
             <ControlTemplate.Triggers>
               <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Face" Property="BorderBrush" Value="#323232"/><Setter TargetName="Face" Property="Opacity" Value=".88"/></Trigger>
               <Trigger Property="IsPressed" Value="True"><Setter TargetName="Face" Property="Opacity" Value=".72"/></Trigger>
-              <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Face" Property="BorderBrush" Value="#0A84FF"/></Trigger>
               <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Face" Property="Opacity" Value=".4"/></Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate></Setter.Value></Setter>
@@ -162,16 +161,15 @@ public partial class ToolsPanel
                xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" TargetType="MenuItem">
           <Setter Property="Foreground" Value="#F5F5F7"/><Setter Property="Background" Value="Transparent"/>
           <Setter Property="FontFamily" Value="Segoe UI Variable Text, Segoe UI"/><Setter Property="FontSize" Value="12"/>
-          <Setter Property="Padding" Value="9,5"/><Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+          <Setter Property="Padding" Value="9,5"/><Setter Property="FocusVisualStyle" Value="{DynamicResource SectionNavFocus}"/>
           <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="MenuItem">
             <Border x:Name="Face" Background="{TemplateBinding Background}" BorderBrush="Transparent" BorderThickness="1" CornerRadius="5" Padding="{TemplateBinding Padding}">
-              <DockPanel><TextBlock x:Name="Check" DockPanel.Dock="Right" Text="&#x2713;" Visibility="Hidden" Foreground="#0A84FF" Margin="10,0,0,0"/>
+              <DockPanel><TextBlock x:Name="Check" DockPanel.Dock="Right" Text="&#x2713;" Visibility="Hidden" Foreground="{DynamicResource Accent}" Margin="10,0,0,0"/>
                 <ContentPresenter ContentSource="Header" RecognizesAccessKey="True"/></DockPanel>
             </Border>
             <ControlTemplate.Triggers>
               <Trigger Property="IsChecked" Value="True"><Setter TargetName="Check" Property="Visibility" Value="Visible"/></Trigger>
               <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="Face" Property="Background" Value="#242424"/></Trigger>
-              <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Face" Property="BorderBrush" Value="#0A84FF"/></Trigger>
               <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Face" Property="Opacity" Value=".4"/></Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate></Setter.Value></Setter>
@@ -447,6 +445,9 @@ public partial class ToolsPanel
     {
         var menu=new ContextMenu{Background=Oled.BrushFrom("#1A1A1D"),Foreground=Parallel.Ink,BorderBrush=Parallel.Track,
             BorderThickness=new(1),Padding=new(4),Placement=PlacementMode.Bottom,PlacementTarget=pinChange};
+        // The popup has a separate visual root. Capture the current shared visual resources.
+        if(TryFindResource("Accent") is Brush accent)menu.Resources["Accent"]=accent;
+        if(TryFindResource("SectionNavFocus") is Style focus)menu.Resources["SectionNavFocus"]=focus;
         foreach(var route in new[]{PinnedUtility.Timer}.Concat(ToolOrder.Where(IsPinnable)))
         {
             var item=new MenuItem{Style=PinMenuStyle,Header=UtilityName(route),Tag=route,IsCheckable=true,IsChecked=route==pinnedUtility,

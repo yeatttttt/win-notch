@@ -189,7 +189,18 @@ internal static class ParallelToolsCheck
                     Func<PinnedUtility,Task<bool>> save=pin=>{writes.Add(pin);return Task.FromResult(saveResult);};
                     page.PinRequested+=save;
                     Layout();
-                    var menuItems=page.CreatePinMenu().Items.OfType<MenuItem>().ToArray();
+                    var pinMenu=page.CreatePinMenu();
+                    var menuItems=pinMenu.Items.OfType<MenuItem>().ToArray();
+                    Oled.Apply(root.Resources,1);
+                    var accentMenu=page.CreatePinMenu();
+                    var selectedMenuItem=accentMenu.Items.OfType<MenuItem>().Single(i=>i.IsChecked);
+                    selectedMenuItem.ApplyTemplate();
+                    var check=(TextBlock)selectedMenuItem.Template.FindName("Check",selectedMenuItem);
+                    var focus=root.FindResource("SectionNavFocus");
+                    Check(ReferenceEquals(Primary().FocusVisualStyle,focus)&&ReferenceEquals(selectedMenuItem.FocusVisualStyle,focus)&&
+                        Primary().Template.Triggers.OfType<Trigger>().All(t=>t.Property!=UIElement.IsKeyboardFocusedProperty)&&selectedMenuItem.Template.Triggers.OfType<Trigger>().All(t=>t.Property!=UIElement.IsKeyboardFocusedProperty),prefix+" Timer and Pin actions use shared keyboard-only focus without pointer border");
+                    Check(check.Visibility==Visibility.Visible&&check.Foreground is SolidColorBrush tick&&tick.Color==((SolidColorBrush)Oled.Accent(1)).Color,prefix+" Pin selection check uses chosen non-blue accent");
+                    Oled.Apply(root.Resources,6);
                     Check(menuItems.Length==8&&menuItems.Count(i=>i.IsChecked)==1&&menuItems.All(i=>i.Tag is PinnedUtility p&&p!=PinnedUtility.Screenshot),prefix+" eight pinnable options, screenshot excluded");
                     var rejected=page.RequestPinAsync(PinnedUtility.Screenshot);Wait(rejected);
                     Check(!rejected.Result&&writes.Count==0&&page.CurrentPin==PinnedUtility.Timer,prefix+" Screenshot never persisted as pin");
