@@ -277,7 +277,7 @@ public partial class Capsule : Window
     internal void OpenCollapsedSection(CompactTab tab)=>ToggleCore(tab);
     void ToggleCore(CompactTab? explicitTab)
     {
-        if(Expanded&&(CurrentWidget is Widgets.AgendaPage{IsDialogOpen:true}||PageScroll.Content is Options{IsSaving:true}))return;
+        if(Expanded&&(CurrentWidget is Widgets.AgendaPage{IsDialogOpen:true}||PageScroll.Content is Options{BlocksNavigation:true}))return;
         if(Expanded&&!AllowDictationNavigation(()=>ToggleCore(explicitTab)))return;
         if (Expanded && PageOpen) ClosePage();
         if (Expanded){shelf?.CancelDeletion();transfer?.Clipboard.CancelClear();}
@@ -326,7 +326,7 @@ public partial class Capsule : Window
 
     internal void OpenRecordingSetup(Widgets.RecordingSetup setup)
     {
-        if(gameActive||sliding||CurrentWidget is Widgets.AgendaPage{IsDialogOpen:true}||PageScroll.Content is Options{IsSaving:true}){setup.Dispose();return;}
+        if(gameActive||sliding||CurrentWidget is Widgets.AgendaPage{IsDialogOpen:true}||PageScroll.Content is Options{BlocksNavigation:true}){setup.Dispose();return;}
         if(!AllowDictationNavigation(()=>OpenRecordingSetup(setup),setup.Dispose))return;
         if(setup.ParallelPresentation&&SectionFirstMode)
         {
@@ -340,7 +340,7 @@ public partial class Capsule : Window
     {
         if(ReferenceEquals(PageScroll.Content,content)&&PageOpen)return;
         void Abandon(){if(content is IDisposable disposable)disposable.Dispose();}
-        if (gameActive || sliding || CurrentWidget is Widgets.AgendaPage{IsDialogOpen:true} || PageScroll.Content is Options{IsSaving:true}) {Abandon();return;}
+        if (gameActive || sliding || CurrentWidget is Widgets.AgendaPage{IsDialogOpen:true} || PageScroll.Content is Options{BlocksNavigation:true}) {Abandon();return;}
         if(!AllowDictationNavigation(()=>OpenContent(title,content,utility),Abandon))return;
         if (PageOpen) ClosePage();
         if (!Expanded) Toggle();
@@ -357,7 +357,7 @@ public partial class Capsule : Window
         bool parallelRecording=sectionFirst&&content is Widgets.RecordingSetup{ParallelPresentation:true}&&compactTab==CompactTab.Tools;
         if(parallelNotes&&content is Widgets.NoteBook note){note.AttachBack(ClosePage);note.SectionHeightChanged+=RefitInlineTool;}
         inlineTool = compactMode && compactContent!=null && (utility && compactTab==CompactTab.Tools||sonyDetail||parallelSettings||parallelMonitor);
-        if(parallelSettings&&content is Options draft)draft.SectionHeightChanged+=RefitInlineTool;
+        if(parallelSettings&&content is Options draft){draft.SectionHeightChanged+=RefitInlineTool;draft.DraftChanged+=QueueDeferredDictationTransitions;}
         if(parallelMonitor&&content is Widgets.ParallelMonitorLayout monitor)
         {
             monitor.AttachBack(ClosePage);
@@ -489,7 +489,7 @@ public partial class Capsule : Window
 
     internal void ClosePage()
     {
-        if (!PageOpen || PageScroll.Content is Options{IsSaving:true}) return;
+        if (!PageOpen || PageScroll.Content is Options{BlocksNavigation:true}) return;
         if(!AllowDictationNavigation(ClosePage))return;
         if (PageScroll.Content is IDisposable disposable) disposable.Dispose();
         bool wide=PageScroll.Content is Widgets.SonyPage;

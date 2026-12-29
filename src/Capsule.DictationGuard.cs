@@ -12,7 +12,7 @@ public partial class Capsule
     internal bool DictationBlocksImplicitClose=>PageOpen&&PageScroll.Content is Voice.VoiceNote{BlocksImplicitClose:true};
 
     internal bool MonitorBlocksNavigation=>PageOpen&&PageScroll.Content is Widgets.ParallelMonitorLayout{BlocksNavigation:true};
-    bool ProtectedPageBlocksImplicitClose=>DictationBlocksImplicitClose||MonitorBlocksNavigation;
+    bool ProtectedPageBlocksImplicitClose=>DictationBlocksImplicitClose||MonitorBlocksNavigation||PageScroll.Content is Options{BlocksNavigation:true};
     bool AllowDictationNavigation(Action resume,Action? abandon=null)
     {
         // A monitor preview transaction must retain the actual recovery controls

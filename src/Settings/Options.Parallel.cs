@@ -235,7 +235,7 @@ public partial class Options
     void SyncFooter()
     {
         if(footerState==null)return;
-        footerState.Text=IsSaving?Ui.Pick("Сохранение…","Saving…"):HasChanges?Ui.Pick("Есть изменения","Changes pending"):Ui.Pick("Нет изменений","No changes");
+        footerState.Text=AutoApplyEnabled?LiveFooterText:IsSaving?Ui.Pick("Сохранение…","Saving…"):HasChanges?Ui.Pick("Есть изменения","Changes pending"):Ui.Pick("Нет изменений","No changes");
         footerState.Visibility=Error.Text.Length==0?Visibility.Visible:Visibility.Collapsed;
     }
 

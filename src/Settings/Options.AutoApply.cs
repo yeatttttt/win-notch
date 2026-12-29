@@ -1,0 +1,181 @@
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Threading;
+
+namespace WinNotch.Settings;
+
+public partial class Options
+{
+    readonly bool autoApply;
+    readonly Func<Preferences,Preferences,Task<Preferences>> checkedPersist;
+    readonly Func<bool,bool,Task<bool>> startupPersist;
+    Preferences durableBaseline;
+    DispatcherTimer? autoTimer;
+    Task<bool>? activeSave;
+    bool ordinaryFailed,explicitFailed,discarding,restoring;
+    bool? restoreStartup;
+    internal bool AutoApplyEnabled=>autoApply&&ParallelPresentation;
+    internal bool HasOrdinaryChanges=>AutoApplyEnabled&&initialDraft!=null&&Preferences.OrdinaryOptionsDraft(initialDraft,CapturePreferences())!=initialDraft;
+    internal bool HasExplicitChanges=>initialDraft!=null&&(CapturePreferences()!=Preferences.OrdinaryOptionsDraft(initialDraft,CapturePreferences())||
+        startupBaseline is bool prior&&Startup.IsChecked!=prior);
+    internal bool BlocksNavigation=>IsSaving||AutoApplyEnabled&&!discarding&&(HasOrdinaryChanges||ordinaryFailed);
+    internal bool ReadyForShutdown=>!IsSaving&&!HasChanges&&!ordinaryFailed&&!explicitFailed;
+    internal event Action<Preferences,Preferences>? Applied;
+    internal event Action<ReopenState>? ReloadRequested;
+
+    internal sealed record ReopenState(Category Category,Preferences Before,Preferences Draft,bool? Startup,string? FocusName);
+    internal ReopenState CaptureReopenState(bool preserve=true)
+    {
+        var before=initialDraft??CapturePreferences();
+        var draft=preserve?CapturePreferences():before;
+        var focused=Keyboard.FocusedElement as FrameworkElement;
+        string? name=focused!=null&&IsAncestorOf(focused)?focused.Name:null;
+        return new(CurrentCategory,before,draft,preserve&&startupBaseline is bool old&&Startup.IsChecked!=old?Startup.IsChecked:null,name);
+    }
+    internal void RestoreReopenState(ReopenState state)
+    {
+        restoring=true;
+        try
+        {
+            // Carry only edits not yet committed. Current persisted state is
+            // the new editor baseline; a runtime-owned field is never cloned.
+            var b=state.Before;var d=state.Draft;
+            if(b.AutoClipboard!=d.AutoClipboard)AutoClipboard.IsChecked=d.AutoClipboard;
+            if(b.GameOverlay!=d.GameOverlay)GameOverlay.IsChecked=d.GameOverlay;
+            if(b.GameShortcut!=d.GameShortcut)Shortcut.Text=d.GameShortcut;
+            if(b.Metrics!=d.Metrics)
+            {
+                Cpu.IsChecked=d.Metrics.HasFlag(GameMetrics.Cpu);Gpu.IsChecked=d.Metrics.HasFlag(GameMetrics.Gpu);
+                Ram.IsChecked=d.Metrics.HasFlag(GameMetrics.Ram);Clock.IsChecked=d.Metrics.HasFlag(GameMetrics.Clock);Battery.IsChecked=d.Metrics.HasFlag(GameMetrics.Battery);
+            }
+            if((b.Position?.Locked??false)!=(d.Position?.Locked??false))LockPosition.IsChecked=d.Position?.Locked==true;
+            if(b.SectionFirst!=d.SectionFirst)SectionFirstMode.IsChecked=d.SectionFirst;
+            if(b.Compact!=d.Compact)Compact.IsChecked=d.Compact;
+            if(b.HiddenTabs!=d.HiddenTabs)legacyHiddenDraft=d.HiddenTabs;
+            if(b.ShowPlayerTab!=d.ShowPlayerTab)legacyPlayerDraft=d.ShowPlayerTab;
+            if(b.ShowCodexTab!=d.ShowCodexTab)legacyCodexDraft=d.ShowCodexTab;
+            RefreshSectionOptions();restoreStartup=state.Startup;
+            if(startupBaseline.HasValue&&restoreStartup.HasValue)Startup.IsChecked=restoreStartup;
+            SelectCategory(state.Category);
+        }
+        finally{restoring=false;RefreshDirty();}
+        if(!string.IsNullOrEmpty(state.FocusName))Dispatcher.BeginInvoke(()=>
+        {if(IsLoaded&&FindName(state.FocusName) is FrameworkElement{IsVisible:true,IsEnabled:true} target)target.Focus();},DispatcherPriority.Input);
+    }
+    void InitializeAutoApply()
+    {
+        if(!AutoApplyEnabled)return;
+        autoTimer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(240)};
+        autoTimer.Tick+=async (_,_)=>{autoTimer.Stop();await FlushAutosaveAsync();};
+        // An ordinary pending edit blocks shell navigation. Unloaded may also
+        // happen during a completed layout rebuild; never replay a stale timer.
+        Unloaded+=(_,_)=>autoTimer.Stop();
+    }
+    string LiveFooterText=>IsSaving?Ui.Pick("Сохранение…","Saving…"):
+        ordinaryFailed||explicitFailed?Ui.Pick("Не сохранено","Not saved"):
+        HasOrdinaryChanges?Ui.Pick("Применяем изменения…","Applying changes…"):
+        HasExplicitChanges?Ui.Pick("Подтвердите изменения","Confirm changes"):
+        Ui.Pick("Сохраняется автоматически","Saved automatically");
+    void UpdateAutoApplyState()
+    {
+        if(!AutoApplyEnabled)return;
+        if(ordinaryFailed&&!HasOrdinaryChanges){ordinaryFailed=false;if(!explicitFailed)Error.Text="";}
+        if(explicitFailed&&!HasExplicitChanges){explicitFailed=false;if(!ordinaryFailed)Error.Text="";}
+        if(!restoring&&!discarding&&!IsSaving&&!ordinaryFailed&&HasOrdinaryChanges)
+        {autoTimer?.Stop();autoTimer?.Start();}
+        else autoTimer?.Stop();
+        bool explicitActions=HasExplicitChanges||ordinaryFailed||explicitFailed;
+        Save.Visibility=CancelChanges.Visibility=explicitActions?Visibility.Visible:Visibility.Collapsed;
+        Save.Content=ordinaryFailed||explicitFailed?Ui.Pick("Повторить","Retry"):Ui.Pick("Применить","Apply");
+        CancelChanges.Content=Ui.Pick("Отменить","Discard");
+        Save.IsEnabled=!IsSaving&&(ordinaryFailed||explicitFailed||HasExplicitChanges&&!HasOrdinaryChanges);
+        CancelChanges.IsEnabled=!IsSaving;
+    }
+    internal Task<bool> FlushAutosaveAsync()
+    {
+        autoTimer?.Stop();
+        if(!AutoApplyEnabled)return Task.FromResult(!IsSaving);
+        if(activeSave is {IsCompleted:false})return activeSave;
+        if(!HasOrdinaryChanges)return Task.FromResult(!IsSaving&&!ordinaryFailed);
+        if(IsSaving)return Task.FromResult(false);
+        return activeSave=SaveOrdinaryAsync();
+    }
+    async Task<bool> SaveOrdinaryAsync()
+    {
+        if(initialDraft==null)return false;
+        var editorBefore=initialDraft;
+        var editorAfter=Preferences.OrdinaryOptionsDraft(editorBefore,CapturePreferences());
+        if(editorAfter==editorBefore)return true;
+        var before=durableBaseline;
+        var desired=Preferences.MergeOptions(before,editorBefore,editorAfter,applyLock:false);
+        Error.Text="";ordinaryFailed=false;IsSaving=true;IsEnabled=false;RefreshDirty();
+        try
+        {
+            Saving?.Invoke();
+            durableBaseline=await checkedPersist(desired,before);
+            // CapturePreferences's runtime-owned values come from the original
+            // editor. Advance only the actual committed editor projection.
+            initialDraft=editorAfter;
+        }
+        catch(Exception ex)
+        {
+            ordinaryFailed=true;ShowApplyError(ex);
+            IsSaving=false;IsEnabled=true;RefreshDirty();return false;
+        }
+        IsSaving=false;IsEnabled=true;RefreshDirty();
+        return NotifyApplied(before,desired);
+    }
+    bool NotifyApplied(Preferences before,Preferences desired)
+    {
+        try{Applied?.Invoke(before,desired);return true;}
+        catch(Exception ex)
+        {
+            Trace.TraceWarning(ex.Message);Error.Text=Ui.Pick("Настройки сохранены, но не всё удалось применить. Откройте настройки заново.","Settings were saved, but could not fully apply. Reopen settings.");Error.ToolTip=ex.Message;DraftChanged?.Invoke();return false;
+        }
+    }
+    void ShowApplyError(Exception ex)
+    {
+        Error.Text=ex is Preferences.SettingsConflictException?
+            Ui.Pick("Настройка изменилась в другом месте. Отмените черновик, чтобы перечитать.","Settings changed elsewhere. Discard the draft to reload."):
+            Ui.Pick("Не сохранено. Повторите или отмените изменения.","Not saved. Retry or discard changes.");
+        Error.ToolTip=ex.Message;
+    }
+    async Task<bool> ApplyLiveExplicitAsync()
+    {
+        if(IsSaving)return false;
+        if(HasOrdinaryChanges)return await FlushAutosaveAsync();
+        if(initialDraft==null||!HasExplicitChanges)return false;
+        var editorBefore=initialDraft;var editorAfter=CapturePreferences();
+        if(editorBefore!=editorAfter)
+        {
+            if(editorAfter.GameShortcut!=editorBefore.GameShortcut&&!Windowing.ShortcutKeys.TryParse(editorAfter.GameShortcut,out _))
+            {Error.Text=Ui.Pick("Введите Alt или Ctrl с клавишей.","Use Alt or Ctrl with a key.");SelectCategory(Category.Game);Shortcut.Focus();RefreshDirty();return false;}
+            var before=durableBaseline;var desired=Preferences.MergeOptions(before,editorBefore,editorAfter);
+            Error.Text="";explicitFailed=false;IsSaving=true;IsEnabled=false;RefreshDirty();
+            try{Saving?.Invoke();durableBaseline=await checkedPersist(desired,before);initialDraft=editorAfter;}
+            catch(Exception ex){explicitFailed=true;ShowApplyError(ex);IsSaving=false;IsEnabled=true;RefreshDirty();return false;}
+            IsSaving=false;IsEnabled=true;RefreshDirty();
+            // The independently staged Run-key edit, if any, remains visible
+            // for its own Apply. Never promise atomic JSON+registry writes.
+            return NotifyApplied(before,desired);
+        }
+        if(startupBaseline is bool expected&&Startup.IsChecked is bool desiredStartup&&expected!=desiredStartup)
+        {
+            Error.Text="";explicitFailed=false;IsSaving=true;IsEnabled=false;RefreshDirty();
+            try{startupBaseline=await startupPersist(expected,desiredStartup);}
+            catch(Exception ex){explicitFailed=true;ShowApplyError(ex);IsSaving=false;IsEnabled=true;RefreshDirty();return false;}
+            IsSaving=false;IsEnabled=true;RefreshDirty();return true;
+        }
+        return false;
+    }
+    internal void BeginReload(){IsSaving=true;IsEnabled=false;RefreshDirty();}
+    internal void EndReload(){IsSaving=false;IsEnabled=true;RefreshDirty();}
+    internal void ShowReloadWarning(Exception error){Error.Text=Ui.Pick("Не удалось перечитать файл настроек. Сохранённые данные не изменены.","Could not reload settings. Saved data was not changed.");Error.ToolTip=error.Message;DraftChanged?.Invoke();}
+    void DiscardLiveDraft()
+    {
+        if(IsSaving)return;
+        discarding=true;autoTimer?.Stop();
+        var state=CaptureReopenState(false);
+        if(ReloadRequested!=null)ReloadRequested(state);else Cancelled?.Invoke();
+    }
+}

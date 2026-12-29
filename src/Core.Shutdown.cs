@@ -10,10 +10,23 @@ internal sealed partial class Core
     internal Task<ShutdownPermit?> PrepareForShutdownAsync()=>
         shutdown.PrepareAsync(SettleRecordingForShutdownAsync,ConfirmDisplayExit,FlushFinalNotesForShutdownAsync,ConfirmNotesReadyToHandoff);
 
-    async Task<bool> FlushFinalNotesForShutdownAsync()=>
-        await Widgets.NoteBook.Flush(window.PageScroll.Content as FrameworkElement)||WarnNotesNotSaved();
+    async Task<bool> FlushFinalNotesForShutdownAsync()
+    {
+        if(window.PageScroll.Content is Settings.Options{AutoApplyEnabled:true} options&&
+            (!await options.FlushAutosaveAsync()||!options.ReadyForShutdown))return WarnSettingsNotSaved();
+        return await Widgets.NoteBook.Flush(window.PageScroll.Content as FrameworkElement)||WarnNotesNotSaved();
+    }
 
-    static bool ConfirmNotesReadyToHandoff()=>!Voice.ManualNoteDrafts.HasPendingDirty||WarnNotesNotSaved();
+    bool ConfirmNotesReadyToHandoff()
+    {
+        if(window.PageScroll.Content is Settings.Options{AutoApplyEnabled:true,ReadyForShutdown:false})return WarnSettingsNotSaved();
+        return !Voice.ManualNoteDrafts.HasPendingDirty||WarnNotesNotSaved();
+    }
+    static bool WarnSettingsNotSaved()
+    {
+        MessageBox.Show(Ui.Pick("Настройки не сохранены. Повторите сохранение или отмените черновик, затем повторите выход.","Settings have unsaved changes. Retry saving or discard the draft, then try exiting again."),"WinNotch",MessageBoxButton.OK,MessageBoxImage.Warning);
+        return false;
+    }
 
     static bool WarnNotesNotSaved()
     {

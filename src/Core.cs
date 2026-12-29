@@ -27,16 +27,51 @@ internal sealed partial class Core : IDisposable
 
     internal void Settings()
     {
-        if (desktop.GameActive||window.PageScroll.Content is Options) return;
+        if (quitting||desktop.GameActive||window.PageScroll.Content is Options) return;
         if (tray.Hidden) tray.Toggle();
         window.SetDesktopVisibility(true, false);
+        OpenSettings();
+    }
+
+    void OpenSettings(Options.ReopenState? reopen=null,Exception? reloadWarning=null)
+    {
+        if(quitting||window.PageScroll.Content is Options)return;
         var baseline=preferences;
         long lockRevisionAtSave=dockLockRevision;
-        var options = new Options(baseline, window.Feeds);
+        var options=new Options(baseline,window.Feeds,autoApply:baseline.SectionFirst);
         options.Saving+=()=>lockRevisionAtSave=dockLockRevision;
-        options.Cancelled += window.ClosePage;
-        options.Saved += value => { preferences=Preferences.MergeOptions(preferences,baseline,value,dockLockRevision==lockRevisionAtSave); window.ClosePage(); Apply(); };
-        window.OpenPage(Ui.Pick("Настройки", "Settings"), options);
+        options.Cancelled+=window.ClosePage;
+        options.Saved+=value=>{preferences=Preferences.MergeOptions(preferences,baseline,value,dockLockRevision==lockRevisionAtSave);window.ClosePage();Apply();};
+        options.Applied+=(before,edited)=>
+        {
+            var state=options.CaptureReopenState();
+            // Durable field patch already succeeded. Preserve newer runtime
+            // position/recording/pin/last-section fields during application.
+            preferences=Preferences.MergeOptions(preferences,before,edited,dockLockRevision==lockRevisionAtSave);
+            Apply();
+            // Locale and some layout changes rebuild the workspace. Reopen the
+            // same category with only uncommitted explicit drafts, never old
+            // persisted ordinary values or a stale full snapshot.
+            if(!ReferenceEquals(window.PageScroll.Content,options)&&window.Expanded&&!quitting)OpenSettings(state);
+        };
+        options.ReloadRequested+=async state=>
+        {
+            options.BeginReload();Exception? warning=null;
+            try
+            {
+                var latest=await Preferences.ReadCurrentStrictAsync();
+                // Discard means accepting the current durable ordinary/explicit
+                // settings, not restoring stale values over a newer writer.
+                preferences=Preferences.MergeOptions(preferences,preferences,latest);
+            }
+            catch(Exception ex){warning=ex;Trace.TraceWarning(ex.Message);}
+            finally{options.EndReload();}
+            if(!ReferenceEquals(window.PageScroll.Content,options))return;
+            window.ClosePage();Apply();if(!quitting&&window.Expanded)OpenSettings(state,warning);
+        };
+        if(reopen!=null)options.RestoreReopenState(reopen);
+        if(reloadWarning!=null)options.ShowReloadWarning(reloadWarning);
+        window.OpenPage(Ui.Pick("Настройки","Settings"),options);
     }
 
     void Apply()

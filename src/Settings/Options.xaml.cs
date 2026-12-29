@@ -47,12 +47,15 @@ public partial class Options : System.Windows.Controls.UserControl
 
     internal void ShowCodexOptions(bool? installed) => RefreshCodexChoices(installed);
 
-    internal Options(Preferences current, Integration.LiveData? feeds = null,Func<Task<bool>>? startupReader=null,Func<Preferences,Preferences,bool?,Task>? persist=null)
+    internal Options(Preferences current, Integration.LiveData? feeds = null,Func<Task<bool>>? startupReader=null,Func<Preferences,Preferences,bool?,Task>? persist=null,
+        bool autoApply=false,Func<Preferences,Preferences,Task<Preferences>>? checkedPersist=null,Func<bool,bool,Task<bool>>? startupPersist=null)
     {
         InitializeComponent();
-        previous = current;
+        previous = current;durableBaseline=current;this.autoApply=autoApply;
+        this.checkedPersist=checkedPersist??((next,baseline)=>next.SaveCheckedOptionsAsync(baseline));
+        this.startupPersist=startupPersist??Preferences.SaveStartupIfUnchangedAsync;
         this.startupReader=startupReader??(()=>Task.Run(Preferences.Startup));
-        this.persist=persist??(async (next,baseline,startup)=>{await next.SaveOptionsAsync(baseline,startup);});
+        this.persist=persist??(async (next,baseline,startup)=>{await next.SaveCheckedOptionsAsync(baseline,startup);});
         Locale.SelectedIndex = current.English ? 1 : 0;
         city = current.City;
         position = current.Position;
@@ -118,7 +121,7 @@ public partial class Options : System.Windows.Controls.UserControl
         AddHandler(System.Windows.Controls.Primitives.RangeBase.ValueChangedEvent,new RoutedPropertyChangedEventHandler<double>((_,_)=>RefreshDirty()));
         AddHandler(TextBox.TextChangedEvent,new TextChangedEventHandler((_,_)=>RefreshDirty()));
         Loaded+=async (_,_)=>await ReadStartupAsync();
-        RefreshDirty();
+        InitializeAutoApply();RefreshDirty();
     }
 
     internal async Task ReadStartupAsync()
@@ -126,7 +129,7 @@ public partial class Options : System.Windows.Controls.UserControl
         if(startupAttempted)return;startupAttempted=true;
         try
         {
-            bool enabled=await startupReader();startupBaseline=enabled;Startup.IsChecked=enabled;Startup.IsEnabled=true;
+            bool enabled=await startupReader();startupBaseline=enabled;Startup.IsChecked=restoreStartup??enabled;Startup.IsEnabled=true;restoreStartup=null;
         }
         catch(Exception ex)
         {
@@ -143,7 +146,7 @@ public partial class Options : System.Windows.Controls.UserControl
     {
         if(initialDraft==null)return;
         Save.IsEnabled=!IsSaving&&HasChanges;
-        DraftChanged?.Invoke();
+        UpdateAutoApplyState();DraftChanged?.Invoke();
     }
 
     void ChooseTheme(int value)
@@ -213,12 +216,13 @@ public partial class Options : System.Windows.Controls.UserControl
         RefreshDirty();
     }
 
-    private void Cancel(object sender, RoutedEventArgs e) {if(!IsSaving)Cancelled?.Invoke();}
+    private void Cancel(object sender, RoutedEventArgs e) {if(AutoApplyEnabled){DiscardLiveDraft();return;}if(!IsSaving)Cancelled?.Invoke();}
 
     private async void Apply(object sender,RoutedEventArgs e)=>await SaveDraftAsync();
 
     internal async Task<bool> SaveDraftAsync()
     {
+        if(AutoApplyEnabled)return await ApplyLiveExplicitAsync();
         if(IsSaving||!HasChanges)return false;
         string shortcut=Shortcut.Text.Trim();
         if(shortcut!=initialDraft!.GameShortcut&&!Windowing.ShortcutKeys.TryParse(shortcut,out _))

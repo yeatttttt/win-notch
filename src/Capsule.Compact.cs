@@ -557,7 +557,7 @@ public partial class Capsule
         if(!AllowDictationNavigation(()=>ShowCompactTab(tab,animate,explicitRoute,remember)))return;
         bool focusFiles = tab == CompactTab.Files;
         if (tab == CompactTab.Clipboard) tab = CompactTab.Files;
-        if(PageScroll.Content is Options{IsSaving:true})return;
+        if(PageScroll.Content is Options{BlocksNavigation:true})return;
         if (inlineTool) ClosePage();
         EnsureWorkspace();
         if (tab == compactTab && compactContent!.Child != null)

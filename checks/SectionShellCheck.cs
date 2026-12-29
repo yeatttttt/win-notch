@@ -31,6 +31,113 @@ internal static class SectionShellCheck
     static void Fold(Capsule shell){if(shell.Expanded)shell.Toggle();}
     static double Target(Capsule shell,string field)=>Field<Spring>(shell,field).Target;
 
+    internal static void RunSettingsAuto()
+    {
+        var folder=Directory.CreateTempSubdirectory("WinNotch-settings-auto-shell-");
+        try{foreach(bool en in new[]{false,true})
+        {
+            var shell=new Capsule(folder.FullName,dismissOnOutsideClick:false);
+            try{var p=new Preferences(SectionFirst:true,SectionHiddenTabs:0,AutoClipboard:false,English:en,Accent:6);
+                shell.CapsuleMode=CapsuleStyle.Notch;shell.Configure(p);shell.Toggle();CheckAutoSettingsShell(shell,en?"en":"ru",p,folder.FullName);}
+            finally{shell.Close();}
+        }}finally{folder.Delete(true);}
+    }
+
+    static void CheckAutoSettingsShell(Capsule shell,string lang,Preferences preferences,string folder)
+    {
+        var prior=System.Threading.SynchronizationContext.Current;
+        System.Threading.SynchronizationContext.SetSynchronizationContext(new System.Windows.Threading.DispatcherSynchronizationContext());
+        string file=Path.Combine(folder,$"settings-auto-{lang}.json");
+        var memory=preferences with{Theme=2,AutoClipboard=false,Accent=6};AwaitFixture(Preferences.QueueFileUpdate(file,_=>memory));
+        int writes=0,applied=0,startupWrites=0;bool registered=false,fail=false;
+        TaskCompletionSource? barrier=null;
+        Options view=null!;
+        async Task<Preferences> Persist(Preferences next,Preferences baseline)
+        {
+            writes++;if(barrier!=null)await barrier.Task;if(fail)throw new IOException("Synthetic disk failure");
+            return await Preferences.QueueFileUpdate(file,p=>Preferences.MergeOptions(p,baseline,next,rejectConflicts:true));
+        }
+        void Open(Options.ReopenState? state=null)
+        {
+            var options=new Options(memory,shell.Feeds,startupReader:()=>Task.FromResult(registered),autoApply:true,
+                checkedPersist:Persist,startupPersist:(old,value)=>{startupWrites++;registered=value;return Task.FromResult(value);});
+            view=options;
+            options.Applied+=(before,desired)=>
+            {
+                applied++;var carry=options.CaptureReopenState();memory=Preferences.MergeOptions(memory,before,desired);shell.Configure(memory);
+                if(!ReferenceEquals(shell.PageScroll.Content,options))Open(carry);
+            };
+            options.ReloadRequested+=state=>
+            {
+                options.BeginReload();var latest=Preferences.LoadFile(file);memory=Preferences.MergeOptions(memory,memory,latest);options.EndReload();
+                shell.ClosePage();shell.Configure(memory);Open(state);
+            };
+            if(state!=null)options.RestoreReopenState(state);AwaitFixture(options.ReadStartupAsync());shell.OpenPage("Settings",options);
+        }
+        void Accent(int value)=>view.Palette.Children.OfType<Button>().Single(b=>Equals(b.Tag,value)).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        bool Flush()
+        {var pending=view.FlushAutosaveAsync();AwaitFixture(pending);return pending.Result;}
+        try
+        {
+            Open();
+            Check(view.AutoApplyEnabled&&!view.HasChanges&&view.Save.Visibility==Visibility.Collapsed&&view.CancelChanges.Visibility==Visibility.Collapsed&&writes==0,
+                "ordinary live Settings no Save/Cancel and no initial write");
+            view.SelectCategory(Options.Category.Appearance);Accent(4);Accent(1);barrier=new(TaskCreationOptions.RunContinuationsAsynchronously);
+            var pending=view.FlushAutosaveAsync();
+            Check(!pending.IsCompleted&&view.IsSaving&&view.BlocksNavigation&&!view.ReadyForShutdown&&Preferences.LoadFile(file).Accent==6&&((SolidColorBrush)shell.Resources["Accent"]).Color==((SolidColorBrush)Oled.Accent(6)).Color,
+                "latest rapid edit saved once; no actual runtime change before durable result");
+            shell.Toggle();shell.ClosePage();shell.ShowCompactTab(CompactTab.Player,false);
+            Check(shell.PageOpen&&ReferenceEquals(shell.PageScroll.Content,view)&&!view.IsEnabled,"actual shell cannot dismiss in-flight ordinary draft");
+            memory=memory with{LastSection=CompactTab.System,City="New fixture city",PinnedUtility=PinnedUtility.Color};
+            AwaitFixture(Preferences.QueueFileUpdate(file,p=>p with{LastSection=memory.LastSection,City=memory.City,PinnedUtility=memory.PinnedUtility}));
+            barrier.SetResult();AwaitFixture(pending);barrier=null;
+            Check(pending.Result&&writes==1&&applied==1&&Preferences.LoadFile(file).Accent==1&&memory.City=="New fixture city"&&memory.PinnedUtility==PinnedUtility.Color&&
+                ((SolidColorBrush)shell.Resources["Accent"]).Color==((SolidColorBrush)Oled.Accent(1)).Color&&view.ReadyForShutdown,
+                "confirmed latest accent applies only after patch; runtime-owned values preserved");
+            foreach(var edge in new[]{DockEdge.Top,DockEdge.Left,DockEdge.Right})foreach(double dpi in new[]{1d,1.25,1.5})
+            {
+                shell.SetDock(new DockPosition("Synthetic",edge,true));
+                Capture(shell,$"{lang}-portrait-{edge.ToString().ToLowerInvariant()}-parallel-settings-auto-{dpi*100:0}",true,dpi);
+                Check(view.Save.Visibility==Visibility.Collapsed&&view.CancelChanges.Visibility==Visibility.Collapsed,"native auto-applied visual Settings ordinary footer has no manual buttons");
+            }
+            view.SelectCategory(Options.Category.Language);view.AutoClipboard.IsChecked=true;var oldView=view;
+            view.Locale.SelectedIndex=1-view.Locale.SelectedIndex;
+            Check(view.HasExplicitChanges&&view.HasOrdinaryChanges,"explicit history opt-in is separate from ordinary locale edit");
+            Check(Flush()&&view!=oldView&&view.CurrentCategory==Options.Category.Language&&view.AutoClipboard.IsChecked==true&&view.HasExplicitChanges&&
+                !Preferences.LoadFile(file).AutoClipboard&&Preferences.LoadFile(file).English!=preferences.English,
+                "locale durable rebuild preserves same Settings category and uncommitted risky draft without enabling history");
+            Check(!view.ReadyForShutdown&&view.Save.Visibility==Visibility.Visible,"unsafe draft has explicit Apply and blocks handoff until settled");
+            view.CancelChanges.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(view.CurrentCategory==Options.Category.Language&&view.AutoClipboard.IsChecked==false&&!view.HasChanges&&view.ReadyForShutdown,
+                "explicit Discard reload restores actual durable values and category");
+            view.SelectCategory(Options.Category.Appearance);Accent(2);fail=true;
+            Check(!Flush()&&view.Error.Text.Length>0&&view.HasOrdinaryChanges&&view.BlocksNavigation&&view.Save.IsEnabled&&memory.Accent==1&&Preferences.LoadFile(file).Accent==1,
+                "synthetic IO failure retains ordinary draft and old committed runtime, Retry visible");
+            shell.SetDock(new DockPosition("Synthetic",DockEdge.Right,true));Capture(shell,$"{lang}-portrait-right-parallel-settings-auto-failed-150",true,1.5);
+            fail=false;Check(Flush()&&memory.Accent==2&&view.ReadyForShutdown,"actual retry commits same intended draft once");
+            AwaitFixture(Preferences.QueueFileUpdate(file,p=>p with{Accent=3}));var bytes=File.ReadAllBytes(file);
+            Accent(5);Check(!Flush()&&memory.Accent==2&&File.ReadAllBytes(file).SequenceEqual(bytes)&&view.HasOrdinaryChanges,
+                "conflicting durable ordinary field is preserved; no runtime optimistic update");
+            view.CancelChanges.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(view.CurrentCategory==Options.Category.Appearance&&memory.Accent==3&&view.CapturePreferences().Accent==3&&!view.HasChanges,"Discard reloads latest confirmed conflicting value");
+            view.SelectCategory(Options.Category.Behavior);view.Startup.IsChecked=true;int beforeWrites=writes;bytes=File.ReadAllBytes(file);
+            Check(!view.HasOrdinaryChanges&&view.HasExplicitChanges&&startupWrites==0,"startup remains explicit opt-in");
+            var startup=view.SaveDraftAsync();AwaitFixture(startup);
+            Check(startup.Result&&startupWrites==1&&registered&&writes==beforeWrites&&File.ReadAllBytes(file).SequenceEqual(bytes)&&view.ReadyForShutdown,
+                "explicit independent startup commit never performs an ordinary JSON write");
+            view.LockPosition.IsChecked=true;Check(view.HasExplicitChanges&&!view.HasOrdinaryChanges,"dock lock is explicit side effect");
+            var locked=view.SaveDraftAsync();AwaitFixture(locked);
+            Check(locked.Result&&memory.Position?.Locked==true&&Preferences.LoadFile(file).Position?.Locked==true&&startupWrites==1,"explicit JSON risk action commits its own patch only");
+            shell.ClosePage();
+        }
+        finally
+        {
+            if(shell.PageOpen&&shell.PageScroll.Content is Options p&&p.BlocksNavigation)p.CancelChanges.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if(shell.PageOpen)shell.ClosePage();shell.Configure(preferences);shell.ShowCompactTab(CompactTab.System,false,remember:false);
+            System.Threading.SynchronizationContext.SetSynchronizationContext(prior);
+        }
+    }
+
     internal static void RunSettings()
     {
         var folder=Directory.CreateTempSubdirectory("WinNotch-settings-shell-");
@@ -404,6 +511,7 @@ internal static class SectionShellCheck
                     CheckParallelSonyDetails(shell,lang,folder.FullName);
                     CheckParallelDisplaysShell(shell,lang,p);
                     CheckParallelSettings(shell,lang,p);
+                    CheckAutoSettingsShell(shell,lang,p,folder.FullName);
                     CheckParallelDevices(shell,lang);
                     Fold(shell);
                     // The compact screenshots use the real reading graph and only synthetic sources.
