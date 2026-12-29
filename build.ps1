@@ -36,7 +36,7 @@ try {
     Invoke-BuildStep dotnet (@('publish','src') + $config + @(
         '--self-contained','true','-p:PublishSingleFile=true','-p:IncludeNativeLibrariesForSelfExtract=true',
         '-p:DebugType=None','-o',$out))
-    $files = Get-Item "$out/WinNotch.exe","$out/NOTICE.txt","$out/DOTNET-LICENSE.txt","$out/DOTNET-NOTICES.txt","$out/ZXING-LICENSE.txt","$out/TINYASR-LICENSE.txt"
+    $files = Get-Item "$out/WinNotch.exe","$out/NOTICE.txt","$out/DOTNET-LICENSE.txt","$out/DOTNET-NOTICES.txt","$out/ZXING-LICENSE.txt","$out/TINYASR-LICENSE.txt","$out/MONTSERRAT-OFL.txt"
     if ($Package) {
         $wix = '.\.tools\wix\wix.exe'
         if (!(Test-Path $wix)) {

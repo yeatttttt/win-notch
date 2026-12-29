@@ -6,6 +6,7 @@ https://github.com/naudio/NAudio
 https://github.com/microsoft/CsWinRT
 
 QR code tools use ZXing.Net, Apache License 2.0. See ZXING-LICENSE.txt.
+Montserrat (static Regular, SemiBold and Bold), Copyright 2024 The Montserrat.Git Project Authors, is licensed under SIL OFL 1.1. See MONTSERRAT-OFL.txt.
 https://github.com/micjahn/ZXing.Net
 
 The separate WinNotch voice worker uses TinyASR under GPL-3.0-or-later.

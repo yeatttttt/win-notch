@@ -11,7 +11,8 @@
   </PropertyGroup>
   <ItemGroup>
     <Resource Include="Fonts/Montserrat-*.ttf"/>
-    <None Update="Fonts/Montserrat-OFL.txt" CopyToOutputDirectory="PreserveNewest" ExcludeFromSingleFile="true"/>
+    <None Update="Fonts/Montserrat-OFL.txt" TargetPath="MONTSERRAT-OFL.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true"/>
+    <EmbeddedResource Include="Fonts/Montserrat-OFL.txt" LogicalName="WinNotch.Fonts.Montserrat.OFL"/>
     <None Update="NOTICE.txt" CopyToOutputDirectory="PreserveNewest" ExcludeFromSingleFile="true"/>
     <None Update="ZXING-LICENSE.txt" CopyToOutputDirectory="PreserveNewest" ExcludeFromSingleFile="true"/>
     <PackageReference Include="NAudio.Wasapi" Version="2.3.0" />

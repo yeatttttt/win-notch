@@ -22,6 +22,7 @@
         <File Source="artifacts\WinNotch\NOTICE.txt"/>
         <File Source="artifacts\WinNotch\ZXING-LICENSE.txt"/>
         <File Source="artifacts\WinNotch\TINYASR-LICENSE.txt"/>
+        <File Source="artifacts\WinNotch\MONTSERRAT-OFL.txt"/>
         <RemoveFolder Id="RemovePrograms" Directory="Programs" On="uninstall"/>
       </Component>
     </Feature>
