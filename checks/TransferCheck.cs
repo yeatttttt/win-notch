@@ -122,6 +122,39 @@ internal static class TransferCheck
         Layout(root,420,206);
         Check(Find<System.Windows.Controls.Button>(page).Count(b => Equals(b.Tag,"clip-row") && b.ContextMenu != null) == 1,"Code displays only code in this fixture");
         Save(root,"clipboard-code",420,206);
+        var favorites = new ClipBoardPage.Snippet("const keep = 1;",5,true);
+        var groupedCode = new ClipBoardPage.Snippet("var n = 2;",5,false);
+        var plain = new ClipBoardPage.Snippet("Lunch tomorrow",0,false);
+        var ungroupedCode = new ClipBoardPage.Snippet("const clear = 2;",0,false);
+        var list = new List<ClipBoardPage.Snippet> { favorites,groupedCode,plain,color,ungroupedCode };
+        Check(ClipBoardPage.ClearCandidates(list,0).Length == 4 && ClipBoardPage.ClearCandidates(list,1).Length == 0 &&
+            ClipBoardPage.ClearCandidates(list,5).SequenceEqual(new[]{groupedCode}) &&
+            ClipBoardPage.ClearCandidates(list,ClipBoardPage.Colors).SequenceEqual(new[]{color}) &&
+            ClipBoardPage.ClearCandidates(list,3).SequenceEqual(new[]{groupedCode,ungroupedCode}),
+            "clear candidates respect favorite, type and manual grouping");
+        var clearPage = new ClipBoardPage(list,true,["Project"]);
+        var clearRoot = Root(clearPage);
+        Layout(clearRoot,420,206);
+        var clearButton = Find<System.Windows.Controls.Button>(clearPage).First(b => Equals(b.Tag,"clear-category"));
+        var cancelButton = Find<System.Windows.Controls.Button>(clearPage).First(b => Equals(b.Tag,"cancel-clear"));
+        var category = Find<System.Windows.Controls.Button>(clearPage).First(b => Equals(b.Tag,5));
+        category.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        clearButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        Check(list.Count == 5 && cancelButton.Visibility == Visibility.Visible, "first clear click only requests confirmation");
+        cancelButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        Check(list.Count == 5 && cancelButton.Visibility == Visibility.Collapsed,"cancel preserves all entries");
+        clearButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        Layout(clearRoot,420,206);
+        Save(clearRoot,"clipboard-confirm-clear",420,206);
+        var newer = new ClipBoardPage.Snippet("New note",5,false);
+        list.Insert(0,newer);
+        clearPage.Render();
+        clearButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        Check(list.Count == 5 && list.Contains(favorites) && list.Contains(newer) && list.Contains(ungroupedCode) &&
+            !list.Contains(groupedCode),"confirmed clear only deletes previously selected nonfavorite entries");
+        var favTab = Find<System.Windows.Controls.Button>(clearPage).First(b => Equals(b.Tag,1));
+        favTab.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        Check(!clearButton.IsEnabled,"Favorites category cannot be cleared");
         var empty = Root(new ClipBoardPage([],true,[]));
         Layout(empty,420,190);
         Save(empty,"clipboard-empty",420,190);

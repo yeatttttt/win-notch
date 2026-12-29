@@ -54,6 +54,31 @@ internal sealed class ClipBoardPage : DockPanel
     readonly List<string> labels = [Ui.Pick("Все","All"), Ui.Pick("Избранное","Favorites"), Ui.Pick("Работа","Work"), Ui.Pick("Код","Code"), Ui.Pick("Картинки","Images")];
     internal const int Links = -1, Colors = -2, PlainText = -3;
     int group;
+    readonly Button clearCategory = new() { Height = 22, FontSize = 11, Padding = new(7,0,7,0), Tag = "clear-category" };
+    readonly Button cancelClear = new() { Height = 22, FontSize = 11, Padding = new(7,0,7,0), Tag = "cancel-clear",
+        Margin = new(3,0,0,0), Visibility = Visibility.Collapsed };
+    HashSet<Snippet>? pendingClear;
+
+    internal static Snippet[] ClearCandidates(IEnumerable<Snippet> clips, int filter) =>
+        filter == 1 ? [] : clips.Where(c => !c.Favorite && MatchesFilter(c,filter)).ToArray();
+
+    void RefreshClear()
+    {
+        var current = ClearCandidates(clips,group);
+        if (pendingClear != null && !current.Any(pendingClear.Contains)) pendingClear = null;
+        clearCategory.IsEnabled = current.Length > 0;
+        cancelClear.Visibility = pendingClear == null ? Visibility.Collapsed : Visibility.Visible;
+        if (pendingClear != null)
+        {
+            int count = current.Count(pendingClear.Contains);
+            clearCategory.Content = Ui.Pick($"Удалить {count}",$"Delete {count}");
+            status.Text = Ui.Pick("Избранное останется.","Favorites stay.");
+        }
+        else clearCategory.Content = Ui.Pick("Очистить","Clear");
+        clearCategory.ToolTip = Ui.Pick($"Очистить «{FilterLabel(group)}», кроме избранного",
+            $"Clear {FilterLabel(group)}, except favorites");
+        System.Windows.Automation.AutomationProperties.SetName(clearCategory,(string)clearCategory.ToolTip);
+    }
     static readonly ResourceDictionary MenuStyles = new()
         { Source = new Uri("/WinNotch;component/Widgets/ClipboardMenu.xaml",UriKind.Relative) };
     string FilterLabel(int filter) => filter switch
@@ -143,6 +168,7 @@ internal sealed class ClipBoardPage : DockPanel
         top.Children.Add(categories);
         void SetGroup(int index)
         {
+            pendingClear = null;
             group = index;
             for (int i = 0; i < filters.Children.Count; i++)
             {
@@ -174,7 +200,7 @@ internal sealed class ClipBoardPage : DockPanel
             if (active) name.Focus();
         }
         create.Click += (_,_) => Edit(!form.IsVisible);
-        Unloaded += (_,_) => { if (form.Visibility == Visibility.Visible) Edit(false); };
+        Unloaded += (_,_) => { pendingClear = null; if (form.Visibility == Visibility.Visible) Edit(false); };
         async void Submit()
         {
             string label = name.Text.Trim();
@@ -199,7 +225,32 @@ internal sealed class ClipBoardPage : DockPanel
         for (int id = 5; id < labels.Count; id++) AddFilter(id);
         SetGroup(0);
         status.SetResourceReference(TextBlock.ForegroundProperty,"LinearMuted");
-        SetDock(status,Dock.Bottom); Children.Add(status);
+        var footer = new DockPanel { LastChildFill = true, Margin = new(0,4,0,0) };
+        clearCategory.Click += (_,_) =>
+        {
+            if (pendingClear == null)
+            {
+                var candidates = ClearCandidates(clips,group);
+                if (candidates.Length == 0) return;
+                pendingClear = new HashSet<Snippet>(candidates,ReferenceEqualityComparer.Instance);
+            }
+            else
+            {
+                // Remove only the confirmed snapshot; newer items and newly starred
+                // items survive independently of automatic capture/reordering.
+                clips.RemoveAll(c => !c.Favorite && MatchesFilter(c,group) && pendingClear.Contains(c));
+                pendingClear = null;
+            }
+            Render();
+        };
+        cancelClear.Content = Ui.Pick("Отмена","Cancel");
+        cancelClear.Click += (_,_) => { pendingClear = null; Render(); };
+        status.FontSize = 11;
+        status.VerticalAlignment = VerticalAlignment.Center;
+        SetDock(cancelClear,Dock.Right); footer.Children.Add(cancelClear);
+        SetDock(clearCategory,Dock.Right); footer.Children.Add(clearCategory);
+        footer.Children.Add(status);
+        SetDock(footer,Dock.Bottom); Children.Add(footer);
         Children.Add(Oled.Scroll(rows));
         add.Click += async (_,_) =>
         {
@@ -240,6 +291,7 @@ internal sealed class ClipBoardPage : DockPanel
     {
         rows.Children.Clear();
         status.Text = automatic ? Ui.Pick("Автосбор · до выхода", "Auto capture · until exit") : Ui.Pick("Только до выхода из WinNotch", "Kept until you quit WinNotch");
+        RefreshClear();
         foreach (var clip in clips.Where(c => MatchesFilter(c,group)))
         {
             var row = new DockPanel { Margin = new(0,1,0,1), MinHeight = 28 };
