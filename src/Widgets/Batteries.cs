@@ -57,6 +57,7 @@ internal sealed class Batteries : StackPanel, IDisposable
         var next = (s.Seen,s.Connected,s.Ready);
         if (lastSony == next) return;
         lastSony = next;
+        InvalidateCache();
         if (IsVisible && !closed) _ = Read();
     }
 
