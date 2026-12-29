@@ -131,6 +131,9 @@ internal static class VoiceCheck
                     reopened.Retry.Visibility==System.Windows.Visibility.Visible &&
                     reopened.Discard.Visibility==System.Windows.Visibility.Visible &&
                     !reopened.Record.IsEnabled,"reopened WPF view exposes exact unsaved draft and both actions");
+                CheckLocal(reopened.Status.Text.StartsWith(WinNotch.Ui.Pick("Не сохранено.","Not saved."),StringComparison.Ordinal) &&
+                    reopened.Status.Text.Contains(WinNotch.Ui.Pick("до выхода из WinNotch","until WinNotch exits"),StringComparison.Ordinal),
+                    "WPF warning explicitly says failed draft is not durable beyond this process");
             }
             session.Cancel(token);
             CheckLocal(!session.Discard(token,false) && !session.Discard(Guid.NewGuid(),true) &&
