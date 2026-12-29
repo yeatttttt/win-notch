@@ -25,7 +25,7 @@
      <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"/>
     </Border>
     <ControlTemplate.Triggers>
-     <Trigger Property="IsMouseOver" Value="True"><Setter Property="Foreground" Value="#FFAA62"/></Trigger>
+     
      <Trigger Property="IsPressed" Value="True">
       <Trigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="StatusFace" Storyboard.TargetProperty="Opacity" To=".68" Duration="0:0:.08"/></Storyboard></BeginStoryboard></Trigger.EnterActions>
       <Trigger.ExitActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="StatusFace" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:.12"/></Storyboard></BeginStoryboard></Trigger.ExitActions>
@@ -42,7 +42,7 @@
      <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"/>
     </Border>
     <ControlTemplate.Triggers>
-     <Trigger Property="IsMouseOver" Value="True"><Setter Property="Foreground" Value="#FFAA62"/></Trigger>
+     
      <Trigger Property="IsPressed" Value="True"><Setter TargetName="StatusFace" Property="Opacity" Value=".68"/></Trigger>
      <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="StatusFace" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
      <Trigger Property="IsEnabled" Value="False"><Setter TargetName="StatusFace" Property="Opacity" Value=".48"/><Setter Property="Cursor" Value="Arrow"/></Trigger>
@@ -71,7 +71,7 @@
   </Style>
   <Style x:Key="FactMuted" TargetType="TextBlock">
    <Setter Property="Foreground" Value="#A9AFB9"/>
-   <Style.Triggers><DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=Button}}" Value="True"><Setter Property="Foreground" Value="#FFAA62"/></DataTrigger></Style.Triggers>
+   
   </Style>
   <Style x:Key="FactIcon" TargetType="TextBlock" BasedOn="{StaticResource FactMuted}"><Setter Property="Foreground" Value="#D0D5DD"/></Style>
   <Style TargetType="Slider" x:Key="InstrumentSlider">
@@ -102,36 +102,37 @@
    <RowDefinition Height="Auto"/><RowDefinition Height="28"/><RowDefinition Height="28"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="0"/>
   </Grid.RowDefinitions>
   <Grid x:Name="StatusGrid" Grid.ColumnSpan="2">
-   <Grid.ColumnDefinitions><ColumnDefinition Width="38*"/><ColumnDefinition Width="37*"/><ColumnDefinition Width="25*"/></Grid.ColumnDefinitions>
+   <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
    <Grid x:Name="CodexFact" Margin="0,0,8,0">
     <Grid.ColumnDefinitions><ColumnDefinition Width="28"/><ColumnDefinition/></Grid.ColumnDefinitions>
     <Button x:Name="PetButton" Width="24" Height="24" HorizontalAlignment="Left" ToolTip="Codex">
      <Border x:Name="PetBadge" Background="#302441" CornerRadius="5" Width="20" Height="20">
-      <TextBlock Text="&#xE943;" Foreground="#C5B0F6" FontFamily="Segoe Fluent Icons" FontSize="13" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+      <TextBlock x:Name="CodexIcon" Text="&#xE943;" Foreground="#C5B0F6" FontFamily="Segoe Fluent Icons" FontSize="13" HorizontalAlignment="Center" VerticalAlignment="Center"/>
      </Border>
     </Button>
     <Button x:Name="Quota" Grid.Column="1" Style="{StaticResource Status}" Height="28">
      <DockPanel x:Name="LimitFace" LastChildFill="True">
-      <TextBlock x:Name="QuotaCaption" Text="Codex" FontSize="11" Style="{StaticResource FactMuted}" VerticalAlignment="Center" Margin="0,0,8,0"/>
-      <TextBlock x:Name="Remaining" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" Typography.NumeralAlignment="Tabular"/>
-      <TextBlock x:Name="Reset" Margin="7,0,0,0" FontSize="10" VerticalAlignment="Center" Style="{StaticResource FactMuted}" TextTrimming="CharacterEllipsis" Typography.NumeralAlignment="Tabular"/>
+      <TextBlock x:Name="QuotaCaption" Text="Codex" FontSize="11" Style="{StaticResource FactMuted}" VerticalAlignment="Center" Margin="0,0,4,0"/>
+      <TextBlock x:Name="QuotaDetail" FontSize="11" Foreground="#A9AFB9" VerticalAlignment="Center" Margin="0,0,8,0"/>
+      <TextBlock x:Name="Remaining" Foreground="#F4F5F7" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" Typography.NumeralAlignment="Tabular"/>
+      <TextBlock x:Name="Reset" Margin="7,0,0,0" Foreground="#A9AFB9" FontSize="10" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Typography.NumeralAlignment="Tabular"/>
      </DockPanel>
     </Button>
    </Grid>
    <Border x:Name="TimerBorder" Grid.Column="1">
     <Button x:Name="Timer" Style="{StaticResource Status}" Height="28">
-     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-      <TextBlock Text="&#xE916;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="17" VerticalAlignment="Center" Style="{StaticResource FactIcon}"/>
+     <StackPanel x:Name="TimerFace" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+      <TextBlock x:Name="TimerIcon" Text="&#xE916;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="17" VerticalAlignment="Center" Style="{StaticResource FactIcon}"/>
       <TextBlock x:Name="TimerCaption" FontSize="11" Style="{StaticResource FactMuted}" Margin="8,0,12,0" VerticalAlignment="Center"/>
-      <TextBlock x:Name="Time" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" Typography.NumeralAlignment="Tabular"/>
+      <TextBlock x:Name="Time" Foreground="#F4F5F7" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" Typography.NumeralAlignment="Tabular"/>
      </StackPanel>
     </Button>
    </Border>
    <Border x:Name="WeatherBorder" Grid.Column="2">
     <Button x:Name="Forecast" Style="{StaticResource Status}" Height="28">
-     <DockPanel LastChildFill="True">
-      <TextBlock Text="&#xE753;" FontFamily="Segoe MDL2 Assets" FontSize="17" VerticalAlignment="Center" Style="{StaticResource FactIcon}"/>
-      <TextBlock x:Name="Temperature" DockPanel.Dock="Right" FontSize="13" FontWeight="SemiBold" TextAlignment="Right" VerticalAlignment="Center"/>
+     <DockPanel x:Name="WeatherFace" LastChildFill="True" HorizontalAlignment="Right">
+      <TextBlock x:Name="WeatherIcon" Text="&#xE753;" FontFamily="Segoe MDL2 Assets" FontSize="17" VerticalAlignment="Center" Style="{StaticResource FactIcon}"/>
+      <TextBlock x:Name="Temperature" DockPanel.Dock="Right" Foreground="#F4F5F7" FontSize="13" FontWeight="SemiBold" TextAlignment="Right" VerticalAlignment="Center"/>
       <TextBlock x:Name="WeatherCaption" FontSize="11" Margin="8,0" Style="{StaticResource FactMuted}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
      </DockPanel>
     </Button>

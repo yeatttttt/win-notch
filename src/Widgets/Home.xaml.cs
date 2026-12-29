@@ -32,7 +32,10 @@ public partial class Home : UserControl
         InitializeComponent();
         data = source;
         FontFamily=Instrument.Font;
-        QuotaCaption.Text=Ui.Pick("Codex осталось","Codex left"); TimerCaption.Text=Ui.Pick("Таймер","Timer");
+        QuotaCaption.Text="Codex"; QuotaDetail.Text=Ui.Pick("осталось","left"); TimerCaption.Text=Ui.Pick("Таймер","Timer");
+        TintFact(Quota, Oled.BrushFrom("#C5A1FF").Color, QuotaCaption, CodexIcon);
+        TintFact(Timer, Oled.BrushFrom("#FFAA62").Color, TimerCaption, TimerIcon);
+        TintFact(Forecast, Oled.BrushFrom("#75BCFF").Color, WeatherCaption, WeatherIcon);
 
         if(!SystemParameters.ClientAreaAnimation) Quota.Style=Timer.Style=Forecast.Style=(Style)Resources["StatusStill"];
         HomeGrid.SizeChanged += (_,_) => FitWidth(HomeGrid.ActualWidth);
@@ -96,6 +99,35 @@ public partial class Home : UserControl
             _ = ReadLight();
         };
         FitWidth(fitWidth);
+    }
+
+    // Tint only semantic labels/icons. Numeric readings keep their original
+    // foreground, and the button's hit target/background never changes.
+    static void TintFact(Button button,Color hover,params TextBlock[] fields)
+    {
+        var channels=fields.Select(field=>
+        {
+            var rested=(field.Foreground as SolidColorBrush)?.Color??Color.FromRgb(169,175,185);
+            var brush=new SolidColorBrush(rested);
+            field.Foreground=brush;
+            return (Brush:brush,Rested:rested);
+        }).ToArray();
+        void Paint(bool over)
+        {
+            foreach(var channel in channels)
+            {
+                var current=channel.Brush.Color;
+                var target=over&&button.IsEnabled?hover:channel.Rested;
+                channel.Brush.BeginAnimation(SolidColorBrush.ColorProperty,null);
+                channel.Brush.Color=target;
+                if(SystemParameters.ClientAreaAnimation&&current!=target)
+                    channel.Brush.BeginAnimation(SolidColorBrush.ColorProperty,new System.Windows.Media.Animation.ColorAnimation(current,target,TimeSpan.FromMilliseconds(150))
+                    { FillBehavior=System.Windows.Media.Animation.FillBehavior.Stop });
+            }
+        }
+        button.MouseEnter+=(_,_)=>Paint(true);
+        button.MouseLeave+=(_,_)=>Paint(false);
+        button.IsEnabledChanged+=(_,_)=>Paint(button.IsMouseOver);
     }
 
     void SetupPins(Action<Capsule.CompactTab> go)
@@ -177,12 +209,12 @@ public partial class Home : UserControl
         bool On(HomeWidgets w)=>pinned.HasFlag(w);
         Visibility V(bool on)=>on?Visibility.Visible:Visibility.Collapsed;
         CodexFact.Visibility=V(On(HomeWidgets.Codex)); TimerBorder.Visibility=V(On(HomeWidgets.Timer)); WeatherBorder.Visibility=V(On(HomeWidgets.Weather));
-        StatusGrid.ColumnDefinitions[0].Width=On(HomeWidgets.Codex)?new(38,GridUnitType.Star):new(0);
-        StatusGrid.ColumnDefinitions[1].Width=On(HomeWidgets.Timer)?new(37,GridUnitType.Star):new(0);
-        StatusGrid.ColumnDefinitions[2].Width=On(HomeWidgets.Weather)?new(25,GridUnitType.Star):new(0);
+        StatusGrid.ColumnDefinitions[0].Width=On(HomeWidgets.Codex)?new(1,GridUnitType.Star):new(0);
+        StatusGrid.ColumnDefinitions[1].Width=On(HomeWidgets.Timer)?new(1,GridUnitType.Star):new(0);
+        StatusGrid.ColumnDefinitions[2].Width=On(HomeWidgets.Weather)?new(1,GridUnitType.Star):new(0);
         StatusGrid.Visibility=V(p.Status);
         Reset.Visibility=V(width>=610||!On(HomeWidgets.Timer));
-        QuotaCaption.Text=Ui.Pick(width>=610?"Codex осталось":"Codex",width>=610?"Codex left":"Codex");
+        QuotaDetail.Visibility=V(width>=610||!On(HomeWidgets.Timer));
         TimerCaption.Visibility=V(width>=480||!On(HomeWidgets.Codex));
         Time.Margin=TimerCaption.Visibility==Visibility.Collapsed?new(6,0,0,0):new(0);
         WeatherCaption.Visibility=V(width>=580||!On(HomeWidgets.Codex));
