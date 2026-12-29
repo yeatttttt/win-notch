@@ -115,7 +115,7 @@ public partial class Capsule : Window
         Ui.Apply(Resources, false);
         GameHost.Content = gameStrip;
         Body.RenderTransform = new TransformGroup { Children = { edgeShift, placement } };
-        outside = new(this, p => Body.Clip.FillContains(TranslatePoint(p, Body)));
+        outside = new(this, p => Body.Clip.FillContains(TranslatePoint(p, Body)),()=>HasPopup(Panel)||HasPopup(Page));
         if (dismissOnOutsideClick) outside.Outside += CloseFromOutside;
         outside.GameDoubleClick += () => { if (gameActive && !sliding) GameDismissed?.Invoke(); };
         AddHandler(ButtonBase.ClickEvent, new RoutedEventHandler(AnimateClick), true);
@@ -274,6 +274,9 @@ public partial class Capsule : Window
         }
         if(content is Widgets.SonyPage)SizeSonyPage();
         PageTitle.Text = title;
+        bool settingsPage=content is Options;
+        Page.RowDefinitions[0].Height=new(settingsPage?44:54);
+        PageScroll.Margin=settingsPage?new Thickness(8,0,8,7):new Thickness(14,0,14,17);
         PageScroll.VerticalScrollBarVisibility = content is Options or Widgets.SonyPage ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto;
         PageScroll.Content = content;
         PageScroll.ScrollToTop();
@@ -284,7 +287,7 @@ public partial class Capsule : Window
         UpdateShape();
         Dispatcher.BeginInvoke(() =>
         {
-            if (PageScroll.Content != content) return;
+            if (PageScroll.Content != content || HasPopup(Page)) return;
             var editor = content is Options ? null : FindEditor(content);
             if (editor != null) editor.Focus();
             else { content.Focusable = true; content.Focus(); }

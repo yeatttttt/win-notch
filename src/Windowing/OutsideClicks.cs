@@ -7,6 +7,7 @@ internal sealed class OutsideClicks : IDisposable
 {
     readonly Window window;
     readonly Func<Point, bool> contains;
+    readonly Func<bool>? suppressOutside;
     readonly Hook callback;
     nint handle;
     bool disposed, game;
@@ -16,10 +17,11 @@ internal sealed class OutsideClicks : IDisposable
     int clickWidth, clickHeight;
     internal bool Active => handle != 0;
 
-    internal OutsideClicks(Window window, Func<Point, bool> contains)
+    internal OutsideClicks(Window window, Func<Point, bool> contains, Func<bool>? suppressOutside=null)
     {
         this.window = window;
         this.contains = contains;
+        this.suppressOutside=suppressOutside;
         callback = OnMouse;
     }
 
@@ -73,7 +75,7 @@ internal sealed class OutsideClicks : IDisposable
                     }
                     else lastClick = null;
                 }
-                else if (!inside) window.Dispatcher.BeginInvoke(() => Outside?.Invoke());
+                else if (!inside && suppressOutside?.Invoke()!=true) window.Dispatcher.BeginInvoke(() => Outside?.Invoke());
             }
         }
         return CallNextHookEx(handle, code, message, data);

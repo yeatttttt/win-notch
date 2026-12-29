@@ -1,19 +1,55 @@
 <UserControl x:Class="WinNotch.Settings.Options"
  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Background="Black" Foreground="#F7F7FB" FontSize="13">
- <DockPanel Margin="8,0,8,6">
-  <StackPanel DockPanel.Dock="Bottom">
-   <TextBlock x:Name="Error" TextWrapping="Wrap" Foreground="#FFA59D"/>
-   <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,6,0,0">
-    <Button Content="{DynamicResource Ui.Cancel}" Click="Cancel" MinWidth="80" Margin="0,0,8,0"/>
-    <Button Content="{DynamicResource Ui.Save}" x:Name="Save" IsEnabled="False" Click="Apply" MinWidth="100"
+ <UserControl.Resources><ResourceDictionary><ResourceDictionary.MergedDictionaries><ResourceDictionary Source="../Widgets/Oled.xaml"/></ResourceDictionary.MergedDictionaries>
+  <!-- Full visible field is the interactive toggle; keep the presentation inside it. -->
+  <Style x:Key="OptionsLocaleSelect" TargetType="ComboBox" BasedOn="{StaticResource LinearSelect}">
+   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ComboBox">
+    <Grid>
+     <ToggleButton x:Name="LocaleToggle" ClickMode="Press" Focusable="False"
+       IsChecked="{Binding IsDropDownOpen, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}">
+      <ToggleButton.Template><ControlTemplate TargetType="ToggleButton">
+       <Border x:Name="Field" Background="{DynamicResource LinearSurface}" BorderBrush="{DynamicResource LinearBorder}" BorderThickness="1" CornerRadius="7" Padding="9,4">
+        <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Stretch"/>
+       </Border>
+       <ControlTemplate.Triggers>
+        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Field" Property="Background" Value="{DynamicResource LinearHover}"/></Trigger>
+        <Trigger Property="IsChecked" Value="True"><Setter TargetName="Field" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
+       </ControlTemplate.Triggers>
+      </ControlTemplate></ToggleButton.Template>
+      <DockPanel IsHitTestVisible="False">
+       <TextBlock Text="&#xE70D;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="10" DockPanel.Dock="Right" VerticalAlignment="Center" Foreground="{DynamicResource LinearMuted}"/>
+       <ContentPresenter VerticalAlignment="Center" Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"/>
+      </DockPanel>
+     </ToggleButton>
+     <Border x:Name="KeyboardFocus" BorderBrush="Transparent" BorderThickness="1" CornerRadius="7" IsHitTestVisible="False"/>
+     <Popup x:Name="PART_Popup" IsOpen="{Binding IsDropDownOpen, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}"
+       PlacementTarget="{Binding ElementName=LocaleToggle}" Placement="Bottom" AllowsTransparency="True" Focusable="False">
+      <Border MinWidth="{TemplateBinding ActualWidth}" Background="{DynamicResource LinearSurface}" BorderBrush="{DynamicResource LinearBorder}" BorderThickness="1" CornerRadius="7" Padding="3">
+       <ScrollViewer Style="{DynamicResource OledScroll}" MaxHeight="224" VerticalScrollBarVisibility="Auto"><ItemsPresenter/></ScrollViewer>
+      </Border>
+     </Popup>
+    </Grid>
+    <ControlTemplate.Triggers>
+     <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="KeyboardFocus" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
+     <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".45"/></Trigger>
+    </ControlTemplate.Triggers>
+   </ControlTemplate></Setter.Value></Setter>
+  </Style>
+ </ResourceDictionary></UserControl.Resources>
+ <DockPanel Margin="4,0,4,0">
+  <StackPanel x:Name="Footer" DockPanel.Dock="Bottom">
+   <TextBlock x:Name="Error" TextWrapping="Wrap" Foreground="#FFA59D"><TextBlock.Style><Style TargetType="TextBlock"><Style.Triggers><Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed"/></Trigger></Style.Triggers></Style></TextBlock.Style></TextBlock>
+   <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,4,0,0">
+    <Button Content="{DynamicResource Ui.Cancel}" Click="Cancel" MinWidth="64" Height="28" Padding="8,3" Margin="0,0,6,0"/>
+    <Button Content="{DynamicResource Ui.Save}" x:Name="Save" IsEnabled="False" Click="Apply" MinWidth="80" Height="28" Padding="8,3"
             Foreground="Black" Background="{DynamicResource Accent}"/>
    </StackPanel>
   </StackPanel>
   <ScrollViewer Style="{DynamicResource OledScroll}" VerticalScrollBarVisibility="Auto">
   <StackPanel>
   <DockPanel Margin="0,0,0,12">
-   <ComboBox x:Name="Locale" Style="{DynamicResource LinearSelect}" Width="140" DockPanel.Dock="Right" AutomationProperties.Name="Language">
+   <ComboBox x:Name="Locale" Style="{StaticResource OptionsLocaleSelect}" Width="140" DockPanel.Dock="Right" AutomationProperties.Name="Language">
     <ComboBoxItem Content="Русский"/><ComboBoxItem Content="English"/>
    </ComboBox>
    <TextBlock Text="Язык / Language" VerticalAlignment="Center"/>

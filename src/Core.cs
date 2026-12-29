@@ -73,7 +73,7 @@ internal sealed partial class Core : IDisposable
         window.Player.BindAudio(audio);
         fullMeterHost = window.Player.Meter;
         fullMeterHost.Content = full = new Meter(audio);
-        window.MouseRightButtonUp += (_,_) => Settings();
+
         window.MiniMeter.Content = mini = new Meter(audio) { Margin = new(8,0,0,0) };
         audio.Changed += state =>
         {
