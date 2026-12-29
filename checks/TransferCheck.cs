@@ -113,8 +113,9 @@ internal static class TransferCheck
         project.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
         Check(clips[0].Group == 5 && clips[0].Favorite && ClipBoardPage.MatchesFilter(clips[0],3) &&
             ClipBoardPage.MatchesFilter(clips[0],5), "manual group and automatic type coexist without changing favorites");
+        var assigned=clips[0];var revision=assigned.CaptureRevision;
         ClipBoardPage.Remember(clips,code);
-        Check(clips[0].Group == 5, "recopy preserves an explicitly assigned group");
+        Check(ReferenceEquals(clips[0],assigned)&&clips[0].Group==5&&clips[0].CaptureRevision==revision+1&&clips[0].CapturedAt.HasValue,"recopy preserves explicitly assigned group and rendered row identity, records a new capture");
         copyButton = Find<System.Windows.Controls.Button>(page).First(b => Equals(b.Tag,"clip-row") && b.ContextMenu != null);
         copyButton.ContextMenu.RaiseEvent(new RoutedEventArgs(ContextMenu.OpenedEvent));
         var clear = (MenuItem)((MenuItem)copyButton.ContextMenu.Items[2]).Items[0];

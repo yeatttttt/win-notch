@@ -124,7 +124,7 @@ internal sealed partial class ClipBoardPage
         if(parallelRows!=null)parallelRows.IsEnabled=!open;
         if(open)
         {
-            int count=ClearCandidates(clips,group).Count(pendingClear!.Contains);
+            int count=ClearCandidates(clips,group).Count(Captured);
             bool favorites=group==ClipboardGroupCatalog.Favorites;
             parallelPrompt.Text=favorites?Ui.Pick("Очистить избранное?","Clear favorites?"):
                 Ui.Pick($"Очистить «{FilterLabel(group)}»?",$"Clear {FilterLabel(group)}?");

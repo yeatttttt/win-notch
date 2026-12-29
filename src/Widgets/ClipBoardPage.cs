@@ -13,6 +13,8 @@ internal sealed partial class ClipBoardPage : DockPanel
     internal sealed record Snippet(string Text, int Group, bool Favorite, BitmapSource? Image = null, DateTimeOffset? CapturedAt=null)
     {
         public ClipKind Kind { get; } = ClipClassification.Identify(Text, Image != null);
+        public DateTimeOffset? CapturedAt {get;set;}=CapturedAt;
+        internal long CaptureRevision {get;set;}
         public int Bytes => Image == null ? 0 : Image.PixelWidth * Image.PixelHeight * 4;
     }
     const int Budget = 64 * 1024 * 1024;
@@ -67,7 +69,8 @@ internal sealed partial class ClipBoardPage : DockPanel
     readonly Button clearCategory = new() { Height = 22, FontSize = 11, Padding = new(7,0,7,0), Tag = "clear-category" };
     readonly Button cancelClear = new() { Height = 22, FontSize = 11, Padding = new(7,0,7,0), Tag = "cancel-clear",
         Margin = new(3,0,0,0), Visibility = Visibility.Collapsed };
-    HashSet<Snippet>? pendingClear;
+    Dictionary<Snippet,long>? pendingClear;
+    bool Captured(Snippet clip)=>pendingClear?.TryGetValue(clip,out long revision)==true&&revision==clip.CaptureRevision;
 
     internal static Snippet[] ClearCandidates(IEnumerable<Snippet> clips, int filter) =>
         filter == ClipboardGroupCatalog.Favorites ? clips.Where(c=>c.Favorite).ToArray() : clips.Where(c => !c.Favorite && MatchesFilter(c,filter)).ToArray();
@@ -75,13 +78,13 @@ internal sealed partial class ClipBoardPage : DockPanel
     void RefreshClear()
     {
         var current = ClearCandidates(clips,group);
-        if (pendingClear != null && !current.Any(pendingClear.Contains)){pendingClear = null;ReleaseGroupInput();}
+        if (pendingClear != null && !current.Any(Captured)){pendingClear = null;ReleaseGroupInput();}
         clearCategory.IsEnabled = current.Length > 0;
         cancelClear.Visibility = pendingClear == null ? Visibility.Collapsed : Visibility.Visible;
         bool favorites=group==ClipboardGroupCatalog.Favorites;
         if (pendingClear != null)
         {
-            int count = current.Count(pendingClear.Contains);
+            int count = current.Count(Captured);
             clearCategory.Content=favorites?Ui.Pick($"Снять {count} ★",$"Unstar {count}"):Ui.Pick($"Удалить {count}",$"Delete {count}");
             status.Text=favorites?Ui.Pick("Снимутся только звёздочки. История сохранится.","Only removes stars. History stays."):Ui.Pick("Избранное останется.","Favorites stay.");
         }
@@ -99,17 +102,17 @@ internal sealed partial class ClipBoardPage : DockPanel
         CancelGroupEdit();
         var candidates=ClearCandidates(clips,group);
         if(candidates.Length==0)return;
-        pendingClear=new HashSet<Snippet>(candidates,ReferenceEqualityComparer.Instance);if(parallel)AcquireGroupInput();Render();
+        pendingClear=new Dictionary<Snippet,long>(ReferenceEqualityComparer.Instance);foreach(var candidate in candidates)pendingClear[candidate]=candidate.CaptureRevision;if(parallel)AcquireGroupInput();Render();
         if(IsVisible&&!cancelClear.Focus())Dispatcher.BeginInvoke(()=>{if(ClearDialogOpen||!parallel&&pendingClear!=null)cancelClear.Focus();},DispatcherPriority.Input);
     }
     void ConfirmClear()
     {
-        if(pendingClear is not { } captured)return;
+        if(pendingClear==null)return;
         if(group==ClipboardGroupCatalog.Favorites)
         {
-            for(int i=0;i<clips.Count;i++)if(clips[i].Favorite&&captured.Contains(clips[i]))clips[i]=clips[i] with{Favorite=false};
+            for(int i=0;i<clips.Count;i++)if(clips[i].Favorite&&Captured(clips[i]))clips[i]=clips[i] with{Favorite=false};
         }
-        else clips.RemoveAll(c=>!c.Favorite&&MatchesFilter(c,group)&&captured.Contains(c));
+        else clips.RemoveAll(c=>!c.Favorite&&MatchesFilter(c,group)&&Captured(c));
         pendingClear=null;Render();RestoreClearFocus();ReleaseGroupInput();
     }
     internal bool ClearDialogOpen=>parallel&&pendingClear!=null;
@@ -157,7 +160,9 @@ internal sealed partial class ClipBoardPage : DockPanel
             next.RemoveAt(index);
         }
         clips.Clear();
-        clips.Add((item ?? incoming) with{CapturedAt=incoming.CapturedAt??DateTimeOffset.UtcNow});
+        // Keep a recopy's original UI identity, group and favorite. A new
+        // capture revision protects it from any earlier clear confirmation.
+        var entry=item??incoming;entry.CapturedAt=DateTimeOffset.UtcNow;entry.CaptureRevision++;clips.Add(entry);
         clips.AddRange(next);
         return true;
     }

@@ -705,8 +705,11 @@ internal static class SectionShellCheck
         Click(Btn("clear-category"));Capture(shell,$"{lang}-wide-parallel-clipboard-confirm-100",false,1);
         Check(page.Clipboard.ClearDialogOpen&&clips.Contains(work)&&Btn("confirm-clear").IsEnabled&&!Btn("clear-category").IsEnabled,"modal clear captures explicit scope without mutating data");
         shell.CloseFromOutside();Check(!page.Clipboard.ClearDialogOpen&&clips.Contains(work),"outside dismissal cancels captured clipboard clear");
-        Click(Btn("clear-category"));var late=work with{Text="New arrival",CapturedAt=before.AddSeconds(1)};clips.Insert(0,late);page.Clipboard.Render();
-        Click(Btn("confirm-clear"));Check(!page.Clipboard.ClearDialogOpen&&!clips.Contains(work)&&clips.Contains(late)&&clips.Any(c=>c.Favorite),"confirmed clear removes only captured unstarred matching records");
+        var recopy=work with{Text="Recopy after preview"};clips.Add(recopy);page.Clipboard.Render();
+        Click(Btn("clear-category"));var late=work with{Text="New arrival",CapturedAt=before.AddSeconds(1)};clips.Insert(0,late);
+        ClipBoardPage.Remember(clips,recopy.Text);page.Clipboard.Render();
+        Check(ReferenceEquals(clips[0],recopy)&&recopy.CaptureRevision==1,"recopy retains real row identity and advances capture revision");
+        Click(Btn("confirm-clear"));Check(!page.Clipboard.ClearDialogOpen&&!clips.Contains(work)&&clips.Contains(late)&&clips.Contains(recopy)&&clips.Any(c=>c.Favorite),"confirmed clear removes only captured unstarred records, never later arrivals or recopy");
         Click(Tab(ClipboardGroupCatalog.Favorites));Click(Btn("clear-category"));Capture(shell,$"{lang}-wide-parallel-clipboard-favorites-confirm-100",false,1);
         int count=clips.Count;Click(Btn("confirm-clear"));Check(clips.Count==count&&clips.All(c=>!c.Favorite),"favorite clear only unstars; actual history stays");
         Click(Tab(ClipboardGroupCatalog.All));list.SelectAll();Capture(shell,$"{lang}-wide-parallel-files-selected-100",false,1);
