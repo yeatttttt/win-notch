@@ -26,29 +26,24 @@ public partial class Home : UserControl
         var pet = new PetView(data.Pets,28);
         if (sony != null && openSony != null)
         {
-            var quick = new SonyQuick(sony,openSony,true,96);
+            var quick = new SonyQuick(sony,openSony,separateSystem:true,alwaysVisible:true);
             SonyControl.Content = quick;
-            (bool Show, bool Side)? previous = null;
+            SonyBlock.Visibility = Visibility.Visible;
+            bool? previous = null;
             void Space()
             {
-                bool show = quick.Visibility == Visibility.Visible;
-                bool side = show && HomeGrid.ActualWidth >= 590;
-                if (previous == (show, side)) return;
-                previous = (show, side);
-                SonyBlock.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+                bool side = HomeGrid.ActualWidth >= 505;
+                if (previous == side) return;
+                previous = side;
                 Grid.SetRow(SonyBlock, side ? 4 : 3);
                 Grid.SetRowSpan(SonyBlock, side ? 2 : 1);
                 Grid.SetColumn(SonyBlock, side ? 1 : 0);
                 Grid.SetColumnSpan(SonyBlock, side ? 1 : 2);
-                SonyBlock.Margin = side ? new(0,6,0,6) : new(0,20,0,4);
+                SonyBlock.Margin = side ? new(0,0,0,0) : new(0,11,0,3);
                 SonyBlock.BorderThickness = side ? new(1,0,0,0) : new(0);
-                HomeGrid.ColumnDefinitions[1].Width = new GridLength(side ? 376 : 0);
-                SoundRow.Margin = LightRow.Margin = side ? new(0,0,20,0) : new(0);
-                Apps.Visibility = Displays.Visibility = VolumeLabel.Visibility = LightLabel.Visibility =
-                    side ? Visibility.Collapsed : Visibility.Visible;
-                VolumeCaption.Visibility = BrightnessCaption.Visibility = show && !side ? Visibility.Visible : Visibility.Collapsed;
+                HomeGrid.ColumnDefinitions[1].Width = new GridLength(side ? 248 : 0);
+                SoundRow.Margin = LightRow.Margin = side ? new(0,0,10,0) : new(0);
             }
-            quick.AvailabilityChanged += Space;
             HomeGrid.SizeChanged += (_,_) => Space();
             Space();
         }
@@ -105,25 +100,17 @@ public partial class Home : UserControl
         };
     }
 
-    void FitStatus()
-    {
-        bool show = Quota.Visibility == Visibility.Visible;
-        StatusGrid.ColumnDefinitions[0].Width = show ? new(4, GridUnitType.Star) : new(0);
-        TimerBorder.BorderThickness = show ? new(1,0,0,0) : new(0);
-    }
-
     void Fit()
     {
-        FitStatus();
-        bool narrow = HomeGrid.ActualWidth < 590;
-        HomeGrid.RowDefinitions[2].Height = new(narrow ? 94 : 135);
-        HomePlayer.Margin = narrow ? new(0,4,0,4) : new(0,10,0,14);
-        HomePlayer.ColumnDefinitions[0].Width = new(narrow ? 86 : 126);
-        Album.Width = Album.Height = narrow ? 76 : 104;
-        Prev.Width = Next.Width = narrow ? 34 : 54;
-        Play.Width = narrow ? 40 : 56;
-        Track.FontSize = narrow ? 17 : player.NoSession ? 21 : 24;
-        Artist.FontSize = narrow ? 13 : 18;
+        bool narrow = HomeGrid.ActualWidth < 505;
+        HomeGrid.RowDefinitions[2].Height = new(narrow ? 78 : 94);
+        HomePlayer.Margin = narrow ? new(0,4,0,4) : new(0,6,0,6);
+        HomePlayer.ColumnDefinitions[0].Width = new(narrow ? 71 : 88);
+        Album.Width = Album.Height = narrow ? 62 : 76;
+        Prev.Width = Next.Width = narrow ? 24 : 31;
+        Play.Width = narrow ? 27 : 33;
+        Track.FontSize = narrow ? 15 : 18;
+        Artist.FontSize = narrow ? 11 : 12;
         Signal.Visibility = narrow ? Visibility.Collapsed : Visibility.Visible;
     }
 
@@ -152,8 +139,7 @@ public partial class Home : UserControl
 
     internal void Render()
     {
-        Quota.Visibility = data.CodexInstalled == true ? Visibility.Visible : Visibility.Collapsed;
-        FitStatus();
+        Quota.IsEnabled = data.CodexInstalled == true;
         var entry = data.DisplayLimit;
         Remaining.Text = entry == null ? "—" : $"{entry.Remaining}%";
         if (entry?.Reset is { } reset && reset > DateTimeOffset.Now)
@@ -178,7 +164,7 @@ public partial class Home : UserControl
         bool empty = player.NoSession;
         Timeline.Visibility = Transport.Visibility = empty ? Visibility.Collapsed : Visibility.Visible;
         Grid.SetRowSpan(NowPlaying, empty ? 2 : 1);
-        Track.FontSize = HomeGrid.ActualWidth < 590 ? 17 : empty ? 21 : 24;
+        Track.FontSize = HomeGrid.ActualWidth < 505 ? 15 : 18;
         Track.ToolTip = Track.Text;
         Artist.ToolTip = Artist.Text;
         PlayGlyph.Data = player.Toggle.Content is "\uE769" ? PauseShape : PlayShape;

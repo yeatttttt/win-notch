@@ -131,6 +131,8 @@ internal sealed class SonyQuick : Border
 {
     readonly SonyHeadphoneProvider provider;
     readonly Button[] modeButtons;
+    readonly Button gear;
+    readonly bool alwaysVisible;
     readonly TextBlock?[] captions = new TextBlock?[3];
     internal event Action? AvailabilityChanged;
     internal Button TransparencyButton => modeButtons[(int)NoiseMode.Ambient];
@@ -139,9 +141,10 @@ internal sealed class SonyQuick : Border
     readonly TextBlock status, level;
     readonly LatestWriter<int> ambientWriter;
     bool updating, subscribed;
-    internal SonyQuick(SonyHeadphoneProvider source, Action open,bool separateSystem=false,double modeColumn=98)
+    internal SonyQuick(SonyHeadphoneProvider source, Action open,bool separateSystem=false,double modeColumn=98,bool alwaysVisible=false)
     {
         provider=source;
+        this.alwaysVisible=alwaysVisible;
         ambientWriter=new(async next=>
         {
             if(provider.State is {Ready:true,Connected:true,Noise:{Mode:NoiseMode.Ambient} n}&&next!=n.Level)
@@ -155,8 +158,8 @@ internal sealed class SonyQuick : Border
         if (separateSystem)
         {
             bar.HorizontalAlignment = HorizontalAlignment.Center;
-            bar.ColumnDefinitions[0].Width = new GridLength(10);
-            bar.ColumnDefinitions[2].Width = new GridLength(50);
+            bar.ColumnDefinitions[0].Width = new GridLength(2);
+            bar.ColumnDefinitions[2].Width = new GridLength(30);
         }
         var modes=new StackPanel { Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Center };
         Grid.SetColumn(modes,1);bar.Children.Add(modes);
@@ -172,7 +175,7 @@ internal sealed class SonyQuick : Border
                 ambientWriter.CancelPending();
                 await provider.Noise(mode,Math.Max(1,n.Level),n.Focus);
             },36);
-            double width = separateSystem ? mode switch { NoiseMode.Anc => 128, NoiseMode.Ambient => 108, _ => 76 } : modeColumn;
+            double width = separateSystem ? mode switch { NoiseMode.Anc => 93, NoiseMode.Ambient => 75, _ => 43 } : modeColumn;
             var column=new StackPanel{Width=width,HorizontalAlignment=HorizontalAlignment.Center};
             b.HorizontalAlignment=HorizontalAlignment.Center;b.Margin=new(0,0,0,1);
             column.Children.Add(b);
@@ -187,11 +190,11 @@ internal sealed class SonyQuick : Border
             if (separateSystem)
             {
                 b.Template = SonyUi.iconOnly;
-                b.Width = 52;
-                b.Height = 40;
+                b.Width = 32;
+                b.Height = 27;
                 if (b.Content is System.Windows.Shapes.Path glyph)
                 {
-                    glyph.Width = glyph.Height = mode == NoiseMode.Off ? 21 : 29;
+                    glyph.Width = glyph.Height = mode == NoiseMode.Off ? 16 : 20;
                     if (mode != NoiseMode.Off)
                     {
                         glyph.Data = Geometry.Parse(mode == NoiseMode.Anc
@@ -200,19 +203,19 @@ internal sealed class SonyQuick : Border
                     }
                     glyph.StrokeThickness = 2;
                 }
-                caption.FontSize = Ui.English ? 15 : 13;
+                caption.FontSize = 10.5;
                 if (Ui.English) caption.Text = mode switch { NoiseMode.Anc => "Noise cancel", NoiseMode.Ambient => "Ambient", _ => "Off" };
                 captions[(int)mode] = caption;
             }
             column.Children.Add(caption);
             modeButtons[(int)mode]=b;modes.Children.Add(column);
         }
-        var gear=SonyUi.Gear(Ui.Pick("Настройки наушников","Headphone settings"),open);
+        gear=SonyUi.Gear(Ui.Pick("Настройки наушников","Headphone settings"),open);
         gear.Width=gear.Height=27;gear.Margin=new(0,3,2,3);gear.HorizontalAlignment=HorizontalAlignment.Right;Grid.SetColumn(gear,2);bar.Children.Add(gear);
         if (separateSystem)
         {
-            gear.Width = gear.Height = 40;
-            if (gear.Content is TextBlock icon) icon.FontSize = 23;
+            gear.Width = gear.Height = 26;
+            if (gear.Content is TextBlock icon) icon.FontSize = 16;
             var separator = new Border { Width = 1, HorizontalAlignment = HorizontalAlignment.Left };
             separator.SetResourceReference(BackgroundProperty, "LinearBorder");
             Grid.SetColumn(separator, 2);
@@ -245,12 +248,26 @@ internal sealed class SonyQuick : Border
     {
         var state=provider.State;
         bool show=state.Connected&&state.Ready&&state.Noise!=null;
-        if (show != (Visibility == Visibility.Visible))
+        bool visible = show || alwaysVisible;
+        if (visible != (Visibility == Visibility.Visible))
         {
-            Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+            Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
             AvailabilityChanged?.Invoke();
         }
-        if(!show){ambientWriter.CancelPending();return;}
+        gear.IsEnabled = show;
+        ToolTip = !show && alwaysVisible ? Ui.Pick("Подключите наушники Sony WH-1000XM6", "Connect Sony WH-1000XM6 headphones") : null;
+        if(!show)
+        {
+            ambientWriter.CancelPending();
+            ambientRow.Visibility = status.Visibility = Visibility.Collapsed;
+            foreach(var button in modeButtons)
+            {
+                button.IsEnabled = false;
+                button.SetResourceReference(Control.ForegroundProperty,"LinearMuted");
+            }
+            foreach(var caption in captions) caption?.SetResourceReference(TextBlock.ForegroundProperty,"LinearMuted");
+            return;
+        }
         updating=true;
         try
         {

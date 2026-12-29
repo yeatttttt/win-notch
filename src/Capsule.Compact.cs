@@ -269,7 +269,7 @@ public partial class Capsule
         bool split = tabs * TabSize + 4 > (width - 24 - 2 * PanelInset - 60) / 2;
         double height = tab switch
         {
-            CompactTab.Home => CompactHeight,
+            CompactTab.Home => CompactHeight + (width < 560 ? 34 : 0),
             CompactTab.Clipboard or CompactTab.Files or CompactTab.Calendar => 302,
             CompactTab.Player or CompactTab.System => 300,
             CompactTab.Tools => 278,

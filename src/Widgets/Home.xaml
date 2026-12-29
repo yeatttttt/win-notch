@@ -49,89 +49,89 @@
    <Setter Property="Height" Value="36"/>
   </Style>
  </UserControl.Resources>
- <Grid x:Name="HomeGrid" Margin="14,0,16,0">
+ <Grid x:Name="HomeGrid" Margin="2,0,2,0">
   <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="0"/></Grid.ColumnDefinitions>
   <Grid.RowDefinitions>
-   <RowDefinition Height="50"/><RowDefinition Height="1"/><RowDefinition Height="135"/>
-   <RowDefinition Height="Auto"/><RowDefinition MinHeight="24"/><RowDefinition MinHeight="24"/>
+   <RowDefinition Height="34"/><RowDefinition Height="1"/><RowDefinition Height="94"/>
+   <RowDefinition Height="Auto"/><RowDefinition MinHeight="26"/><RowDefinition MinHeight="26"/>
   </Grid.RowDefinitions>
-  <Grid x:Name="StatusGrid" Grid.ColumnSpan="2" Margin="0,-10,0,0">
-   <Grid.ColumnDefinitions><ColumnDefinition Width="4*"/><ColumnDefinition Width="3.7*"/><ColumnDefinition Width="2.3*"/></Grid.ColumnDefinitions>
-    <Button x:Name="Quota" Style="{StaticResource Status}" Margin="0,3,74,3">
+  <Grid x:Name="StatusGrid" Grid.ColumnSpan="2">
+   <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+    <Button x:Name="Quota" Style="{StaticResource Status}" Margin="3,2">
      <Viewbox x:Name="LimitFace" StretchDirection="DownOnly"><StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-      <Ellipse Width="11" Height="11" Fill="{DynamicResource Accent}" Margin="0,0,12,0" VerticalAlignment="Center"/>
-      <TextBlock Text="Codex" FontSize="19" VerticalAlignment="Center"/>
-      <TextBlock x:Name="Remaining" Margin="5,0,0,0" FontSize="19" FontWeight="SemiBold" VerticalAlignment="Center"/>
-      <TextBlock x:Name="Reset" Margin="5,0,0,0" FontSize="18" VerticalAlignment="Center" Typography.NumeralAlignment="Tabular"/>
+      <Ellipse Width="7" Height="7" Fill="{DynamicResource Accent}" Margin="0,0,6,0" VerticalAlignment="Center"/>
+      <TextBlock Text="Codex" FontSize="13" VerticalAlignment="Center"/>
+      <TextBlock x:Name="Remaining" Margin="5,0,0,0" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center"/>
+      <TextBlock x:Name="Reset" Margin="5,0,0,0" FontSize="12" VerticalAlignment="Center" Typography.NumeralAlignment="Tabular"/>
      </StackPanel></Viewbox>
     </Button>
-    <Border x:Name="TimerBorder" Grid.Column="1" BorderBrush="{DynamicResource LinearBorder}" BorderThickness="1,0,0,0" Margin="0,14">
-     <Button x:Name="Timer" Style="{StaticResource Status}" Margin="4,-4,4,-4">
+    <Border x:Name="TimerBorder" Grid.Column="1" BorderBrush="{DynamicResource LinearBorder}" BorderThickness="1,0,0,0" Margin="0,5">
+     <Button x:Name="Timer" Style="{StaticResource Status}" Margin="3,-3">
       <Viewbox StretchDirection="DownOnly"><StackPanel Orientation="Horizontal">
-       <TextBlock Text="&#xE916;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="24" VerticalAlignment="Center" Foreground="{DynamicResource LinearMuted}"/>
-       <TextBlock x:Name="Time" Margin="13,0,0,0" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center" Typography.NumeralAlignment="Tabular"/>
+       <TextBlock Text="&#xE916;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16" VerticalAlignment="Center" Foreground="{DynamicResource LinearMuted}"/>
+       <TextBlock x:Name="Time" Margin="7,0,0,0" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" Typography.NumeralAlignment="Tabular"/>
       </StackPanel></Viewbox>
      </Button>
     </Border>
-    <Border Grid.Column="2" BorderBrush="{DynamicResource LinearBorder}" BorderThickness="1,0,0,0" Margin="0,14">
-     <Button x:Name="Forecast" Style="{StaticResource Status}" Margin="4,-4">
+    <Border Grid.Column="2" BorderBrush="{DynamicResource LinearBorder}" BorderThickness="1,0,0,0" Margin="0,5">
+     <Button x:Name="Forecast" Style="{StaticResource Status}" Margin="3,-3">
       <Viewbox StretchDirection="DownOnly"><StackPanel Orientation="Horizontal">
-       <TextBlock Text="&#xE753;" FontFamily="Segoe MDL2 Assets" FontSize="24" VerticalAlignment="Center" Foreground="{DynamicResource LinearMuted}"/>
-       <TextBlock x:Name="Temperature" Margin="13,0,0,0" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center"/>
+       <TextBlock Text="&#xE753;" FontFamily="Segoe MDL2 Assets" FontSize="16" VerticalAlignment="Center" Foreground="{DynamicResource LinearMuted}"/>
+       <TextBlock x:Name="Temperature" Margin="7,0,0,0" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center"/>
       </StackPanel></Viewbox>
      </Button>
     </Border>
 
   </Grid>
   <Border Grid.Row="1" Grid.ColumnSpan="2" Background="{DynamicResource LinearBorder}" IsHitTestVisible="False"/>
-  <Grid x:Name="HomePlayer" Grid.Row="2" Grid.ColumnSpan="2" Margin="0,13,0,12">
-   <Grid.ColumnDefinitions><ColumnDefinition Width="126"/><ColumnDefinition/></Grid.ColumnDefinitions>
-   <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="25"/></Grid.RowDefinitions>
-   <Button x:Name="Album" Style="{StaticResource Bare}" Grid.RowSpan="2" Width="104" Height="104" VerticalAlignment="Center"
+  <Grid x:Name="HomePlayer" Grid.Row="2" Grid.ColumnSpan="2" Margin="0,6,0,6">
+   <Grid.ColumnDefinitions><ColumnDefinition Width="88"/><ColumnDefinition/></Grid.ColumnDefinitions>
+   <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="23"/></Grid.RowDefinitions>
+   <Button x:Name="Album" Style="{StaticResource Bare}" Grid.RowSpan="2" Width="76" Height="76" VerticalAlignment="Center"
            HorizontalAlignment="Left" Background="{DynamicResource LinearSurface}" ToolTip="{DynamicResource Ui.Play}">
     <Grid x:Name="Artwork" Width="{Binding ActualWidth, ElementName=Album}" Height="{Binding ActualHeight, ElementName=Album}">
-     <TextBlock Text="&#xE8D6;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="36" VerticalAlignment="Center" HorizontalAlignment="Center" Foreground="{DynamicResource LinearMuted}"/>
+     <TextBlock Text="&#xE8D6;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="25" VerticalAlignment="Center" HorizontalAlignment="Center" Foreground="{DynamicResource LinearMuted}"/>
      <Border CornerRadius="7"><Border.Background><ImageBrush x:Name="Art" Stretch="UniformToFill"/></Border.Background></Border>
     </Grid>
    </Button>
    <DockPanel x:Name="NowPlaying" Grid.Column="1" Margin="2,0,0,0">
     <ContentControl x:Name="Signal" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="0,0,2,0"/>
-    <StackPanel x:Name="Transport" DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,12,0">
-     <Button x:Name="Prev" Width="54" ToolTip="{DynamicResource Ui.PreviousTrack}"><Path Fill="White" Data="M0,0 H2 V16 H0 Z M3,8 L16,0 V16 Z"/></Button>
-     <Button x:Name="Play" Width="56" Height="48"><Path x:Name="PlayGlyph" Fill="White" Stroke="White" StrokeLineJoin="Round" StrokeThickness="2"/></Button>
-     <Button x:Name="Next" Width="54" ToolTip="{DynamicResource Ui.NextTrack}"><Path Fill="White" Data="M14,0 H16 V16 H14 Z M13,8 L0,0 V16 Z"/></Button>
+    <StackPanel x:Name="Transport" DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="5,0,6,0">
+     <Button x:Name="Prev" Width="31" ToolTip="{DynamicResource Ui.PreviousTrack}"><Path Fill="White" Data="M0,0 H2 V16 H0 Z M3,8 L16,0 V16 Z"/></Button>
+     <Button x:Name="Play" Width="33" Height="33"><Path x:Name="PlayGlyph" Fill="White" Stroke="White" StrokeLineJoin="Round" StrokeThickness="2"/></Button>
+     <Button x:Name="Next" Width="31" ToolTip="{DynamicResource Ui.NextTrack}"><Path Fill="White" Data="M14,0 H16 V16 H14 Z M13,8 L0,0 V16 Z"/></Button>
     </StackPanel>
     <StackPanel VerticalAlignment="Center">
-     <TextBlock x:Name="Track" TextTrimming="CharacterEllipsis" FontWeight="SemiBold" FontSize="24"/>
-     <TextBlock x:Name="Artist" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource LinearMuted}" FontSize="18" Margin="0,2,0,0"/>
+     <TextBlock x:Name="Track" TextTrimming="CharacterEllipsis" FontWeight="SemiBold" FontSize="18"/>
+     <TextBlock x:Name="Artist" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource LinearMuted}" FontSize="12" Margin="0,2,0,0"/>
      <TextBlock x:Name="SonyCodec" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource LinearMuted}" FontSize="11" Visibility="Collapsed"/>
     </StackPanel>
    </DockPanel>
-   <DockPanel x:Name="Timeline" Grid.Column="1" Grid.Row="1" Margin="2,0,0,0" TextElement.FontSize="17"
+   <DockPanel x:Name="Timeline" Grid.Column="1" Grid.Row="1" Margin="2,0,0,0" TextElement.FontSize="11"
               TextElement.Foreground="{DynamicResource LinearMuted}" Typography.NumeralAlignment="Tabular">
     <TextBlock x:Name="Elapsed" DockPanel.Dock="Left" VerticalAlignment="Center" Text="–:––"/>
     <TextBlock x:Name="Duration" DockPanel.Dock="Right" VerticalAlignment="Center" Text="–:––"/>
-    <Slider x:Name="Seek" Maximum="1" IsEnabled="False" VerticalAlignment="Center" Margin="12,0" ToolTip="{DynamicResource Ui.Seek}"/>
+    <Slider x:Name="Seek" Maximum="1" IsEnabled="False" VerticalAlignment="Center" Margin="8,0" ToolTip="{DynamicResource Ui.Seek}"/>
    </DockPanel>
   </Grid>
-  <Border x:Name="Inline" Grid.Row="2" Grid.ColumnSpan="2" Background="{DynamicResource LinearSurface}" CornerRadius="8" Padding="6" Margin="0,13,0,12" Visibility="Collapsed"/>
-  <Border Grid.Row="3" Grid.ColumnSpan="2" Height="1" VerticalAlignment="Top" Background="{DynamicResource LinearBorder}" Margin="0,9,0,9" IsHitTestVisible="False"/>
-  <Border x:Name="SonyBlock" Grid.Row="3" Grid.ColumnSpan="2" BorderBrush="{DynamicResource LinearBorder}" Margin="0,15,0,4" Visibility="Collapsed">
+  <Border x:Name="Inline" Grid.Row="2" Grid.ColumnSpan="2" Background="{DynamicResource LinearSurface}" CornerRadius="8" Padding="6" Margin="0,6,0,6" Visibility="Collapsed"/>
+  <Border Grid.Row="3" Grid.ColumnSpan="2" Height="1" VerticalAlignment="Top" Background="{DynamicResource LinearBorder}" Margin="0,4,0,5" IsHitTestVisible="False"/>
+  <Border x:Name="SonyBlock" Grid.Row="3" Grid.ColumnSpan="2" BorderBrush="{DynamicResource LinearBorder}" Margin="0,10,0,3" Visibility="Collapsed">
    <ContentControl x:Name="SonyControl" VerticalAlignment="Center"/>
   </Border>
-  <DockPanel x:Name="SoundRow" Grid.Row="4" MaxWidth="390">
-   <Button x:Name="Mixer" Content="&#xE767;" ToolTip="{DynamicResource Ui.SystemVolume}"/>
+  <DockPanel x:Name="SoundRow" Grid.Row="4" MaxWidth="370" HorizontalAlignment="Stretch">
+   <Button x:Name="Mixer" Content="&#xE767;" Width="26" Height="27" FontSize="16" ToolTip="{DynamicResource Ui.SystemVolume}"/>
    <TextBlock x:Name="VolumeCaption" Text="{DynamicResource Ui.VolumeCaption}" Width="94" Foreground="{DynamicResource LinearMuted}" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Visibility="Collapsed"/>
-   <Button x:Name="Apps" DockPanel.Dock="Right" FontSize="14" Content="&#xE76C;"/>
-   <TextBlock x:Name="VolumeLabel" Text="—" DockPanel.Dock="Right" Width="48" TextAlignment="Right" VerticalAlignment="Center" Foreground="{DynamicResource LinearMuted}" FontSize="15"/>
-   <Slider x:Name="Volume" Height="32" Maximum="1" Margin="8,0" IsEnabled="False" VerticalAlignment="Center" ToolTip="{DynamicResource Ui.SystemVolume}"/>
+   <Button x:Name="Apps" DockPanel.Dock="Right" Width="24" Height="27" FontSize="11" Content="&#xE76C;"/>
+   <TextBlock x:Name="VolumeLabel" Text="—" DockPanel.Dock="Right" Width="33" TextAlignment="Right" VerticalAlignment="Center" Foreground="{DynamicResource LinearMuted}" FontSize="11"/>
+   <Slider x:Name="Volume" Height="26" Maximum="1" Margin="4,0" IsEnabled="False" VerticalAlignment="Center" ToolTip="{DynamicResource Ui.SystemVolume}"/>
   </DockPanel>
-  <DockPanel x:Name="LightRow" Grid.Row="5" MaxWidth="390">
-   <Button x:Name="Light" Content="&#xE706;" ToolTip="{DynamicResource Ui.Brightness}"/>
+  <DockPanel x:Name="LightRow" Grid.Row="5" MaxWidth="370" HorizontalAlignment="Stretch">
+   <Button x:Name="Light" Content="&#xE706;" Width="26" Height="27" FontSize="16" ToolTip="{DynamicResource Ui.Brightness}"/>
    <TextBlock x:Name="BrightnessCaption" Text="{DynamicResource Ui.BrightnessCaption}" Width="94" Foreground="{DynamicResource LinearMuted}" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Visibility="Collapsed"/>
-   <Button x:Name="Displays" DockPanel.Dock="Right" FontSize="14" Content="&#xE76C;"/>
-   <TextBlock x:Name="LightLabel" Text="—" DockPanel.Dock="Right" Width="48" TextAlignment="Right" VerticalAlignment="Center" Foreground="{DynamicResource LinearMuted}" FontSize="15"/>
-   <Slider x:Name="Brightness" Height="32" Maximum="1" Margin="8,0" IsEnabled="False" VerticalAlignment="Center" ToolTip="{DynamicResource Ui.Brightness}"/>
+   <Button x:Name="Displays" DockPanel.Dock="Right" Width="24" Height="27" FontSize="11" Content="&#xE76C;"/>
+   <TextBlock x:Name="LightLabel" Text="—" DockPanel.Dock="Right" Width="33" TextAlignment="Right" VerticalAlignment="Center" Foreground="{DynamicResource LinearMuted}" FontSize="11"/>
+   <Slider x:Name="Brightness" Height="26" Maximum="1" Margin="4,0" IsEnabled="False" VerticalAlignment="Center" ToolTip="{DynamicResource Ui.Brightness}"/>
   </DockPanel>
  </Grid>
 </UserControl>
