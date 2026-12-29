@@ -25,9 +25,10 @@ internal sealed class Batteries : StackPanel, IDisposable
         this.sony = sony;
         this.openSony = openSony;
         this.contentChanged = contentChanged;
-        Margin = new(2,1,2,0);
+        // Match the eight-DIP content inset used by adjacent sections.
+        Margin = new(2,8,2,0);
         Children.Add(new TextBlock { Text = Ui.Pick("Заряд устройств", "Device batteries"), FontSize = 13,
-            FontWeight = FontWeights.SemiBold, Margin = new(0,0,0,2) });
+            FontWeight = FontWeights.SemiBold, Margin = new(0,0,0,4) });
         Children.Add(cards);
         refresh.Tick += async (_,_) => await Read();
         IsVisibleChanged += async (_,_) =>
