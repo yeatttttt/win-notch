@@ -100,6 +100,7 @@ class Checks
         System.IO.Directory.CreateDirectory("artifacts");
         if (args.Contains("--mixer-target")) { MixerTargetCheck.Run(); return 0; }
         if(args.Contains("--settings-patch")){SettingsPatchCheck.Run();return 0;}
+        if(args.Contains("--settings-destinations-ui")){SectionShellCheck.RunSettingsDestinations();return 0;}
         if(args.Contains("--settings-auto-ui")){SectionShellCheck.RunSettingsAuto();return 0;}
         if(args.Contains("--settings-shell")){SectionShellCheck.RunSettings();return 0;}
         if(args.Contains("--controls-ui")){ParallelControlCheck.Run();return 0;}

@@ -31,6 +31,98 @@ internal static class SectionShellCheck
     static void Fold(Capsule shell){if(shell.Expanded)shell.Toggle();}
     static double Target(Capsule shell,string field)=>Field<Spring>(shell,field).Target;
 
+    internal static void RunSettingsDestinations()
+    {
+        var folder=Directory.CreateTempSubdirectory("WinNotch-settings-destinations-");
+        try{foreach(bool en in new[]{false,true})
+        {
+            var shell=new Capsule(folder.FullName,dismissOnOutsideClick:false);
+            try{var p=new Preferences(SectionFirst:true,SectionHiddenTabs:0,AutoClipboard:false,English:en,Accent:6);
+                shell.CapsuleMode=CapsuleStyle.Notch;shell.Configure(p);shell.Toggle();CheckSettingsDestinations(shell,en?"en":"ru",p,folder.FullName);}
+            finally{shell.Close();}
+        }}finally{folder.Delete(true);}
+    }
+
+    static void CheckSettingsDestinations(Capsule shell,string lang,Preferences preferences,string folder)
+    {
+        var prior=System.Threading.SynchronizationContext.Current;
+        System.Threading.SynchronizationContext.SetSynchronizationContext(new System.Windows.Threading.DispatcherSynchronizationContext());
+        string file=Path.Combine(folder,$"settings-destinations-{lang}.json"),vaultFile=Path.Combine(folder,$"fixture-vault-{lang}.txt");
+        var memory=preferences with{City="Fixture city",AutoClipboard=false};
+        AwaitFixture(Preferences.QueueFileUpdate(file,_=>memory));
+        int vaultWrites=0,cityWrites=0;Options view=null!;
+        void Open(Options.ReopenState? state=null)
+        {
+            var options=new Options(memory,shell.Feeds,startupReader:()=>Task.FromResult(false),autoApply:true,
+                checkedPersist:(desired,before)=>Preferences.QueueFileUpdate(file,p=>Preferences.MergeOptions(p,before,desired,rejectConflicts:true)),
+                vaultReader:()=>Task.Run(()=>WinNotch.Voice.ObsidianNotes.ReadVaultSetting(vaultFile)),
+                vaultPersist:(expected,path)=>Task.Run(()=>{vaultWrites++;return WinNotch.Voice.ObsidianNotes.SaveVaultIfUnchanged(expected,path);}),
+                cityReader:async()=>{var latest=await Task.Run(()=>Preferences.LoadFile(file));memory=memory with{City=latest.City};shell.ApplyForecastCity(latest.City);return latest.City;},
+                cityPersist:async(expected,desired)=>
+                {cityWrites++;var saved=await Preferences.QueueFileUpdate(file,p=>Preferences.PatchCityIfUnchanged(p,expected,desired));memory=memory with{City=saved.City};shell.ApplyForecastCity(saved.City);return saved.City;});
+            view=options;
+            options.Applied+=(before,desired)=>
+            {
+                var carry=options.CaptureReopenState();memory=Preferences.MergeOptions(memory,before,desired);shell.Configure(memory);
+                if(!ReferenceEquals(shell.PageScroll.Content,options))Open(carry);
+            };
+            if(state!=null)options.RestoreReopenState(state);AwaitFixture(options.ReadDestinationsAsync());shell.OpenPage("Settings",options);
+            options.SelectCategory(Options.Category.Language);
+        }
+        try
+        {
+            shell.ApplyForecastCity(memory.City);Open();
+            Check(view.VaultInput?.IsEnabled==true&&view.VaultInput.Text==""&&!File.Exists(vaultFile)&&view.CityInput?.Text=="Fixture city"&&vaultWrites==0&&cityWrites==0,
+                "real Settings shows local Notes and saved forecast query without writing either independent store");
+            view.VaultInput!.Text=@"C:\Synthetic\Vault";view.CityInput!.Text=Ui.Pick("Казань, Россия","Kazan, Russia");string cityDraft=view.CityInput.Text;
+            Check(view.HasDestinationDraft&&view.BlocksNavigation&&!view.ReadyForShutdown&&view.VaultApply?.IsEnabled==true&&view.CityApply?.IsEnabled==true&&
+                !File.Exists(vaultFile)&&Preferences.LoadFile(file).City=="Fixture city","independent input edits never implicitly commit or permit discard through navigation");
+            foreach(var edge in new[]{DockEdge.Top,DockEdge.Left,DockEdge.Right})foreach(double dpi in new[]{1d,1.25,1.5})
+            {
+                shell.SetDock(new DockPosition("Synthetic",edge,true));
+                Capture(shell,$"{lang}-portrait-{edge.ToString().ToLowerInvariant()}-parallel-settings-destinations-{dpi*100:0}",true,dpi);
+                Inside(shell,view.VaultInput,"actual explicit vault field");Inside(shell,view.CityInput,"actual explicit city field");
+                Inside(shell,view.VaultApply!,"actual independent Apply path");Inside(shell,view.CityApply!,"actual independent Apply city");
+                CheckInputLane(view.VaultInput,"Settings vault");CheckInputLane(view.CityInput,"Settings city");
+            }
+            shell.ClosePage();Check(shell.PageOpen&&ReferenceEquals(shell.PageScroll.Content,view),"dirty independent destinations retain Settings on implicit close");
+            var old=view;view.Locale.SelectedIndex=1-view.Locale.SelectedIndex;
+            var locale=view.FlushAutosaveAsync();AwaitFixture(locale);
+            Check(locale.Result&&view!=old&&view.CurrentCategory==Options.Category.Language&&view.VaultInput!.Text==@"C:\Synthetic\Vault"&&
+                view.CityInput!.Text==cityDraft&&view.HasDestinationDraft,
+                "ordinary locale rebuild carries independent path and city drafts with original baselines");
+            Check(vaultWrites==0&&cityWrites==0&&!File.Exists(vaultFile),"locale commit cannot write unrelated destination stores");
+            WinNotch.Voice.ObsidianNotes.SaveVaultIfUnchanged(WinNotch.Voice.ObsidianNotes.ReadVaultSetting(vaultFile),@"C:\Other\Vault");
+            var bytes=File.ReadAllBytes(vaultFile);var badVault=view.ApplyVaultAsync();AwaitFixture(badVault);
+            Check(!badVault.Result&&File.ReadAllBytes(vaultFile).SequenceEqual(bytes)&&view.VaultInput!.Text==@"C:\Synthetic\Vault","vault exact external conflict preserves durable bytes and local draft");
+            var reload=view.ReadDestinationsAsync(true);AwaitFixture(reload);
+            Check(reload.Result&&view.VaultInput.Text==@"C:\Other\Vault","explicit Reload reads current path without creating/moving target data");
+            view.VaultInput.Text=@"C:\Synthetic\Vault";var goodVault=view.ApplyVaultAsync();AwaitFixture(goodVault);
+            Check(goodVault.Result&&WinNotch.Voice.ObsidianNotes.ReadVaultSetting(vaultFile).Value==@"C:\Synthetic\Vault"&&Preferences.LoadFile(file).City=="Fixture city",
+                "explicit path applies only its sidecar, no city/notes change");
+            view.VaultInput.Text="";var local=view.ApplyVaultAsync();AwaitFixture(local);
+            Check(local.Result&&WinNotch.Voice.ObsidianNotes.ReadVaultSetting(vaultFile).Value==""&&File.Exists(vaultFile),"explicit empty uses Local Notes without deleting stored note data");
+            AwaitFixture(Preferences.QueueFileUpdate(file,p=>p with{City="Newer fixture city"}));
+            var invalid=view.ApplyCityAsync();AwaitFixture(invalid);
+            Check(!invalid.Result&&Preferences.LoadFile(file).City=="Newer fixture city"&&shell.Feeds.City=="Fixture city"&&view.HasDestinationDraft,"city conflict never changes old active forecast query or newer durable query");
+            // Actual Reload callback is isolated; user chooses whether to reload explicit stored city.
+            Field<Button>(view,"cityReload").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var stop=System.Diagnostics.Stopwatch.StartNew();
+            while(view.IsSaving&&stop.ElapsedMilliseconds<10000){shell.Dispatcher.Invoke(()=>{},System.Windows.Threading.DispatcherPriority.ApplicationIdle);System.Threading.Thread.Sleep(1);}
+            Check(view.CityInput!.Text=="Newer fixture city"&&shell.Feeds.City=="Newer fixture city","explicit city Reload aligns runtime with confirmed durable value");
+            view.CityInput.Text="Berlin, Germany";var success=view.ApplyCityAsync();AwaitFixture(success);
+            Check(success.Result&&Preferences.LoadFile(file).City=="Berlin, Germany"&&shell.Feeds.City=="Berlin, Germany"&&view.ReadyForShutdown&&
+                WinNotch.Voice.ObsidianNotes.ReadVaultSetting(vaultFile).Value=="","independent city success updates forecast once; local vault preference untouched");
+            shell.ClosePage();
+        }
+        finally
+        {
+            if(shell.PageOpen&&view!=null&&view.BlocksNavigation){view.VaultInput!.Text=WinNotch.Voice.ObsidianNotes.ReadVaultSetting(vaultFile).Value;view.CityInput!.Text=memory.City;}
+            if(shell.PageOpen)shell.ClosePage();shell.Configure(preferences);shell.ShowCompactTab(CompactTab.System,false,remember:false);
+            System.Threading.SynchronizationContext.SetSynchronizationContext(prior);
+        }
+    }
+
     internal static void RunSettingsAuto()
     {
         var folder=Directory.CreateTempSubdirectory("WinNotch-settings-auto-shell-");
@@ -512,6 +604,7 @@ internal static class SectionShellCheck
                     CheckParallelDisplaysShell(shell,lang,p);
                     CheckParallelSettings(shell,lang,p);
                     CheckAutoSettingsShell(shell,lang,p,folder.FullName);
+                    CheckSettingsDestinations(shell,lang,p,folder.FullName);
                     CheckParallelDevices(shell,lang);
                     Fold(shell);
                     // The compact screenshots use the real reading graph and only synthetic sources.

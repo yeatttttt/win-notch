@@ -48,7 +48,7 @@ public partial class Capsule
     Readings? readings;
     VolumeState volume;
     internal event Action<AudioVolumeIntent>? SetMaster;
-    internal event Func<string, Task>? CitySelected;
+    internal Func<string,string,Task<string>>? CommitForecastCity {get;set;}
 
     internal void UpdateVolume(VolumeState value)
     {
@@ -160,7 +160,9 @@ public partial class Capsule
 
     void EditCity()
     {
-        var box = new TextBox { Text = data.City, MaxLength = 100, Margin = new(0,10,0,10) };
+        string expected=data.City;
+        var box = new TextBox { Text = expected, MaxLength = 100, Margin = new(0,10,0,10) };
+        InputField.SetPlaceholder(box,Ui.Pick("Город и страна","City and country"));
         var panel = new StackPanel();
         panel.Children.Add(Oled.Text(Ui.Pick("Город и страна, например Казань, Россия", "City and country, e.g. Berlin, Germany")));
         panel.Children.Add(box);
@@ -176,9 +178,8 @@ public partial class Capsule
             apply.IsEnabled = false;
             try
             {
-                if (CitySelected != null) await CitySelected(value);
-                city = value;
-                data.SetCity(value);
+                if(CommitForecastCity!=null)await CommitForecastCity(expected,value);
+                else ApplyForecastCity(value);
                 if (panel.IsVisible) ClosePage();
             }
             catch { hint.Text = Ui.Pick("Не удалось сохранить город.", "Could not save city."); apply.IsEnabled = true; }

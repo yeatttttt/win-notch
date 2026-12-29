@@ -630,6 +630,7 @@ public partial class Capsule
         page.SectionHeightChanged+=()=>{if(Expanded&&!PageOpen&&SelectedTab==CompactTab.Calendar)UpdateShape();};
         return page;
     }
+    internal void ApplyForecastCity(string value){city=value;data.SetCity(value);}
     WeatherPage CreateWeatherPage()
     {
         var page=new WeatherPage(data,EditCity,sectionFirst);

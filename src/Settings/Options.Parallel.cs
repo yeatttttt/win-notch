@@ -182,11 +182,7 @@ public partial class Options
         var language=CategoryPanel(Category.Language);
         AddRow(language,Ui.Pick("Язык интерфейса","Language"),Locale);
         Toggle(language,AutoClipboard);
-        var local=Caption(Ui.Pick("Локально; путь для диктовки выбирается в утилите.","Local; dictation destination is chosen in the tool."));local.TextWrapping=TextWrapping.Wrap;
-        language.Children.Add(Parallel.Text(Ui.Pick("Хранилище заметок","Note storage"),12));language.Children.Add(local);
-        var cityLabel=Parallel.Text(string.IsNullOrWhiteSpace(city)?Ui.Pick("Авто","Automatic"):city,12,Parallel.Muted);
-        cityLabel.ToolTip=city;AddRow(language,Ui.Pick("Город прогноза","Forecast city"),cityLabel);
-        language.Children.Add(Caption(Ui.Pick("Изменить город можно в разделе «Погода».","Change city in the Weather section.")));
+        BuildDestinationSettings(language);
 
         var updates=CategoryPanel(Category.Updates);
         string version=typeof(Options).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0]??"—";

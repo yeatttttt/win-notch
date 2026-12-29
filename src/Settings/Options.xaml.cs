@@ -11,7 +11,7 @@ public partial class Options : System.Windows.Controls.UserControl
     internal event Action? Cancelled, Saving;
 
     static readonly string[] EnglishColors = ["Purple", "Lime", "Blue", "Green", "Pink", "White", "Parallel blue"];
-    readonly string city, legacyGames;
+    string city;readonly string legacyGames;
     internal StripWidgets SelectedStrip
     {
         get
@@ -48,12 +48,18 @@ public partial class Options : System.Windows.Controls.UserControl
     internal void ShowCodexOptions(bool? installed) => RefreshCodexChoices(installed);
 
     internal Options(Preferences current, Integration.LiveData? feeds = null,Func<Task<bool>>? startupReader=null,Func<Preferences,Preferences,bool?,Task>? persist=null,
-        bool autoApply=false,Func<Preferences,Preferences,Task<Preferences>>? checkedPersist=null,Func<bool,bool,Task<bool>>? startupPersist=null)
+        bool autoApply=false,Func<Preferences,Preferences,Task<Preferences>>? checkedPersist=null,Func<bool,bool,Task<bool>>? startupPersist=null,
+        Func<Task<Voice.ObsidianNotes.VaultSettingSnapshot>>? vaultReader=null,Func<Voice.ObsidianNotes.VaultSettingSnapshot,string,Task<Voice.ObsidianNotes.VaultSettingSnapshot>>? vaultPersist=null,
+        Func<Task<string>>? cityReader=null,Func<string,string,Task<string>>? cityPersist=null)
     {
         InitializeComponent();
         previous = current;durableBaseline=current;this.autoApply=autoApply;
         this.checkedPersist=checkedPersist??((next,baseline)=>next.SaveCheckedOptionsAsync(baseline));
         this.startupPersist=startupPersist??Preferences.SaveStartupIfUnchangedAsync;
+        this.vaultReader=vaultReader??(()=>Task.Run(()=>Voice.ObsidianNotes.ReadVaultSetting()));
+        this.vaultPersist=vaultPersist??((expected,path)=>Task.Run(()=>Voice.ObsidianNotes.SaveVaultIfUnchanged(expected,path)));
+        this.cityReader=cityReader??(async()=> (await Preferences.ReadCurrentStrictAsync()).City);
+        this.cityPersist=cityPersist??(async (expected,value)=>(await Preferences.SaveCityIfUnchangedAsync(expected,value)).City);
         this.startupReader=startupReader??(()=>Task.Run(Preferences.Startup));
         this.persist=persist??(async (next,baseline,startup)=>{await next.SaveCheckedOptionsAsync(baseline,startup);});
         Locale.SelectedIndex = current.English ? 1 : 0;

@@ -12,25 +12,25 @@ public partial class Options
     Preferences durableBaseline;
     DispatcherTimer? autoTimer;
     Task<bool>? activeSave;
-    bool ordinaryFailed,explicitFailed,discarding,restoring;
+    bool ordinaryFailed,explicitFailed,discarding,restoring,applyingCommitted;
     bool? restoreStartup;
     internal bool AutoApplyEnabled=>autoApply&&ParallelPresentation;
     internal bool HasOrdinaryChanges=>AutoApplyEnabled&&initialDraft!=null&&Preferences.OrdinaryOptionsDraft(initialDraft,CapturePreferences())!=initialDraft;
     internal bool HasExplicitChanges=>initialDraft!=null&&(CapturePreferences()!=Preferences.OrdinaryOptionsDraft(initialDraft,CapturePreferences())||
         startupBaseline is bool prior&&Startup.IsChecked!=prior);
-    internal bool BlocksNavigation=>IsSaving||AutoApplyEnabled&&!discarding&&(HasOrdinaryChanges||ordinaryFailed);
-    internal bool ReadyForShutdown=>!IsSaving&&!HasChanges&&!ordinaryFailed&&!explicitFailed;
+    internal bool BlocksNavigation=>IsSaving||AutoApplyEnabled&&!discarding&&!applyingCommitted&&(HasOrdinaryChanges||ordinaryFailed||HasExplicitChanges||HasDestinationDraft);
+    internal bool ReadyForShutdown=>!IsSaving&&!HasChanges&&!ordinaryFailed&&!explicitFailed&&!HasDestinationDraft;
     internal event Action<Preferences,Preferences>? Applied;
     internal event Action<ReopenState>? ReloadRequested;
 
-    internal sealed record ReopenState(Category Category,Preferences Before,Preferences Draft,bool? Startup,string? FocusName);
+    internal sealed record ReopenState(Category Category,Preferences Before,Preferences Draft,bool? Startup,string? FocusName,DestinationReopen Destinations);
     internal ReopenState CaptureReopenState(bool preserve=true)
     {
         var before=initialDraft??CapturePreferences();
         var draft=preserve?CapturePreferences():before;
         var focused=Keyboard.FocusedElement as FrameworkElement;
         string? name=focused!=null&&IsAncestorOf(focused)?focused.Name:null;
-        return new(CurrentCategory,before,draft,preserve&&startupBaseline is bool old&&Startup.IsChecked!=old?Startup.IsChecked:null,name);
+        return new(CurrentCategory,before,draft,preserve&&startupBaseline is bool old&&Startup.IsChecked!=old?Startup.IsChecked:null,name,CaptureDestinations(preserve));
     }
     internal void RestoreReopenState(ReopenState state)
     {
@@ -56,7 +56,7 @@ public partial class Options
             if(b.ShowCodexTab!=d.ShowCodexTab)legacyCodexDraft=d.ShowCodexTab;
             RefreshSectionOptions();restoreStartup=state.Startup;
             if(startupBaseline.HasValue&&restoreStartup.HasValue)Startup.IsChecked=restoreStartup;
-            SelectCategory(state.Category);
+            RestoreDestinations(state.Destinations);SelectCategory(state.Category);
         }
         finally{restoring=false;RefreshDirty();}
         if(!string.IsNullOrEmpty(state.FocusName))Dispatcher.BeginInvoke(()=>
@@ -75,6 +75,7 @@ public partial class Options
         ordinaryFailed||explicitFailed?Ui.Pick("Не сохранено","Not saved"):
         HasOrdinaryChanges?Ui.Pick("Применяем изменения…","Applying changes…"):
         HasExplicitChanges?Ui.Pick("Подтвердите изменения","Confirm changes"):
+        HasDestinationDraft?Ui.Pick("Путь или город не применены","Path or city not applied"):
         Ui.Pick("Сохраняется автоматически","Saved automatically");
     void UpdateAutoApplyState()
     {
@@ -127,11 +128,13 @@ public partial class Options
     }
     bool NotifyApplied(Preferences before,Preferences desired)
     {
+        applyingCommitted=true;
         try{Applied?.Invoke(before,desired);return true;}
         catch(Exception ex)
         {
             Trace.TraceWarning(ex.Message);Error.Text=Ui.Pick("Настройки сохранены, но не всё удалось применить. Откройте настройки заново.","Settings were saved, but could not fully apply. Reopen settings.");Error.ToolTip=ex.Message;DraftChanged?.Invoke();return false;
         }
+        finally{applyingCommitted=false;}
     }
     void ShowApplyError(Exception ex)
     {

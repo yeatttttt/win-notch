@@ -38,7 +38,7 @@ internal sealed partial class Core : IDisposable
         if(quitting||window.PageScroll.Content is Options)return;
         var baseline=preferences;
         long lockRevisionAtSave=dockLockRevision;
-        var options=new Options(baseline,window.Feeds,autoApply:baseline.SectionFirst);
+        var options=new Options(baseline,window.Feeds,autoApply:baseline.SectionFirst,cityReader:ReloadForecastCityAsync,cityPersist:CommitForecastCityAsync);
         options.Saving+=()=>lockRevisionAtSave=dockLockRevision;
         options.Cancelled+=window.ClosePage;
         options.Saved+=value=>{preferences=Preferences.MergeOptions(preferences,baseline,value,dockLockRevision==lockRevisionAtSave);window.ClosePage();Apply();};
@@ -95,18 +95,7 @@ internal sealed partial class Core : IDisposable
         desktop.Resumed += () => { connected = false; audio.Start(); media.Start(); };
         window.SetMaster += audio.SetLevel;
         window.DockChanged += OnDockChanged;
-        window.CitySelected += async city =>
-        {
-            var previous=preferences.City;
-            long request=++cityRevision;
-            preferences=preferences with{City=city};
-            try { await Preferences.SaveCityAsync(city); }
-            catch
-            {
-                if(cityRevision==request)preferences=preferences with{City=previous};
-                throw;
-            }
-        };
+        window.CommitForecastCity=CommitForecastCityAsync;
         window.SettingsRequested += Settings;
         window.SectionChanged += tab =>
         {
@@ -188,7 +177,24 @@ internal sealed partial class Core : IDisposable
         window.UpdateShape();
     }
 
-    long cityRevision,dockLockRevision;
+    long dockLockRevision;
+    readonly System.Threading.SemaphoreSlim cityCommitGate=new(1,1);
+    async Task<string> CommitForecastCityAsync(string expected,string desired)
+    {
+        await cityCommitGate.WaitAsync();
+        try
+        {
+            var merged=await Preferences.SaveCityIfUnchangedAsync(expected,desired);
+            preferences=preferences with{City=merged.City};window.ApplyForecastCity(merged.City);return merged.City;
+        }
+        finally{cityCommitGate.Release();}
+    }
+    async Task<string> ReloadForecastCityAsync()
+    {
+        await cityCommitGate.WaitAsync();
+        try{var latest=await Preferences.ReadCurrentStrictAsync();preferences=preferences with{City=latest.City};window.ApplyForecastCity(latest.City);return latest.City;}
+        finally{cityCommitGate.Release();}
+    }
     static async void ObserveSave(Task task)
     {
         try { await task; } catch(Exception ex){Trace.TraceWarning(ex.Message);}
