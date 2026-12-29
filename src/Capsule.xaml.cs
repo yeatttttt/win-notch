@@ -284,8 +284,10 @@ public partial class Capsule : Window
     }
 
     bool inlineTool, closingTool, inlineFitQueued;
-    static bool SizeInlineUtility(object? content) =>
-        content is Widgets.NoteBook or Widgets.Toolbox.QrContent or Voice.VoiceNote;
+    bool ParallelUtility(object? content)=>sectionFirst&&content is Widgets.ParallelQrPage or Widgets.ParallelImageReader or Widgets.PickerPreview;
+    bool SizeInlineUtility(object? content) =>
+        content is Widgets.NoteBook or Widgets.Toolbox.QrContent or Voice.VoiceNote || ParallelUtility(content);
+    Style? oldPageButtonStyle;
 
     void RefitInlineTool()
     {
@@ -334,12 +336,15 @@ public partial class Capsule : Window
         if(content is Widgets.SonyPage)SizeSonyPage();
         PageTitle.Text = title;
         bool settingsPage=content is Options;
-        Page.RowDefinitions[0].Height=new(settingsPage?44:54);
-        PageScroll.Margin=settingsPage?new Thickness(8,0,8,7):new Thickness(14,0,14,17);
+        bool parallelTool=inlineTool&&ParallelUtility(content);
+        SetNativeUtilityPageStyle(parallelTool);
+        Page.RowDefinitions[0].Height=new(parallelTool?36:settingsPage?44:54);
+        PageScroll.Margin=parallelTool?new Thickness(0,0,0,8):settingsPage?new Thickness(8,0,8,7):new Thickness(14,0,14,17);
         PageScroll.VerticalScrollBarVisibility = content is Options or Widgets.SonyPage ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto;
         PageScroll.Content = content;
         PageScroll.ScrollToTop();
-        if (inlineTool) ZoomTool(false); else Transition(Page, 28);
+        if(parallelTool){Page.BeginAnimation(UIElement.OpacityProperty,null);Page.Opacity=1;Page.RenderTransform=Transform.Identity;}
+        else if (inlineTool) ZoomTool(false); else Transition(Page, 28);
         Page.Visibility = Visibility.Visible;
         Panel.Visibility = inlineTool ? Visibility.Visible : Visibility.Hidden;
         Host.Input(this, true);
@@ -351,6 +356,21 @@ public partial class Capsule : Window
             if (editor != null) editor.Focus();
             else { content.Focusable = true; content.Focus(); }
         }, DispatcherPriority.Input);
+    }
+
+
+    void SetNativeUtilityPageStyle(bool enabled)
+    {
+        if(oldPageButtonStyle==null&&Page.Resources.Contains(typeof(Button)))oldPageButtonStyle=Page.Resources[typeof(Button)] as Style;
+        if(enabled)Page.Resources.Remove(typeof(Button));else if(oldPageButtonStyle!=null)Page.Resources[typeof(Button)]=oldPageButtonStyle;
+        var header=Page.Children.OfType<DockPanel>().Single();
+        var rule=Page.Children.OfType<Border>().Single();
+        var back=header.Children.OfType<Button>().Single();
+        header.Margin=enabled?new(0,0,0,6):new(16,8,16,8);rule.Margin=enabled?new(0,0,0,4):new(14,0,14,4);
+        back.Width=enabled?24:36;back.Height=enabled?24:double.NaN;back.Focusable=enabled;
+        if(enabled)back.SetResourceReference(FrameworkElement.StyleProperty,"LinearNav");else back.ClearValue(FrameworkElement.StyleProperty);
+        PageTitle.FontSize=enabled?15:17;PageTitle.Margin=enabled?new(7,0,0,0):new(10,0,10,0);
+        if(enabled)PageTitle.FontFamily=Widgets.Parallel.Font;else PageTitle.ClearValue(TextBlock.FontFamilyProperty);
     }
 
     internal static Size SonyPageSize(double availableWidth,double availableHeight) =>
@@ -392,7 +412,7 @@ public partial class Capsule : Window
     void PageBack(object sender, RoutedEventArgs e) => BackTool();
     void BackTool()
     {
-        if (inlineTool && SystemParameters.ClientAreaAnimation) { if (!closingTool) ZoomTool(true); }
+        if (inlineTool && !ParallelUtility(PageScroll.Content) && SystemParameters.ClientAreaAnimation) { if (!closingTool) ZoomTool(true); }
         else ClosePage();
     }
 
@@ -489,7 +509,7 @@ public partial class Capsule : Window
         if(CurrentWidget is Widgets.AgendaPage{IsDialogOpen:true} calendar){calendar.TryCloseDialog();return;}
         if(shelf?.DialogOpen==true){shelf.CancelDeletion();return;}
         if(transfer?.Clipboard.ClearDialogOpen==true){transfer.Clipboard.CancelClear();return;}
-        if (PageScroll.Content is Widgets.ImageReader or Widgets.PickerPreview || HasPopup(Panel)) return;
+        if (PageScroll.Content is Widgets.ImageReader or Widgets.ParallelImageReader or Widgets.PickerPreview or Widgets.ParallelQrPage{IsBusy:true} || HasPopup(Panel)) return;
         if (Expanded && dockStart == null && !dragging && !preview && !HasPopup(Page)) Toggle();
     }
 

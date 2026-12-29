@@ -66,6 +66,7 @@ public partial class ToolsPanel : System.Windows.Controls.UserControl, IDisposab
     internal void ConfigureSectionFirst(bool enabled)
     {
         DevicesButton.Visibility=DisplayButton.Visibility=SettingsButton.Visibility=enabled?Visibility.Collapsed:Visibility.Visible;
+        Toolbox.ParallelPresentation=enabled;
     }
 
     internal void RefreshLanguage()
@@ -163,7 +164,7 @@ public partial class ToolsPanel : System.Windows.Controls.UserControl, IDisposab
     void OcrClick(object sender, RoutedEventArgs e) => Toolbox.ShowImageTool();
     void ColorClick(object sender, RoutedEventArgs e)
     {
-        var view = new PickerPreview();
+        var view = new PickerPreview(Toolbox.ParallelPresentation);
         view.Finished += value => Picked?.Invoke(value);
         Opened?.Invoke(Ui.Pick("Пипетка","Color picker"), view);
     }

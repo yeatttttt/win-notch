@@ -164,6 +164,7 @@ internal static class SectionShellCheck
                     shell.ShowCompactTab(CompactTab.Tools,false);
                     Check(shell.Tools.DevicesButton.Visibility==Visibility.Collapsed&&shell.Tools.DisplayButton.Visibility==Visibility.Collapsed&&shell.Tools.SettingsButton.Visibility==Visibility.Collapsed,
                         "actual Tools route hides redundant timer shortcuts");
+                    CheckParallelUtilityRoutes(shell,lang);
                     // Approved single-row 440×180 idle / 440×200 active.
                     // All configured sections remain reachable via native overflow.
                     Fold(shell);shell.OpenCollapsedSection(CompactTab.Player);
@@ -533,6 +534,115 @@ internal static class SectionShellCheck
     }
 
 
+
+
+    sealed class FixturePickerSession:IColorPickerSession
+    {
+        public event Action<BitmapSource,string>? Preview;
+        public event Action<string>? Picked;
+        public event Action? Cancelled;
+        public Func<Point,bool>? Inside{set{}}
+        internal int Starts,Stops;
+        internal bool CanStart=true;
+        public bool Start(){Starts++;return CanStart;}
+        public void Stop(){Stops++;}
+        public void Dispose()=>Stop();
+        internal void Show(BitmapSource image,string hex)=>Preview?.Invoke(image,hex);
+        internal void Pick(string hex)=>Picked?.Invoke(hex);
+        internal void Cancel()=>Cancelled?.Invoke();
+    }
+
+    static void CheckParallelUtilityRoutes(Capsule shell,string lang)
+    {
+        var oldContext=System.Threading.SynchronizationContext.Current;
+        System.Threading.SynchronizationContext.SetSynchronizationContext(new System.Windows.Threading.DispatcherSynchronizationContext());
+        void Drain(Task task)
+        {
+            var limit=DateTime.UtcNow.AddSeconds(6);
+            while(!task.IsCompleted&&DateTime.UtcNow<limit)
+            {
+                var frame=new System.Windows.Threading.DispatcherFrame();
+                System.Windows.Threading.Dispatcher.CurrentDispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background,new Action(()=>frame.Continue=false));
+                System.Windows.Threading.Dispatcher.PushFrame(frame);
+            }
+            Check(task.IsCompleted,"synthetic local utility operation settles within timeout");task.GetAwaiter().GetResult();
+        }
+        try
+        {
+            Check(shell.Tools.Toolbox.ParallelPresentation,"actual Tools route enables Parallel presentation");
+            int copies=0,saves=0;
+            BitmapSource? qrImage=null;
+            var qrOps=new ParallelQrOperations(_=>{copies++;return Task.CompletedTask;},_=>{saves++;return Task.FromResult(true);},
+                ()=>Task.FromResult(qrImage),()=>Task.FromResult(qrImage),_=>{copies++;return Task.CompletedTask;});
+            shell.Tools.Toolbox.ShowQr(operations:qrOps);
+            Check(shell.PageOpen&&shell.PageScroll.Content is ParallelQrPage,"actual Toolbox QR route opens native inline Parallel view");
+            var qr=(ParallelQrPage)shell.PageScroll.Content;
+            void ToolMatrix(string name,Action validate)
+            {
+                foreach(var edge in new[]{DockEdge.Top,DockEdge.Left,DockEdge.Right})
+                {
+                    shell.SetDock(new DockPosition("Synthetic",edge,true));
+                    foreach(bool portrait in new[]{false,true})foreach(double dpi in new[]{1d,1.25,1.5})
+                    {
+                        Capture(shell,$"{lang}-{Layout(portrait)}-{edge.ToString().ToLowerInvariant()}-parallel-tool-{name}-{dpi*100:0}",portrait,dpi);
+                        CheckPlayerNav(shell,portrait,dpi,CompactTab.Tools);
+                        var back=shell.Page.Children.OfType<DockPanel>().Single().Children.OfType<Button>().Single();
+                        Check(back.Focusable&&Inside(shell,back,"actual utility Back").Width>=24,"native Back remains keyboard accessible");
+                        validate();
+                    }
+                }
+                shell.SetDock(new DockPosition("Synthetic",DockEdge.Top,true));
+            }
+            Capture(shell,$"{lang}-wide-parallel-tool-qr-idle-100",false,1);
+            Check(!qr.GenerateButton.IsEnabled&&qr.Preview.Source==null,"actual empty QR no generated image or fake action");
+            qr.Editor.Text="https://example.test/parallel";
+            Drain(qr.GenerateAsync());qrImage=qr.Preview.Source as BitmapSource;
+            Check(qrImage!=null&&copies==0&&saves==0,"actual QR generation creates genuine local image without auto copy or save");
+            ToolMatrix("qr-generated",()=>{Inside(shell,qr.Editor,"actual QR editor");Inside(shell,qr.Preview,"whole generated QR image");Inside(shell,qr.CopyButton,"explicit QR copy");Inside(shell,qr.SaveButton,"explicit QR save");});
+            qr.SetMode(true);
+            var pending=new TaskCompletionSource<BitmapSource?>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var scan=qr.ScanAsync(()=>pending.Task);
+            Check(qr.IsBusy,"actual QR pending local image selection represented honestly");
+            shell.CloseFromOutside();Check(shell.PageOpen&&ReferenceEquals(shell.PageScroll.Content,qr),"outside image dialog cannot accidentally dismiss pending QR");
+            pending.SetResult(qrImage);Drain(scan);
+            Capture(shell,$"{lang}-portrait-parallel-tool-qr-scanned-150",true,1.5);
+            Check(qr.Decoded.Text=="https://example.test/parallel"&&copies==0&&saves==0,"actual QR decode genuine and still no automatic clipboard action");
+            Inside(shell,qr.CopyTextButton,"explicit decoded-text action");shell.ClosePage();
+            Check(!shell.PageOpen&&shell.CurrentWidget==shell.Tools,"QR Back returns to actual utility panel");
+            byte[] pixels=new byte[32*32*4];for(int i=0;i<pixels.Length;i+=4){pixels[i]=255;pixels[i+1]=185;pixels[i+2]=156;pixels[i+3]=255;}
+            var sample=BitmapSource.Create(32,32,96,96,PixelFormats.Bgra32,null,pixels,128);sample.Freeze();
+            bool recognize=true;
+            var ocrOps=new ParallelOcrOperations(()=>Task.FromResult<BitmapSource?>(sample),()=>Task.FromResult<BitmapSource?>(sample),
+                _=>Task.FromResult(sample),_=>recognize?Task.FromResult("Synthetic OCR result for layout testing."):Task.FromException<string>(new InvalidOperationException("fixture recognizer error")),
+                _=>{copies++;return Task.CompletedTask;});
+            shell.Tools.Toolbox.ShowImageTool(ocrOps);
+            Check(shell.PageOpen&&shell.PageScroll.Content is ParallelImageReader,"actual Toolkit OCR route opens native Parallel image reader");
+            var ocr=(ParallelImageReader)shell.PageScroll.Content;
+            Capture(shell,$"{lang}-wide-parallel-tool-ocr-idle-100",false,1);
+            Drain(ocr.ReadAsync(ocrOps.ChooseImage));Check(ocr.State==ParallelImageReader.Stage.Result&&ocr.Result.Text.StartsWith("Synthetic OCR result")&&copies==0,"actual injected OCR result only");
+            ToolMatrix("ocr-result",()=>{Inside(shell,ocr.Preview,"real selected synthetic OCR image");Inside(shell,ocr.Result,"real OCR result viewport");Inside(shell,ocr.CopyButton,"explicit OCR copy");});
+            recognize=false;Drain(ocr.ReadAsync(ocrOps.ChooseImage));Capture(shell,$"{lang}-portrait-parallel-tool-ocr-error-150",true,1.5);
+            Check(ocr.State==ParallelImageReader.Stage.Error&&!ocr.CopyButton.IsEnabled,"actual OCR failed recognizer never fabricates text");
+            shell.CloseFromOutside();Check(shell.PageOpen,"actual local OCR page remains available during external local chooser handling");
+            shell.ClosePage();
+            var picker=new FixturePickerSession();var color=new PickerPreview(true,picker,_=>{copies++;return Task.CompletedTask;});
+            shell.OpenTool(Ui.Pick("Пипетка","Color picker"),color);
+            Capture(shell,$"{lang}-wide-parallel-tool-color-idle-100",false,1);
+            Check(picker.Starts==0&&color.State==PickerPreview.Stage.Idle,"safe detached native picker doesn't sample actual screen");
+            color.BeginSelection();
+            byte[] pix=new byte[13*13*4];for(int i=0;i<pix.Length;i+=4){pix[i]=255;pix[i+1]=185;pix[i+2]=156;pix[i+3]=255;}
+            var swatch=BitmapSource.Create(13,13,96,96,PixelFormats.Bgra32,null,pix,52);swatch.Freeze();
+            picker.Show(swatch,"#9CB9FF");picker.Pick("#9CB9FF");
+            Check(color.SelectedHex=="#9CB9FF"&&color.Rgb.Text.Contains("156")&&copies==0,"actual selected synthetic pixel readback, no auto-copy");
+            ToolMatrix("color-selected",()=>{Inside(shell,color.Preview,"actual selected sample image");Inside(shell,color.Hex,"actual complete HEX");Inside(shell,color.Rgb,"actual RGB");Inside(shell,color.PrimaryButton,"actual explicit color copy");});
+            shell.ClosePage();Check(picker.Stops>=1&&copies==0,"closing color route stops injected session without clipboard write");
+        }
+        finally
+        {
+            if(shell.PageOpen)shell.ClosePage();shell.SetDock(new DockPosition("Synthetic",DockEdge.Top,true));
+            System.Threading.SynchronizationContext.SetSynchronizationContext(oldContext);
+        }
+    }
 
     static void CheckCalendarEditorText(AgendaPage calendar)
     {

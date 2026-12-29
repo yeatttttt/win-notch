@@ -416,6 +416,8 @@ public partial class Capsule
         double availableWidth = dockScreen is { } display ? display.WorkArea.Width / dpi.DpiScaleX - 28 : 952;
         double availableHeight = dockScreen is { } screen ? screen.WorkArea.Height / dpi.DpiScaleY - 64 : 540;
         if(sectionFirst&&Side)availableHeight=Math.Max(136,availableHeight-24);
+        if(sectionFirst&&inlineTool&&PageOpen&&ParallelUtility(PageScroll.Content))
+        {double nativeWidth=PageScroll.Content is ParallelQrPage?520:PageScroll.Content is ParallelImageReader?620:460;availableWidth=Math.Min(availableWidth,nativeWidth-(Side?0:24));}
         if(sectionFirst&&compactTab==CompactTab.Player)availableWidth=Math.Min(availableWidth,Side?440:416);
         if(sectionFirst&&compactTab==CompactTab.Notifications)availableWidth=Math.Min(availableWidth,Side?620:596);
         if(sectionFirst&&compactTab==CompactTab.Devices&&devices!=null)
@@ -428,11 +430,11 @@ public partial class Capsule
         bool parallel=sectionFirst;
         double headerHeight=parallel?36:HeaderHeight;
         var (w,h,split) = CompactDimensions(compactTab,availableWidth,count,availableHeight,parallel,Side);
-        double inset=parallel&&Side&&(w>=700||compactTab==CompactTab.Player&&w>=440||compactTab==CompactTab.Notifications&&w>=620||compactTab==CompactTab.Mixer&&w>=460||compactTab==CompactTab.Devices&&w>=460)?24:PanelInset;
+        double inset=parallel&&Side&&(w>=700||compactTab==CompactTab.Player&&w>=440||compactTab==CompactTab.Notifications&&w>=620||compactTab==CompactTab.Mixer&&w>=460||compactTab==CompactTab.Devices&&w>=460||inlineTool&&PageOpen&&ParallelUtility(PageScroll.Content)&&w>=460)?24:PanelInset;
         double contentWidth=w-(parallel?0:24)-2*inset;
         if(compactHeader!=null)compactHeader.Margin=new(inset,0,inset,0);
         if(compactContent!=null)compactContent.Padding=new(inset,0,inset,0);
-        bool compactSingleHeader=parallel&&(compactTab is CompactTab.Player or CompactTab.Notifications||compactTab is CompactTab.Mixer or CompactTab.Devices&&w<700);
+        bool compactSingleHeader=parallel&&(compactTab is CompactTab.Player or CompactTab.Notifications||compactTab is CompactTab.Mixer or CompactTab.Devices&&w<700||inlineTool&&PageOpen&&ParallelUtility(PageScroll.Content)&&w<700);
         if(compactSingleHeader){count=FitPlayerOverflow(contentWidth);split=false;}else RestorePlayerOverflow();
         double headerWidth=contentWidth;
         // Keep 24-DIP hit targets. On the smallest display a 2-DIP gap is
