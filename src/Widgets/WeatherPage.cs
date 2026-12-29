@@ -1,3 +1,4 @@
+using System.Linq;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using WinNotch.Integration;
@@ -50,6 +51,24 @@ internal sealed class WeatherPage : DockPanel
 
     internal static string Icon(int code) => code switch { 0 => "☀", <= 3 => "☁", 45 or 48 => "≋", >= 95 => "ϟ", >= 71 and <= 77 or 85 or 86 => "❄", _ => "☂" };
 
+    static FrameworkElement Range(double low, double high, double lowest, double highest)
+    {
+        const double width = 46, thickness = 3;
+        var rail = new Grid { Width = width, Height = thickness, Margin = new(0,5,0,2),
+            HorizontalAlignment = HorizontalAlignment.Center, IsHitTestVisible = false };
+        var baseline = new Border { CornerRadius = new(1.5) };
+        baseline.SetResourceReference(Border.BackgroundProperty, "LinearBorder");
+        rail.Children.Add(baseline);
+        double span = highest - lowest;
+        double start = span > 0 ? width * Math.Clamp((low - lowest) / span, 0, 1) : width / 2;
+        double stop = span > 0 ? width * Math.Clamp((high - lowest) / span, 0, 1) : start;
+        var segment = new Border { CornerRadius = new(1.5), Width = Math.Max(thickness, stop - start),
+            Margin = new(Math.Min(start, width - thickness),0,0,0), HorizontalAlignment = HorizontalAlignment.Left };
+        segment.SetResourceReference(Border.BackgroundProperty, "Accent");
+        rail.Children.Add(segment);
+        return rail;
+    }
+
     internal void Render(Forecast weather)
     {
         status.Text = "Open-Meteo · GeoNames  " + source.ForecastTime.ToString("HH:mm");
@@ -71,6 +90,8 @@ internal sealed class WeatherPage : DockPanel
         body.Children.Add(header);
         var days = new UniformGrid { Rows = 1 };
         var culture = System.Globalization.CultureInfo.GetCultureInfo(Ui.English ? "en-US" : "ru-RU");
+        var lowest = weather.Days.Length == 0 ? 0 : weather.Days.Min(d => d.Low);
+        var highest = weather.Days.Length == 0 ? 0 : weather.Days.Max(d => d.High);
         foreach (var day in weather.Days)
         {
             var panel = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
@@ -80,6 +101,9 @@ internal sealed class WeatherPage : DockPanel
             panel.Children.Add(new TextBlock { Text = Icon(day.Code), FontSize = 19,
                 HorizontalAlignment = HorizontalAlignment.Center, Margin = new(0,4,0,4) });
             panel.Children.Add(Oled.Text($"{day.Low:0}°  /  {day.High:0}°", 14));
+            // Use one temperature domain for all days. Each bar shows the real
+            // daily range, so position is comparable even when it stays below zero.
+            panel.Children.Add(Range(day.Low, day.High, lowest, highest));
             var dayCell = new Border { BorderThickness = new(days.Children.Count == 0 ? 0 : 1,0,0,0),
                 Padding = new(4,4,4,4), Child = panel };
             dayCell.SetResourceReference(Border.BorderBrushProperty, "LinearBorder");
