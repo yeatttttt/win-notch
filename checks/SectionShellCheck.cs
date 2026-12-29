@@ -216,7 +216,7 @@ internal static class SectionShellCheck
                     typeof(Capsule).GetField("readings",Hidden)!.SetValue(shell,readings);shell.Body.Children.Insert(0,readings);
                     SetProperty(shell.Feeds,"CodexInstalled",true);SetProperty(shell.Feeds,"Limits",windows);SetProperty(shell.Feeds,"Weather",forecast);
                     shell.Feeds.RecordDeviceCharges([new("fixture-critical","Fixture critical",4,1),new("fixture-low","Fixture low",12,2)]);
-                    SetProperty(shell.Tools,"Active",true);shell.LiveTime.Text="25:00";
+                    SetProperty(shell.Tools,"Active",true);shell.LiveTime.Text="25:00";shell.LiveIcon.Text="\uE916";
                     shell.Playing=true;shell.Caption.Text=Ui.Pick("Северный ветер","Northern wind");
                     shell.MiniCover.ImageSource=artwork;
                     foreach(var density in Enum.GetValues<CollapsedDensity>())
@@ -231,6 +231,7 @@ internal static class SectionShellCheck
                             Check(Math.Abs(Target(shell,"height")-32)<.01,"Parallel top collapsed is exactly 32 DIP at every density");
                             Check(Field<QuotaPair>(readings,"pair").Visibility==Visibility.Visible&&
                                 ((TextBlock)Field<QuotaPair>(readings,"pair").Children[2]).Text=="54%","collapsed value is minimum known horizon, not arbitrary 5-hour");
+                            CheckAlerts(shell,Field<StackPanel>(readings,"batteries"));
 
                         }
                     }
@@ -248,6 +249,7 @@ internal static class SectionShellCheck
                                     Field<QuotaPair>(readings,"sidePair").Visibility==Visibility.Visible&&
                                     Field<TextBlock>(readings,"sideTimer").Visibility==Visibility.Visible&&readings.VisibleBatteryAlerts==2,
                                     $"actual {edge} {density} has exact thickness, upright quota/timer and alerts");
+                                CheckAlerts(shell,Field<StackPanel>(readings,"sideBatteries"));
                             }
                         }
                     }
@@ -258,6 +260,18 @@ internal static class SectionShellCheck
             }
         }
         finally{folder.Delete(true);}
+    }
+
+    static void CheckAlerts(Capsule shell,StackPanel group)
+    {
+        var badges=group.Children.OfType<FrameworkElement>().ToArray();
+        Check(badges.Length==2,"both critical battery signals exist simultaneously");
+        var bounds=badges.Select(b=>Inside(shell,b,"critical battery "+b.ToolTip)).ToArray();
+        Check(!bounds[0].IntersectsWith(bounds[1])&&badges[0].ToolTip?.ToString()?.Contains("4%")==true&&
+            badges[1].ToolTip?.ToString()?.Contains("12%")==true&&System.Windows.Automation.AutomationProperties.GetName(badges[0]).Contains("4%")&&
+            System.Windows.Automation.AutomationProperties.GetName(badges[1]).Contains("12%")&&
+            badges.All(b=>Find<TextBlock>(b).Any(t=>t.Text.Length>0&&t.FontFamily.Source.Contains("Icons"))),
+            "both alert icons are visible, separate hit targets with actual percentages via tooltip/UIA at every density");
     }
 
     static IEnumerable<T> Find<T>(DependencyObject root) where T:DependencyObject

@@ -68,20 +68,25 @@ internal sealed class Readings : Grid
     readonly Border sideArt = new() { Width = 22, Height = 22, CornerRadius = new(7) };
     StripWidgets selection;
     internal double SideLength { get; private set; }
-    internal void ArrangeColumn(bool playing, bool timer, string timerValue, ImageBrush cover, string? codec = null,string? mediaTitle=null)
+    internal void ArrangeColumn(bool playing, bool timer, string timerValue, ImageBrush cover, string? codec = null,string? mediaTitle=null,string? timerGlyph=null)
     {
         if (!vertical) return;
         sourceArt = cover;
         UpdateArt();
         if(parallel)
         {
-            sideTimer.Inlines.Clear();
-            sideTimer.Inlines.Add(new System.Windows.Documents.Run("\uE916"){FontFamily=new("Segoe Fluent Icons, Segoe MDL2 Assets"),FontSize=12,Foreground=Parallel.Warning});
-            sideTimer.Inlines.Add(new System.Windows.Documents.LineBreak());
-            sideTimer.Inlines.Add(new System.Windows.Documents.Run(timerValue){Foreground=Parallel.Ink});
+            string glyph=string.IsNullOrEmpty(timerGlyph)?"\uE916":timerGlyph;
+            string key=glyph+timerValue;
+            if(sideTimer.Uid!=key)
+            {
+                sideTimer.Uid=key;sideTimer.Inlines.Clear();
+                sideTimer.Inlines.Add(new System.Windows.Documents.Run(glyph){FontFamily=new("Segoe Fluent Icons, Segoe MDL2 Assets"),FontSize=12,Foreground=Parallel.Warning});
+                sideTimer.Inlines.Add(new System.Windows.Documents.LineBreak());
+                sideTimer.Inlines.Add(new System.Windows.Documents.Run(timerValue){Foreground=Parallel.Ink});
+            }
             sideTimer.Height=30;
         }
-        else {sideTimer.Text=timerValue;sideTimer.Height=16;}
+        else {sideTimer.Uid="";sideTimer.Text=timerValue;sideTimer.Height=16;}
         sideCodec.Text = codec ?? "";
         sideClock.Text=parallel&&stripPreferences.Density!=CollapsedDensity.Detailed?DateTime.Now.ToString("HH\nmm"):DateTime.Now.ToString("HH:mm");
         sideCodec.ToolTip = codec;

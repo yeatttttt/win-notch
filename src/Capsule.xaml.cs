@@ -465,7 +465,7 @@ public partial class Capsule : Window
         if (Side && readings != null)
         {
             double previous = readings.SideLength;
-            readings.ArrangeColumn(Playing, LiveVisible, LiveTime.Text, MiniCover, CollapsedCodec,Caption.Text);
+            readings.ArrangeColumn(Playing, LiveVisible, LiveTime.Text, MiniCover, CollapsedCodec,Caption.Text,LiveIcon.Text);
             if (previous != readings.SideLength) UpdateShape();
         }
         else if (LiveVisible != (Live.Visibility == Visibility.Visible)) UpdateShape();
@@ -698,8 +698,13 @@ public partial class Capsule : Window
         MiniArt.CornerRadius=new CornerRadius(parallel?4:7);
         LiveTime.FontFamily=Caption.FontFamily;LiveTime.FontSize=parallel?11.5:17;
         LiveTime.Foreground=parallel?Widgets.Parallel.Ink:Widgets.Oled.BrushFrom("#FFAE42");
-        if(Live.Children[0] is Grid timerGlyph){timerGlyph.Width=timerGlyph.Height=parallel?16:24;}
-        Ring.StrokeThickness=parallel?2:3;Ring.Stroke=parallel?Widgets.Parallel.Warning:Widgets.Oled.BrushFrom("#FFAE42");
+        if(Live.Children[0] is Grid timerGlyph)
+        {
+            timerGlyph.Width=timerGlyph.Height=parallel?14:24;
+            timerGlyph.Children[0].Visibility=Ring.Visibility=parallel?Visibility.Collapsed:Visibility.Visible;
+        }
+        LiveIcon.FontSize=parallel?12:10;
+        Ring.StrokeThickness=3;Ring.Stroke=Widgets.Oled.BrushFrom("#FFAE42");
         LiveIcon.Foreground=parallel?Widgets.Parallel.Warning:Widgets.Oled.BrushFrom("#FFAE42");
         Caption.MaxWidth=adaptive&&!toast.IsEnabled?density.Title:double.PositiveInfinity;
         Mini.ToolTip=Caption.Text;
@@ -738,7 +743,7 @@ public partial class Capsule : Window
             double playerWidth = details ? Mini.Width : 0;
             LiveTime.Margin=new(adaptive?density.Inner+2:9,0,0,0);
             LiveTime.Measure(new Size(double.PositiveInfinity,30));
-            double timerWidth = live ? (adaptive?(parallel?16:24)+LiveTime.DesiredSize.Width+2:104) : 0;
+            double timerWidth = live ? (adaptive?(parallel?14:24)+LiveTime.DesiredSize.Width+2:104) : 0;
             if(adaptive && !column)
             {
                 var dpi=VisualTreeHelper.GetDpi(this);
@@ -767,7 +772,7 @@ public partial class Capsule : Window
             Live.Margin = new(before + playerWidth + between, top, after, 0);
             if (column)
             {
-                readings.ArrangeColumn(Playing, LiveVisible, LiveTime.Text, MiniCover, CollapsedCodec,Caption.Text);
+                readings.ArrangeColumn(Playing, LiveVisible, LiveTime.Text, MiniCover, CollapsedCodec,Caption.Text,LiveIcon.Text);
                 readings.Width = readings.SideLength;
             }
             stripWidth = Math.Max(parallel?64:adaptive?density.Outer+24:72, readings.Width + (parallel&&column?16:adaptive?density.Outer:30));
