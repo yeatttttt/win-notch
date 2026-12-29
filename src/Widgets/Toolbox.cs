@@ -21,7 +21,9 @@ internal sealed class Toolbox : IDisposable
     void Open(string title, Action<StackPanel, TextBlock> build)
     {
         var body = new StackPanel { Margin = new(6) };
-        var status = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new(0,8,0,0) };
+        var status = Oled.Label("", "LinearCaption");
+        status.TextWrapping = TextWrapping.Wrap;
+        status.Margin = new(0,8,0,0);
         build(body, status);
         body.Children.Add(status);
         body.PreviewKeyDown += async (_, e) =>
@@ -40,7 +42,7 @@ internal sealed class Toolbox : IDisposable
 
     static Button AsyncButton(Panel parent, string label, Func<Task> click, TextBlock status)
     {
-        var button = new Button { Content = label, Margin = new(0,7,0,0), Padding = new(10,8,10,8) };
+        var button = new Button { Content = label, Margin = new(0,7,0,0), Padding = new(10,4,10,4) };
         button.Click += async (_, _) =>
         {
             button.IsEnabled = false;
