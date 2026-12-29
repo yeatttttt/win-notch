@@ -1,11 +1,15 @@
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading;
 
 namespace WinNotch.Integration;
+
+internal sealed class AgendaConflictException(string message):InvalidOperationException(message);
 
 internal sealed class Agenda(string? file = null)
 {
@@ -82,9 +86,28 @@ internal sealed class Agenda(string? file = null)
         [property: JsonRequired] DateTime End,
         [property: JsonRequired] bool AllDay);
 
+    // A small write-ahead journal is needed only for a stable-ID edit that
+    // changes BOTH files. The legacy base row is the durable commit point.
+    // The title fingerprint avoids a second plaintext copy of the title.
+    sealed record RowKey(
+        [property:JsonRequired] Guid Id,
+        [property:JsonRequired] DateTime Start,
+        [property:JsonRequired] string TitleHash);
+    sealed record UpdateJournal(
+        [property:JsonRequired] int Version,
+        [property:JsonRequired] RowKey Before,
+        [property:JsonRequired] RowKey After,
+        [property:JsonRequired] SpanMetadata? BeforeSpan,
+        [property:JsonRequired] SpanMetadata? AfterSpan);
+
     readonly string path = Path.GetFullPath(file ?? DefaultFile());
     string SpansPath => Path.ChangeExtension(path, ".spans.json");
-    readonly SemaphoreSlim gate = new(1,1);
+    string JournalPath => Path.ChangeExtension(path, ".spans.pending.json");
+    // All Agenda instances in this process share one FIFO gate. The production
+    // app already has a single-process mutex; concurrent independent binaries
+    // modifying the same storage are not supported.
+    static readonly SemaphoreSlim gate = new(1,1);
+    const int JournalLimit=8192;
 
     static string DefaultFile()
     {
@@ -123,6 +146,43 @@ internal sealed class Agenda(string? file = null)
             lastInclusive.AddDays(1).ToDateTime(TimeOnly.MinValue), AllDay: true), null);
     }
 
+    // CAS over the exact immutable event displayed in the editor. The original
+    // Id is never replaced, and a point stays a point unless the UI supplies
+    // an explicit duration/range.
+    internal Task<Entry[]> Update(Entry expected,DateTime start,DateTime? end,string title,bool allDay=false)
+    {
+        ArgumentNullException.ThrowIfNull(expected);
+        // A legacy point with unchanged clock time keeps its original DateTime
+        // kind/offset serialization, not an incidental migration on title edit.
+        start=end==null && expected.End==null && !allDay && start==expected.Start
+            ?expected.Start:Civil(start);
+        if(end is DateTime value)
+        {
+            end=Civil(value);
+            if(end<=start)throw new ArgumentOutOfRangeException(nameof(end),"End must be after start.");
+        }
+        else if(allDay)throw new ArgumentException("All-day events require an exclusive end.",nameof(end));
+        if(allDay && (start.TimeOfDay!=TimeSpan.Zero || end!.Value.TimeOfDay!=TimeSpan.Zero))
+            throw new ArgumentException("All-day endpoints must be civil midnights.",nameof(start));
+
+        return Change(new Entry(expected.Id,start,Title(title),end,allDay),null,expected);
+    }
+    internal Task<Entry[]> UpdatePoint(Entry expected,DateTime start,string title)=>Update(expected,start,null,title);
+    internal Task<Entry[]> UpdateTimed(Entry expected,DateTime start,DateTime end,string title)=>Update(expected,start,end,title);
+    internal Task<Entry[]> UpdateDuration(Entry expected,DateTime start,TimeSpan duration,string title)
+    {
+        if(duration<=TimeSpan.Zero)throw new ArgumentOutOfRangeException(nameof(duration));
+        start=Civil(start);
+        return UpdateTimed(expected,start,start.Add(duration),title);
+    }
+    internal Task<Entry[]> UpdateAllDay(Entry expected,DateOnly first,DateOnly lastInclusive,string title)
+    {
+        if(lastInclusive<first || lastInclusive==DateOnly.MaxValue)
+            throw new ArgumentOutOfRangeException(nameof(lastInclusive));
+        return Update(expected,first.ToDateTime(TimeOnly.MinValue),lastInclusive.AddDays(1).ToDateTime(TimeOnly.MinValue),
+            title,allDay:true);
+    }
+
     static DateTime Civil(DateTime value) => value.Kind == DateTimeKind.Utc
         ? throw new ArgumentException("Expected a local calendar time.", nameof(value))
         : DateTime.SpecifyKind(value, DateTimeKind.Unspecified);
@@ -144,7 +204,7 @@ internal sealed class Agenda(string? file = null)
         return JsonSerializer.Deserialize<List<T>>(json) ?? throw new InvalidDataException("Invalid calendar.");
     }
 
-    static void Save<T>(string file, List<T> values)
+    static void Save<T>(string file, T values)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(file)!);
         string temporary = file + "." + Guid.NewGuid().ToString("N") + ".tmp";
@@ -170,10 +230,132 @@ internal sealed class Agenda(string? file = null)
                 throw new InvalidDataException("Invalid calendar entries.");
         ids.Clear();
         foreach (var s in spans)
-            if (s == null || s.Id == Guid.Empty || !ids.Add(s.Id) || s.End <= s.Start ||
-                s.Start.Kind != DateTimeKind.Unspecified || s.End.Kind != DateTimeKind.Unspecified ||
-                (s.AllDay && (s.Start.TimeOfDay != TimeSpan.Zero || s.End.TimeOfDay != TimeSpan.Zero)))
+            if (s == null || !ValidSpan(s) || !ids.Add(s.Id))
                 throw new InvalidDataException("Invalid calendar spans.");
+    }
+
+    static bool ValidSpan(SpanMetadata span)=>span.Id!=Guid.Empty && span.End>span.Start &&
+        span.Start.Kind==DateTimeKind.Unspecified && span.End.Kind==DateTimeKind.Unspecified &&
+        (!span.AllDay || span.Start.TimeOfDay==TimeSpan.Zero && span.End.TimeOfDay==TimeSpan.Zero);
+
+    static bool SameClock(DateTime a,DateTime b)=>a.Ticks==b.Ticks && a.Kind==b.Kind;
+    static bool SameStored(StoredEntry a,StoredEntry b)=>a.Id==b.Id && SameClock(a.Start,b.Start) &&
+        string.Equals(a.Title,b.Title,StringComparison.Ordinal);
+    static bool SameEntry(Entry a,Entry b)=>a.Id==b.Id && SameClock(a.Start,b.Start) &&
+        string.Equals(a.Title,b.Title,StringComparison.Ordinal) && a.AllDay==b.AllDay &&
+        (a.End==null && b.End==null || a.End is DateTime ae && b.End is DateTime be && SameClock(ae,be));
+
+    static string TitleHash(string title)=>Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(title)));
+    static RowKey Key(StoredEntry row)=>new(row.Id,row.Start,TitleHash(row.Title));
+    static bool SameKey(RowKey a,RowKey b)=>a.Id==b.Id && SameClock(a.Start,b.Start) &&
+        string.Equals(a.TitleHash,b.TitleHash,StringComparison.OrdinalIgnoreCase);
+    static bool ValidKey(RowKey? key)=>key!=null && key.Id!=Guid.Empty &&
+        key.TitleHash is {Length:64} && key.TitleHash.All(Uri.IsHexDigit);
+    static bool SameSpan(SpanMetadata? a,SpanMetadata? b)=>Equals(a,b);
+
+    UpdateJournal? LoadJournal()
+    {
+        FileStream stream;
+        try{stream=File.OpenRead(JournalPath);}
+        catch(FileNotFoundException){return null;}
+        catch(DirectoryNotFoundException){return null;}
+        using(stream)
+        {
+            if(stream.Length is <=0 or >JournalLimit)
+                throw new InvalidDataException("Invalid calendar edit recovery journal size.");
+            var journal=JsonSerializer.Deserialize<UpdateJournal>(stream) ??
+                throw new InvalidDataException("Invalid calendar edit recovery journal.");
+            if(journal.Version!=1 || !ValidKey(journal.Before) || !ValidKey(journal.After) ||
+                journal.Before.Id!=journal.After.Id || SameKey(journal.Before,journal.After) ||
+                SameSpan(journal.BeforeSpan,journal.AfterSpan) ||
+                (journal.BeforeSpan is { } before && (!ValidSpan(before) || before.Id!=journal.Before.Id)) ||
+                (journal.AfterSpan is { } after && (!ValidSpan(after) || after.Id!=journal.After.Id ||
+                    !SameClock(after.Start,journal.After.Start))))
+                throw new InvalidDataException("Invalid calendar edit recovery journal.");
+            // BeforeSpan may be a previously unmatched orphan from an older
+            // binary's Start change. It must not be reattached by recovery.
+            return journal;
+        }
+    }
+
+    static List<SpanMetadata> WithSpan(List<SpanMetadata> spans,Guid id,SpanMetadata? replacement)
+    {
+        var existing=spans.SingleOrDefault(s=>s.Id==id);
+        if(SameSpan(existing,replacement))return spans;
+        var next=spans.Where(s=>s.Id!=id).ToList();
+        if(replacement!=null)next.Add(replacement);
+        return next;
+    }
+
+    // Pure read-time recovery. Never repair, write, or guess during Read.
+    // A current base row exactly matching the old/new fingerprint chooses the
+    // old/new metadata. Missing row means a later deletion, never resurrection.
+    // An unmatched or externally modified state remains intact and fails closed.
+    static List<SpanMetadata> ResolveJournal(List<StoredEntry> entries,List<SpanMetadata> spans,UpdateJournal? journal)
+    {
+        if(journal==null)return spans;
+        var id=journal.Before.Id;
+        var row=entries.SingleOrDefault(e=>e.Id==id);
+        var observed=spans.SingleOrDefault(s=>s.Id==id);
+        if(!SameSpan(observed,journal.BeforeSpan) && !SameSpan(observed,journal.AfterSpan) &&
+            !(row==null && observed==null))
+            throw new InvalidDataException("Calendar edit recovery conflicts with changed metadata.");
+        if(row==null)return WithSpan(spans,id,null);
+        var key=Key(row);
+        if(SameKey(key,journal.Before))return WithSpan(spans,id,journal.BeforeSpan);
+        if(SameKey(key,journal.After))return WithSpan(spans,id,journal.AfterSpan);
+        throw new InvalidDataException("Calendar edit recovery conflicts with changed event.");
+    }
+
+    // A new mutation may occur only after a prior journal has been finalized.
+    // A denied sidecar write or denied cleanup leaves the logical snapshot
+    // readable, but does not permit a second overlapping edit transaction.
+    void FinalizeJournal(UpdateJournal? journal,List<SpanMetadata> actual,List<SpanMetadata> logical)
+    {
+        if(journal==null)return;
+        if(!ReferenceEquals(actual,logical))Save(SpansPath,logical);
+        File.Delete(JournalPath);
+    }
+
+    static Entry[] Snapshot(List<StoredEntry> entries,List<SpanMetadata> spans)
+    {
+        var byId=spans.ToDictionary(s=>s.Id);
+        return entries.OrderBy(e=>e.Start).ThenBy(e=>e.Id).Select(e=>Merge(e,byId)).ToArray();
+    }
+
+    // Caller has already validated the expected Entry and finalized any prior
+    // journal. Updating either file alone is a single atomic replacement.
+    // When both change, a durable journal precedes the base commit; recovery can
+    // expose the exact old/new span even if sidecar materialization is interrupted.
+    Entry[] ReplaceEvent(List<StoredEntry> entries,List<SpanMetadata> spans,Entry replacement,int index)
+    {
+        var before=entries[index];
+        var after=new StoredEntry(before.Id,replacement.Start,replacement.Title);
+        var beforeSpan=spans.SingleOrDefault(s=>s.Id==before.Id);
+        SpanMetadata? afterSpan=replacement.End is DateTime end?new(before.Id,replacement.Start,end,replacement.AllDay):null;
+        bool baseChanged=!SameStored(before,after);
+        var nextSpans=WithSpan(spans,before.Id,afterSpan);
+        bool spanChanged=!ReferenceEquals(spans,nextSpans);
+        var nextEntries=entries.ToList();
+        nextEntries[index]=after;
+        if(baseChanged && spanChanged)
+        {
+            // Bounded one-row journal contains title hashes, not titles.
+            Save(JournalPath,new UpdateJournal(1,Key(before),Key(after),beforeSpan,afterSpan));
+            Save(path,nextEntries); // durable logical commit point
+            try
+            {
+                Save(SpansPath,nextSpans);
+                File.Delete(JournalPath);
+            }
+            catch(IOException){} catch(UnauthorizedAccessException){}
+            // If cleanup/materialization failed, the durable journal still
+            // makes the new event authoritative for the current reader.
+            // Further writes must first finalize it, or fail closed.
+        }
+        else if(baseChanged)Save(path,nextEntries);
+        else if(spanChanged)Save(SpansPath,nextSpans);
+        return Snapshot(nextEntries,nextSpans);
     }
 
     static Entry Merge(StoredEntry row, Dictionary<Guid, SpanMetadata> metadata) =>
@@ -181,7 +363,7 @@ internal sealed class Agenda(string? file = null)
             ? new(row.Id, row.Start, row.Title, span.End, span.AllDay)
             : new(row.Id, row.Start, row.Title);
 
-    async Task<Entry[]> Change(Entry? item, Guid? remove)
+    async Task<Entry[]> Change(Entry? item, Guid? remove,Entry? expected=null)
     {
         await gate.WaitAsync().ConfigureAwait(false);
         try
@@ -189,8 +371,23 @@ internal sealed class Agenda(string? file = null)
             return await Task.Run(() =>
             {
                 var entries = Load<StoredEntry>(path);
-                var spans = Load<SpanMetadata>(SpansPath);
-                Validate(entries, spans);
+                var actualSpans = Load<SpanMetadata>(SpansPath);
+                Validate(entries, actualSpans);
+                var journal=LoadJournal();
+                var spans=ResolveJournal(entries,actualSpans,journal);
+                if(item==null && remove==null)return Snapshot(entries,spans);
+                int replaceIndex=-1;
+                if(expected!=null)
+                {
+                    replaceIndex=entries.FindIndex(e=>e.Id==expected.Id);
+                    if(replaceIndex<0 || !SameEntry(Merge(entries[replaceIndex],spans.ToDictionary(s=>s.Id)),expected))
+                        throw new AgendaConflictException("Calendar event changed or was removed. Refresh before editing.");
+                    if(item!=null && SameEntry(expected,item))return Snapshot(entries,spans);
+                }
+                // Validate stale expectations before repair/write; read-only
+                // and stale/no-op operations never change any files.
+                FinalizeJournal(journal,actualSpans,spans);
+                if(replaceIndex>=0 && item!=null)return ReplaceEvent(entries,spans,item,replaceIndex);
                 if (item != null)
                 {
                     if (item.End is DateTime end)
@@ -217,8 +414,7 @@ internal sealed class Agenda(string? file = null)
                         catch (UnauthorizedAccessException) { }
                     }
                 }
-                var byId = spans.ToDictionary(s => s.Id);
-                return entries.OrderBy(e => e.Start).ThenBy(e => e.Id).Select(e => Merge(e, byId)).ToArray();
+                return Snapshot(entries,spans);
             }).ConfigureAwait(false);
         }
         finally { gate.Release(); }
