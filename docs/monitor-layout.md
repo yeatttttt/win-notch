@@ -26,11 +26,23 @@ e13f2db). Layout computation is independent of WPF and native writes.
   times, then retains the original snapshot/token for manual retry.
 - Subscribe to Changed (background notification), dispatch to UI, and read
   LastResult as authoritative rather than assuming an old event is current.
-  On normal application quit/update, await RevertPendingAsync before shutdown;
-  if Pending is still true, do not exit and show the retry/recovery status.
-  If rollback fails or topology changes, state that explicitly; do not present
-  the preview as saved. A second Apply is blocked while confirmation is pending.
-  The timer survives a page close, but not a forced process termination.
+  On ordinary tray Quit or update, use the shared Core.PrepareForShutdownAsync
+  permit (already wired to both callers), not an unguarded RevertPendingAsync.
+  The controller closes new Apply/Keep admission synchronously via
+  ShutdownInProgress, drains any already-entered native call, and restores a
+  pending temporary layout under its mutex before granting the lease. A
+  pending/failed rollback refuses exit and retains Retry/token. Declined
+  recording/dictation, declined safety warning, or failed updater launch
+  disposes the permit and reopens admission; successful exit commits the permit
+  and keeps admission closed for that process. Existing voice Finish/Retry/
+  Cancel remain available, but new capture reservation is blocked during exit.
+  If the topology changed, never overwrite it; explain the unresolved state and
+  ask before exiting. PersistenceUncertain is an explicit result flag retained
+  across unchanged/rejected previews until a successful verified Keep.
+  Warn about uncertain saved Windows configuration; active restore is not a
+  claim about what the next Windows session will load. A second Apply is blocked
+  while confirmation or the exit admission gate is pending.
+  The timer survives a page close, but not a forced process termination. No OS shutdown interceptor or guarantee after forced kill/restart; a driver call already entered cannot be cancelled.
   Unconfirmed layouts are not written to the Windows display database.
 - An external rearrangement or disconnected monitor invalidates the transaction.
   Do not auto-reapply, silently restore another target, or retry with substitute

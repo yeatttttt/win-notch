@@ -28,7 +28,7 @@ internal sealed class Updates
     bool busy;
     Version? offered;
 
-    internal Func<Task<bool>>? BeforeShutdown { get; init; }
+    internal Func<Task<ShutdownPermit?>>? BeforeShutdown { get; init; }
 
     internal Updates()
     {
@@ -66,10 +66,14 @@ internal sealed class Updates
             installing = true;
             var target = Environment.ProcessPath!;
             var staging = await Task.Run(() => Download(update, target));
+            ShutdownPermit? permit=null;
             try
             {
-                // Stop/cancel before launching the updater: a declined exit must never start it.
-                if (BeforeShutdown != null && !await BeforeShutdown())
+                // Retain monitor, recording and dictation admission gates until
+                // updater start and the ordinary shutdown handoff succeed.
+                // A declined/failed preparation must not launch the updater.
+                permit=BeforeShutdown==null?null:await BeforeShutdown();
+                if(permit==null)
                 {
                     Directory.Delete(staging,true);
                     return;
@@ -82,10 +86,18 @@ internal sealed class Updates
             }
             catch
             {
+                permit?.Dispose();
                 Directory.Delete(staging, true);
                 throw;
             }
-            Application.Current.Shutdown();
+            // Do not clean staging after a successful updater launch, even if
+            // the subsequent application shutdown throws. The existing updater
+            // owns that staged payload; a failed handoff still releases the gate.
+            using(permit)
+            {
+                Application.Current.Shutdown();
+                permit.Commit();
+            }
         }
         catch (Exception ex)
         {

@@ -144,6 +144,7 @@ internal static class VoiceCheck
             File.WriteAllText(local,"[]");
             var unblock = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             var hold = LocalNoteStore.QueueAsync(()=>unblock.Task);
+            using var shutdownAdmission=session.BlockNewStarts();
             var retry = session.Retry(token,default,local,legacy)!;
             CheckLocal(session.Current.State==DictationSession.Phase.Retrying &&
                 session.Retry(token,default,local,legacy)==null &&
@@ -158,6 +159,8 @@ internal static class VoiceCheck
                 CheckLocal(reopened.Result.Text!=text && reopened.Retry.Visibility==System.Windows.Visibility.Collapsed,
                     "saved text is not retained as an unsaved draft");
 
+            CheckLocal(session.Begin()==null,"saved failed-draft retry completes under shutdown gate without allowing new capture");
+            shutdownAdmission.Dispose();
             var next=session.Begin()!.Value;
             session.Cancel(next);
             CheckLocal(session.Current.State==DictationSession.Phase.Idle,"cancel before Stop releases reservation");

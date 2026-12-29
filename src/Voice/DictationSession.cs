@@ -9,6 +9,21 @@ internal sealed class DictationSession
     internal record Snapshot(Phase State, Guid Id, VoiceNote.FinishedNote? Draft, ObsidianNotes.SavedNote? LastSaved = null);
     readonly object gate = new();
     Snapshot state = new(Phase.Idle,Guid.Empty,null);
+    int startBlocks;
+
+    // Ordinary exit/update holds this before awaiting anything. Existing
+    // cancellation, Finish, Retry and Discard remain available; only a new
+    // capture reservation is refused until the attempt is aborted or exits.
+    internal IDisposable BlockNewStarts()
+    {
+        lock(gate)startBlocks++;
+        return new StartLease(()=>{lock(gate)startBlocks--;});
+    }
+    sealed class StartLease(Action release):IDisposable
+    {
+        Action? onDispose=release;
+        public void Dispose()=>System.Threading.Interlocked.Exchange(ref onDispose,null)?.Invoke();
+    }
 
     internal event Action? Changed;
     internal Snapshot Current { get { lock (gate) return state; } }
@@ -18,7 +33,7 @@ internal sealed class DictationSession
         Guid id;
         lock (gate)
         {
-            if (state.State != Phase.Idle) return null;
+            if (startBlocks!=0 || state.State != Phase.Idle) return null;
             id = Guid.NewGuid();
             state = new(Phase.Preparing,id,null);
         }

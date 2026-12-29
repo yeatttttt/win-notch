@@ -12,15 +12,15 @@ internal sealed class Tray : IDisposable
     readonly Action settings, apply;
     readonly Func<Task>? checkUpdates;
     readonly Action record;
-    readonly Func<Task<bool>> stopRecording;
+    readonly Func<Task<ShutdownPermit?>> prepareShutdown;
     internal bool Recording { get; set; }
     IconData data;
     internal bool Hidden { get; private set; }
 
-    internal Tray(Action settings, Action apply, Func<Task>? checkUpdates, Action record, Func<Task<bool>> stopRecording)
+    internal Tray(Action settings, Action apply, Func<Task>? checkUpdates, Action record, Func<Task<ShutdownPermit?>> prepareShutdown)
     {
         this.record = record;
-        this.stopRecording = stopRecording;
+        this.prepareShutdown = prepareShutdown;
         this.settings = settings;
         this.apply = apply;
         this.checkUpdates = checkUpdates;
@@ -92,7 +92,19 @@ internal sealed class Tray : IDisposable
 
     async Task Quit()
     {
-        if (await stopRecording()) Application.Current.Shutdown();
+        try
+        {
+            using var permit=await prepareShutdown();
+            if(permit==null)return;
+            Application.Current.Shutdown();
+            permit.Commit();
+        }
+        catch(Exception ex)
+        {
+            Trace.TraceWarning(ex.GetType().Name);
+            MessageBox.Show(Ui.Pick("Не удалось подготовить безопасный выход. Повторите попытку.","Could not prepare a safe exit. Try again."),
+                "WinNotch",MessageBoxButton.OK,MessageBoxImage.Warning);
+        }
     }
 
     public void Dispose()

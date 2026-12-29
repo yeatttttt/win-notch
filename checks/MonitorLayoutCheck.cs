@@ -1,4 +1,5 @@
 using System.Drawing;
+using System.IO;
 using Point=System.Drawing.Point;
 using Size=System.Drawing.Size;
 using WinNotch.Windowing;
@@ -27,7 +28,7 @@ internal static class MonitorLayoutCheck
 
     internal static void Run()
     {
-        Geometry();NativeProjection();Transactions().GetAwaiter().GetResult();
+        Geometry();NativeProjection();Transactions().GetAwaiter().GetResult();ShutdownLifecycle().GetAwaiter().GetResult();
         Console.WriteLine($"OK {checks} monitor layout checks (synthetic only; no native display writes)");
     }
 
@@ -198,16 +199,17 @@ internal static class MonitorLayoutCheck
     {
         internal MonitorTopology Current=initial;
         internal readonly List<(MonitorTopology State,bool Persist)> Writes=[];
-        internal int Validations;
+        internal int Validations, Reads;
+        internal Action? BeforeNativeWrite, BeforeValidate;
         internal bool RejectValidate,RejectWrite,PartialWrite,RejectPersist,WrongTargetAfterWrite,RejectRollback,ChangeAfterValidate;
         internal int UnreadableReads,TransientAfterApply,TransientAfterRollback;
         internal bool UnreadablePersistPreflight,UnreadableRecoveryPreflight,ChangeBeforePersist;
-        public MonitorTopology Read()=>UnreadableReads-->0?new MonitorTopology(Current.Tiles,false,"fixture transition"):Current;
+        public MonitorTopology Read(){Reads++;return UnreadableReads-->0?new MonitorTopology(Current.Tiles,false,"fixture transition"):Current;}
         void Expect(MonitorTopology expected)
         {if(!expected.SameLayout(Current))throw new MonitorTopologyChangedException("fixture changed");}
         public void Validate(MonitorTopology expected,MonitorTopology desired)
         {
-            Validations++;Expect(expected);
+            Validations++;Expect(expected);BeforeValidate?.Invoke();
             if(RejectValidate)throw new InvalidOperationException("fixture validation failure");
             if(!desired.Editable || !expected.SameTargets(desired))throw new InvalidOperationException("fixture invalid target");
             if(ChangeAfterValidate)Current=MoveExternally(Current);
@@ -221,6 +223,7 @@ internal static class MonitorLayoutCheck
                 Native.RequireExpected(expected,desired,new MonitorTopology(Current.Tiles,false,"native pre-Set transient"));
             }
             Native.RequireExpected(expected,desired,Current);
+            BeforeNativeWrite?.Invoke();
             Writes.Add((desired,persist));
             if(RejectWrite || persist && RejectPersist || RejectRollback && Writes.Count>1)
                 throw new InvalidOperationException("fixture write failure");
@@ -352,5 +355,165 @@ internal static class MonitorLayoutCheck
         f.RejectRollback=false;
         Check((await c.RevertAsync(pending.Token.Value)).Status==MonitorApplyStatus.Reverted && original.SameLayout(f.Current),
             "rollback retry recovers once native write succeeds");
+    }
+
+    static async Task ShutdownLifecycle()
+    {
+        var original=Original();var draft=Rotated();var f=new Fake(original);var timer=new ManualTimeout();
+        var c=new MonitorLayoutController(f,wait:timer.Wait);
+        var voice=new WinNotch.Voice.DictationSession();
+        var coordinator=new WinNotch.ShutdownCoordinator(c,voice.BlockNewStarts);
+
+        var settling=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var settlingEntered=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var prepare=coordinator.PrepareAsync(()=>{settlingEntered.TrySetResult();return settling.Task;},attempt=>attempt.Lease!=null);
+        await settlingEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Check(coordinator.InProgress && c.ShutdownInProgress && f.Reads==0 && f.Validations==0 && f.Writes.Count==0,
+            "no pending exit holds admission without querying native displays");
+        Check(voice.Begin()==null,"normal shutdown blocks new dictation reservation while awaiting settlement");
+        Check(await coordinator.PrepareAsync(()=>Task.FromResult(true),_=>true)==null &&
+            (await c.ApplyAsync(draft)).Status==MonitorApplyStatus.Busy &&
+            (await c.ConfirmAsync(Guid.NewGuid())).Status==MonitorApplyStatus.Busy,
+            "concurrent quit, new Apply and Keep refused while awaiting recording decision");
+        settling.SetResult(false);
+        Check(await prepare==null && !coordinator.InProgress && !c.ShutdownInProgress,
+            "declined recording/dictation exit releases both admission gates");
+        var voiceToken=voice.Begin();
+        Check(voiceToken.HasValue,"declined exit reopens dictation reservation");
+        using(var blocker=voice.BlockNewStarts())
+        {
+            await voice.CancelAfter(voiceToken!.Value,Task.CompletedTask);
+            Check(voice.Current.State==WinNotch.Voice.DictationSession.Phase.Idle && voice.Begin()==null,
+                "active dictation can cancel under gate, no new capture allowed");
+        }
+        voiceToken=voice.Begin();Check(voiceToken.HasValue,"released dictation gate allows new capture");
+        voice.Cancel(voiceToken!.Value);
+
+        // A real in-flight fake native Apply cannot be abandoned. Exit queues
+        // behind it and must restore its eventual temporary state first.
+        using(var release=new ManualResetEventSlim(false))
+        {
+            var entered=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            f.BeforeNativeWrite=()=>{if(f.Writes.Count==0){entered.TrySetResult();if(!release.Wait(TimeSpan.FromSeconds(5)))throw new TimeoutException("fixture");}};
+            var applying=c.ApplyAsync(draft);
+            Task<MonitorShutdownAttempt>? shutting=null;
+            try
+            {
+                await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                shutting=c.BeginShutdownAsync();
+                Check(c.ShutdownInProgress && !shutting.IsCompleted && (await c.ApplyAsync(draft)).Status==MonitorApplyStatus.Busy,
+                    "shutdown synchronously closes admission and waits for in-flight native Apply");
+            }
+            finally{release.Set();}
+            var pending=await applying;
+            var attempt=await shutting!;
+            using var lease=attempt.Lease;
+            Check(pending.Pending && attempt.HadPending && lease!=null && attempt.Result.Status==MonitorApplyStatus.Reverted &&
+                original.SameLayout(f.Current) && f.Writes.Count==2 && f.Writes.All(w=>!w.Persist),
+                "in-flight temporary Apply drains and is restored before shutdown lease");
+            Check((await c.ConfirmAsync(pending.Token!.Value)).Status==MonitorApplyStatus.Busy &&
+                (await c.ApplyAsync(draft)).Status==MonitorApplyStatus.Busy && f.Writes.Count==2,
+                "lease prevents Apply and Keep between rollback and actual process exit");
+        }
+        Check(!c.ShutdownInProgress,"aborting shutdown lease reopens admission");
+
+        // Keep was clicked before quit, but is waiting in validation rather
+        // than already inside the final native save. It must not persist.
+        f=new Fake(original);timer=new ManualTimeout();c=new(f,wait:timer.Wait);
+        var toKeep=await c.ApplyAsync(draft);
+        using(var release=new ManualResetEventSlim(false))
+        {
+            var entered=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            f.BeforeValidate=()=>{if(f.Validations==2){entered.TrySetResult();if(!release.Wait(TimeSpan.FromSeconds(5)))throw new TimeoutException("fixture");}};
+            var keep=c.ConfirmAsync(toKeep.Token!.Value);
+            Task<MonitorShutdownAttempt>? gate=null;
+            try
+            {
+                await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                gate=c.BeginShutdownAsync();
+                Check((await c.ConfirmAsync(toKeep.Token.Value)).Status==MonitorApplyStatus.Busy,
+                    "new Keep refused while earlier validation drains");
+            }
+            finally{release.Set();}
+            var result=await keep;var attempt=await gate!;
+            using var lease=attempt.Lease;
+            Check(result.Status==MonitorApplyStatus.Busy && lease!=null && attempt.Result.Status==MonitorApplyStatus.Reverted &&
+                f.Writes.Count==2 && f.Writes.All(w=>!w.Persist) && original.SameLayout(f.Current),
+                "Keep not yet entered native persist yields to shutdown rollback");
+        }
+
+        // Failed rollback forbids normal shutdown but keeps token and allows
+        // the existing retry flow after releasing the aborted admission gate.
+        f=new Fake(original);timer=new ManualTimeout();c=new(f,wait:timer.Wait);coordinator=new(c);
+        var active=await c.ApplyAsync(draft);f.RejectRollback=true;
+        bool calledRecording=false,shownPending=false;
+        var refused=await coordinator.PrepareAsync(()=>{calledRecording=true;return Task.FromResult(true);},attempt=>
+        {shownPending=attempt.Result.Pending && attempt.HadPending;return true;});
+        Check(refused==null && shownPending && !calledRecording && !c.ShutdownInProgress && !coordinator.InProgress &&
+            c.LastResult.Pending && c.LastResult.Token==active.Token && !c.LastResult.CanConfirm,
+            "rollback write failure refuses quit/update, retains Retry and never stops recording for failed exit");
+        f.RejectRollback=false;
+        using(var permit=await coordinator.PrepareAsync(()=>Task.FromResult(true),attempt=>attempt.Lease!=null))
+        {
+            Check(permit!=null && original.SameLayout(f.Current) && c.ShutdownInProgress,
+                "subsequent normal exit retries rollback and obtains permit");
+        }
+        Check(!c.ShutdownInProgress && !coordinator.InProgress,"uncommitted permit restores both gates after updater launch failure");
+
+        // Known external reconfiguration is never written over, even on exit.
+        f=new Fake(original);timer=new ManualTimeout();c=new(f,wait:timer.Wait);coordinator=new(c);
+        active=await c.ApplyAsync(draft);f.Current=MoveExternally(f.Current);
+        bool warned=false;calledRecording=false;
+        refused=await coordinator.PrepareAsync(()=>{calledRecording=true;return Task.FromResult(true);},attempt=>
+        {warned=attempt.HadPending && attempt.Result.Status==MonitorApplyStatus.ExternalChange;return false;});
+        Check(refused==null && warned && !calledRecording && f.Writes.Count==1 && !c.ShutdownInProgress &&
+            !c.LastResult.Pending,"known externally changed layout gives warning, no blind rollback or forced exit");
+
+        // A native write failure after attempting persistence may have changed
+        // the Windows display database. Retain the structured warning across
+        // ordinary rejected/no-op previews; never claim database restoration.
+        f=new Fake(original);timer=new ManualTimeout();c=new(f,wait:timer.Wait);coordinator=new(c);
+        active=await c.ApplyAsync(draft);f.RejectPersist=true;
+        var uncertain=await c.ConfirmAsync(active.Token!.Value);
+        Check(uncertain.Status==MonitorApplyStatus.ConfirmationFailed && uncertain.PersistenceUncertain &&
+            original.SameLayout(f.Current),"failed native persist restores active layout but reports database uncertainty");
+        Check((await c.ApplyAsync(new MonitorLayoutDraft(original))).PersistenceUncertain,
+            "unchanged preview does not erase database uncertainty");
+        warned=false;
+        refused=await coordinator.PrepareAsync(()=>Task.FromResult(true),attempt=>
+        {warned=attempt.Result.PersistenceUncertain;return false;});
+        Check(refused==null && warned && !c.ShutdownInProgress,
+            "uncertain persistence is disclosed before a normal exit even without active pending state");
+        f.RejectPersist=false;active=await c.ApplyAsync(draft);
+        Check((await c.ConfirmAsync(active.Token!.Value)).Status==MonitorApplyStatus.Confirmed &&
+            !c.LastResult.PersistenceUncertain,"successful verified Keep clears old persistence warning");
+
+        // A failed updater process start (or an exception in any later step)
+        // disposes a permit and releases admission. No real process launches.
+        f=new Fake(original);c=new(f);voice=new();coordinator=new(c,voice.BlockNewStarts);
+        try
+        {
+            using var permit=await coordinator.PrepareAsync(()=>Task.FromResult(true),_=>true);
+            Check(permit!=null && c.ShutdownInProgress && coordinator.InProgress,"normal exit permit guards actual handoff");
+            throw new IOException("synthetic updater launch failure");
+        }
+        catch(IOException){}
+        Check(!c.ShutdownInProgress && !coordinator.InProgress && f.Reads==0,
+            "updater launch exception releases both gates without display discovery");
+        voiceToken=voice.Begin();Check(voiceToken.HasValue,"updater launch failure reopens dictation admission");
+        voice.Cancel(voiceToken!.Value);
+        bool settleFailed=false;
+        try{await coordinator.PrepareAsync(()=>Task.FromException<bool>(new IOException("fixture save")),_=>true);}
+        catch(IOException){settleFailed=true;}
+        Check(settleFailed && !c.ShutdownInProgress && !coordinator.InProgress,"recording save exception releases both gates");
+        using(var permit=await coordinator.PrepareAsync(()=>Task.FromResult(true),_=>true))
+        {
+            Check(permit!=null,"successful normal shutdown receives permit");
+            permit!.Commit();
+        }
+        Check(c.ShutdownInProgress && coordinator.InProgress &&
+            (await c.ApplyAsync(draft)).Status==MonitorApplyStatus.Busy && f.Writes.Count==0,
+            "committed shutdown cannot reopen admission before process exit");
+        Check(voice.Begin()==null,"committed process exit refuses new dictation reservation");
     }
 }

@@ -12,7 +12,7 @@ internal sealed partial class Core
     readonly GameShortcut recordHotkey = new();
     ScreenRecorder? recorder;
     Task recordingTask = Task.CompletedTask;
-    bool picking, quitting;
+    bool picking;
 
     static string RecordingsFolder()
     {
@@ -97,42 +97,36 @@ internal sealed partial class Core
 
     void StopRecording() => recorder?.Stop();
 
-    internal async Task<bool> StopRecordingAsync()
+    async Task<bool> SettleRecordingForShutdownAsync()
     {
-        if (quitting) return false;
-        quitting = true;
-        try
+        StopRecording();
+        await Task.WhenAll(recordingTask, Widgets.NoteBook.Flush(window.PageScroll.Content as FrameworkElement));
+        var draft = Voice.VoiceNote.Session.Current;
+        if (draft.State == Voice.DictationSession.Phase.Failed)
         {
-            StopRecording();
-            await Task.WhenAll(recordingTask, Widgets.NoteBook.Flush(window.PageScroll.Content as FrameworkElement));
-            var draft = Voice.VoiceNote.Session.Current;
-            if (draft.State == Voice.DictationSession.Phase.Failed)
-            {
-                bool confirmed = MessageBox.Show(Ui.Pick("Несохранённая диктовка исчезнет при выходе. Выйти и удалить черновик?", "An unsaved dictation will be lost on exit. Exit and discard the draft?"),
-                    "WinNotch",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)==MessageBoxResult.Yes;
-                return Voice.VoiceNote.Session.Discard(draft.Id,confirmed);
-            }
-            if (draft.State is Voice.DictationSession.Phase.Preparing or Voice.DictationSession.Phase.Recording)
-            {
-                bool confirmed = MessageBox.Show(Ui.Pick("Идёт диктовка. Выйти и отменить запись?", "Dictation is in progress. Exit and cancel the recording?"),
-                    "WinNotch",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)==MessageBoxResult.Yes;
-                var current = Voice.VoiceNote.Session.Current;
-                if(!confirmed)return false;
-                if(current.State==Voice.DictationSession.Phase.Idle)return true;
-                if(current.Id!=draft.Id || current.State is not (Voice.DictationSession.Phase.Preparing or Voice.DictationSession.Phase.Recording)
-                    || window.PageScroll.Content is not Voice.VoiceNote voice)return false;
-                await voice.CancelRecordingAsync();
-                return Voice.VoiceNote.Session.Current.State==Voice.DictationSession.Phase.Idle;
-            }
-            if (draft.State != Voice.DictationSession.Phase.Idle)
-            {
-                MessageBox.Show(Ui.Pick("Дождитесь сохранения диктовки и повторите выход.", "Wait for dictation to finish saving, then try exiting again."),
-                    "WinNotch",MessageBoxButton.OK,MessageBoxImage.Information);
-                return false;
-            }
-            return true;
+            bool confirmed = MessageBox.Show(Ui.Pick("Несохранённая диктовка исчезнет при выходе. Выйти и удалить черновик?", "An unsaved dictation will be lost on exit. Exit and discard the draft?"),
+                "WinNotch",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)==MessageBoxResult.Yes;
+            return Voice.VoiceNote.Session.Discard(draft.Id,confirmed);
         }
-        finally { quitting = false; }
+        if (draft.State is Voice.DictationSession.Phase.Preparing or Voice.DictationSession.Phase.Recording)
+        {
+            bool confirmed = MessageBox.Show(Ui.Pick("Идёт диктовка. Выйти и отменить запись?", "Dictation is in progress. Exit and cancel the recording?"),
+                "WinNotch",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)==MessageBoxResult.Yes;
+            var current = Voice.VoiceNote.Session.Current;
+            if(!confirmed)return false;
+            if(current.State==Voice.DictationSession.Phase.Idle)return true;
+            if(current.Id!=draft.Id || current.State is not (Voice.DictationSession.Phase.Preparing or Voice.DictationSession.Phase.Recording)
+                || window.PageScroll.Content is not Voice.VoiceNote voice)return false;
+            await voice.CancelRecordingAsync();
+            return Voice.VoiceNote.Session.Current.State==Voice.DictationSession.Phase.Idle;
+        }
+        if (draft.State != Voice.DictationSession.Phase.Idle)
+        {
+            MessageBox.Show(Ui.Pick("Дождитесь сохранения диктовки и повторите выход.", "Wait for dictation to finish saving, then try exiting again."),
+                "WinNotch",MessageBoxButton.OK,MessageBoxImage.Information);
+            return false;
+        }
+        return true;
     }
 
     void ToggleRecording()

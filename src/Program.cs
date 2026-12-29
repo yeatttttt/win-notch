@@ -15,7 +15,7 @@ internal static class Program
         {
             var preferences = await Task.Run(Settings.Preferences.Load);
             core.Window.LoadClipGroups(await Task.Run(Widgets.ClipBoardPage.LoadGroups));
-            var updates = new Integration.Updates { BeforeShutdown = core.StopRecordingAsync };
+            var updates = new Integration.Updates { BeforeShutdown = core.PrepareForShutdownAsync };
             core.Start(preferences, () => updates.Check(true));
         };
         int result=app.Run();

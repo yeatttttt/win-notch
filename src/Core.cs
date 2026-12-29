@@ -54,7 +54,7 @@ internal sealed partial class Core : IDisposable
     {
         preferences = initial;
         desktop = new(window);
-        tray = new(Settings, Apply, checkUpdates, ToggleRecording, StopRecordingAsync);
+        tray = new(Settings, Apply, checkUpdates, ToggleRecording, PrepareForShutdownAsync);
         window.RecordRequested += ToggleRecording;
         recordHotkey.Pressed += StopRecording;
         desktop.Resumed += () => { connected = false; audio.Start(); media.Start(); };

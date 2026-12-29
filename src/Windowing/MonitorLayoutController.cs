@@ -18,12 +18,21 @@ internal enum MonitorApplyStatus
     Busy, Stale, Rejected, ExternalChange, RollbackFailed, ConfirmationFailed, RollbackPending
 }
 internal sealed record MonitorApplyResult(MonitorApplyStatus Status,Guid? Token=null,
-    DateTimeOffset? DeadlineUtc=null,string? Detail=null)
+    DateTimeOffset? DeadlineUtc=null,string? Detail=null,bool PersistenceUncertain=false)
 {
     internal bool Pending=>Status==MonitorApplyStatus.PendingConfirmation ||
         Token.HasValue && Status is MonitorApplyStatus.RollbackPending or MonitorApplyStatus.RollbackFailed;
     internal bool CanConfirm=>Status==MonitorApplyStatus.PendingConfirmation;
 }
+
+// A shutdown attempt owns exactly one admission lease. It must survive the
+// caller's asynchronous recording/voice checks and actual quit/update handoff.
+internal sealed class MonitorShutdownLease(Action release):IDisposable
+{
+    Action? onDispose=release;
+    public void Dispose()=>Interlocked.Exchange(ref onDispose,null)?.Invoke();
+}
+internal sealed record MonitorShutdownAttempt(MonitorShutdownLease? Lease,MonitorApplyResult Result,bool HadPending);
 
 // Process-wide display transaction; timeout outlives WPF pages. No native
 // mutation happens from discovery, Move, Rotate, Reset or timer alone.
@@ -36,6 +45,12 @@ internal sealed class MonitorLayoutController
     readonly Func<TimeSpan,CancellationToken,Task> wait;
     readonly TimeSpan timeout;
     Pending? pending;
+    int shutdownRequested;
+    // A failed persistence call can leave the Windows database uncertain even
+    // after active geometry is restored. Do not lose that warning on a later
+    // rejected/unchanged preview; only a verified Keep establishes new saved state.
+    bool persistenceUncertain;
+    internal bool ShutdownInProgress=>Volatile.Read(ref shutdownRequested)!=0;
     MonitorApplyResult last=new(MonitorApplyStatus.Unchanged);
     internal MonitorApplyResult LastResult=>Volatile.Read(ref last);
     // Background notification; LastResult authoritative if superseded.
@@ -66,6 +81,9 @@ internal sealed class MonitorLayoutController
 
     MonitorApplyResult Publish(MonitorApplyResult result)
     {
+        if(result.Status==MonitorApplyStatus.Confirmed)persistenceUncertain=false;
+        else if(result.PersistenceUncertain)persistenceUncertain=true;
+        if(persistenceUncertain && !result.PersistenceUncertain)result=result with {PersistenceUncertain=true};
         Volatile.Write(ref last,result);
         if(Changed is { } observers)_=Task.Run(()=>
         {
@@ -78,14 +96,47 @@ internal sealed class MonitorLayoutController
 
     internal Task<MonitorLayoutDraft> ReadAsync(CancellationToken token=default)=>
         Serialize(()=>new MonitorLayoutDraft(adapter.Read()),token);
+    MonitorApplyResult ShutdownBusy()
+    {
+        var current=LastResult;
+        return new(MonitorApplyStatus.Busy,current.Token,current.DeadlineUtc,
+            "Display changes are paused while WinNotch prepares to exit.",current.PersistenceUncertain);
+    }
+
     internal Task<MonitorApplyResult> ApplyAsync(MonitorLayoutDraft draft,CancellationToken token=default)=>
-        Serialize(()=>Apply(draft),token);
-    internal Task<MonitorApplyResult> ConfirmAsync(Guid id)=>Serialize(()=>Confirm(id));
+        ShutdownInProgress?Task.FromResult(ShutdownBusy()):Serialize(()=>Apply(draft),token);
+    internal Task<MonitorApplyResult> ConfirmAsync(Guid id)=>
+        ShutdownInProgress?Task.FromResult(ShutdownBusy()):Serialize(()=>Confirm(id));
     internal Task<MonitorApplyResult> RevertAsync(Guid id)=>Serialize(()=>Revert(id,false));
-    // Hook this before ordinary quit/update. If Pending remains, refuse normal
-    // shutdown and show the retry/recovery status; no OS shutdown interceptor.
     internal Task<MonitorApplyResult> RevertPendingAsync()=>Serialize(()=>
         pending is { } transaction?Revert(transaction.Id,false):LastResult);
+
+    // Synchronous admission flag prevents a queued or new Apply/Keep from
+    // slipping in while the native transaction/recording shutdown is awaited.
+    // The owner retains the returned lease until process shutdown is committed.
+    // A native call already entered cannot be cancelled; the mutex drains it
+    // before inspecting/restoring the transaction, never abandoning a write.
+    internal async Task<MonitorShutdownAttempt> BeginShutdownAsync()
+    {
+        if(Interlocked.CompareExchange(ref shutdownRequested,1,0)!=0)
+            return new(null,ShutdownBusy(),false);
+        bool handed=false;
+        try
+        {
+            return await Serialize(()=>
+            {
+                bool hadPending=pending!=null;
+                var result=pending is { } transaction?Revert(transaction.Id,false):LastResult;
+                // Check the transaction itself as well as result state. A failed
+                // rollback keeps its original/token and the normal exit declines.
+                if(pending!=null || result.Pending)return new MonitorShutdownAttempt(null,result,hadPending);
+                var lease=new MonitorShutdownLease(()=>Volatile.Write(ref shutdownRequested,0));
+                handed=true;
+                return new MonitorShutdownAttempt(lease,result,hadPending);
+            }).ConfigureAwait(false);
+        }
+        finally {if(!handed)Volatile.Write(ref shutdownRequested,0);}
+    }
 
     // GDI may briefly describe the old surface while CCD switches modes.
     // Retry an unreadable or same-target-but-not-expected read; an identified
@@ -113,13 +164,14 @@ internal sealed class MonitorLayoutController
             DateTimeOffset.UtcNow+timeout,new CancellationTokenSource(),persistenceUncertain);
         pending=transaction;
         var result=Publish(new(verified?MonitorApplyStatus.PendingConfirmation:MonitorApplyStatus.RollbackPending,
-            transaction.Id,transaction.Deadline,detail));
+            transaction.Id,transaction.Deadline,detail,persistenceUncertain));
         _=Expire(transaction);
         return result;
     }
 
     MonitorApplyResult Apply(MonitorLayoutDraft draft)
     {
+        if(ShutdownInProgress)return ShutdownBusy();
         if(pending!=null)return new(MonitorApplyStatus.Busy,pending.Id,pending.Deadline);
         if(!MonitorLayout.Candidate(draft.Original,draft.Preview))
             return Publish(new(MonitorApplyStatus.Rejected,Detail:"Unsupported or invalid layout."));
@@ -132,6 +184,7 @@ internal sealed class MonitorLayoutController
             return Publish(new(MonitorApplyStatus.Stale,Detail:"Rotation convention or mode changed; refresh the preview."));
         try {adapter.Validate(original,candidate);}
         catch(Exception ex){return Publish(new(MonitorApplyStatus.Rejected,Detail:ex.Message));}
+        if(ShutdownInProgress)return ShutdownBusy();
         try
         {
             adapter.Apply(original,candidate,persist:false);
@@ -169,14 +222,14 @@ internal sealed class MonitorLayoutController
             }
             await Serialize(()=>
             {
-                if(pending?.Id==transaction.Id)
-                    return Publish(new(MonitorApplyStatus.RollbackFailed,transaction.Id,transaction.Deadline,
-                        "Original layout could not be verified/restored after retries. Retry revert; persistence status may be uncertain."));
+                if(pending is { } current && current.Id==transaction.Id)
+                    return Publish(new(MonitorApplyStatus.RollbackFailed,current.Id,current.Deadline,
+                        "Original layout could not be verified/restored after retries. Retry revert; persistence status may be uncertain.",current.PersistenceUncertain));
                 return LastResult;
             }).ConfigureAwait(false);
         }
         catch(OperationCanceledException) when(transaction.Timer.IsCancellationRequested){}
-        catch(Exception ex)
+        catch(Exception)
         {
             try
             {
@@ -186,7 +239,20 @@ internal sealed class MonitorLayoutController
                     return Revert(transaction.Id,true);
                 }).ConfigureAwait(false);
             }
-            catch(Exception){Publish(new(MonitorApplyStatus.RollbackFailed,transaction.Id,transaction.Deadline,ex.Message));}
+            catch(Exception)
+            {
+                // Even an unexpected timer/rollback error must report only the
+                // still-current transaction under the same mutex. Never publish
+                // a stale token after a newer transaction or shutdown resolved it.
+                try
+                {
+                    await Serialize(()=>pending is { } current && current.Id==transaction.Id
+                        ?Publish(new(MonitorApplyStatus.RollbackFailed,current.Id,current.Deadline,
+                            "Original layout could not be verified/restored. Retry revert.",current.PersistenceUncertain))
+                        :LastResult).ConfigureAwait(false);
+                }
+                catch(Exception){}
+            }
         }
         finally {transaction.Timer.Dispose();}
     }
@@ -200,11 +266,12 @@ internal sealed class MonitorLayoutController
     MonitorApplyResult WaitRollback(Pending transaction,string detail)
     {
         pending=transaction with {Verified=false};
-        return Publish(new(MonitorApplyStatus.RollbackPending,transaction.Id,transaction.Deadline,detail));
+        return Publish(new(MonitorApplyStatus.RollbackPending,transaction.Id,transaction.Deadline,detail,transaction.PersistenceUncertain));
     }
 
     MonitorApplyResult Confirm(Guid id)
     {
+        if(ShutdownInProgress)return ShutdownBusy();
         if(pending is not { } tx || tx.Id!=id)return new(MonitorApplyStatus.Stale);
         if(!tx.Verified || Stopwatch.GetElapsedTime(tx.Started)>=timeout)return Revert(id,true);
         var active=ReadBack(tx.Applied);
@@ -218,6 +285,9 @@ internal sealed class MonitorLayoutController
         try
         {
             adapter.Validate(active,active);
+            // Keep entered before quit but not yet at its native persist step:
+            // yield to the shutdown rollback instead of persisting afterwards.
+            if(ShutdownInProgress)return ShutdownBusy();
             if(Stopwatch.GetElapsedTime(tx.Started)>=timeout)return Revert(id,true);
             pending=tx=tx with {PersistenceUncertain=true};
             adapter.Apply(active,active,persist:true);
@@ -226,7 +296,7 @@ internal sealed class MonitorLayoutController
                 return WaitRollback(tx,"Persistence could not be verified; rollback pending.");
             Clear(tx);
             if(!active.SameLayout(verified))
-                return RecoverAfterWrite(tx.Original,verified,"Windows did not confirm the exact configuration.",true);
+                return RecoverAfterWrite(tx.Original,verified,"Windows did not confirm the exact configuration.",true,true);
             return Publish(new(MonitorApplyStatus.Confirmed));
         }
         catch(MonitorTopologyUnavailableException ex)
@@ -247,7 +317,7 @@ internal sealed class MonitorLayoutController
             var observed=ReadBack(tx.Applied);
             if(observed==null)return WaitRollback(tx,"Persistence could not be verified; rollback pending. "+ex.Message);
             Clear(tx);
-            return RecoverAfterWrite(tx.Original,observed,ex.Message,true);
+            return RecoverAfterWrite(tx.Original,observed,ex.Message,true,tx.PersistenceUncertain);
         }
     }
 
@@ -259,13 +329,13 @@ internal sealed class MonitorLayoutController
         var active=ReadBack(tx.Applied);
         if(active==null)return WaitRollback(tx,"Display state temporarily unavailable. Rollback pending.");
         if(tx.Original.SameLayout(active))
-        {Clear(tx);return Publish(new(success,Detail:tx.PersistenceUncertain?"Original active layout restored; database persistence could not be verified.":null));}
+        {Clear(tx);return Publish(new(success,Detail:tx.PersistenceUncertain?"Original active layout restored; database persistence could not be verified.":null,PersistenceUncertain:tx.PersistenceUncertain));}
         // Unknown/changed states are distinct. Never overwrite another
         // physical target or a known external rearrangement.
         if(!active.SameLayout(tx.Applied))
         {
             Clear(tx);
-            return Publish(new(MonitorApplyStatus.ExternalChange,Detail:"Displays changed; original layout could not be safely restored."));
+            return Publish(new(MonitorApplyStatus.ExternalChange,Detail:"Displays changed; original layout could not be safely restored.",PersistenceUncertain:tx.PersistenceUncertain));
         }
         try
         {
@@ -274,10 +344,10 @@ internal sealed class MonitorLayoutController
             var restored=ReadBack(tx.Original);
             if(restored==null)return WaitRollback(tx,"Rollback was attempted; display state still unavailable.");
             if(tx.Original.SameLayout(restored))
-            {Clear(tx);return Publish(new(success,Detail:tx.PersistenceUncertain?"Original active layout restored; database persistence could not be verified.":null));}
+            {Clear(tx);return Publish(new(success,Detail:tx.PersistenceUncertain?"Original active layout restored; database persistence could not be verified.":null,PersistenceUncertain:tx.PersistenceUncertain));}
             if(!tx.Applied.SameLayout(restored))
             {
-                Clear(tx);return Publish(new(MonitorApplyStatus.ExternalChange,Detail:"Displays changed while restoring."));
+                Clear(tx);return Publish(new(MonitorApplyStatus.ExternalChange,Detail:"Displays changed while restoring.",PersistenceUncertain:tx.PersistenceUncertain));
             }
             return WaitRollback(tx,"Windows has not restored the original layout. Retry revert.");
         }
@@ -289,29 +359,29 @@ internal sealed class MonitorLayoutController
         }
     }
 
-    MonitorApplyResult RecoverAfterWrite(MonitorTopology original,MonitorTopology active,string detail,bool confirmAttempt)
+    MonitorApplyResult RecoverAfterWrite(MonitorTopology original,MonitorTopology active,string detail,bool confirmAttempt,bool persistenceUncertain=false)
     {
         var status=confirmAttempt?MonitorApplyStatus.ConfirmationFailed:MonitorApplyStatus.Rejected;
-        if(confirmAttempt)detail="Persistence could not be verified. "+detail;
+        if(persistenceUncertain)detail="Persistence could not be verified. "+detail;
         if(original.SameLayout(active))
-            return Publish(new(status,Detail:detail));
+            return Publish(new(status,Detail:detail,PersistenceUncertain:persistenceUncertain));
         if(!original.SameTargets(active))
-            return Publish(new(MonitorApplyStatus.ExternalChange,Detail:"Display topology changed; no blind rollback. "+detail));
+            return Publish(new(MonitorApplyStatus.ExternalChange,Detail:"Display topology changed; no blind rollback. "+detail,PersistenceUncertain:persistenceUncertain));
         try
         {
             adapter.Validate(active,original);
             adapter.Apply(active,original,persist:false);
             var restored=ReadBack(original);
             if(restored!=null && original.SameLayout(restored))
-                return Publish(new(status,Detail:"Original active layout restored. "+detail));
+                return Publish(new(status,Detail:"Original active layout restored. "+detail,PersistenceUncertain:persistenceUncertain));
             if(restored!=null && !active.SameLayout(restored))
-                return Publish(new(MonitorApplyStatus.ExternalChange,Detail:"Display state changed during rollback. "+detail));
+                return Publish(new(MonitorApplyStatus.ExternalChange,Detail:"Display state changed during rollback. "+detail,PersistenceUncertain:persistenceUncertain));
         }
         catch(MonitorTopologyChangedException ex)
-        {return Publish(new(MonitorApplyStatus.ExternalChange,Detail:detail+" "+ex.Message));}
+        {return Publish(new(MonitorApplyStatus.ExternalChange,Detail:detail+" "+ex.Message,PersistenceUncertain:persistenceUncertain));}
         catch(Exception ex){detail+=" "+ex.Message;}
         // This was an immediate known read-back of our own failed write; only
         // that exact same physical/config state can later be restored safely.
-        return Arm(original,active,false,"Original layout not yet restored; retry pending. "+detail,confirmAttempt);
+        return Arm(original,active,false,"Original layout not yet restored; retry pending. "+detail,persistenceUncertain);
     }
 }
