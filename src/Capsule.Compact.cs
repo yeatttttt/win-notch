@@ -43,7 +43,7 @@ public partial class Capsule
     bool showPlayerTab, showCodexTab, sectionFirst;
     Preferences sectionPreferences=new(SectionFirst:false);
     internal bool SectionFirstMode => sectionFirst && compactMode;
-    internal bool ImpulsePaletteActive=>SectionFirstMode&&sectionPreferences.Palette==VisualPalette.Impulse&&compactTab is CompactTab.System or CompactTab.Files;
+    internal bool ImpulsePaletteActive=>SectionFirstMode&&sectionPreferences.Palette==VisualPalette.Impulse&&compactTab==CompactTab.Files;
     void RefreshScopedPalette(){if(workspace!=null)Oled.ApplyImpulse(workspace.Resources,ImpulsePaletteActive);}
     internal event Action<CompactTab>? SectionChanged;
     internal static bool SectionTabVisible(Preferences p,CompactTab tab,bool? installed) => SectionNavigation.Visible(p,tab,installed);
@@ -458,8 +458,8 @@ public partial class Capsule
             var fit=Math.Ceiling(devices.HeightAt(contentWidth))+4+headerHeight+extraHeader+6;
             h=Math.Min(availableHeight,Math.Max(h,fit));
         }
-        if (sectionFirst&&compactTab==CompactTab.System&&PerformancePage.NeedsStack(contentWidth-8))
-            h=Math.Min(availableHeight,Math.Max(h,390+extraHeader));
+        if (sectionFirst&&compactTab==CompactTab.System)
+            h=Math.Min(availableHeight,(PerformancePage.NeedsStack(contentWidth)?390:240)+extraHeader);
         if(sectionFirst&&compactTab==CompactTab.Calendar&&compactContent?.Child is AgendaPage planner)
         {
             double chrome=headerHeight+extraHeader+12;
@@ -535,7 +535,7 @@ public partial class Capsule
             CompactTab.Brightness => Oled.Scroll(new BrightnessPanel()),
             CompactTab.Player => playerHost = new Viewbox { Child = Player, StretchDirection = StretchDirection.DownOnly },
             CompactTab.Calendar => CreateAgendaPage(),
-            CompactTab.System => new PerformancePage(data,sectionFirst,ImpulsePaletteActive),
+            CompactTab.System => new PerformancePage(data,sectionFirst,ImpulsePaletteActive,parallel:sectionFirst),
             CompactTab.Codex => usage ??= CreateUsagePage(),
             CompactTab.Devices => devicesView ??= Oled.Scroll(devices = new Batteries(Sony, OpenSony, () =>
             {

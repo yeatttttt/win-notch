@@ -25,6 +25,22 @@ internal static class Parallel
         Typography.SetNumeralAlignment(label,FontNumeralAlignment.Tabular);
         return label;
     }
+    internal static void ApplySystem(ResourceDictionary resources)
+    {
+        ApplyHeader(resources);
+        resources["LinearCpu"]=Cpu;resources["LinearGpu"]=Gpu;resources["LinearRam"]=Ram;
+        resources["LinearPositive"]=Positive;resources["LinearError"]=Danger;resources["LinearStorage"]=Ram;
+        resources["LinearRail"]=Track;resources["LinearMetricSurface"]=Brushes.Transparent;
+        Style Label(double size,Brush ink,bool semibold=false)
+        {
+            var style=new Style(typeof(TextBlock));
+            style.Setters.Add(new Setter(TextBlock.FontFamilyProperty,Font));style.Setters.Add(new Setter(TextBlock.FontSizeProperty,size));
+            style.Setters.Add(new Setter(TextBlock.ForegroundProperty,ink));style.Setters.Add(new Setter(TextBlock.FontWeightProperty,semibold?FontWeights.SemiBold:FontWeights.Normal));
+            style.Setters.Add(new Setter(Typography.NumeralAlignmentProperty,FontNumeralAlignment.Tabular));return style;
+        }
+        resources["LinearBody"]=Label(12,Ink);resources["LinearCaption"]=Label(10.5,Muted);
+        resources["LinearTitle"]=Label(15,Ink,true);resources["LinearValue"]=Label(18,Ink,true);
+    }
     internal static void ApplyHeader(ResourceDictionary resources)
     {
         resources["LinearText"]=Ink;resources["LinearMuted"]=Muted;

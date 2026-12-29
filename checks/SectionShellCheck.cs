@@ -222,8 +222,11 @@ internal static class SectionShellCheck
                     shell.Configure(p with{StartupSection=CompactTab.Codex});
                     shell.Toggle();
                     Check(shell.CurrentWidget is PerformancePage&&shell.SelectedTab==CompactTab.System,"installed/unavailable fallback opens System, not empty Codex");
-                    for(int i=0;i<60;i++) shell.Feeds.RecordMetrics(new(24+i%11,51+i%7,32+i%15,null));
                     var system=(PerformancePage)shell.CurrentWidget!;
+                    Check(system.IsParallel&&Enumerable.Range(0,3).All(i=>system.MetricValue(i)=="—"&&system.PointCount(i)==0),"empty Parallel system is unknown, not fake zero or history");
+                    Capture(shell,$"{lang}-wide-parallel-system-empty-100",false,1);
+                    for(int i=0;i<60;i++) shell.Feeds.RecordMetrics(new(24+i%11,51+i%7,32+i%15,null));
+                    system.Render();
                     for(int j=0;j<16;j++) system.RenderDetails(new MonitorDetails.Snapshot(8UL<<30,16UL<<30,1048576+j*1000,220000+j*1000,210L<<30,480L<<30,[22,35,7,46,15,66,34,19],
                         Enumerable.Range(1,8).Select(i=>new MonitorDetails.App(i==1?"Fixture exceptionally long process name that must never cover CPU or memory":$"Fixture app {i}",i==1?100.0:12.0-i,i==1?132499741184L:500000000-i*22000000)).ToArray(),3UL<<30,
                         ProcessesAt:DateTimeOffset.Now,VramTotal:16UL<<30));
@@ -232,7 +235,10 @@ internal static class SectionShellCheck
                         Capture(shell,$"{lang}-{Layout(portrait)}-system-fallback-{dpi*100:0}",portrait,dpi);
                         CheckNav(shell,portrait,dpi,all:false);
                         Check(system.Stacked==PerformancePage.NeedsStack(system.ActualWidth),"System uses full-width stacked layout only on narrow displays");
-                        CheckProcessColumns(system);
+                        CheckProcessColumns(system);CheckParallelSystemLayout(shell,system);
+                        var firstProcess=Find<System.Windows.Controls.RadioButton>(system).First(b=>b.Tag?.ToString()?.StartsWith("Fixture exceptionally")==true);
+                        Check(Find<TextBlock>(firstProcess).Any(t=>Equals(t.Tag,"process-cpu")&&t.Text==(lang=="en"?"100.0%":"100,0%"))&&Find<TextBlock>(firstProcess).Any(t=>Equals(t.Tag,"process-ram")&&t.Text==(lang=="en"?"123.4 GB":"123,4 GB")),
+                            "actual process CPU and RAM values use displayed UI locale");
                         if(system.Stacked)
                         {
                             var left=Field<StackPanel>(system,"left");var right=Field<DockPanel>(system,"right");
@@ -257,6 +263,36 @@ internal static class SectionShellCheck
                             scroll.ScrollToTop();shell.Body.UpdateLayout();
                         }
                     }
+                    foreach(var edge in new[]{DockEdge.Left,DockEdge.Right})
+                    {
+                        shell.SetDock(new DockPosition("Synthetic",edge,true));
+                        foreach(bool portrait in new[]{false,true})foreach(double dpi in new[]{1d,1.25,1.5})
+                        {
+                            Capture(shell,$"{lang}-{Layout(portrait)}-{edge.ToString().ToLowerInvariant()}-parallel-system-{dpi*100:0}",portrait,dpi);
+                            CheckNav(shell,portrait,dpi,all:true);CheckProcessColumns(system);CheckParallelSystemLayout(shell,system);
+                        }
+                    }
+                    shell.SetDock(new DockPosition("Synthetic",DockEdge.Top,true));
+                    var known=shell.Feeds.MonitorSnapshot!;
+                    Find<Button>(system).Single(b=>Equals(b.Tag,"ram-sort")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    var selected=Find<System.Windows.Controls.RadioButton>(system).First(b=>Equals(b.Tag,known.Apps[0].Name));
+                    selected.IsChecked=true;
+                    Capture(shell,$"{lang}-wide-parallel-system-selected-150",false,1.5);
+                    Check(system.SortMemory&&system.SelectedApp==known.Apps[0].Name&&system.SelectionText.Contains("CPU")&&
+                        selected.Background is SolidColorBrush selectedInk&&selectedInk.Color==((SolidColorBrush)WinNotch.Widgets.Parallel.Selected).Color,
+                        "actual RAM sort and exclusive process selection retain real details, not animated geometry");
+                    shell.Feeds.RecordMetrics(new(24,null,51,null));system.Render();
+                    system.RenderDetails(known with{Vram=null,VramTotal=null});
+                    Capture(shell,$"{lang}-wide-parallel-system-gpu-unavailable-150",false,1.5);
+                    Check(system.MetricValue(1)=="—"&&system.PointCount(1)==0&&Field<TextBlock>(system,"vram").Text=="—"&&
+                        system.PointCount(0)>0&&system.PointCount(2)>0,"missing GPU/VRAM never becomes 0%; other two real histories remain");
+                    shell.Feeds.RecordMetrics(new(0,0,0,null));system.Render();
+                    system.RenderDetails(known with{Vram=0,UsedRam=0,DiskUsed=0,Download=0,Upload=0});
+                    Capture(shell,$"{lang}-wide-parallel-system-zero-150",false,1.5);
+                    Check(Enumerable.Range(0,3).All(i=>system.MetricValue(i)=="0%")&&Field<TextBlock>(system,"vram").Text.StartsWith("0 /"),
+                        "real zero reports numeric zero and actual capacity, distinct from unknown");
+                    shell.Feeds.RecordMetrics(new(28,55,48,null));system.Render();system.RenderDetails(known);
+                    system.SelectSort(false);system.SelectApp(null);
                     Capture(shell,$"{lang}-wide-1080-process-100",false,1,1080);
                     CheckProcessColumns(system);
                     CheckImpulsePalette(shell,p,lang,folder.FullName);
@@ -475,6 +511,54 @@ internal static class SectionShellCheck
             foreach(var child in Find<T>(VisualTreeHelper.GetChild(root,i)))yield return child;
     }
 
+    static void CheckParallelSystemLayout(Capsule shell,PerformancePage page)
+    {
+        Check(page.IsParallel&&page.GraphCount==3&&Enumerable.Range(0,3).All(i=>page.PointCount(i)>0),"all CPU/GPU/RAM history traces retained in Parallel");
+        var charts=Field<Grid[]>(page,"charts");var traces=Field<System.Windows.Shapes.Polyline[]>(page,"traces");
+        var colors=new[]{WinNotch.Widgets.Parallel.Cpu,WinNotch.Widgets.Parallel.Gpu,WinNotch.Widgets.Parallel.Ram};
+        var gauges=Field<Gauge[]>(page,"metricGauge");
+        for(int i=0;i<3;i++)
+        {
+            Check(charts[i].ActualWidth>10&&charts[i].ActualHeight>=12&&traces[i].Stroke==colors[i],"real metric history uses its own distinct semantic ink and measured width");
+            var arc=gauges[i].Children.OfType<System.Windows.Shapes.Ellipse>().Last();
+            Check(arc.Visibility==Visibility.Visible&&((SolidColorBrush)arc.Stroke).Color==((SolidColorBrush)colors[i]).Color&&arc.StrokeDashArray[0]>0,
+                "known metric ring shows the reported nonzero value in its semantic color");
+        }
+        Check(Find<Button>(page).Count(b=>Equals(b.Tag,"cpu-sort")||Equals(b.Tag,"ram-sort"))==2,
+            "only actual supported per-process CPU/RAM sorts are shown");
+        if(!page.Stacked)
+        {
+            var b=shell.Body.Clip.Bounds;bool side=shell.Position.Edge is DockEdge.Left or DockEdge.Right;
+            if(Target(shell,"width")>=(side?760:736)-.1)Check(Math.Abs(b.Width-760)<.2&&Math.Abs(b.Height-(side?264:240))<.2,"roomy System exact Parallel 760x240");
+            else Check(b.Width<=760.2&&b.Height>=240+(side?24:0),"work area capped System stays within reference width and natural height");
+            Check(Field<ScrollViewer>(page,"leftPane").ScrollableHeight<=1&&Field<ScrollViewer>(page,"appsPane").ScrollableHeight<=1,
+                "all known compact metrics and ranked processes fit without gratuitous wide scroll");
+        }
+    }
+
+    static void CaptureLegacyImpulseSystem(LiveData source,string lang,bool portrait,double dpi)
+    {
+        // Preserve the actual historical palette renderer and its tests as
+        // detached component evidence. The active Parallel shell is canonical;
+        // it does not pretend the saved old palette is the new visual direction.
+        var root=new Border{Background=System.Windows.Media.Brushes.Black,UseLayoutRounding=true};
+        root.Resources.MergedDictionaries.Add(new ResourceDictionary{Source=new Uri("/WinNotch;component/Widgets/Oled.xaml",UriKind.Relative)});
+        Oled.Apply(root.Resources,0);Oled.ApplyImpulse(root.Resources,true);
+        var page=new PerformancePage(source,true,true,parallel:false);root.Child=page;
+        var width=portrait?320:608;var height=portrait?390:328;
+        VisualTreeHelper.SetRootDpi(root,new DpiScale(dpi,dpi));root.Measure(new Size(width,height));root.Arrange(new Rect(0,0,width,height));root.UpdateLayout();
+        var totals=Field<TextBlock[]>(page,"totals");var traces=Field<System.Windows.Shapes.Polyline[]>(page,"traces");
+        var palette=new[]{Oled.BrushFrom("#189FFF"),Oled.BrushFrom("#FF63B0"),Oled.BrushFrom("#19D8DE")};
+        for(int i=0;i<3;i++)Check(((SolidColorBrush)totals[i].Foreground).Color==palette[i].Color&&((SolidColorBrush)traces[i].Stroke).Color==palette[i].Color,
+            "historical Impulse metric colors still render unchanged on its preserved renderer");
+        CheckProcessColumns(page);Check(page.SelectionText==Ui.Pick("Выберите процесс","Select a process"),"historical selection footer still concise");
+        if(portrait&&page.ResponsiveScroll is {} scroll){scroll.ScrollToEnd();root.UpdateLayout();}
+        var bmp=new RenderTargetBitmap((int)Math.Ceiling(width*dpi),(int)Math.Ceiling(height*dpi),96*dpi,96*dpi,PixelFormats.Pbgra32);
+        bmp.Render(root);var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(bmp));
+        using var output=File.Create($"artifacts/section-system-legacy-{lang}-{Layout(portrait)}-impulse-{dpi*100:0}.png");png.Save(output);
+        root.Child=null;
+    }
+
     static void CheckImpulsePalette(Capsule shell,Preferences original,string lang,string folder)
     {
         bool IsColor(System.Windows.Media.Brush? brush,string hex)=>brush is SolidColorBrush solid&&solid.Color==(System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString(hex);
@@ -487,28 +571,23 @@ internal static class SectionShellCheck
         shell.Configure(impulse);shell.ShowCompactTab(CompactTab.System,false);
         var system=(PerformancePage)shell.CurrentWidget!;
         system.RenderDetails(snapshot);
-        Check(shell.ImpulsePaletteActive,"opted-in System uses scoped palette");
-        Check(system.SelectionText==Ui.Pick("Выберите процесс","Select a process"),"Impulse process footer omits redundant read-only filler");
+        Check(!shell.ImpulsePaletteActive&&system.IsParallel,"migrated System uses approved Parallel even with saved historical Impulse preference");
+        Check(system.SelectionText==Ui.Pick("Выберите процесс","Select a process"),"Parallel process footer omits redundant read-only filler");
         system.SelectApp(snapshot.Apps[0].Name);
         Check(system.SelectionText.Contains(snapshot.Apps[0].Name)&&system.SelectionText.Contains("CPU"),"selected process retains actual details");
         system.SelectApp(null);
         foreach(bool portrait in new[]{false,true})foreach(double dpi in new[]{1d,1.5})
         {
-            Capture(shell,$"{lang}-{Layout(portrait)}-impulse-system-{dpi*100:0}",portrait,dpi,portrait?510:1080);
-            Token(system,"LinearSurface","#101014");Token(system,"LinearText","#FFFFFF");Token(system,"LinearMuted","#B9BEC8");Token(system,"LinearBorder","#2B2C32");
-            Token(system,"LinearFocus","#AC60FF");Token(system,"LinearPositive","#3BDF72");
+            Capture(shell,$"{lang}-{Layout(portrait)}-parallel-system-saved-impulse-{dpi*100:0}",portrait,dpi,portrait?510:1080);
+            Token(system,"LinearSurface","#121212");Token(system,"LinearText","#F5F5F7");Token(system,"LinearMuted","#929298");Token(system,"LinearBorder","#171717");
+            Token(system,"LinearPositive","#6CC892");
             var totals=Field<TextBlock[]>(system,"totals");var traces=Field<System.Windows.Shapes.Polyline[]>(system,"traces");
-            foreach(var (i,color) in new[]{(0,"#189FFF"),(1,"#FF63B0"),(2,"#19D8DE")})
-                Check(IsColor(totals[i].Foreground,color)&&IsColor(traces[i].Stroke,color),"actual metric value and trace share semantic "+color);
-            Check(IsColor(system.TryFindResource("Accent") as System.Windows.Media.Brush,Oled.Accents[impulse.Accent].Hex),"custom accent is unchanged by Impulse metrics");
-            CheckProcessColumns(system);CheckNav(shell,portrait,dpi,all:true);
-            if(!portrait&&dpi==1)Check(shell.FitCompact()==classicSystemSize,"System palette preserves exact classic geometry at 1080/100");
-            if(system.Stacked)
-            {
-                var scroll=system.ResponsiveScroll!;scroll.ScrollToEnd();shell.Body.UpdateLayout();
-                Capture(shell,$"{lang}-portrait-impulse-system-apps-{dpi*100:0}",true,dpi,510);
-                scroll.ScrollToTop();shell.Body.UpdateLayout();
-            }
+            foreach(var (i,color) in new[]{(0,"#0A84FF"),(1,"#FF8FB6"),(2,"#5BE0E2")})
+                Check(IsColor(totals[i].Foreground,"#F5F5F7")&&IsColor(traces[i].Stroke,color),"Parallel truthful figures and semantic trace "+color);
+            Check(IsColor(system.TryFindResource("Accent") as System.Windows.Media.Brush,Oled.Accents[impulse.Accent].Hex),"saved custom accent is unchanged by Parallel metrics");
+            CheckProcessColumns(system);CheckNav(shell,portrait,dpi,all:true);CheckParallelSystemLayout(shell,system);
+            if(!portrait&&dpi==1)Check(shell.FitCompact()==classicSystemSize,"saved historical palette does not change current Parallel geometry");
+            CaptureLegacyImpulseSystem(shell.Feeds,lang,portrait,dpi);
         }
         var clips=Field<List<ClipBoardPage.Snippet>>(shell,"clips");
         clips.Clear();clips.Add(new("const count = 42;",0,false));clips.Add(new("https://example.org/project/releases",0,false));

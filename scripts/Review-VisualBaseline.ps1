@@ -14,7 +14,7 @@ $localeSnapshots = @(foreach ($scale in 100,125,150) { "locale-popup-$scale.png"
 $sonySnapshots = @('sony-home-polish.png','sony-player-polish.png','sony-page-test-0.png','sony-page-test-1.png','sony-page-test-2.png','sony-page-wide.png')
 function Get-Snapshots([string]$root) {
     $files = @(Get-ChildItem -LiteralPath $root -File -Filter 'oled-*.png') + @(Get-ChildItem -LiteralPath $root -File -Filter 'notch-*.png')
-    foreach ($pattern in 'section-shell-*.png','section-settings-*.png','section-player-*.png','clipboard-group-*.png') {
+    foreach ($pattern in 'section-shell-*.png','section-settings-*.png','section-player-*.png','section-system-*.png','clipboard-group-*.png') {
         $files += @(Get-ChildItem -LiteralPath $root -File -Filter $pattern)
     }
     foreach ($name in ($localeSnapshots + $sonySnapshots)) {
@@ -75,13 +75,16 @@ function Get-SectionEvidence {
     foreach ($locale in 'en','ru') {
         "section-shell-$locale-wide-1080-process-100.png"
         "section-shell-$locale-wide-player-overflow-100.png"
+        "section-shell-$locale-wide-parallel-system-empty-100.png"
+        foreach ($state in 'selected','gpu-unavailable','zero') { "section-shell-$locale-wide-parallel-system-$state-150.png" }
         "section-player-$locale-overflow-menu-100.png"
         "section-shell-$locale-wide-impulse-rollback-100.png"
         foreach ($scale in 100,150) {
             foreach ($layout in 'wide','portrait') {
-                foreach ($phase in 'system','clipboard') { "section-shell-$locale-$layout-impulse-$phase-$scale.png" }
+                "section-shell-$locale-$layout-impulse-clipboard-$scale.png"
+                "section-shell-$locale-$layout-parallel-system-saved-impulse-$scale.png"
+                "section-system-legacy-$locale-$layout-impulse-$scale.png"
             }
-            "section-shell-$locale-portrait-impulse-system-apps-$scale.png"
             "section-shell-$locale-portrait-impulse-files-$scale.png"
         }
         foreach ($scale in 100,125,150) {
@@ -97,7 +100,7 @@ function Get-SectionEvidence {
                 }
             }
             foreach ($layout in 'wide','portrait') {
-                foreach ($edge in 'left','right') { "section-shell-$locale-$layout-$edge-codex-$scale.png"; foreach ($phase in 'player-idle','player-active') { "section-shell-$locale-$layout-$edge-$phase-$scale.png" } }
+                foreach ($edge in 'left','right') { "section-shell-$locale-$layout-$edge-codex-$scale.png"; "section-shell-$locale-$layout-$edge-parallel-system-$scale.png"; foreach ($phase in 'player-idle','player-active') { "section-shell-$locale-$layout-$edge-$phase-$scale.png" } }
                 foreach ($edge in 'top','left','right') { "section-shell-$locale-$layout-$edge-parallel-weather-$scale.png" }
                 if ($scale -eq 150) { foreach ($edge in 'top','left','right') { foreach ($state in 'paused','long-title') { "section-shell-$locale-$layout-$edge-player-$state-$scale.png" } } }
                 if ($scale -eq 150) { foreach ($state in 'unknown','stale','empty','loading','error','long') { "section-shell-$locale-$layout-parallel-weather-$state-$scale.png" } }

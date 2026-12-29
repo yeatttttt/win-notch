@@ -8,11 +8,13 @@ using WinNotch.Integration;
 
 namespace WinNotch.Widgets;
 
-internal sealed class PerformancePage : Grid
+internal sealed partial class PerformancePage : Grid
 {
     static readonly string[] Names=["CPU","GPU","RAM"];
     static readonly string[] ColorKeys=["LinearCpu","LinearGpu","LinearRam"];
-    readonly bool impulse;
+    readonly bool impulse,parallel;
+    readonly Gauge?[] metricGauge=new Gauge?[3];
+    internal bool IsParallel=>parallel;
     static readonly ControlTemplate ProcessRowTemplate=(ControlTemplate)System.Windows.Markup.XamlReader.Parse("""
         <ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
           xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" TargetType="RadioButton">
@@ -104,11 +106,12 @@ internal sealed class PerformancePage : Grid
     internal int NetworkPointCount=>data.MonitorHistory.Count;
     internal int CoreCount=>detail?.Cores.Length??0;
 
-    internal PerformancePage(LiveData source,bool responsive=false,bool impulse=false)
+    internal PerformancePage(LiveData source,bool responsive=false,bool impulse=false,bool parallel=false)
     {
         data=source;
-        this.impulse=impulse;
-        Margin=new(4,4,4,4);
+        this.impulse=impulse;this.parallel=parallel;
+        if(parallel){Parallel.ApplySystem(Resources);TextElement.SetFontFamily(this,Parallel.Font);}
+        Margin=parallel?new(0):new(4,4,4,4);
         // Keep the accepted side-by-side layout, including its legacy scrolls.
         // Section-first alone may use one outer viewport on a narrow display.
         panes=responsive?new Grid():this;
@@ -124,47 +127,55 @@ internal sealed class PerformancePage : Grid
         }
         left=new StackPanel{Margin=new(0,0,10,0)};
         leftPane=Oled.Scroll(left);panes.Children.Add(leftPane);
-        var metrics=new UniformGrid{Columns=3,Margin=new(0,0,0,5)};
-        foreach(var i in new[]{0,2,1})
+        if(parallel)
         {
-            var group=new StackPanel{Margin=new(i==0?0:4,0,i==1?0:4,0)};
-            var line=new DockPanel();
-            var value=totals[i]=Oled.Label("—","LinearValue");
-            value.SetResourceReference(TextBlock.ForegroundProperty,ColorKeys[i]);
-            DockPanel.SetDock(value,Dock.Right);line.Children.Add(value);
-            var label=Oled.Label(Names[i],"LinearCaption");label.VerticalAlignment=VerticalAlignment.Center;line.Children.Add(label);
-            group.Children.Add(line);
-            var chart=charts[i]=new Grid{Height=34,ClipToBounds=true,Margin=new(0,2,0,0)};
-            chart.SetResourceReference(Panel.BackgroundProperty,"LinearMetricSurface");
-            for(int j=0;j<2;j++)chart.RowDefinitions.Add(new());
-            for(int j=0;j<2;j++){var rule=new Border{BorderThickness=new(0,0,0,1)};rule.SetResourceReference(Border.BorderBrushProperty,"LinearBorder");SetRow(rule,j);chart.Children.Add(rule);}
-            var fill=fills[i]=new Polygon{Opacity=.12};fill.SetResourceReference(Shape.FillProperty,ColorKeys[i]);
-            var trace=traces[i]=new Polyline{StrokeThickness=1.35,StrokeLineJoin=PenLineJoin.Round};trace.SetResourceReference(Shape.StrokeProperty,ColorKeys[i]);
-            SetRowSpan(fill,2);SetRowSpan(trace,2);chart.Children.Add(fill);chart.Children.Add(trace);
-            chart.SizeChanged+=(_,_)=>Render();group.Children.Add(chart);
-            metrics.Children.Add(group);
+            (chartStatus,chartHint,coreTitle,diskTitle)=BuildParallelMetrics();
         }
-        left.Children.Add(metrics);
-        chartStatus=new DockPanel{Margin=new(0,0,0,1)};
-        freshness.ToolTip=Ui.Pick("Возраст последнего показателя CPU/GPU/RAM","Age of the latest CPU/GPU/RAM sample");
-        DockPanel.SetDock(freshness,Dock.Left);chartStatus.Children.Add(freshness);
-        chartHint=Oled.Label(Ui.Pick("Последние 60 измерений · %","Last 60 samples · %"),"LinearCaption");
-        chartHint.HorizontalAlignment=HorizontalAlignment.Right;chartStatus.Children.Add(chartHint);left.Children.Add(chartStatus);
-        coreTitle=Oled.Label(Ui.Pick("Логические процессоры · 0–100%","Logical processors · 0–100%"),"LinearCaption");coreTitle.Margin=new(0,5,0,3);left.Children.Add(coreTitle);
-        left.Children.Add(cores);
-        AddMeter(left,"RAM",memory,memoryBar);
-        diskTitle=AddMeter(left,Ui.Pick("Системный диск · ёмкость","System drive · capacity"),disk,diskBar);
-        diskTitle.ToolTip=diskTitle.Text;
-        AddMeter(left,"VRAM",vram,vramBar);
-        vramBar.Visibility=Visibility.Collapsed;
-        vram.ToolTip=Ui.Pick("Выделенная видеопамять адаптеров по данным драйвера","Dedicated adapter video memory as reported by the driver");
-        var netHead=Oled.Label(Ui.Pick("Сеть","Network"),"LinearCaption");netHead.VerticalAlignment=VerticalAlignment.Center;
-        var netLine=new DockPanel{Margin=new(0,3,0,0)};DockPanel.SetDock(netHead,Dock.Left);netHead.Margin=new(0,0,8,0);netLine.Children.Add(netHead);network.HorizontalAlignment=HorizontalAlignment.Right;netLine.Children.Add(network);left.Children.Add(netLine);
-        var traffic=new UniformGrid{Columns=2,Margin=new(0,2,0,0)};
-        netRx.Height=11;netTx.Height=11;netRx.ToolTip=Ui.Pick("Приём · последние 16 измерений","Download · last 16 samples");netTx.ToolTip=Ui.Pick("Передача · последние 16 измерений","Upload · last 16 samples");netRx.Margin=new(0,0,6,0);traffic.Children.Add(netRx);traffic.Children.Add(netTx);left.Children.Add(traffic);
+        else
+        {
+            var metrics=new UniformGrid{Columns=3,Margin=new(0,0,0,5)};
+            foreach(var i in new[]{0,2,1})
+            {
+                var group=new StackPanel{Margin=new(i==0?0:4,0,i==1?0:4,0)};
+                var line=new DockPanel();
+                var value=totals[i]=Oled.Label("—","LinearValue");
+                value.SetResourceReference(TextBlock.ForegroundProperty,ColorKeys[i]);
+                DockPanel.SetDock(value,Dock.Right);line.Children.Add(value);
+                var label=Oled.Label(Names[i],"LinearCaption");label.VerticalAlignment=VerticalAlignment.Center;line.Children.Add(label);
+                group.Children.Add(line);
+                var chart=charts[i]=new Grid{Height=34,ClipToBounds=true,Margin=new(0,2,0,0)};
+                chart.SetResourceReference(Panel.BackgroundProperty,"LinearMetricSurface");
+                for(int j=0;j<2;j++)chart.RowDefinitions.Add(new());
+                for(int j=0;j<2;j++){var rule=new Border{BorderThickness=new(0,0,0,1)};rule.SetResourceReference(Border.BorderBrushProperty,"LinearBorder");SetRow(rule,j);chart.Children.Add(rule);}
+                var fill=fills[i]=new Polygon{Opacity=.12};fill.SetResourceReference(Shape.FillProperty,ColorKeys[i]);
+                var trace=traces[i]=new Polyline{StrokeThickness=1.35,StrokeLineJoin=PenLineJoin.Round};trace.SetResourceReference(Shape.StrokeProperty,ColorKeys[i]);
+                SetRowSpan(fill,2);SetRowSpan(trace,2);chart.Children.Add(fill);chart.Children.Add(trace);
+                chart.SizeChanged+=(_,_)=>Render();group.Children.Add(chart);
+                metrics.Children.Add(group);
+            }
+            left.Children.Add(metrics);
+            chartStatus=new DockPanel{Margin=new(0,0,0,1)};
+            freshness.ToolTip=Ui.Pick("Возраст последнего показателя CPU/GPU/RAM","Age of the latest CPU/GPU/RAM sample");
+            DockPanel.SetDock(freshness,Dock.Left);chartStatus.Children.Add(freshness);
+            chartHint=Oled.Label(Ui.Pick("Последние 60 измерений · %","Last 60 samples · %"),"LinearCaption");
+            chartHint.HorizontalAlignment=HorizontalAlignment.Right;chartStatus.Children.Add(chartHint);left.Children.Add(chartStatus);
+            coreTitle=Oled.Label(Ui.Pick("Логические процессоры · 0–100%","Logical processors · 0–100%"),"LinearCaption");coreTitle.Margin=new(0,5,0,3);left.Children.Add(coreTitle);
+            left.Children.Add(cores);
+            AddMeter(left,"RAM",memory,memoryBar);
+            diskTitle=AddMeter(left,Ui.Pick("Системный диск · ёмкость","System drive · capacity"),disk,diskBar);
+            diskTitle.ToolTip=diskTitle.Text;
+            AddMeter(left,"VRAM",vram,vramBar);
+            vramBar.Visibility=Visibility.Collapsed;
+            vram.ToolTip=Ui.Pick("Выделенная видеопамять адаптеров по данным драйвера","Dedicated adapter video memory as reported by the driver");
+            var netHead=Oled.Label(Ui.Pick("Сеть","Network"),"LinearCaption");netHead.VerticalAlignment=VerticalAlignment.Center;
+            var netLine=new DockPanel{Margin=new(0,3,0,0)};DockPanel.SetDock(netHead,Dock.Left);netHead.Margin=new(0,0,8,0);netLine.Children.Add(netHead);network.HorizontalAlignment=HorizontalAlignment.Right;netLine.Children.Add(network);left.Children.Add(netLine);
+            var traffic=new UniformGrid{Columns=2,Margin=new(0,2,0,0)};
+            netRx.Height=11;netTx.Height=11;netRx.ToolTip=Ui.Pick("Приём · последние 16 измерений","Download · last 16 samples");netTx.ToolTip=Ui.Pick("Передача · последние 16 измерений","Upload · last 16 samples");netRx.Margin=new(0,0,6,0);traffic.Children.Add(netRx);traffic.Children.Add(netTx);left.Children.Add(traffic);
+        }
         right=new DockPanel{Margin=new(8,0,0,0)};
         divider=new Border{Child=right,BorderThickness=new(1,0,0,0)};divider.SetResourceReference(Border.BorderBrushProperty,"LinearBorder");SetColumn(divider,1);panes.Children.Add(divider);
-        var top=new DockPanel{Margin=new(0,0,0,6)};
+        var top=new DockPanel{Margin=parallel?new(0,0,0,2):new(0,0,0,6)};
+        if(parallel){top.Height=24;foreach(var b in new[]{cpuSort,ramSort}){b.MinWidth=36;b.Height=22;b.BorderThickness=new(0);b.FontSize=10.5;}}
         var sort=new StackPanel{Orientation=Orientation.Horizontal};
         cpuSort.ToolTip=Ui.Pick("Сортировать по загрузке CPU","Sort by CPU usage");
         ramSort.ToolTip=Ui.Pick("Сортировать по рабочей памяти","Sort by summed working set");
@@ -174,16 +185,32 @@ internal sealed class PerformancePage : Grid
         sort.Children.Add(cpuSort);sort.Children.Add(ramSort);
         DockPanel.SetDock(sort,Dock.Right);top.Children.Add(sort);
         SelectSort(false);
-        var appTitle=Oled.Label(Ui.Pick("Приложения","Apps"),"LinearTitle");appTitle.VerticalAlignment=VerticalAlignment.Center;top.Children.Add(appTitle);
+        var appTitle=Oled.Label(parallel?Ui.Pick("Процессы","Top processes"):Ui.Pick("Приложения","Apps"),parallel?"LinearCaption":"LinearTitle");appTitle.VerticalAlignment=VerticalAlignment.Center;top.Children.Add(appTitle);
         DockPanel.SetDock(top,Dock.Top);right.Children.Add(top);
-        var labels=Oled.Label(Ui.Pick("Процесс · CPU / рабочий набор","Process · CPU / working set"),"LinearCaption");DockPanel.SetDock(labels,Dock.Top);right.Children.Add(labels);
-        processFreshness.Margin=new(0,3,0,2);processFreshness.ToolTip=Ui.Pick("Возраст списка процессов","Age of the process list");
-        DockPanel.SetDock(processFreshness,Dock.Top);right.Children.Add(processFreshness);
-        selection.Margin=new(0,5,0,2);selection.TextWrapping=TextWrapping.Wrap;selection.Height=30;
-        selection.TextTrimming=TextTrimming.CharacterEllipsis;
-        apps.MouseLeave+=(_,_)=>QueueAppReorder();
-        selection.ToolTip=Ui.Pick("Информация без изменения процессов","Read-only process information");
-        DockPanel.SetDock(selection,Dock.Bottom);right.Children.Add(selection);
+        if(parallel)
+        {
+            // One compact footer retains collection age and selected-process
+            // details (full text accessible via tooltip), without spending two
+            // lines above/below a seven-row list.
+            var statusFooter=new DockPanel{Height=16,Margin=new(0,2,0,0)};
+            processFreshness.ToolTip=Ui.Pick("Возраст списка процессов","Age of the process list");
+            processFreshness.TextTrimming=TextTrimming.CharacterEllipsis;processFreshness.Margin=new(0,0,8,0);
+            DockPanel.SetDock(processFreshness,Dock.Left);statusFooter.Children.Add(processFreshness);
+            selection.TextTrimming=TextTrimming.CharacterEllipsis;selection.TextWrapping=TextWrapping.NoWrap;statusFooter.Children.Add(selection);
+            DockPanel.SetDock(statusFooter,Dock.Bottom);right.Children.Add(statusFooter);
+            apps.MouseLeave+=(_,_)=>QueueAppReorder();
+        }
+        else
+        {
+            var labels=Oled.Label(Ui.Pick("Процесс · CPU / рабочий набор","Process · CPU / working set"),"LinearCaption");DockPanel.SetDock(labels,Dock.Top);right.Children.Add(labels);
+            processFreshness.Margin=new(0,3,0,2);processFreshness.ToolTip=Ui.Pick("Возраст списка процессов","Age of the process list");
+            DockPanel.SetDock(processFreshness,Dock.Top);right.Children.Add(processFreshness);
+            selection.Margin=new(0,5,0,2);selection.TextWrapping=TextWrapping.Wrap;selection.Height=30;
+            selection.TextTrimming=TextTrimming.CharacterEllipsis;
+            apps.MouseLeave+=(_,_)=>QueueAppReorder();
+            selection.ToolTip=Ui.Pick("Информация без изменения процессов","Read-only process information");
+            DockPanel.SetDock(selection,Dock.Bottom);right.Children.Add(selection);
+        }
         appsPane=Oled.Scroll(apps);right.Children.Add(appsPane);
         Loaded+=(_,_)=>Subscribe();
         Unloaded+=(_,_)=>Stop();
@@ -230,12 +257,13 @@ internal sealed class PerformancePage : Grid
                 outerPane.VerticalScrollBarVisibility=narrow?ScrollBarVisibility.Auto:ScrollBarVisibility.Disabled;
                 appsPane.VerticalScrollBarVisibility=leftPane.VerticalScrollBarVisibility=narrow?ScrollBarVisibility.Disabled:ScrollBarVisibility.Auto;
                 coreTitle.TextWrapping=narrow?TextWrapping.Wrap:TextWrapping.NoWrap;
-                diskTitle.Text=narrow?Ui.Pick("Системный диск","System drive"):Ui.Pick("Системный диск · ёмкость","System drive · capacity");
+                if(!parallel)diskTitle.Text=narrow?Ui.Pick("Системный диск","System drive"):Ui.Pick("Системный диск · ёмкость","System drive · capacity");
                 if(!narrow)outerPane.ScrollToTop();
             }
             bool tight=narrow&&constraint.Width<330;
             DockPanel.SetDock(freshness,tight?Dock.Top:Dock.Left);
             chartHint.HorizontalAlignment=tight?HorizontalAlignment.Left:HorizontalAlignment.Right;
+            if(parallel)coreTitle.HorizontalAlignment=tight?HorizontalAlignment.Left:HorizontalAlignment.Right;
             chartHint.Text=tight?Ui.Pick("60 измерений · %","60 samples · %"):Ui.Pick("Последние 60 измерений · %","Last 60 samples · %");
         }
         return base.MeasureOverride(constraint);
@@ -257,10 +285,12 @@ internal sealed class PerformancePage : Grid
         bool knownVram=snapshot.Vram is ulong usedVideo && snapshot.VramTotal is ulong totalVideo && totalVideo>0 && usedVideo<=totalVideo;
         vramBar.Visibility=knownVram?Visibility.Visible:Visibility.Collapsed;
         Bar(vramBar,knownVram?(double?)snapshot.Vram/snapshot.VramTotal:null,ColorKeys[1]);
+        if(parallel)UpdateParallelDetails(snapshot,knownVram);
         var rx=data.MonitorHistory.Select(v=>v.Download).ToArray();
         var tx=data.MonitorHistory.Select(v=>v.Upload).ToArray();
         double max=Math.Max(rx.Concat(tx).DefaultIfEmpty().Max(v=>v??0),1024);
-        Traffic(netRx,rx,max,"LinearCpu");Traffic(netTx,tx,max,"LinearPositive");
+        if(parallel){PaintNetwork(netRx,rx,max,Parallel.Cpu);PaintNetwork(netTx,tx,max,Parallel.Ram);}
+        else{Traffic(netRx,rx,max,"LinearCpu");Traffic(netTx,tx,max,"LinearPositive");}
         Bar(memoryBar,snapshot.TotalRam>0?(double?)snapshot.UsedRam/snapshot.TotalRam:null,ColorKeys[2]);
         Bar(diskBar,snapshot.DiskTotal>0?(double?)snapshot.DiskUsed/snapshot.DiskTotal:null,"LinearStorage");
         cores.Children.Clear();
@@ -268,14 +298,14 @@ internal sealed class PerformancePage : Grid
         if(values.Length==0){cores.Children.Add(Oled.Label(Ui.Pick("Нет данных","Unavailable"),"LinearCaption"));}
         else
         {
-            var grid=new UniformGrid{Rows=values.Length>24?2:1,Height=values.Length>24?42:25};
+            var grid=new UniformGrid{Rows=values.Length>24?2:1,Height=values.Length>24?42:parallel?28:25};
             for(int i=0;i<values.Length;i++)
             {
                 double? v=values[i];
                 var slot=new Grid{Margin=new(1,0,1,0),ToolTip=v is double pct?$"CPU {i+1}: {pct:0}%":$"CPU {i+1}: —"};
                 if(v is > 0)
                 {
-                    var core=new Border{CornerRadius=new(2),VerticalAlignment=VerticalAlignment.Bottom,Height=Math.Max(1,Math.Clamp(v.Value,0,100)*(values.Length>24?21:25)/100)};
+                    var core=new Border{CornerRadius=new(2),VerticalAlignment=VerticalAlignment.Bottom,Height=Math.Max(1,Math.Clamp(v.Value,0,100)*(values.Length>24?21:parallel?28:25)/100)};
                     core.SetResourceReference(Border.BackgroundProperty,ColorKeys[0]);slot.Children.Add(core);
                 }
                 grid.Children.Add(slot);
@@ -304,6 +334,8 @@ internal sealed class PerformancePage : Grid
             grid.Children.Add(column);
         }
     }
+    string ProcessNumber(double value,string format)=>value.ToString(format,parallel?System.Globalization.CultureInfo.GetCultureInfo(Ui.English?"en-US":"ru-RU"):System.Globalization.CultureInfo.CurrentCulture);
+    string ProcessBytes(double value)=>value>=1073741824?ProcessNumber(value/1073741824,"0.0")+" GB":ProcessNumber(value/1048576,"0")+" MB";
     static string Bytes(double v)=>v>=1073741824?$"{v/1073741824:0.0} GB":$"{v/1048576:0} MB";
     static string Rate(double? v)=>v is double n?n>=1048576?$"{n/1048576:0.0} MB/s":$"{n/1024:0} KB/s":"—";
     static void Bar(Grid grid,double? fraction,string hex)
@@ -321,7 +353,7 @@ internal sealed class PerformancePage : Grid
         foreach(var button in new[]{cpuSort,ramSort})
         {
             bool active=(button==ramSort)==sortMemory;
-            button.SetResourceReference(Control.ForegroundProperty,active?(impulse?"LinearText":"Accent"):"LinearMuted");
+            button.SetResourceReference(Control.ForegroundProperty,active?(parallel||impulse?"LinearText":"Accent"):"LinearMuted");
             button.SetResourceReference(Control.BackgroundProperty,active?"LinearPressed":"LinearSurface");
             System.Windows.Automation.AutomationProperties.SetItemStatus(button,active?Ui.Pick("Выбрано","Selected"):"");
         }
@@ -338,13 +370,14 @@ internal sealed class PerformancePage : Grid
     {
         // Numeric samples have independent, fixed lanes. The name is the only
         // flexible column: long process names cannot overlap either measurement.
-        var row=new Grid{Margin=new(4,3,4,3),ClipToBounds=true};
+        var row=new Grid{Margin=parallel?new(4,0,4,0):new(4,3,4,3),ClipToBounds=true};
         row.ColumnDefinitions.Add(new(){Width=new(1,GridUnitType.Star)});
         row.ColumnDefinitions.Add(new(){Width=new(50)});
         row.ColumnDefinitions.Add(new(){Width=new(70)});
         var name=Oled.Label(appName,"LinearBody");name.Tag="process-name";
         name.TextTrimming=TextTrimming.CharacterEllipsis;name.TextWrapping=TextWrapping.NoWrap;
-        name.VerticalAlignment=VerticalAlignment.Center;name.Margin=new(0,0,6,0);name.ToolTip=appName;row.Children.Add(name);
+        name.VerticalAlignment=VerticalAlignment.Center;name.Margin=parallel?new(16,0,6,0):new(0,0,6,0);name.ToolTip=appName;row.Children.Add(name);
+        if(parallel){name.FontSize=11.5;var glyph=Parallel.Text("\uE7C3",10.5,Parallel.Muted);glyph.FontFamily=new("Segoe Fluent Icons, Segoe MDL2 Assets");glyph.HorizontalAlignment=HorizontalAlignment.Left;glyph.VerticalAlignment=VerticalAlignment.Center;glyph.IsHitTestVisible=false;row.Children.Add(glyph);}
         TextBlock Reading(string key,int column)
         {
             var value=Oled.Label("—","LinearCaption");value.Tag=key;value.TextWrapping=TextWrapping.NoWrap;
@@ -355,7 +388,7 @@ internal sealed class PerformancePage : Grid
         var cpu=Reading("process-cpu",1);var ram=Reading("process-ram",2);
         // The global Capsule handler animates all Button clicks; a semantic
         // RadioButton keeps this read-only selection immediate and exclusive.
-        var button=new RadioButton{Content=row,Tag=appName,Height=29,Margin=new(0,1,1,1),
+        var button=new RadioButton{Content=row,Tag=appName,Height=parallel?22:29,Margin=parallel?new(0):new(0,1,1,1),
             ToolTip=Ui.Pick($"Показать данные: {appName}",$"Show details: {appName}"),
             Padding=new(0),Template=ProcessRowTemplate,Cursor=System.Windows.Input.Cursors.Hand,FocusVisualStyle=null};
         System.Windows.Automation.AutomationProperties.SetName(button,appName);
@@ -374,9 +407,9 @@ internal sealed class PerformancePage : Grid
     void UpdateSelection()
     {
         var match=detail?.Apps.FirstOrDefault(a=>StringComparer.OrdinalIgnoreCase.Equals(a.Name,selectedApp));
-        selection.Text=match==null?(impulse?Ui.Pick("Выберите процесс","Select a process"):Ui.Pick("Выберите процесс · только просмотр","Select a process · read only")):
-            $"{match.Name} · {match.Instances}× · "+(match.Cpu is double pct?$"CPU {pct:0.0}%":"CPU —")+
-            Ui.Pick(" · Раб. набор "," · Working set ")+Bytes(match.Memory);
+        selection.Text=match==null?(parallel||impulse?Ui.Pick("Выберите процесс","Select a process"):Ui.Pick("Выберите процесс · только просмотр","Select a process · read only")):
+            $"{match.Name} · {match.Instances}× · "+(match.Cpu is double pct?$"CPU {ProcessNumber(pct,"0.0")}%":"CPU —")+
+            Ui.Pick(" · Раб. набор "," · Working set ")+ProcessBytes(match.Memory);
         selection.ToolTip=selection.Text+Environment.NewLine+Ui.Pick("Сумма рабочих наборов одноимённых процессов; общие страницы могут учитываться несколько раз.",
             "Sum of working sets for matching processes; shared pages may be counted more than once.");
         synchronizingSelection=true;
@@ -386,7 +419,7 @@ internal sealed class PerformancePage : Grid
             {
                 bool active=match!=null&&StringComparer.OrdinalIgnoreCase.Equals(match.Name,key);
                 row.Button.SetCurrentValue(ToggleButton.IsCheckedProperty,active);
-                row.Button.SetResourceReference(Control.BackgroundProperty,active?"LinearPressed":"LinearSurface");
+                if(parallel&&!active)row.Button.Background=Brushes.Transparent;else row.Button.SetResourceReference(Control.BackgroundProperty,active?"LinearPressed":"LinearSurface");
                 System.Windows.Automation.AutomationProperties.SetItemStatus(row.Button,active?Ui.Pick("Выбрано","Selected"):"");
             }
         }
@@ -446,8 +479,8 @@ internal sealed class PerformancePage : Grid
                 }
             }
             var entry=entries.FirstOrDefault(a=>StringComparer.OrdinalIgnoreCase.Equals(a.Name,key));
-            row.Cpu.Text=entry?.Cpu is double cpu?$"{cpu:0.0}%":"—";
-            row.Ram.Text=entry==null?"—":Bytes(entry.Memory);
+            row.Cpu.Text=entry?.Cpu is double cpu?ProcessNumber(cpu,"0.0")+"%":"—";
+            row.Ram.Text=entry==null?"—":ProcessBytes(entry.Memory);
         }
         UpdateSelection();
     }
@@ -479,6 +512,7 @@ internal sealed class PerformancePage : Grid
         for(int metric=0;metric<3;metric++)
         {
             totals[metric].Text=Value(last,metric) is double value?$"{value:0}%":"—";
+            metricGauge[metric]?.Set(Value(last,metric));
             int count=Consecutive(history,metric);double w=charts[metric].ActualWidth,h=charts[metric].ActualHeight;
             var points=new PointCollection(count);
             for(int i=history.Count-count;i<history.Count;i++){double v=Math.Clamp(Value(history[i],metric)!.Value,0,100);points.Add(new((60-history.Count+i)*w/59,Math.Max(0,h-2)*(1-v/100)+1));}

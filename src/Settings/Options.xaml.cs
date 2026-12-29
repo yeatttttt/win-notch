@@ -51,7 +51,7 @@ public partial class Options : System.Windows.Controls.UserControl
         AutoClipboard.IsChecked = current.AutoClipboard;
         ThemeTitle.Text = Ui.Pick("Тема панели", "Panel theme");
         ChooseTheme(current.Theme);
-        VisualPaletteTitle.Text=Ui.Pick("Палитра системы и буфера","System and clipboard palette");
+        VisualPaletteTitle.Text=Ui.Pick("Палитра буфера (прежняя)","Clipboard palette (legacy)");
         ChooseVisualPalette(current.Palette);
          Fullscreen.IsChecked = current.Fullscreen;
         Notch.IsChecked = current.Style == CapsuleStyle.Notch;
