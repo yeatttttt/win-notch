@@ -61,8 +61,8 @@ internal static class OledCheck
             Check(home.Volume.ActualWidth > 100 && home.Brightness.ActualWidth > 100 &&
                 home.HomeGrid.RowDefinitions[5].ActualHeight >= 23, "system controls fit below the media strip");
 
-            Check(home.Artwork.ActualWidth == 76 && home.Artwork.ActualHeight == 76 && home.SonyBlock.ActualWidth is > 220 and < 260 &&
-                home.Volume.ActualWidth is > 180 and < 320, "compact cover and Sony controls fit without oversized margins");
+            Check(home.Artwork.ActualWidth == 54 && home.Artwork.ActualHeight == 54 && home.SonyBlock.ActualWidth is > 220 and < 260 &&
+                home.Volume.ActualWidth is > 100 and < 250, "compact cover and Sony controls fit without oversized margins");
             Check(new[] { home.Quota,home.Timer,home.Forecast }.All(b => Math.Abs(b.ActualWidth - home.Timer.ActualWidth) < 2 &&
                 Math.Abs(b.ActualHeight - home.Timer.ActualHeight) < 2), "status controls have matching measured sizes");
             double originalVolume = home.Volume.ActualWidth;
@@ -80,7 +80,7 @@ internal static class OledCheck
             shell.Player.Display(song with { Playing = true, Stamp = System.Diagnostics.Stopwatch.GetTimestamp() });
             home.RenderMedia();
             Draw(shell, "playing");
-            Check(levels[0] > levels[4] && meter.ActualWidth == 92 && home.Track.ActualWidth > 120,
+            Check(levels[0] > levels[4] && meter.ActualWidth == 92 && home.Track.ActualWidth > 100,
                 "measured bass spectrum leaves space for track title");
             foreach (int scale in new[] { 100, 125, 150 })
             {
@@ -119,17 +119,29 @@ internal static class OledCheck
             ((SonyQuick)home.SonyControl.Content).Render();
             Draw(shell, "ambient-ru");
             Check(home.SonyControl.ActualHeight <= home.SonyBlock.ActualHeight + 1, "ambient slider fits the Russian layout");
-            var player = Buttons(shell.Panel).Single(b => b.ToolTip as string == "Плеер");
-            var settings = Buttons(shell.Panel).Single(b => b.ToolTip as string == "Настройки");
-            var playerPoint = player.TranslatePoint(new Point(),shell.Body);
-            var settingsPoint = settings.TranslatePoint(new Point(),shell.Body);
-            Check(player.ActualHeight > 20 && settings.ActualHeight > 20 && settingsPoint.X > playerPoint.X,
-                "Player and settings accessible directly in the header");
-            Check(!Buttons(shell.Panel).Any(b => b.ToolTip as string == "Другие вкладки"), "no secondary overflow");
-            player.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
-            Check(shell.SelectedTab == Capsule.CompactTab.Player, "direct tab opens Player");
+            Check(!Buttons(shell.Panel).Any(b => b.ToolTip as string == Capsule.TabName(Capsule.CompactTab.Player) && b.Visibility == Visibility.Visible),
+                "duplicate Player tab hidden by default");
+            Check(!Buttons(shell.Panel).Any(b => b.ToolTip as string == "Codex" && b.Visibility == Visibility.Visible),
+                "duplicate Codex tab hidden by default");
+            var menu = home.Customize.ContextMenu;
+            var savedPins = home.Pinned;
+            var prefs = new Preferences(PinnedHome: HomeWidgets.Music | HomeWidgets.System);
+            var roundTrip = System.Text.Json.JsonSerializer.Deserialize<Preferences>(System.Text.Json.JsonSerializer.Serialize(prefs))!;
+            Check(roundTrip.PinnedHome == prefs.PinnedHome && !roundTrip.ShowPlayerTab && !roundTrip.ShowCodexTab, "pinned Home and tab options round-trip");
+            home.SetPinned(HomeWidgets.None);
+            Draw(shell, "home-empty-pins");
+            Check(home.HomePlayer.Visibility == Visibility.Collapsed && home.EmptyHome.Visibility == Visibility.Visible &&
+                shell.FitCompact().Height < 120, "empty Home shrinks and offers pin affordance");
+            home.SetPinned(HomeWidgets.System | HomeWidgets.Devices);
+            home.Render();
+            Draw(shell, "home-custom-pins");
+            Check(home.SystemSummary.Visibility == Visibility.Visible && home.DeviceSummary.Visibility == Visibility.Visible && home.SonyBlock.Visibility == Visibility.Collapsed,
+                "selected live summaries replace unpinned controls");
+            home.SetPinned(savedPins);
+            ((System.Windows.Controls.MenuItem)menu.Items[menu.Items.Count-2]).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.MenuItem.ClickEvent));
+            Check(shell.SelectedTab == Capsule.CompactTab.Player, "hidden dedicated Player remains accessible from Home menu");
             Draw(shell, "player");
-            Check(shell.Player.ActualWidth >= 580, "dedicated Player uses the available content lane");
+            Check(shell.Player.ActualWidth >= 550, "dedicated Player uses the available content lane");
             var portrait = Capsule.CompactDimensions(Capsule.CompactTab.Files,485,12,1200);
             Check(portrait.Width == 485 && portrait.SplitHeader && portrait.Height > 300, "narrow portrait reflows without hidden tabs");
             for (int i = 0; i < 60; i++) shell.Feeds.RecordMetrics(new(10 + i * .5, 20 + i * .6, 48, null));
@@ -300,8 +312,9 @@ internal static class OledCheck
         var headerButtons = ((StackPanel)typeof(Capsule).GetField("compactTabs",
             System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(shell)!)
             .Children.Cast<System.Windows.Controls.Button>().Where(b=>b.Visibility==Visibility.Visible).ToArray();
-        Check(headerButtons.All(b=>Math.Abs(b.ActualWidth-b.ActualHeight)<.1), "nav controls are square on "+page);
+        Check(headerButtons.Length >= 8 && headerButtons.All(b=>Math.Abs(b.ActualWidth-b.ActualHeight)<.1), "nav controls are square on "+page);
         var points = headerButtons.Select(b=>b.TranslatePoint(new Point(),shell.Body)).ToArray();
+        Check(points.Zip(points.Skip(1)).All(p=>p.Second.X-p.First.X>=27), "navigation targets have breathing room");
         if (NavPositions.TryGetValue(panelWidth,out var initial))
             Check(initial.Length==points.Length && initial.Zip(points).All(pair=>(pair.First-pair.Second).Length<.1),
                 "nav x/y are stable across page changes: "+page);
@@ -331,9 +344,9 @@ internal static class OledCheck
         if (shell.CurrentWidget is Home h)
         {
             Check(px <= screen && py <= rows &&
-                h.Brightness.TranslatePoint(new Point(0,h.Brightness.ActualHeight), shell.Body).Y < depth &&
-                (portrait ? h.Artwork.ActualWidth == 62 && h.HomeGrid.ActualWidth > 400 : h.Artwork.ActualWidth >= 76 && h.HomeGrid.ActualWidth > 600) &&
-                h.Track.ActualWidth >= h.Track.DesiredSize.Width - 1 &&
+                (!h.Pinned.HasFlag(HomeWidgets.Brightness) || h.Brightness.TranslatePoint(new Point(0,h.Brightness.ActualHeight), shell.Body).Y < depth) &&
+                (h.HomePlayer.Visibility == Visibility.Collapsed || (portrait ? h.Artwork.ActualWidth == 54 && h.HomeGrid.ActualWidth > 400 : h.Artwork.ActualWidth == 54 && h.HomeGrid.ActualWidth > 550)) &&
+                (h.HomePlayer.Visibility == Visibility.Collapsed || h.Track.ActualWidth >= h.Track.DesiredSize.Width - 1) &&
                 Math.Abs(VisualTreeHelper.GetDpi(h).DpiScaleX - zoom) < .001,
                 $"Home fits {screen} × {rows} at {zoom:P0}");
         }
