@@ -332,6 +332,14 @@ internal static class OledCheck
                 Check(actionPosition.Y>=-1 && actionPosition.Y+action.ActualHeight<=deviceScroll.ViewportHeight+1,
                     "narrow device list can scroll to disconnected Sony details action");
             }
+            shell.ShowCompactTab(Capsule.CompactTab.Weather,false);
+            weatherPage.Render(new WinNotch.Integration.Forecast(Ui.Pick("Казань · Россия","Kazan · Russia"),-7,3,12,72,Enumerable.Range(0,5)
+                .Select(i=>new WinNotch.Integration.Forecast.Day(DateTime.Today.AddDays(i),new[]{3,0,45,71,3}[i],-11+i,-6+i)).ToArray()));
+            foreach(double zoom in new[]{1d,1.25,1.5})
+            {
+                Draw(shell,$"weather-portrait-fit-{zoom:0.00}",zoom:zoom,portrait:true);
+                Check(((ScrollViewer)weatherPage.Children[1]).ScrollableHeight<=.01,"weather fits actual narrow portrait at DPI "+zoom);
+            }
             SettingsInputCheck.Run(shell);
         }
         finally

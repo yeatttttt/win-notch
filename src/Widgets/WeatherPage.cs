@@ -64,7 +64,7 @@ internal sealed class WeatherPage : DockPanel
         double stop = span > 0 ? width * Math.Clamp((high - lowest) / span, 0, 1) : start;
         var segment = new Border { CornerRadius = new(1.5), Width = Math.Max(thickness, stop - start),
             Margin = new(Math.Min(start, width - thickness),0,0,0), HorizontalAlignment = HorizontalAlignment.Left };
-        segment.SetResourceReference(Border.BackgroundProperty, "Accent");
+        segment.Background = Oled.BrushFrom("#789AB5");
         rail.Children.Add(segment);
         return rail;
     }
@@ -73,35 +73,59 @@ internal sealed class WeatherPage : DockPanel
     {
         status.Text = "Open-Meteo · GeoNames  " + source.ForecastTime.ToString("HH:mm");
         body.Children.Clear();
-        var head = new Grid { Margin = new(12,5,12,2) };
-        head.ColumnDefinitions.Add(new ColumnDefinition());
-        head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(110) });
-        var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        var todayCard = new StackPanel { Margin = new(12,7,12,7) };
         var place = Oled.Label(weather.Place, "LinearTitle");
+        place.TextWrapping = TextWrapping.NoWrap;
         place.TextTrimming = TextTrimming.CharacterEllipsis;
-        text.Children.Add(place);
-        var temp = Oled.Text($"{weather.Temperature:0}°C", 28);
+        place.ToolTip = weather.Place;
+        todayCard.Children.Add(place);
+
+        // One weather observation: large temperature, compact condition art and related text.
+        var head = new Grid { Margin = new(0,3,0,3) };
+        head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        head.ColumnDefinitions.Add(new ColumnDefinition());
+        var temp = Oled.Text($"{weather.Temperature:0}°C", 30);
         temp.FontWeight = FontWeights.SemiBold;
         temp.Foreground = Brushes.White;
-        text.Children.Add(temp);
-        var condition = Oled.Text(Condition(weather.Code), 12);
-        condition.Foreground = Oled.BrushFrom("#CBE1FF");
-        text.Children.Add(condition);
-        if (weather.Days.FirstOrDefault() is { } today)
-            text.Children.Add(Oled.Text(Ui.Pick("Мин. ", "Low ") + $"{today.Low:0}°  ·  " + Ui.Pick("Макс. ", "High ") + $"{today.High:0}°",12));
-        head.Children.Add(text);
-        var scene = Illustration(weather.Code, 104, 82);
+        temp.VerticalAlignment = VerticalAlignment.Center;
+        temp.Margin = new(0,0,12,0);
+        head.Children.Add(temp);
+        var scene = Illustration(weather.Code, 52, 42);
+        scene.Margin = new(0,0,7,0);
         Grid.SetColumn(scene,1);
         head.Children.Add(scene);
-        var todayCard = new StackPanel();
+        var conditionBlock = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        var condition = Oled.Text(Condition(weather.Code), 12);
+        condition.Foreground = Oled.BrushFrom("#CBE1FF");
+        conditionBlock.Children.Add(condition);
+        if (weather.Days.FirstOrDefault() is { } today)
+        {
+            var minmax = Oled.Text(Ui.Pick("Мин. ", "Low ") + $"{today.Low:0}°  ·  " + Ui.Pick("Макс. ", "High ") + $"{today.High:0}°",12);
+            minmax.SetResourceReference(TextBlock.ForegroundProperty,"LinearMuted");
+            conditionBlock.Children.Add(minmax);
+        }
+        Grid.SetColumn(conditionBlock,2);
+        head.Children.Add(conditionBlock);
         todayCard.Children.Add(head);
-        var hero = new Border { Background = new LinearGradientBrush(Color.FromRgb(19,40,65), Color.FromRgb(12,18,32), 30),
+
+        // Humidity and wind are peers, not parts of the temperature/condition block.
+        var separator = new Border { Height = 1, Margin = new(0,2,0,5) };
+        separator.SetResourceReference(Border.BackgroundProperty,"LinearBorder");
+        todayCard.Children.Add(separator);
+        var metrics = new Grid { Name = "WeatherMetrics" };
+        metrics.ColumnDefinitions.Add(new ColumnDefinition());
+        metrics.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(12) });
+        metrics.ColumnDefinitions.Add(new ColumnDefinition());
+        var humidity = Metric("WeatherHumidity",Ui.Pick("Влажность", "Humidity"),$"{weather.Humidity}%");
+        var wind = Metric("WeatherWind",Ui.Pick("Ветер", "Wind"),$"{weather.Wind:0}" + Ui.Pick(" км/ч", " km/h"));
+        metrics.Children.Add(humidity);
+        Grid.SetColumn(wind,2);
+        metrics.Children.Add(wind);
+        todayCard.Children.Add(metrics);
+        var hero = new Border { Name = "WeatherToday", Background = Oled.BrushFrom("#111111"),
             CornerRadius = new(12), Margin = new(0,0,0,5), Child = todayCard };
         body.Children.Add(hero);
-        var metrics = new UniformGrid { Rows = 1, Margin = new(12,0,12,5) };
-        metrics.Children.Add(Oled.Text(Ui.Pick("Влажность ", "Humidity ") + $"{weather.Humidity}%", 12));
-        metrics.Children.Add(Oled.Text(Ui.Pick("Ветер ", "Wind ") + $"{weather.Wind:0}" + Ui.Pick(" км/ч", " km/h"), 12));
-        todayCard.Children.Add(metrics);
         var heading = Oled.Label(Ui.Pick("Прогноз на 4 дня", "4-day forecast"), "LinearCaption");
         heading.Margin = new(0,2,0,4);
         body.Children.Add(heading);
@@ -128,6 +152,27 @@ internal sealed class WeatherPage : DockPanel
         }
         body.Children.Add(days);
     }
+    static Grid Metric(string name, string label, string value)
+    {
+        var cell = new Grid { Name = name };
+        cell.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        cell.ColumnDefinitions.Add(new ColumnDefinition());
+        var caption = Oled.Text(label, 12);
+        caption.TextWrapping = TextWrapping.NoWrap;
+        caption.VerticalAlignment = VerticalAlignment.Center;
+        caption.SetResourceReference(TextBlock.ForegroundProperty,"LinearMuted");
+        cell.Children.Add(caption);
+        var reading = Oled.Text(value, 14);
+        reading.FontWeight = FontWeights.SemiBold;
+        reading.TextWrapping = TextWrapping.NoWrap;
+        reading.VerticalAlignment = VerticalAlignment.Center;
+        reading.HorizontalAlignment = HorizontalAlignment.Right;
+        reading.Margin = new(5,0,0,0);
+        Grid.SetColumn(reading,1);
+        cell.Children.Add(reading);
+        return cell;
+    }
+
     internal static string Condition(int code) => code switch
     {
         0 => Ui.Pick("Ясно","Clear"), 1 or 2 => Ui.Pick("Переменная облачность","Partly cloudy"),
