@@ -223,6 +223,27 @@ internal static class OledCheck
             Draw(shell, "devices");
             Check(cards.Columns == 3 && cards.Children.Cast<DeviceCard>().All(c => c.Background == System.Windows.Media.Brushes.Transparent),
                 "device grid fits the exact number of entries without gray tiles");
+            var deviceScroll = (ScrollViewer)shell.CurrentWidget!;
+            cards.Children.Add(new DeviceCard("demo-pc","Laptop",75,[],charging:true));
+            cards.Children.Add(new DeviceCard("demo-phone","Phone",null,[]));
+            foreach (double zoom in new[]{1d,1.25,1.5})
+            {
+                Draw(shell,$"devices-fit-{zoom:0.00}",zoom:zoom);
+                Check(cards.Columns==5 && deviceScroll.ScrollableHeight<=.01 &&
+                    deviceScroll.ComputedVerticalScrollBarVisibility==Visibility.Collapsed,
+                    "five battery cards fit actual expanded device page at DPI "+zoom);
+            }
+            for(int i=0;i<7;i++) cards.Children.Add(new DeviceCard("overflow-"+i,"Device "+i,40,[]));
+            Draw(shell,"devices-overflow");
+            Check(deviceScroll.ScrollableHeight>1 && deviceScroll.ComputedVerticalScrollBarVisibility==Visibility.Visible,
+                "real overflow still scrolls in the expanded device page");
+            deviceScroll.ScrollToEnd(); shell.Body.UpdateLayout();
+            Check(deviceScroll.VerticalOffset>1,"battery scroll reaches remaining devices");
+            while(cards.Children.Count>3) cards.Children.RemoveAt(cards.Children.Count-1);
+            deviceScroll.ScrollToTop();
+            Draw(shell,"devices-restored");
+            Check(deviceScroll.ScrollableHeight<=.01 && deviceScroll.ComputedVerticalScrollBarVisibility==Visibility.Collapsed,
+                "device scrollbar disappears when entries fit again");
             // Use the real size calculator before and after the same-display dock change.
             // No pointer capture or physical window movement is necessary.
             foreach(var tab in new[]{Capsule.CompactTab.Home,Capsule.CompactTab.System,Capsule.CompactTab.Devices})

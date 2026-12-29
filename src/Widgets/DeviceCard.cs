@@ -49,7 +49,7 @@ internal sealed class DeviceCard : Border
 
     internal DeviceCard(string id, string name, int? level, Dictionary<string,int> types, Action? open = null, string? connection = null, bool? charging = null)
     {
-        Margin = new(1); Padding = new(3,3,3,4); VerticalAlignment = VerticalAlignment.Top;
+        Margin = new(1); Padding = new(2,1,2,2); VerticalAlignment = VerticalAlignment.Top;
         Background = Brushes.Transparent;
         Focusable = true;
         System.Windows.Automation.AutomationProperties.SetName(this, name);
@@ -57,14 +57,14 @@ internal sealed class DeviceCard : Border
         var root = new Grid();
         Child = root;
         root.Children.Add(panel);
-        var dial = new Grid { Height = 52, Width = 52, Margin = new(0,0,0,2) };
+        var dial = new Grid { Height = 46, Width = 46, Margin = new(0,0,0,1) };
         panel.Children.Add(dial);
         var color = ChargeColor(level,charging == true);
         void Arc(double fraction, Brush brush)
         {
             if (fraction <= 0) return;
-            dial.Children.Add(new Ellipse { Width = 46, Height = 46, Stroke = brush, StrokeThickness = 3,
-                StrokeDashCap = PenLineCap.Round, StrokeDashArray = new DoubleCollection { Math.PI * 43 / 3 * .76 * fraction, 60 },
+            dial.Children.Add(new Ellipse { Width = 42, Height = 42, Stroke = brush, StrokeThickness = 3,
+                StrokeDashCap = PenLineCap.Round, StrokeDashArray = new DoubleCollection { Math.PI * 39 / 3 * .76 * fraction, 60 },
                 RenderTransformOrigin = new(.5,.5), RenderTransform = new RotateTransform(133.2) });
         }
         Arc(1, Oled.BrushFrom("#343441")); Arc(Math.Clamp(level ?? 0,0,100)/100d, color);
@@ -72,12 +72,12 @@ internal sealed class DeviceCard : Border
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
             Text = Icons[Kind(id,name,types)] };
         dial.Children.Add(glyph);
-        var percent = new TextBlock { Text = level is int p ? $"{p}%" : "—", Foreground = color, FontSize = 16,
+        var percent = new TextBlock { Text = level is int p ? $"{p}%" : "—", Foreground = color, FontSize = 15,
             FontWeight = FontWeights.SemiBold, TextAlignment = TextAlignment.Center };
         if (charging == true) percent.ToolTip = Ui.Pick("Заряжается","Charging"); else if (level == null) percent.ToolTip = Ui.Pick("Нет данных о заряде","Battery level unavailable"); else if (charging == null) percent.ToolTip = Ui.Pick("Устройство не сообщает состояние зарядки","Device does not report charging status");
         panel.Children.Add(percent);
         var caption = new TextBlock { Text = name, TextAlignment = TextAlignment.Center, ToolTip = name,
-            TextTrimming = TextTrimming.CharacterEllipsis, FontSize = 11, Margin = new(0,2,0,0) };
+            TextTrimming = TextTrimming.CharacterEllipsis, FontSize = 11, Margin = new(0,1,0,0) };
         panel.Children.Add(caption);
         if (connection != null)
         {

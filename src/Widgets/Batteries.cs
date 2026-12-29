@@ -23,11 +23,10 @@ internal sealed class Batteries : StackPanel, IDisposable
     {
         this.sony = sony;
         this.openSony = openSony;
-        Margin = new(2,5,2,2);
-        Children.Add(new TextBlock { Text = Ui.Pick("Заряд устройств", "Device batteries"), FontSize = 15,
-            FontWeight = FontWeights.SemiBold, Margin = new(0,0,0,8) });
+        Margin = new(2,2,2,1);
+        Children.Add(new TextBlock { Text = Ui.Pick("Заряд устройств", "Device batteries"), FontSize = 13,
+            FontWeight = FontWeights.SemiBold, Margin = new(0,0,0,4) });
         Children.Add(cards);
-        SizeChanged += (_,_) => FitCards();
         refresh.Tick += async (_,_) => await Read();
         IsVisibleChanged += async (_,_) =>
         {
@@ -74,13 +73,25 @@ internal sealed class Batteries : StackPanel, IDisposable
                 bool xm6 = Headphones.SonyProtocol.IsXm6(info.Name) && sony != null && openSony != null;
                 cards.Children.Add(new DeviceCard(id,info.Name,info.Level,types,xm6 ? openSony : null,xm6 ? (sony!.State.Connected ? Ui.Pick("Подключены", "Connected") : Ui.Pick("Не подключены", "Disconnected")) : null,charging.Contains(id) ? true : null));
             }
-            FitCards();
+            FitCards(ActualWidth);
         }
         catch (Exception ex) { Trace.TraceWarning(ex.Message); cards.Children.Clear(); cards.Columns = 1; cards.Children.Add(new TextBlock { Text = Ui.Pick("Не удалось получить данные Windows", "Could not read Windows data") }); }
         finally { busy = false; }
     }
 
-    void FitCards() => cards.Columns = Math.Max(1, Math.Min(cards.Children.Count, Math.Clamp((int)(ActualWidth / 100), 1, 5)));
+    // Decide the column count from this layout pass instead of the previous
+    // ActualWidth; the scroll viewport can change width while measuring.
+    protected override Size MeasureOverride(Size constraint)
+    {
+        FitCards(constraint.Width);
+        return base.MeasureOverride(constraint);
+    }
+
+    void FitCards(double width)
+    {
+        if (!double.IsFinite(width) || width <= 0) return;
+        cards.Columns = Math.Max(1, Math.Min(cards.Children.Count, Math.Clamp((int)(width / 100), 1, 5)));
+    }
 
     internal static async Task<Dictionary<string,(string Name, int? Level)>> Collect(ISet<string>? charging = null)
     {
