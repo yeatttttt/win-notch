@@ -314,9 +314,9 @@ internal static class OledCheck
             }
             display.SetValue(shell, new WinNotch.Windowing.Display("Portrait Test",new System.Drawing.Rectangle(0,0,510,1180),true));
             shell.ShowCompactTab(Capsule.CompactTab.Home,false);
+            home=(Home)shell.CurrentWidget!;
+            CheckNarrowFacts(shell,home,"facts-narrow-long");
             Draw(shell, "home-portrait", portrait: true);
-            home.WeatherCaption.Text="Нижний Новгород, Нижегородская область";home.Reset.Text="до 03.01 13:35";
-            foreach(double scale in new[]{1.25,1.5}) Draw(shell,$"facts-narrow-long-{scale*100:0}",1920,1080,scale,portrait:true);
             home.SetPinned(HomeWidgets.Sony|HomeWidgets.Volume);Draw(shell,"home-portrait-sony-volume",portrait:true);home.SetPinned(savedPins);
             shell.ShowCompactTab(Capsule.CompactTab.Clipboard,false);
             Draw(shell, "transfer-portrait", portrait: true);
@@ -357,6 +357,8 @@ internal static class OledCheck
             // device source synthetic, without probing Mark's actual Bluetooth devices.
             shell.Configure(new(Compact:true,Accent:1,English:true,AutoClipboard:false));
             shell.EnsureWorkspace();
+            shell.ShowCompactTab(Capsule.CompactTab.Home,false);
+            CheckNarrowFacts(shell,(Home)shell.CurrentWidget!,"facts-en-narrow-long");
             shell.ShowCompactTab(Capsule.CompactTab.Devices,false);
             var englishScroll=(ScrollViewer)shell.CurrentWidget!;
             var englishRows=(DeviceRows)((Batteries)englishScroll.Content).Children[1];
@@ -464,6 +466,39 @@ internal static class OledCheck
         }
         scene.Freeze();
         return new DrawingImage(scene);
+    }
+
+    static void CheckNarrowFacts(Capsule shell, Home home, string name)
+    {
+        Check(ReferenceEquals(shell.CurrentWidget,home),"narrow test uses the visible Home instance");
+        var flags=System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Public;
+        var forecast=new WinNotch.Integration.Forecast(Ui.Pick("Нижний Новгород, Нижегородская область","Newcastle upon Tyne, Tyne and Wear"),-14,3,12,72,[]);
+        var reset=new DateTimeOffset(DateTime.Today.AddDays(6).AddHours(13).AddMinutes(35));
+        typeof(WinNotch.Integration.LiveData).GetProperty("Limits",flags)!.SetValue(shell.Feeds,
+            new WinNotch.Integration.CodexLimits.Window[]{new(100,300,reset)});
+        typeof(WinNotch.Integration.LiveData).GetProperty("Weather",flags)!.SetValue(shell.Feeds,forecast);
+        shell.Tools.TimeLabel.Text="25:00";
+        home.Render();
+        string expected=Ui.Pick("до ","at ")+reset.ToString("dd.MM HH:mm");
+        foreach(double zoom in new[]{1d,1.25,1.5})
+        {
+            Draw(shell,$"{name}-{zoom*100:0}",1920,1080,zoom,portrait:true);
+            Check(home.WeatherCaption.Text==forecast.Place && home.Reset.Text==expected && home.Remaining.Text=="100%" &&
+                home.Time.Text=="25:00" && home.Temperature.Text=="-14°","narrow fixture renders populated feed values");
+            foreach(var (value,host) in new[]{(home.Remaining,home.Quota),(home.Reset,home.Quota),(home.Time,home.Timer),(home.Temperature,home.Forecast)})
+            {
+                double natural=new FormattedText(value.Text,System.Globalization.CultureInfo.CurrentUICulture,
+                    System.Windows.FlowDirection.LeftToRight,new Typeface(value.FontFamily,value.FontStyle,value.FontWeight,value.FontStretch),value.FontSize,
+                    System.Windows.Media.Brushes.White,VisualTreeHelper.GetDpi(value).PixelsPerDip).WidthIncludingTrailingWhitespace;
+                var point=value.TranslatePoint(new Point(),host);
+                Check(value.Visibility==Visibility.Visible && point.X>=-1 && point.Y>=-1 &&
+                    point.X+value.ActualWidth<=host.ActualWidth+1 && point.Y+value.ActualHeight<=host.ActualHeight+1 &&
+                    value.ActualWidth>=natural-1,$"complete narrow fact {value.Text}: actual {value.ActualWidth:F1}, natural {natural:F1}, {value.Visibility}");
+            }
+            double gap=home.Temperature.TranslatePoint(new Point(),home.Forecast).X -
+                home.WeatherIcon.TranslatePoint(new Point(home.WeatherIcon.ActualWidth,0),home.Forecast).X;
+            Check(gap>=5.5,$"narrow weather icon and reading have breathing room: {gap:F1} DIP");
+        }
     }
 
     static Color ColorOf(TextBlock text)=>(text.Foreground as SolidColorBrush)!.Color;

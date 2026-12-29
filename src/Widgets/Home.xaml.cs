@@ -225,6 +225,7 @@ public partial class Home : UserControl
         TimerCaption.Visibility=V(width>=480||!On(HomeWidgets.Codex));
         Time.Margin=TimerCaption.Visibility==Visibility.Collapsed?new(6,0,0,0):new(0);
         WeatherCaption.Visibility=V(width>=580||!On(HomeWidgets.Codex));
+        Temperature.Margin=WeatherCaption.Visibility==Visibility.Collapsed?new(6,0,0,0):new(0);
         HomeGrid.RowDefinitions[0].Height=new(p.Status?44:0);
         HomeGrid.RowDefinitions[1].Height=new(0);
         HomeGrid.RowDefinitions[2].Height=new(p.Music?(p.StackTransport?120:88):0);
@@ -268,10 +269,21 @@ public partial class Home : UserControl
             FlowDirection.LeftToRight,new Typeface(value.FontFamily,value.FontStyle,value.FontWeight,value.FontStretch),value.FontSize,
             Brushes.White,VisualTreeHelper.GetDpi(this).PixelsPerDip).WidthIncludingTrailingWhitespace+value.Margin.Left+value.Margin.Right;
         double core=TextWidth(QuotaCaption)+TextWidth(Remaining);
-        bool showReset=Reset.Text.Length>0&&core+TextWidth(Reset)<=available;
-        // The actual quota and reset date outrank the optional word "left".
-        Reset.Visibility=showReset?Visibility.Visible:Visibility.Collapsed;
-        QuotaDetail.Visibility=core+(showReset?TextWidth(Reset):0)+TextWidth(QuotaDetail)<=available
+        double resetWidth=TextWidth(Reset)-Reset.Margin.Left-Reset.Margin.Right;
+        bool inline=Reset.Text.Length>0&&core+resetWidth+7<=available;
+        bool below=Reset.Text.Length>0&&!inline&&resetWidth<=available&&core<=available;
+        // A whole reset timestamp matters more than a one-line presentation.
+        // On narrow displays use the existing 44-DIP status row, not a wider capsule.
+        if (below!=(LimitFace.Children.IndexOf(Reset)==0))
+        {
+            LimitFace.Children.Remove(Reset);
+            if(below) { DockPanel.SetDock(Reset,Dock.Bottom); LimitFace.Children.Insert(0,Reset); }
+            else { DockPanel.SetDock(Reset,Dock.Left); LimitFace.Children.Add(Reset); }
+        }
+        Reset.Margin=below?new(0,1,0,0):new(7,0,0,0);
+        Quota.Height=below?38:28;
+        Reset.Visibility=inline||below?Visibility.Visible:Visibility.Collapsed;
+        QuotaDetail.Visibility=core+(inline?resetWidth+7:0)+TextWidth(QuotaDetail)<=available
             ?Visibility.Visible:Visibility.Collapsed;
     }
 
