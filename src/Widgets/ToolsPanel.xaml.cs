@@ -19,6 +19,7 @@ public partial class ToolsPanel : System.Windows.Controls.UserControl, IDisposab
         countingUp = !countingUp;
         More.Visibility = Less.Visibility = countingUp ? Visibility.Collapsed : Visibility.Visible;
         ResetClick(sender, e);
+        NotifyToolsHeight();
     }
     internal bool Active { get; private set; }
     internal event Action? CountdownChanged;

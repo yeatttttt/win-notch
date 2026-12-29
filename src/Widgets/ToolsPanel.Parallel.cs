@@ -22,13 +22,13 @@ public partial class ToolsPanel
     UniformGrid? parallelShortcuts;
     StackPanel? shortcutSide,pinSide,pinnedContent,parallelTimer,otherPinned;
     Border? toolDivider;
-    TextBlock? shortcutTitle,pinTitle,parallelClock,parallelTimerState,actionError,pinError;
+    TextBlock? shortcutTitle,pinTitle,parallelTimerState,actionError,pinError;
     Button? pinChange,parallelToggle,parallelReset,parallelMore,parallelLess,parallelTimerMode,parallelStopwatchMode;
 
-    StackPanel? durationEditor;
+
     TextBox? durationInput;
     Button? thirtyPreset;
-    TextBlock? durationHint;
+    Border? timerPresets;
     bool durationSyncing,durationDirty;
     string? durationError;
 
@@ -226,33 +226,30 @@ public partial class ToolsPanel
     void BuildTimerPane()
     {
         parallelTimer=new StackPanel();
-        parallelClock=Parallel.Text("25:00",40,Parallel.Ink);
-        parallelClock.TextAlignment=TextAlignment.Center;parallelClock.Margin=new(0,6,0,0);
-        AutomationProperties.SetName(parallelClock,Ui.Pick("Время таймера","Timer time"));
-        parallelTimer.Children.Add(parallelClock);
-        parallelTimerState=Parallel.Text("",11,Parallel.Muted);
-        parallelTimerState.TextAlignment=TextAlignment.Center;parallelTimer.Children.Add(parallelTimerState);
-        durationEditor=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Center,Margin=new(0,6,0,0)};
-        durationHint=Parallel.Text(Ui.Pick("Мин:сек","mm:ss"),10.5,Parallel.Muted);durationHint.Margin=new(0,0,5,0);durationHint.VerticalAlignment=VerticalAlignment.Center;
-        durationEditor.Children.Add(durationHint);
-        durationInput=new TextBox{FontFamily=Parallel.Font,FontSize=12,Width=68,MinHeight=26,TextAlignment=TextAlignment.Center,
-            Padding=new(3,2,3,2),Text=FormatDuration(duration),MaxLength=7,VerticalContentAlignment=VerticalAlignment.Center};
-        durationInput.ToolTip=Ui.Pick("Минуты:секунды, например 00:30","Minutes:seconds, for example 00:30");
-        AutomationProperties.SetName(durationInput,Ui.Pick("Длительность таймера, минуты:секунды","Timer duration minutes:seconds"));
-        durationInput.TextChanged+=(_,_)=>{if(!durationSyncing){durationDirty=true;durationError=null;}};
+        // One large native time field: editable while the countdown is idle,
+        // read-only when showing an active countdown or stopwatch.
+        durationInput=new TextBox{FontFamily=Parallel.Font,FontSize=37,Width=164,Height=54,TextAlignment=TextAlignment.Center,
+            Padding=new(4,0,4,0),Text=FormatDuration(duration),MaxLength=7,VerticalContentAlignment=VerticalAlignment.Center,
+            HorizontalAlignment=HorizontalAlignment.Center,Margin=new(0,6,0,0),Background=Parallel.Fill,
+            Foreground=Parallel.Ink,CaretBrush=Parallel.Ink,BorderThickness=new(1)};
+        durationInput.Resources["LinearBorder"]=Parallel.Hairline;
+        durationInput.TextChanged+=(_,_)=>{if(!durationSyncing&&!durationInput.IsReadOnly){durationDirty=true;durationError=null;}};
         durationInput.LostKeyboardFocus+=(_,_)=>{if(!Active&&!countingUp)CommitDurationInput();};
-        durationInput.PreviewKeyDown+=(_,e)=>{if(e.Key==Key.Enter){e.Handled=true;CommitDurationInput();}};
-        durationEditor.Children.Add(durationInput);parallelTimer.Children.Add(durationEditor);
-        var actions=new WrapPanel{HorizontalAlignment=HorizontalAlignment.Center,Margin=new(0,10,0,6)};
-        parallelLess=ToolButton("−",()=>Adjust(-1),27,true);parallelLess.Background=Brushes.Transparent;
-        parallelLess.Foreground=Parallel.Ink;parallelLess.BorderBrush=Parallel.Track;parallelLess.Margin=new(0,0,4,2);parallelLess.MinWidth=28;
-        parallelToggle=ToolButton("",()=>TimerClick(this,new RoutedEventArgs()),27,true);parallelToggle.Margin=new(0,0,4,2);parallelToggle.MinWidth=64;
-        parallelMore=ToolButton("+",()=>Adjust(1),27,false,true);parallelMore.Margin=new(0,0,4,2);parallelMore.MinWidth=28;
-        parallelReset=ToolButton("",()=>ResetClick(this,new RoutedEventArgs()),27);parallelReset.Foreground=Parallel.Muted;
-        foreach(var b in new[]{parallelLess,parallelToggle,parallelMore,parallelReset})actions.Children.Add(b);
+        durationInput.PreviewKeyDown+=(_,e)=>{if(e.Key==Key.Enter&&!durationInput.IsReadOnly){e.Handled=true;CommitDurationInput();}};
+        parallelTimer.Children.Add(durationInput);
+        parallelTimerState=Parallel.Text("",11,Parallel.Muted);
+        parallelTimerState.TextAlignment=TextAlignment.Center;parallelTimerState.TextWrapping=TextWrapping.Wrap;
+        parallelTimerState.TextTrimming=TextTrimming.None;parallelTimerState.MinHeight=16;
+        parallelTimerState.Margin=new(0,4,0,0);parallelTimer.Children.Add(parallelTimerState);
+        var actions=new WrapPanel{HorizontalAlignment=HorizontalAlignment.Center,Margin=new(0,8,0,6)};
+        parallelLess=ToolButton("−",()=>Adjust(-1),28,false,true);parallelLess.Margin=new(0,0,4,2);parallelLess.Width=32;
+        parallelMore=ToolButton("+",()=>Adjust(1),28,false,true);parallelMore.Margin=new(0,0,8,2);parallelMore.Width=32;
+        parallelToggle=ToolButton("",()=>TimerClick(this,new RoutedEventArgs()),28,true);parallelToggle.Margin=new(0,0,4,2);parallelToggle.MinWidth=88;
+        parallelReset=ToolButton("",()=>ResetClick(this,new RoutedEventArgs()),28,false,true);parallelReset.MinWidth=58;
+        foreach(var b in new[]{parallelLess,parallelMore,parallelToggle,parallelReset})actions.Children.Add(b);
         parallelTimer.Children.Add(actions);
-        var bottom=new WrapPanel{HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
-        var presets=new Border{CornerRadius=new(6),Background=Parallel.Fill,Padding=new(2),Margin=new(0,0,4,3)};
+        var bottom=new StackPanel{HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
+        var presets=timerPresets=new Border{CornerRadius=new(6),Background=Parallel.Fill,Padding=new(2),Margin=new(0,0,0,4),HorizontalAlignment=HorizontalAlignment.Center};
         var presetLine=new WrapPanel{Orientation=Orientation.Horizontal};
         thirtyPreset=ToolButton("",()=>{
             if(Active)return;if(countingUp)SwitchClock(this,new RoutedEventArgs());
@@ -266,13 +263,16 @@ public partial class ToolsPanel
             presetButtons.Add(minute,b);presetLine.Children.Add(b);
         }
         presets.Child=presetLine;bottom.Children.Add(presets);
-        var modes=new Border{CornerRadius=new(6),Background=Parallel.Fill,Padding=new(2),Margin=new(0,0,0,3)};
+        var modes=new Border{CornerRadius=new(6),Background=Parallel.Fill,Padding=new(2),HorizontalAlignment=HorizontalAlignment.Center};
         var modeLine=new StackPanel{Orientation=Orientation.Horizontal};
-        parallelTimerMode=ToolButton("",()=>{if(!Active&&countingUp)SwitchClock(this,new RoutedEventArgs());},24);
-        parallelStopwatchMode=ToolButton("",()=>{if(!Active&&!countingUp)SwitchClock(this,new RoutedEventArgs());},24);
-        foreach(var b in new[]{parallelTimerMode,parallelStopwatchMode}){b.FontSize=10.5;b.Padding=new(5,2,5,2);modeLine.Children.Add(b);}
+        parallelTimerMode=ToolButton("",()=>{if(!Active&&countingUp)SwitchClock(this,new RoutedEventArgs());},26);
+        parallelStopwatchMode=ToolButton("",()=>{if(!Active&&!countingUp)SwitchClock(this,new RoutedEventArgs());},26);
+        parallelTimerMode.MinWidth=70;parallelStopwatchMode.MinWidth=86;
+        foreach(var b in new[]{parallelTimerMode,parallelStopwatchMode}){b.FontSize=11;b.Padding=new(6,2,6,2);modeLine.Children.Add(b);}
         modes.Child=modeLine;bottom.Children.Add(modes);parallelTimer.Children.Add(bottom);
+        parallelTimer.SizeChanged+=(_,e)=>{if(e.HeightChanged&&parallelPresentation)NotifyToolsHeight();};
     }
+
 
     void BuildOtherPane()
     {
@@ -459,12 +459,12 @@ public partial class ToolsPanel
 
     void RefreshParallelTimer()
     {
-        if(parallelClock==null||parallelTimerState==null||parallelToggle==null||parallelReset==null||parallelMore==null||parallelLess==null||
+        if(durationInput==null||parallelTimerState==null||parallelToggle==null||parallelReset==null||parallelMore==null||parallelLess==null||
             parallelTimerMode==null||parallelStopwatchMode==null||pinTitle==null)return;
         string time=TimeLabel.Text;
         string toggle=Running?Ui.Pick("Пауза","Pause"):Active?Ui.Pick("Продолжить","Resume"):Ui.Pick("Старт","Start");
         string reset=Ui.Pick("Сброс","Reset");
-        parallelClock.Text=time;AutomationProperties.SetName(parallelClock,countingUp?Ui.Pick("Время секундомера","Stopwatch time"):Ui.Pick("Время таймера","Timer time"));parallelTimerState.Text=Running?Ui.Pick("Работает","Running"):Active?Ui.Pick("Пауза","Paused"):
+        parallelTimerState.Text=Running?Ui.Pick("Работает","Running"):Active?Ui.Pick("Пауза","Paused"):
             !countingUp&&remaining==TimeSpan.Zero?Ui.Pick("Время вышло","Time's up"):Ui.Pick("Готов","Ready");
         parallelToggle.Content=toggle;ToolName(parallelToggle,toggle);parallelReset.Content=reset;ToolName(parallelReset,reset);
         parallelMore.IsEnabled=parallelLess.IsEnabled=!countingUp;parallelMore.Visibility=parallelLess.Visibility=countingUp?Visibility.Collapsed:Visibility.Visible;ToolName(parallelMore,Ui.Pick("Добавить минуту","Add minute"));ToolName(parallelLess,Ui.Pick("Убрать минуту","Subtract minute"));
@@ -477,7 +477,7 @@ public partial class ToolsPanel
             string label=minutes+Ui.Pick(" мин"," min");b.Content=label;ToolName(b,label);
             b.IsEnabled=!Active;b.Background=!countingUp&&duration.TotalMinutes==minutes?Parallel.Selected:Brushes.Transparent;
         }
-        RefreshDurationEditor();
+        RefreshDurationEditor(time);
         if(pinnedUtility==PinnedUtility.Timer)pinTitle.Text=countingUp?Ui.Pick("Секундомер","Stopwatch"):UtilityName(PinnedUtility.Timer);
         if(routeLabels.TryGetValue(PinnedUtility.Timer,out var timerLabel)&&routeButtons.TryGetValue(PinnedUtility.Timer,out var timerShortcut))
         {
@@ -497,20 +497,31 @@ public partial class ToolsPanel
             minutes<0||minutes>180||seconds<0||seconds>59||minutes*60+seconds is <1 or >10800)
         {
             durationError=Ui.Pick("Введите мин:сек (00:01–180:00)","Use mm:ss (00:01–180:00)");
-            RefreshParallelTimer();return false;
+            RefreshParallelTimer();NotifyToolsHeight();return false;
         }
         duration=remaining=TimeSpan.FromSeconds(minutes*60+seconds);
-        ClearDurationDraft();RefreshTimer();return true;
+        ClearDurationDraft();RefreshTimer();NotifyToolsHeight();return true;
     }
-    void RefreshDurationEditor()
+    void RefreshDurationEditor(string time)
     {
-        if(durationEditor==null||durationInput==null||durationHint==null||thirtyPreset==null)return;
-        durationEditor.Visibility=countingUp?Visibility.Collapsed:Visibility.Visible;
-        durationInput.IsEnabled=!Active;
-        durationHint.Text=Ui.Pick("Мин:сек","mm:ss");
-        durationInput.ToolTip=Ui.Pick("Минуты:секунды, например 00:30","Minutes:seconds, for example 00:30");
-        AutomationProperties.SetName(durationInput,Ui.Pick("Длительность таймера, минуты:секунды","Timer duration minutes:seconds"));
-        if(!durationDirty){durationSyncing=true;durationInput.Text=FormatDuration(duration);durationSyncing=false;}
+        if(durationInput==null||thirtyPreset==null||timerPresets==null)return;
+        bool locked=Active||countingUp;
+        // A live display is readable and stable, not a second disabled input.
+        durationInput.IsReadOnly=locked;durationInput.Focusable=durationInput.IsTabStop=!locked;
+        durationInput.Cursor=locked?Cursors.Arrow:Cursors.IBeam;
+        durationInput.Background=locked?Brushes.Transparent:Parallel.Fill;
+        durationInput.BorderThickness=locked?new(0):new(1);
+        durationInput.ToolTip=locked?null:Ui.Pick("Минуты:секунды, например 00:30","Minutes:seconds, for example 00:30");
+        AutomationProperties.SetName(durationInput,locked?(countingUp?Ui.Pick("Время секундомера","Stopwatch time"):Ui.Pick("Время таймера","Timer time")):
+            Ui.Pick("Длительность таймера, минуты:секунды","Timer duration minutes:seconds"));
+        InputField.SetPlaceholder(durationInput,locked?"":"00:30");
+        if(!durationDirty||locked)
+        {
+            durationSyncing=true;
+            if(durationInput.Text!=time)durationInput.Text=time;
+            durationSyncing=false;
+        }
+        timerPresets.Visibility=countingUp?Visibility.Collapsed:Visibility.Visible;
         thirtyPreset.Content=Ui.Pick("30 сек","30 sec");ToolName(thirtyPreset,thirtyPreset.Content.ToString()!);
         thirtyPreset.IsEnabled=!Active;thirtyPreset.Background=!countingUp&&duration.TotalSeconds==30?Parallel.Selected:Brushes.Transparent;
         if(durationError!=null&&parallelTimerState!=null)
