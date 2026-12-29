@@ -39,10 +39,10 @@ internal static class SectionPlayerCheck
                     image.Render(root);png.Frames.Add(BitmapFrame.Create(image));
                     using var output=File.Create($"artifacts/section-player-{(english?"en":"ru")}-{(portrait?"portrait":"wide")}-{phase}-{dpi*100:0}.png");png.Save(output);
                 }
-                Layout("active");
-                Check(player.Height==160&&player.Title.Text==title&&player.Previous.IsEnabled&&player.Toggle.IsEnabled&&player.Seek.IsEnabled&&
-                    player.Seek.Visibility==Visibility.Visible&&player.TransportStrip.Visibility==Visibility.Visible&&player.VolumeStrip.Visibility==Visibility.Collapsed&&
-                    player.SonyControl.Visibility==Visibility.Collapsed,"actual media controls only, no duplicate quick controls");
+                player.ShowVolume(new WinNotch.Audio.VolumeState(.55f,false,true));Layout("active");
+                Check(player.Height==176&&player.Title.Text==title&&player.Previous.IsEnabled&&player.Toggle.IsEnabled&&player.Seek.IsEnabled&&
+                    player.Seek.Visibility==Visibility.Visible&&player.TransportStrip.Visibility==Visibility.Visible&&player.VolumeStrip.Visibility==Visibility.Visible&&
+                    player.SonyControl.Visibility==Visibility.Collapsed,"actual media and real system volume only; no duplicate Sony quick controls");
                 double metadataBottom=player.NowPlaying.TranslatePoint(new Point(0,player.NowPlaying.ActualHeight),player.PlayerLayout).Y;
                 double seekTop=player.Seek.TranslatePoint(new Point(),player.PlayerLayout).Y;
                 double transportTop=player.TransportStrip.TranslatePoint(new Point(),player.PlayerLayout).Y;
@@ -54,20 +54,20 @@ internal static class SectionPlayerCheck
                     "separate metadata/seek/transport rows, actual Play remains centered and full controls fit approved compact size");
                 Check(player.HeaderSource==source&&player.SourceName.Visibility==Visibility.Collapsed&&ReferenceEquals(player.Meter.Parent,player.NowPlaying),
                     "actual source label for header, existing visualizer host beside metadata");
-                foreach(var control in new FrameworkElement[]{player.Title,player.Artist,player.Seek,player.Toggle,player.Previous,player.Next})
+                foreach(var control in new FrameworkElement[]{player.Title,player.Artist,player.Seek,player.Toggle,player.Previous,player.Next,player.Volume,player.Mute,player.Percent})
                 {
                     var p=control.TranslatePoint(new Point(),player);
                     Check(p.X>=-1&&p.Y>=-1&&p.X+control.ActualWidth<=player.ActualWidth+1&&p.Y+control.ActualHeight<=player.ActualHeight+1,
                         "rendered "+control.Name+" inside real player bounds");
                 }
-                player.Display(new Track());Layout("idle");
-                Check(player.Height==140&&player.NoSession&&player.Title.Text==Ui.Pick("Нет воспроизведения","No media playing")&&
+                Check(player.Volume.IsEnabled&&player.Mute.IsEnabled&&player.Percent.Text==$"{.55f:P0}"&&player.Volume.Focusable&&player.Mute.Focusable&&Math.Abs(player.Volume.Value-.55)<.001,"actual shared output volume and keyboard controls rendered"); player.Display(new Track());Layout("idle");
+                Check(player.Height==158&&player.NoSession&&player.Title.Text==Ui.Pick("Нет воспроизведения","No media playing")&&
                     player.TransportStrip.Visibility==Visibility.Visible&&player.Seek.Visibility==Visibility.Visible&&!player.Seek.IsEnabled&&
                     !player.Previous.IsEnabled&&!player.Toggle.IsEnabled&&!player.Next.IsEnabled&&
-                    player.VolumeStrip.Visibility==Visibility.Collapsed&&player.Cover.ImageSource==null,"approved honest idle shows only disabled transport/seek, no fabricated media");
+                    player.VolumeStrip.Visibility==Visibility.Visible&&player.Volume.IsEnabled&&player.Cover.ImageSource==null,"idle media disabled but actual system volume remains available, no fabricated media");
             }
             Check(changes>=12,"actual media presence emits a height change notification");
-            player.ConfigureSectionFirst(false);
+            player.ShowVolume(new WinNotch.Audio.VolumeState(0,false,false));Check(!player.Volume.IsEnabled&&!player.Mute.IsEnabled&&player.Percent.Text=="—"&&player.VolumeStrip.Visibility==Visibility.Visible,"unavailable system volume honestly disabled");player.ConfigureSectionFirst(false);
             Check(player.Height==218&&player.VolumeStrip.Visibility==Visibility.Visible&&player.SonyControl.Visibility==Visibility.Visible&&
                 player.Seek.Visibility==Visibility.Visible,"legacy player layout restored with existing controls");
             root.Child=null;

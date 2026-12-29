@@ -15,11 +15,11 @@ public partial class Player : UserControl
     {
         sectionFirst=enabled;
         FontFamily=enabled?Parallel.Font:new FontFamily("Segoe UI Variable Text, Segoe UI");
-        Seek.Focusable=Previous.Focusable=Toggle.Focusable=Next.Focusable=enabled;
+        Seek.Focusable=Previous.Focusable=Toggle.Focusable=Next.Focusable=Volume.Focusable=Mute.Focusable=enabled;
         if(enabled)
         {
             Parallel.ApplyHeader(Resources);
-            Seek.Foreground=Parallel.Media;
+            Seek.Foreground=Parallel.Media; Volume.Foreground=Parallel.Ink;
             Toggle.Background=Brushes.Transparent;
             Toggle.Foreground=Parallel.Ink;
             Foreground=Parallel.Ink;
@@ -30,7 +30,7 @@ public partial class Player : UserControl
             foreach(string key in new[]{"LinearText","LinearMuted","LinearBorder","LinearSurface","LinearHover","LinearPressed","LinearNavFocus"})Resources.Remove(key);
             SetResourceReference(Control.ForegroundProperty,"LinearText");
             Meter.Resources.Remove("Accent");
-            Seek.SetResourceReference(Control.ForegroundProperty,"Accent");
+            Seek.SetResourceReference(Control.ForegroundProperty,"Accent");Volume.SetResourceReference(Control.ForegroundProperty,"Accent");
             Toggle.SetResourceReference(Control.BackgroundProperty,"LinearSurface");
             Toggle.SetResourceReference(Control.ForegroundProperty,"Accent");
         }
@@ -51,7 +51,7 @@ public partial class Player : UserControl
             // idle controls are honestly disabled, not fake media data.
             PlayerLayout.Margin=new(0,8,0,0);
             MediaRow.Height=new(active?68:50);SeekRow.Height=new(18);TimeRow.Height=new(14);
-            TransportRow.Height=new(active?48:42);VolumeRow.Height=SonyRow.Height=new(0);
+            TransportRow.Height=new(40);VolumeRow.Height=new(24);SonyRow.Height=new(0);
             Grid.SetRow(TransportStrip,3);
             TransportStrip.HorizontalAlignment=HorizontalAlignment.Stretch;TransportStrip.Width=double.NaN;
             TransportStrip.Visibility=Seek.Visibility=TimeStrip.Visibility=Visibility.Visible;
@@ -82,9 +82,9 @@ public partial class Player : UserControl
             Toggle.Width=Toggle.Height=36;Toggle.Margin=new(46,0,46,0);
             SetTransportIcon(Previous,"previous");SetTransportIcon(Next,"next");SetTransportIcon(Toggle,track.Playing?"pause":"play");
             if(!active||track.Length<=0)Elapsed.Text=Duration.Text="—";
-            VolumeStrip.Visibility=SonyControl.Visibility=Visibility.Collapsed;
+            VolumeStrip.Visibility=Visibility.Visible;SonyControl.Visibility=Visibility.Collapsed;Volume.Height=24;Volume.Tag="section-first";Mute.Width=26;Mute.Height=24;
             SonyCodec.Visibility=active&&SonyCodec.Text.Length>0?Visibility.Visible:Visibility.Collapsed;
-            Height=active?160:140;
+            Height=active?176:158;
         }
         else
         {
@@ -102,7 +102,7 @@ public partial class Player : UserControl
             MediaInfo.Margin=new(0,0,6,0);ParallelCoverFallback.Visibility=Visibility.Collapsed;SourceName.Visibility=NoSession?Visibility.Collapsed:Visibility.Visible;DockPanel.SetDock(SonyCodec,Dock.Right);
             SourceName.Margin=new(0,6,0,0);SonyCodec.Margin=new(6,6,0,0);
             SourceName.FontSize=SonyCodec.FontSize=11;EmptyMusicGlyph.FontSize=26;
-            Seek.ClearValue(HeightProperty);Seek.ClearValue(TagProperty);TimeStrip.Margin=new(0,-7,0,0);
+            Seek.ClearValue(HeightProperty);Seek.ClearValue(TagProperty);Volume.ClearValue(HeightProperty);Volume.ClearValue(TagProperty);Mute.ClearValue(WidthProperty);Mute.ClearValue(HeightProperty);TimeStrip.Margin=new(0,-7,0,0);
             System.Windows.Documents.TextElement.SetFontSize(TimeStrip,11);
             if(ReferenceEquals(Meter.Parent,NowPlaying)){NowPlaying.Children.Remove(Meter);TransportStrip.Children.Add(Meter);}
             Grid.SetColumn(Meter,0);Meter.Visibility=Visibility.Visible;

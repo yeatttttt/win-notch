@@ -8,7 +8,7 @@
    <Setter Property="VerticalAlignment" Value="Center"/>
   </Style>
   <Style TargetType="Button">
-   <Setter Property="Focusable" Value="False"/>
+   <Setter Property="Focusable" Value="False"/><Setter Property="FocusVisualStyle" Value="{DynamicResource SectionNavFocus}"/>
    <Setter Property="FontFamily" Value="Segoe Fluent Icons, Segoe MDL2 Assets"/>
    <Setter Property="Foreground" Value="{DynamicResource LinearText}"/>
    <Setter Property="FontSize" Value="15"/>
@@ -29,7 +29,7 @@
         <Setter Property="Foreground" Value="White"/>
        </Trigger>
        <Trigger Property="IsPressed" Value="True"><Setter TargetName="Face" Property="Opacity" Value=".52"/></Trigger>
-       <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Face" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
+
        <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Face" Property="Opacity" Value=".36"/></Trigger>
       </ControlTemplate.Triggers>
      </ControlTemplate>
@@ -38,7 +38,7 @@
   </Style>
   <Style TargetType="Slider">
    <Setter Property="IsMoveToPointEnabled" Value="False"/><Setter Property="widgets:TrackDrag.Enabled" Value="True"/>
-   <Setter Property="Focusable" Value="False"/>
+   <Setter Property="Focusable" Value="False"/><Setter Property="FocusVisualStyle" Value="{DynamicResource SectionNavFocus}"/>
    <Setter Property="Cursor" Value="Hand"/><Setter Property="ForceCursor" Value="True"/>
    <Setter Property="Height" Value="26"/>
    <Setter Property="Maximum" Value="1"/>
@@ -66,10 +66,10 @@
          </Thumb>
         </Track.Thumb>
        </Track>
-       <Border x:Name="SeekFocus" BorderBrush="{DynamicResource Accent}" BorderThickness="1" CornerRadius="6" Visibility="Collapsed" IsHitTestVisible="False"/>
+
       </Grid>
       <ControlTemplate.Triggers>
-       <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="SeekFocus" Property="Visibility" Value="Visible"/></Trigger>
+
        <Trigger Property="Tag" Value="section-first"><Setter TargetName="ValueRail" Property="Thickness" Value="4"/><Setter TargetName="ValueRail" Property="RailBrush" Value="#323232"/></Trigger>
        <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".45"/></Trigger>
       </ControlTemplate.Triggers>
