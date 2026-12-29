@@ -18,9 +18,12 @@ internal sealed class Toolbox : IDisposable
     internal event Action<string, FrameworkElement>? Opened;
     internal static string Note => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WinNotch", "note.txt");
 
-    void Open(string title, Action<StackPanel, TextBlock> build)
+    internal sealed class QrContent : StackPanel { }
+
+    void Open(string title, Action<StackPanel, TextBlock> build, StackPanel? content=null)
     {
-        var body = new StackPanel { Margin = new(6) };
+        var body = content ?? new StackPanel();
+        body.Margin = new(6);
         var status = Oled.Label("", "LinearCaption");
         status.TextWrapping = TextWrapping.Wrap;
         status.Margin = new(0,8,0,0);
@@ -184,10 +187,11 @@ internal sealed class Toolbox : IDisposable
             image.PixelHeight, RGBLuminanceSource.BitmapFormat.BGRA32))?.Text;
     }
 
-    internal void ShowQr() => Open(Ui.Pick("QR-код", "QR code"), (body, status) =>
+    internal void ShowQr(Func<BitmapSource,Task>? copyImage=null) => Open(Ui.Pick("QR-код", "QR code"), (body, status) =>
     {
         body.Children.Add(Oled.Text(Ui.Pick("Ссылка для QR-кода","Link for QR code")));
-        var editor = new TextBox { MaxLength = 1000, Margin = new(0,5,0,0), ToolTip = "https://…" };
+        var editor = new TextBox { MaxLength = 1000, MinHeight=34, Margin = new(0,5,0,0), ToolTip = "https://…" };
+        System.Windows.Automation.AutomationProperties.SetName(editor,Ui.Pick("Текст или ссылка для QR-кода","Text or link for QR code"));
         body.Children.Add(editor);
         body.Tag = (Func<BitmapSource, Task>)(async image =>
         {
@@ -197,19 +201,23 @@ internal sealed class Toolbox : IDisposable
             status.Text = Ui.Pick("QR-код прочитан", "QR code scanned");
         });
         var preview = new Image { Width = 134, Height = 134, Visibility = Visibility.Collapsed, Margin = new(0,10,0,0) };
-        body.Children.Add(preview);
         editor.TextChanged += (_,_) => { preview.Source = null; preview.Visibility = Visibility.Collapsed; };
         AsyncButton(body, Ui.Pick("Создать QR-код и скопировать", "Create and copy QR code"), async () =>
         {
             var text = editor.Text;
             var image = await Task.Run(() => EncodeQr(text));
-            if (!editor.IsVisible || text != editor.Text) return;
+            // Navigation removes this actual page from the host. A late QR job
+            // may never write the clipboard after its owner has been closed.
+            if (body.Parent==null || body.IsLoaded&&!editor.IsVisible || text != editor.Text) return;
             preview.Source = image;
             preview.Visibility = Visibility.Visible;
-            await ClipBoardPage.OnSta(() => { Clipboard.SetImage(image); return true; });
+            if(copyImage!=null) await copyImage(image);
+            else await ClipBoardPage.OnSta(() => { Clipboard.SetImage(image); return true; });
             status.Text = Ui.Pick("QR-код скопирован", "QR code copied");
         }, status);
-    });
+        // Keep the action ahead of the optional preview, even on a short screen.
+        body.Children.Add(preview);
+    },new QrContent());
 
     internal void ShowImageTool() => Opened?.Invoke(Ui.Pick("Текст с фото","Image to text"), new ImageReader());
 

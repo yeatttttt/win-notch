@@ -11,7 +11,7 @@ internal sealed class NoteBook : Grid, IDisposable
 {
     readonly List<string> notes = [];
     readonly ListBox index = new() { Background = Brushes.Transparent, BorderThickness = new(0), Foreground = Brushes.White };
-    readonly TextBox editor = new() { AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, MaxLength = 100000 };
+    readonly TextBox editor = new() { AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, MaxLength = 100000, MinHeight=120, VerticalContentAlignment=VerticalAlignment.Stretch };
     readonly TextBlock state = Oled.Label("", "LinearCaption");
     readonly DispatcherTimer debounce = new() { Interval = TimeSpan.FromMilliseconds(450) };
     readonly string file;
@@ -23,7 +23,10 @@ internal sealed class NoteBook : Grid, IDisposable
     internal NoteBook(string? storage = null)
     {
         file = storage ?? Path.Combine(Voice.ObsidianNotes.DataFolder, "notes.json");
-        MinHeight = 216;
+        // A bounded work area keeps long notes inside their own editor scroll,
+        // rather than growing the capsule on every typed line.
+        Height = 238;
+        System.Windows.Automation.AutomationProperties.SetName(editor,Ui.Pick("Текст заметки","Note text"));
         ColumnDefinitions.Add(new ColumnDefinition { Width = new(1,GridUnitType.Star) });
         ColumnDefinitions.Add(new ColumnDefinition { Width = new(2,GridUnitType.Star) });
         var left = new DockPanel { Margin = new(0,0,8,0) };

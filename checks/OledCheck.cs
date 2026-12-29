@@ -219,6 +219,7 @@ internal static class OledCheck
             Check(ClipBoardPage.Preview(new("#86C9FF",0,false)) is StackPanel,
                 "valid clipboard color gets a swatch");
             CheckShelfConfirmation(shell,transfer,local.FullName);
+            CheckUtilityFit(shell,local.FullName);
             shell.ShowCompactTab(Capsule.CompactTab.Devices,false);
             var devices = (Batteries)((ScrollViewer)shell.CurrentWidget!).Content;
             var cards = (DeviceRows)devices.Children[1];
@@ -362,6 +363,7 @@ internal static class OledCheck
             CheckNarrowFacts(shell,(Home)shell.CurrentWidget!,"facts-en-narrow-long");
             shell.ShowCompactTab(Capsule.CompactTab.Files,false);
             CheckShelfConfirmation(shell,(TransferPage)shell.CurrentWidget!,local.FullName);
+            CheckUtilityFit(shell,local.FullName);
             shell.ShowCompactTab(Capsule.CompactTab.Devices,false);
             var englishScroll=(ScrollViewer)shell.CurrentWidget!;
             var englishRows=(DeviceRows)((Batteries)englishScroll.Content).Children[1];
@@ -548,6 +550,137 @@ internal static class OledCheck
         catch(IOException) { Check(File.Exists(copies[4].FullName)&&File.Exists(originals[0]),"entire path snapshot validated before any deletion"); }
     }
 
+    static void CheckUtilityFit(Capsule shell,string folder)
+    {
+        var flags=System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic;
+        var display=typeof(Capsule).GetField("dockScreen",flags)!;
+        var before=display.GetValue(shell);
+        bool originalExpanded=shell.Expanded;
+        string lang=Ui.English?"en":"ru";
+        shell.ShowCompactTab(Capsule.CompactTab.Tools,false);
+        var tools=(ToolsPanel)shell.CurrentWidget!;
+        var context=System.Threading.SynchronizationContext.Current;
+        System.Threading.SynchronizationContext.SetSynchronizationContext(new System.Windows.Threading.DispatcherSynchronizationContext());
+        try
+        {
+            foreach(bool portrait in new[]{false,true})
+            {
+                display.SetValue(shell,new WinNotch.Windowing.Display("Utility fixture",new System.Drawing.Rectangle(0,0,portrait?510:1240,1180),true));
+                string name=$"{lang}-{(portrait?"portrait":"wide")}";
+                void Settle()
+                {
+                    shell.Page.BeginAnimation(UIElement.OpacityProperty,null);
+                    shell.Page.Opacity=1;
+                    shell.Page.RenderTransform=Transform.Identity;
+                }
+                void DrainLayout()
+                {
+                    for(int i=0;i<3;i++)
+                    {
+                        shell.Body.UpdateLayout();
+                        var frame=new System.Windows.Threading.DispatcherFrame();
+                        System.Windows.Threading.Dispatcher.CurrentDispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background,new Action(()=>frame.Continue=false));
+                        System.Windows.Threading.Dispatcher.PushFrame(frame);
+                    }
+                }
+                double TargetHeight()=>((WinNotch.Animation.Spring)typeof(Capsule).GetField("height",flags)!.GetValue(shell)!).Target;
+                void Fit(string phase,double dpi)
+                {
+                    Settle();
+                    Draw(shell,$"utility-{name}-{phase}-{dpi*100:0}",1920,1080,dpi,portrait:portrait);
+                    // The natural size may change on a loaded result/status event;
+                    // include the same queued extent-driven pass the visible app uses.
+                    if(shell.PageScroll.ScrollableHeight>.01)
+                    {
+                        double initial=TargetHeight();DrainLayout();
+                        Check(TargetHeight()>initial,"larger tool content schedules a shell refit after layout");
+                        Draw(shell,$"utility-{name}-{phase}-{dpi*100:0}",1920,1080,dpi,portrait:portrait);
+                    }
+                    Check(shell.PageOpen&&shell.PageScroll.Content!=null&&shell.PageScroll.ScrollableHeight<=.01,
+                        $"actual {phase} page fits without outer scrollbar, {name}, {dpi:P0}, extent {shell.PageScroll.ExtentHeight:F1}, viewport {shell.PageScroll.ViewportHeight:F1}");
+                }
+                void Visible(FrameworkElement element)
+                {
+                    var point=element.TranslatePoint(new Point(element.ActualWidth/2,element.ActualHeight-1),shell.Body);
+                    Check(element.ActualHeight>10 && shell.Body.Clip.FillContains(point),"actual capsule mask contains tool control "+element.Name);
+                    var top=element.TranslatePoint(new Point(),shell.PageScroll);
+                    Check(top.Y>=-1 && top.Y+element.ActualHeight<=shell.PageScroll.ViewportHeight+1.5,"actual scroll viewport contains tool control "+element.Name);
+                }
+                void TextInput(System.Windows.Controls.TextBox input,double minimum)
+                {
+                    Visible(input);
+                    var host=(ScrollViewer)input.Template.FindName("PART_ContentHost",input)!;
+                    // A centered single-line TextBox reports its line-height viewport,
+                    // unlike a multiline editor. Verify the actual formatted caret too.
+                    var caret=input.GetRectFromCharacterIndex(0);
+                    double viewportMinimum=input.AcceptsReturn?minimum-1:input.FontSize;
+                    Check(host.ActualHeight>=minimum && host.ViewportHeight>=viewportMinimum &&
+                        !caret.IsEmpty && caret.Top>=0 && caret.Bottom<=input.ActualHeight+1,
+                        $"text area has an unclipped line and real content viewport: {host.ActualHeight:F1}/{host.ViewportHeight:F1}, caret {caret}");
+                }
+
+                var notes=new NoteBook(Path.Combine(folder,$"layout-note-{name}.json"));
+                shell.OpenTool(Ui.Pick("Заметки","Notes"),notes);
+                var editor=(System.Windows.Controls.TextBox)typeof(NoteBook).GetField("editor",flags)!.GetValue(notes)!;
+                // Synthetic text without selecting a persisted note or triggering a write.
+                editor.IsEnabled=true; editor.Text=Ui.Pick("Проверка редактора\nВторая строка","Editor fixture\nSecond line");
+                foreach(double dpi in new[]{1d,1.25,1.5})
+                {
+                    Fit("notes",dpi);TextInput(editor,100);
+                }
+                shell.ClosePage();
+
+                var copied=new TaskCompletionSource<BitmapSource>();
+                tools.Toolbox.ShowQr(image=>{copied.TrySetResult(image);return Task.CompletedTask;});
+                var qr=(Toolbox.QrContent)shell.PageScroll.Content;
+                var input=qr.Children.OfType<System.Windows.Controls.TextBox>().Single();
+                var create=qr.Children.OfType<System.Windows.Controls.Button>().Single();
+                var preview=qr.Children.OfType<System.Windows.Controls.Image>().Single();
+                input.Text="https://example.org/fixture?q=42";
+                foreach(double dpi in new[]{1d,1.25,1.5}) { Fit("qr-empty",dpi);TextInput(input,18);Visible(create); }
+                double emptyDepth=TargetHeight();
+                create.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                CompleteUiTask(copied.Task);
+                DrainLayout();
+                Check(TargetHeight()>emptyDepth+100,"generated QR automatically requests more real shell space");
+                foreach(double dpi in new[]{1d,1.25,1.5})
+                {
+                    Fit("qr-generated",dpi);TextInput(input,18);Visible(create);Visible(preview);
+                    Check(create.TranslatePoint(new Point(),shell.PageScroll).Y<preview.TranslatePoint(new Point(),shell.PageScroll).Y &&
+                        Toolbox.DecodeQr(copied.Task.Result)==input.Text,"actual QR action remains above generated, decodable preview");
+                }
+                display.SetValue(shell,new WinNotch.Windowing.Display("Short utility fixture",new System.Drawing.Rectangle(0,0,510,330),true));
+                Settle();Draw(shell,$"utility-{name}-qr-short",1920,1080,1,portrait:true);
+                Check(shell.PageScroll.ScrollableHeight>1,"real work-area shortage retains intentional QR scroll");
+                shell.PageScroll.ScrollToEnd();shell.Body.UpdateLayout();
+                Check(shell.PageScroll.VerticalOffset>1,"short QR viewport reaches remaining content");
+                shell.ClosePage();
+                display.SetValue(shell,new WinNotch.Windowing.Display("Utility fixture",new System.Drawing.Rectangle(0,0,portrait?510:1240,1180),true));
+
+                var voice=new WinNotch.Voice.VoiceNote();
+                shell.OpenTool(Ui.Pick("Диктовка","Dictate"),voice);
+                voice.Result.Text=Ui.Pick("Распознанный текст.\nВторая строка.","Synthetic transcript.\nSecond line.");
+                voice.Status.Text=Ui.Pick("Распознанный текст готов, локальное сохранение.","Synthetic transcript ready, local save.");
+                voice.VaultCaption.Text=Ui.Pick("Необязательная папка Obsidian: длинная подпись для проверки переноса строки.","Optional Obsidian folder: a longer label to exercise wrapping.");
+                voice.VaultPath.Text="C:\\Synthetic\\Vault";
+                voice.Retry.Visibility=Visibility.Visible;
+                foreach(double dpi in new[]{1d,1.25,1.5})
+                {
+                    Fit("dictation",dpi);TextInput(voice.Result,90);TextInput(voice.VaultPath,18);Visible(voice.Record);Visible(voice.Retry);
+                }
+                shell.ClosePage();
+                Check(shell.CurrentWidget==tools,"closing fitted utility restores existing tools");
+            }
+        }
+        finally
+        {
+            if(shell.PageOpen)shell.ClosePage();
+            display.SetValue(shell,before);
+            if(shell.Expanded!=originalExpanded)shell.Toggle();
+            System.Threading.SynchronizationContext.SetSynchronizationContext(context);
+        }
+    }
+
     static void CheckNarrowFacts(Capsule shell, Home home, string name)
     {
         Check(ReferenceEquals(shell.CurrentWidget,home),"narrow test uses the visible Home instance");
@@ -702,7 +835,8 @@ internal static class OledCheck
 
     static void Draw(Capsule shell, string page, int screen = 1120, int rows = 480, double zoom = 1, bool portrait = false)
     {
-        const int width = 952, height = 376;
+        const int width = 952;
+        int height = 376;
         VisualTreeHelper.SetRootDpi((Visual)shell.Content, new DpiScale(zoom, zoom));
         shell.Panel.Visibility = Visibility.Visible;
         shell.Panel.Opacity = 1;
@@ -719,6 +853,7 @@ internal static class OledCheck
         expanded.SetValue(shell,old);
         shell.Panel.Visibility=Visibility.Visible; shell.Panel.Opacity=1;
         ((TranslateTransform)shell.Panel.RenderTransform).Y=0;
+        if(shell.PageOpen && shell.Page.Parent!=shell.Body) height=Math.Max(height,(int)Math.Ceiling(depth+4));
         Check(Math.Abs(targetWidth.Target-panelWidth)<.1 && Math.Abs(depth-panelHeight-8)<.1,"actual expanded spring targets match measured capsule plan");
         shell.Body.Clip = Capsule.AttachedNotch(edge,panelWidth,depth,Capsule.NotchRadius,1);
         Check(shell.Body.Clip.FillContains(new Point(476,.1)) && shell.Body.Clip.FillContains(new Point(edge - 9,.1)) &&

@@ -341,6 +341,18 @@ public partial class Capsule
             Player.Width = Math.Clamp(w - 56, 320, 620);
             h = Math.Min(availableHeight, Math.Max(h, Player.Height + 44 + (split ? HeaderHeight : 0)));
         }
+        if (inlineTool && PageOpen && PageScroll.Content is FrameworkElement content && SizeInlineUtility(content))
+        {
+            // Inline pages occupy the existing workspace after global navigation.
+            // Measure their actual body at that width; reserve both headers and all
+            // scroll margins so the capsule mask cannot hide the perceived viewport.
+            double width=w-24-2*PanelInset-PageScroll.Margin.Left-PageScroll.Margin.Right;
+            content.Measure(new Size(Math.Max(1,width),double.PositiveInfinity));
+            double pageHeight=Page.RowDefinitions[0].Height.Value+PageScroll.Margin.Top+PageScroll.Margin.Bottom
+                +Math.Ceiling(content.DesiredSize.Height)+4;
+            double chrome=4+HeaderHeight+(split?HeaderHeight:0);
+            h=Math.Min(availableHeight,Math.Max(160,pageHeight+chrome));
+        }
         // An edge move changes screen placement, never the expanded content size.
         if (compactTabs != null) Grid.SetRow(compactTabs, split ? 1 : 0);
         if(compactCustomize!=null && compactCustomizeLabel!=null){ compactCustomize.Width=w<400?24:100; compactCustomizeLabel.Visibility=w<400?Visibility.Collapsed:Visibility.Visible; }

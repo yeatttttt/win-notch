@@ -119,6 +119,11 @@ public partial class Capsule : Window
         if (dismissOnOutsideClick) outside.Outside += CloseFromOutside;
         outside.GameDoubleClick += () => { if (gameActive && !sliding) GameDismissed?.Invoke(); };
         AddHandler(ButtonBase.ClickEvent, new RoutedEventHandler(AnimateClick), true);
+        PageScroll.ScrollChanged += (_,e) =>
+        {
+            if(ReferenceEquals(e.OriginalSource,PageScroll) && Math.Abs(e.ExtentHeightChange)>.5)
+                RefitInlineTool();
+        };
         PreviewMouseDown += (_,e) =>
         {
             if(shelf?.DialogOpen==true && !shelf.IsConfirmationSource(e.OriginalSource as DependencyObject))
@@ -251,7 +256,20 @@ public partial class Capsule : Window
         UpdateShape();
     }
 
-    bool inlineTool, closingTool;
+    bool inlineTool, closingTool, inlineFitQueued;
+    static bool SizeInlineUtility(object? content) =>
+        content is Widgets.NoteBook or Widgets.Toolbox.QrContent or Voice.VoiceNote;
+
+    void RefitInlineTool()
+    {
+        if(!inlineTool || !SizeInlineUtility(PageScroll.Content) || inlineFitQueued) return;
+        inlineFitQueued=true;
+        Dispatcher.BeginInvoke(() =>
+        {
+            inlineFitQueued=false;
+            if(Expanded && PageOpen && inlineTool && SizeInlineUtility(PageScroll.Content)) UpdateShape();
+        },DispatcherPriority.Loaded);
+    }
     Point toolOrigin;
     internal void OpenPage(string title, FrameworkElement content) => OpenContent(title, content, false);
     internal void OpenTool(string title, FrameworkElement content) => OpenContent(title, content, true);
@@ -277,7 +295,8 @@ public partial class Capsule : Window
             Body.Children.Remove(Page);
             Page.Margin = new(0);
             Page.Width = double.NaN;
-            Page.Height = 300;
+            Page.Height = double.NaN;
+            Page.VerticalAlignment = VerticalAlignment.Stretch;
             Page.HorizontalAlignment = HorizontalAlignment.Stretch;
             host.Child = null;
             var layer = new Grid { ClipToBounds = true };
@@ -331,7 +350,7 @@ public partial class Capsule : Window
     void RestorePageHost()
     {
         if(PageScroll.Content is Widgets.SonyPage||Body.Height<=376)return;
-        double wanted = Math.Max(376,Expanded && compactMode && !PageOpen ? height.Target + 4 : 376);
+        double wanted = Math.Max(376,Expanded && compactMode && (!PageOpen||inlineTool) ? height.Target + 4 : 376);
         if (Body.Height != wanted) { Body.Height = wanted; ResizePageHost(); }
     }
 
@@ -384,6 +403,7 @@ public partial class Capsule : Window
             Page.Height = 324;
             Page.Margin = new(0,8,0,0);
             Page.HorizontalAlignment = HorizontalAlignment.Center;
+            Page.VerticalAlignment = VerticalAlignment.Top;
             Page.RenderTransformOrigin = new(0,0);
             Page.RenderTransform = Transform.Identity;
             Page.BeginAnimation(OpacityProperty,null);
@@ -687,7 +707,7 @@ public partial class Capsule : Window
             Live.Margin = Live.Margin with { Right = Live.Margin.Right + 32 };
         }
         LayoutDock();
-        if (Expanded && compactMode && !PageOpen && Body.Height < height.Target + 4)
+        if (Expanded && compactMode && (!PageOpen||inlineTool) && Body.Height < height.Target + 4)
         {
             Body.Height = height.Target + 4;
             ResizePageHost();
