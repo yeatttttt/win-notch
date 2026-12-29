@@ -11,6 +11,7 @@ using Point=System.Windows.Point;
 using Size=System.Windows.Size;
 using Brushes=System.Windows.Media.Brushes;
 using Color=System.Windows.Media.Color;
+using Parallel=WinNotch.Widgets.Parallel;
 
 internal static class ParallelColorCheck
 {
@@ -81,7 +82,14 @@ internal static class ParallelColorCheck
             }
             Layout("idle");
             Check(session.Starts==0&&page.State==PickerPreview.Stage.Idle&&page.SelectedHex==null&&page.Preview.Source==null,"detached constructor never samples screen");
-            page.BeginSelection();Layout("waiting");
+            Check(ReferenceEquals(page.PrimaryButton.Background,Parallel.Ink)&&page.PrimaryButton.Foreground==Brushes.Black&&
+                page.PrimaryButton.BorderBrush==Brushes.Transparent&&page.PrimaryButton.FocusVisualStyle!=null&&
+                new[]{ControlSurfaceConverter.StateBrush(page.PrimaryButton.Background,true,false,true),ControlSurfaceConverter.StateBrush(page.PrimaryButton.Background,true,true,true)}
+                    .All(brush=>brush is SolidColorBrush solid&&solid.Color.R>190),"Choose is visibly primary with high contrast on hover/press and keyboard focus");
+            double idleActionHeight=page.PrimaryButton.ActualHeight;
+            page.PrimaryButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));Layout("waiting");
+            Check(ReferenceEquals(page.PrimaryButton.Background,Parallel.Fill)&&ReferenceEquals(page.PrimaryButton.Foreground,Parallel.Ink)&&
+                Math.Abs(page.PrimaryButton.ActualHeight-idleActionHeight)*dpi<=1.01&&page.PrimaryButton.MinHeight==27,"explicit Choose starts injected session and becomes neutral Cancel retains same nominal height (within one physical pixel rounding)");
             Check(session.Starts==1&&session.Active&&page.State==PickerPreview.Stage.Picking&&page.Hex.Text.Contains('—'),"explicit begin starts only injected picker, no fabricated pixel");
             session.Show(bitmap,"#9CB9FF");Layout("picking");
             Check(page.Preview.Source==bitmap&&page.Hex.Text=="#9CB9FF"&&page.Rgb.Text=="RGB  156 185 255"&&page.SelectedHex==null&&copies==0,"live projection uses actual sample and no unselected copy");
@@ -99,11 +107,13 @@ internal static class ParallelColorCheck
             Check(page.Hex.Text=="#102030"&&page.Rgb.Text=="RGB  16 32 48"&&page.Preview.Source==null&&page.SelectedHex=="#102030","changed final pixel uses exact selection and hides stale zoom");
             page.BeginSelection();session.Show(bitmap,"#9CB9FF");page.CancelSelection();Layout("cancelled");
             Check(page.State==PickerPreview.Stage.Cancelled&&page.SelectedHex==null&&!session.Active&&session.Stops>0,"visible cancellation stops sampling and clears selected state");
+            Check(ReferenceEquals(page.PrimaryButton.Background,Parallel.Ink)&&page.PrimaryButton.Foreground==Brushes.Black,"cancelled state restores discoverable Choose");
             page.CopySelectedAsync().GetAwaiter().GetResult();Check(copies==1&&notices==1,"cancelled last preview never copies");
             page.BeginSelection();session.Cancel();
             Check(page.State==PickerPreview.Stage.Cancelled&&!session.Active,"external Escape/timeout cancellation uses same state");
             session.CanStart=false;page.BeginSelection();Layout("unavailable");
             Check(page.State==PickerPreview.Stage.Unavailable&&page.SelectedHex==null&&page.Preview.Source==null,"failed native start honest, no fabricated sample");
+            Check(ReferenceEquals(page.PrimaryButton.Background,Parallel.Ink)&&page.PrimaryButton.Foreground==Brushes.Black,"unavailable state restores discoverable retry action");
             Check(page.PrimaryButton.ActualWidth>0&&page.PrimaryButton.ActualWidth<=width&&page.Hex.ActualWidth<=width,"controls bounded at actual width");
             page.Dispose();int stop=session.Stops;session.Show(bitmap,"#9CB9FF");session.Pick("#9CB9FF");
             Check(session.Stops==stop&&page.SelectedHex==null&&copies==1,"disposed session cannot publish late sample or write clipboard");

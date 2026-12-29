@@ -46,7 +46,7 @@ internal sealed class PickerPreview : Grid, IDisposable
     readonly TextBlock sampleHint=Parallel.Text("",10.5,Parallel.Muted), title=Parallel.Text("",14);
     readonly Border swatch=new(){Background=Parallel.Fill,Height=28,CornerRadius=new(5)};
     readonly TextBlock hex=Parallel.Text("HEX  —",12,Parallel.Ink,true), rgb=Parallel.Text("RGB  —",11);
-    readonly Button primary=new(){MinHeight=27,FontFamily=Parallel.Font,FontSize=11};
+    readonly Button primary=new(){MinHeight=27,FontFamily=Parallel.Font,FontSize=11,FontWeight=FontWeights.SemiBold};
     readonly Button again=new(){MinHeight=25,FontFamily=Parallel.Font,FontSize=11,Visibility=Visibility.Collapsed};
     readonly TextBlock status=Parallel.Text("",10.5,Parallel.Muted);
     bool began,disposed,arranged,narrow,stacked,copying;
@@ -182,8 +182,11 @@ internal sealed class PickerPreview : Grid, IDisposable
         primary.Content=stage==Stage.Picking?Ui.Pick("Отмена","Cancel"):
             stage==Stage.Selected?Ui.Pick("Копировать HEX","Copy HEX"):Ui.Pick("Выбрать цвет","Pick color");
         AutomationProperties.SetName(primary,primary.Content.ToString());
-        primary.Background=stage==Stage.Selected?Parallel.Ink:Parallel.Fill;primary.Foreground=stage==Stage.Selected?Brushes.Black:Parallel.Ink;
-        primary.BorderBrush=stage==Stage.Selected?Parallel.Ink:Parallel.Hairline;
+        // Choose/Retry and Copy are the single primary action. Cancel during
+        // actual sampling stays neutral; no automatic capture is introduced.
+        bool mainAction=stage!=Stage.Picking;
+        primary.Background=mainAction?Parallel.Ink:Parallel.Fill;primary.Foreground=mainAction?Brushes.Black:Parallel.Ink;
+        primary.BorderBrush=mainAction?Brushes.Transparent:Parallel.Hairline;
         primary.IsEnabled=!copying&&!disposed;
         again.Content=Ui.Pick("Выбрать другой","Pick again");AutomationProperties.SetName(again,again.Content.ToString());
         again.Visibility=stage==Stage.Selected?Visibility.Visible:Visibility.Collapsed;again.IsEnabled=!copying&&!disposed;
