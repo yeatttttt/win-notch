@@ -146,6 +146,9 @@ function Get-SectionEvidence {
                 foreach ($edge in 'top','left','right') { foreach ($state in 'timer','dictation-pinned-timer-paused') { "section-shell-$locale-$layout-$edge-parallel-tools-$state-$scale.png" } }
                 foreach ($edge in 'top','left','right') { foreach ($state in 'ready','partial') { "section-shell-$locale-$layout-$edge-parallel-dictation-$state-$scale.png" } }
                 foreach ($edge in 'top','left','right') { "section-shell-$locale-$layout-$edge-parallel-notes-$scale.png" }
+                foreach ($edge in 'top','left','right') { foreach ($state in 'empty','cleaned') { "section-shell-$locale-$layout-$edge-parallel-link-$state-$scale.png" } }
+                if ($layout -eq 'wide' -and $scale -eq 100) { "section-shell-$locale-wide-top-parallel-link-copy-failure-100.png" }
+                if ($layout -eq 'portrait' -and $scale -eq 150) { "section-shell-$locale-portrait-right-parallel-link-invalid-150.png"; foreach ($edge in 'top','left','right') { "section-shell-$locale-portrait-$edge-parallel-link-long-150.png" } }
                 if ($layout -eq 'wide' -and $scale -eq 100) { "section-shell-$locale-wide-top-parallel-notes-reopened-100.png" }
                 if ($layout -eq 'portrait' -and $scale -eq 150) { "section-shell-$locale-portrait-right-parallel-notes-delete-confirm-150.png" }
                 if ($layout -eq 'wide' -and $scale -eq 100) { "section-shell-$locale-wide-top-parallel-dictation-saved-100.png" }

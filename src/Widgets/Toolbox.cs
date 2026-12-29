@@ -83,7 +83,12 @@ internal sealed class Toolbox : IDisposable
         return text[..query] + (result.Length > 0 ? "?" + result : "") + text[end..];
     }
 
-    internal void ShowLink() => Open(Ui.Pick("Очистить ссылку от меток", "Remove tracking tags"), (body, status) =>
+    internal void ShowLink(ParallelLinkOperations? operations=null)
+    {
+        if(ParallelPresentation||operations!=null){Opened?.Invoke(Ui.Pick("Очистка ссылки","Clean Link"),new ParallelCleanLinkPage(operations));return;}
+        ShowLegacyLink();
+    }
+    void ShowLegacyLink() => Open(Ui.Pick("Очистить ссылку от меток", "Remove tracking tags"), (body, status) =>
     {
         var hint = Oled.Text(Ui.Pick("Убирает рекламные метки utm_*, gclid и fbclid. Другие параметры и раздел страницы сохраняются.",
             "Removes tracking tags such as utm_*, gclid and fbclid. Other parameters and the page fragment stay intact."), 12);

@@ -293,7 +293,7 @@ public partial class Capsule : Window
     bool InlineSettings=>inlineTool&&PageScroll.Content is Options{ParallelPresentation:true};
     bool InlineNotes=>inlineTool&&PageScroll.Content is Widgets.NoteBook{ParallelPresentation:true};
     bool InlineSectionDetail=>InlineSony||InlineSettings||InlineNotes;
-    bool ParallelUtility(object? content)=>sectionFirst&&content is Widgets.ParallelQrPage or Widgets.ParallelImageReader or Widgets.PickerPreview or Widgets.SonyPage{ParallelPresentation:true} or Options{ParallelPresentation:true} or Voice.VoiceNote{ParallelPresentation:true} or Widgets.NoteBook{ParallelPresentation:true};
+    bool ParallelUtility(object? content)=>sectionFirst&&content is Widgets.ParallelQrPage or Widgets.ParallelImageReader or Widgets.PickerPreview or Widgets.SonyPage{ParallelPresentation:true} or Options{ParallelPresentation:true} or Voice.VoiceNote{ParallelPresentation:true} or Widgets.NoteBook{ParallelPresentation:true} or Widgets.ParallelCleanLinkPage;
     bool SizeInlineUtility(object? content) =>
         content is Widgets.NoteBook or Widgets.Toolbox.QrContent or Voice.VoiceNote || ParallelUtility(content);
     Style? oldPageButtonStyle;

@@ -196,6 +196,7 @@ internal static class SectionShellCheck
                     CheckParallelUtilityRoutes(shell,lang);
                     CheckParallelDictationShell(shell,lang);
                     CheckParallelNotesShell(shell,lang,folder.FullName);
+                    CheckParallelCleanLink(shell,lang);
                     // Approved single-row 440×180 idle / 440×200 active.
                     // All configured sections remain reachable via native overflow.
                     Fold(shell);shell.OpenCollapsedSection(CompactTab.Player);
@@ -489,6 +490,78 @@ internal static class SectionShellCheck
         }
         if(!task.IsCompleted)throw new TimeoutException("native fixture timed out");
         task.GetAwaiter().GetResult();
+    }
+
+    static void CheckParallelCleanLink(Capsule shell,string lang)
+    {
+        var ctx=System.Threading.SynchronizationContext.Current;
+        System.Threading.SynchronizationContext.SetSynchronizationContext(new System.Windows.Threading.DispatcherSynchronizationContext());
+        try
+        {
+            const string original="https://example.test/article?q=tools&utm_source=newsletter&fbclid=z#details";
+            const string cleaned="https://example.test/article?q=tools#details";
+            string? pasteValue=original;var copies=new List<string>();int pastes=0;bool failCopy=false;
+            TaskCompletionSource<string?>? pastePending=null;TaskCompletionSource? copyPending=null;
+            var ops=new ParallelLinkOperations(()=>{pastes++;return pastePending?.Task??Task.FromResult<string?>(pasteValue);},
+                value=>{copies.Add(value);return failCopy?Task.FromException(new IOException("fixture clipboard blocked")):copyPending?.Task??Task.CompletedTask;});
+            shell.Tools.Toolbox.ShowLink(operations:ops);
+            var view=(ParallelCleanLinkPage)shell.PageScroll.Content;
+            Check(shell.PageOpen&&pastes==0&&copies.Count==0&&!view.CopyButton.IsEnabled&&view.Result.Visibility==Visibility.Collapsed,"opening native Clean Link is local and never reads/writes clipboard automatically");
+            void Matrix(string state,bool result)
+            {
+                foreach(var edge in new[]{DockEdge.Top,DockEdge.Left,DockEdge.Right})
+                {
+                    shell.SetDock(new DockPosition("Synthetic",edge,true));
+                    foreach(bool portrait in new[]{false,true})foreach(double dpi in new[]{1d,1.25,1.5})
+                    {
+                        Capture(shell,$"{lang}-{Layout(portrait)}-{edge.ToString().ToLowerInvariant()}-parallel-link-{state}-{dpi*100:0}",portrait,dpi);
+                        CheckPlayerNav(shell,portrait,dpi,CompactTab.Tools);
+                        Inside(shell,view.Input,"actual local URL input");
+                        Inside(shell,view.PasteButton,"explicit paste control");Inside(shell,view.CopyButton,"explicit clean URL copy");
+                        if(result)Inside(shell,view.Result,"complete actual transformed URL");
+                        foreach(var text in result?new[]{view.Input,view.Result}:new[]{view.Input})
+                        {
+                            text.ApplyTemplate();var viewport=(ScrollViewer)text.Template.FindName("PART_ContentHost",text)!;
+                            Check(viewport.ViewportHeight>=12&&viewport.ScrollableHeight<1,"ordinary URL text fully wraps within measured field; no phantom scroll or clipped line");
+                        }
+                        if(!portrait)Check(Math.Abs(shell.Body.Clip.Bounds.Width-520)<.2,"actual nominal Clean Link width");
+                    }
+                }
+            }
+            Matrix("empty",false);
+            view.Input.Text="not a URL";Check(!view.CopyButton.IsEnabled&&view.Status.Foreground==Parallel.Danger,"invalid URL shows truthful error, Copy disabled");
+            Capture(shell,$"{lang}-portrait-right-parallel-link-invalid-150",true,1.5);
+            var paste=view.PasteAsync();AwaitFixture(paste);
+            Check(paste.Result&&pastes==1&&view.Input.Text==original&&view.Result.Text==cleaned&&copies.Count==0&&view.CopyButton.IsEnabled,"explicit Paste runs actual transformer preserving query and fragment, no implicit Copy");
+            Matrix("cleaned",true);
+            string longKeep=new string('x',600);view.Input.Text="https://example.test/article?keep="+longKeep+"&utm_source=mail#details";
+            foreach(var edge in new[]{DockEdge.Top,DockEdge.Left,DockEdge.Right})
+            {
+                shell.SetDock(new DockPosition("Synthetic",edge,true));Capture(shell,$"{lang}-portrait-{edge.ToString().ToLowerInvariant()}-parallel-link-long-150",true,1.5);
+                var actualInput=(ScrollViewer)view.Input.Template.FindName("PART_ContentHost",view.Input)!;
+                Check(actualInput.ScrollableHeight>0&&view.Input.ActualHeight<=79&&view.Result.Text=="https://example.test/article?keep="+longKeep+"#details","long URL uses deliberate bounded inner scroll, exact full transformed value retained");
+                Inside(shell,view.CopyButton,"long URL copy remains reachable");
+            }
+            view.Input.Text=original;
+            var copy=view.CopyAsync();AwaitFixture(copy);
+            Check(copy.Result&&copies.SequenceEqual(new[]{cleaned})&&view.Status.Foreground==Parallel.Positive,"explicit Copy sends only exact transformed URL and confirmed status");
+            view.Input.Text=cleaned;
+            Check(view.Result.Text==cleaned&&view.Status.Foreground==Parallel.Muted&&view.CopyButton.IsEnabled,"valid unchanged URL honest no-tracking state");
+            pastePending=new TaskCompletionSource<string?>();var late=view.PasteAsync();view.Input.Text="https://example.test/other?keep=1";
+            pastePending.SetResult(original);AwaitFixture(late);pastePending=null;
+            Check(!late.Result&&view.Input.Text=="https://example.test/other?keep=1","late paste cannot overwrite a newer input");
+            pasteValue=new string('x',8193);var over=view.PasteAsync();AwaitFixture(over);
+            Check(!over.Result&&view.Input.Text=="https://example.test/other?keep=1","oversized paste refuses rather than truncating a destination");
+            copyPending=new TaskCompletionSource();var lateCopy=view.CopyAsync();Check(!view.CopyButton.IsEnabled,"in-flight Copy prevents duplicate");
+            view.Input.Text="ftp://example.test/file";copyPending.SetResult();AwaitFixture(lateCopy);copyPending=null;
+            Check(lateCopy.Result&&!view.CopyButton.IsEnabled&&view.Status.Foreground==Parallel.Danger&&copies.Last()=="https://example.test/other?keep=1","completed earlier explicit copy doesn't claim new invalid input is copied");
+            view.Input.Text=original;failCopy=true;var rejected=view.CopyAsync();AwaitFixture(rejected);
+            Check(!rejected.Result&&view.CopyButton.IsEnabled&&view.Status.Foreground==Parallel.Danger,"clipboard failure allows explicit retry without false success");
+            shell.SetDock(new DockPosition("Synthetic",DockEdge.Top,true));Capture(shell,$"{lang}-wide-top-parallel-link-copy-failure-100",false,1);
+            shell.ClosePage();Check(shell.CurrentWidget==shell.Tools,"native Clean Link Back restores actual utility workspace");
+            var closed=view.CopyAsync();AwaitFixture(closed);Check(!closed.Result,"closed tool rejects late or new clipboard actions");
+        }
+        finally{if(shell.PageOpen)shell.ClosePage();System.Threading.SynchronizationContext.SetSynchronizationContext(ctx);}
     }
 
     static void CheckParallelNotesShell(Capsule shell,string lang,string folder)
