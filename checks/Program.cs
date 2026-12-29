@@ -100,6 +100,8 @@ class Checks
         System.IO.Directory.CreateDirectory("artifacts");
         if (args.Contains("--parallel-game-overlay-ui")) { ParallelGameOverlayCheck.Run(); return 0; }
         if (args.Contains("--game-overlay-core")) { GameOverlayCoreCheck.Run(); return 0; }
+        if (args.Contains("--lifecycle-retention-soak")) { LifecycleRetentionSoakCheck.Run(); return 0; }
+        if (args.Contains("--lifecycle-retention-soak-long")) { LifecycleRetentionSoakCheck.Run(200); return 0; }
         if (args.Contains("--pinned-lifecycle")) { PinnedLifecycleCheck.Run(); return 0; }
         if (args.Contains("--mixer-target")) { MixerTargetCheck.Run(); return 0; }
         if(args.Contains("--settings-patch")){SettingsPatchCheck.Run();return 0;}
