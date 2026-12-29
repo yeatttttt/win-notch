@@ -2,7 +2,7 @@
 using System.Globalization;
 using System.Linq;
 using System.Windows.Automation;
-using System.Windows.Controls;
+using System.Windows.Controls; using System.Windows.Input;
 using System.Windows.Media.Animation;
 
 using WinNotch.Integration;
@@ -17,6 +17,19 @@ internal sealed partial class WeatherPage
     readonly StackPanel currentWeather=new(), forecastWeather=new();
     Border? weatherDivider;
     TextBlock? cityName;
+    readonly ContentControl cityHeaderSlot=new(){HorizontalContentAlignment=HorizontalAlignment.Stretch,VerticalContentAlignment=VerticalAlignment.Top};
+    Button? cityTitleButton,citySave,cityCancel;
+    TextBox? cityDraft;
+    TextBlock? cityEditStatus;
+    Capsule? cityInputOwner;
+    string expectedCityQuery="",lastCityQuery="";
+    Forecast? lastParallelForecast;
+    bool lastWeatherFailed,lastWeatherFetching,lastWeatherStale;
+    DateTime lastForecastUpdated;
+    int cityEditGeneration;
+    internal Func<string,string,Task>? SaveCityRequested {get;set;}
+    internal bool CityEditing {get;private set;}
+    internal bool CitySaving {get;private set;}
     Image? weatherArtwork;
     TranslateTransform? weatherMotion;
     bool weatherStacked;
@@ -37,13 +50,15 @@ internal sealed partial class WeatherPage
         Parallel.ApplyHeader(Resources);
         Margin=new(0);parallelLayout.Margin=new(0,4,0,4);
         weatherDivider=new Border{Background=Parallel.Hairline,IsHitTestVisible=false};
+        currentWeather.Children.Add(cityHeaderSlot);
         parallelLayout.Children.Add(currentWeather);parallelLayout.Children.Add(weatherDivider);parallelLayout.Children.Add(forecastWeather);
         Children.Add(Oled.Scroll(parallelLayout));
         SizeChanged+=(_,e)=>{if(e.WidthChanged)FitParallelWeather(e.NewSize.Width);};
         currentWeather.SizeChanged+=(_,_)=>AmbientGeometryChanged?.Invoke();
         IsVisibleChanged+=(_,_)=>SyncWeatherMotion();
         Loaded+=(_,_)=>{source.ForecastChanged-=RefreshParallelWeather;source.ForecastChanged+=RefreshParallelWeather;RefreshParallelWeather();};
-        Unloaded+=(_,_)=>{source.ForecastChanged-=RefreshParallelWeather;StopWeatherMotion();};
+        Unloaded+=(_,_)=>{source.ForecastChanged-=RefreshParallelWeather;StopWeatherMotion();if(CityEditing&&!CitySaving)EndInlineCity(false);};
+        PreviewKeyDown+=(_,e)=>{if(e.Key==Key.Escape&&TryCloseParallelDetailOrEdit())e.Handled=true;};
         RefreshParallelWeather();
     }
 
@@ -83,7 +98,7 @@ internal sealed partial class WeatherPage
             }
         }
         double currentWidth=stacked?width:Math.Max(1,(width-1)*.4-14);
-        if(cityName!=null)cityName.MaxWidth=Math.Max(28,currentWidth-28);
+        if(cityName!=null)cityName.MaxWidth=Math.Max(28,currentWidth);
         // Keep the quiet silhouette in the right part of the current group.
         // On very narrow layouts reduce only the decorative artwork, never text.
         if(weatherArtwork!=null)weatherArtwork.Width=Math.Clamp(currentWidth*.45,65,120);
@@ -93,6 +108,8 @@ internal sealed partial class WeatherPage
     {
         if(!parallel)return DesiredSize.Height;
         FitParallelWeather(width);
+        cityHeaderSlot.ApplyTemplate();
+        cityHeaderSlot.InvalidateMeasure();currentWeather.InvalidateMeasure();forecastWeather.InvalidateMeasure();parallelLayout.InvalidateMeasure();
         parallelLayout.Measure(new Size(Math.Max(1,width),double.PositiveInfinity));
         return parallelLayout.DesiredSize.Height;
     }
@@ -103,11 +120,15 @@ internal sealed partial class WeatherPage
     {
         if(!parallel)return;
         StopWeatherMotion();weatherArtwork=null;weatherMotion=null;
-        currentWeather.Children.Clear();forecastWeather.Children.Clear();
+        // Keep the existing inline editor in its own stable slot. Forecast
+        // changes must not destroy the draft, caret, error or active save.
+        while(currentWeather.Children.Count>1)currentWeather.Children.RemoveAt(currentWeather.Children.Count-1);
+        forecastWeather.Children.Clear();
+        lastParallelForecast=weather;lastCityQuery=city;lastWeatherFailed=failed;lastForecastUpdated=updated;lastWeatherFetching=fetching;
         HasForecast=weather!=null;
         bool stale=weather!=null&&(failed||updated!=default&&DateTime.Now-updated>TimeSpan.FromMinutes(45));
-        HasFreshAmbient=weather is {} observed&&!stale&&KnownWeather(observed.Code)&&double.IsFinite(observed.Temperature);
-        currentWeather.Children.Add(ParallelCity(weather?.Place??city));
+        lastWeatherStale=stale;HasFreshAmbient=weather is {} observed&&!stale&&KnownWeather(observed.Code)&&double.IsFinite(observed.Temperature);
+        if(!CityEditing)cityHeaderSlot.Content=ParallelCity(weather?.Place??city);
         ForecastHeading();
         if(weather is null)
         {
@@ -122,7 +143,7 @@ internal sealed partial class WeatherPage
             {
                 var action=new Button{Content=city.Length==0?Ui.Pick("Выбрать город","Choose city"):Ui.Pick("Повторить","Retry"),
                     Height=26,HorizontalAlignment=HorizontalAlignment.Left,Padding=new(8,0,8,0),FontFamily=Parallel.Font,FontSize=12};
-                action.Click+=(_,_)=>{if(city.Length==0)enterCity();else source.RefreshWeather();};state.Children.Add(action);
+                action.Click+=(_,_)=>{if(city.Length==0)BeginInlineCity();else source.RefreshWeather();};state.Children.Add(action);
             }
             currentWeather.Children.Add(state);
             var absent=Parallel.Text(Ui.Pick("Прогноз недоступен","Forecast not available"),13,Parallel.Ink,true);
@@ -204,14 +225,112 @@ internal sealed partial class WeatherPage
     FrameworkElement ParallelCity(string city)
     {
         string place=city.Length==0?Ui.Pick("Город","City"):city;
-        var line=new DockPanel();
-        var caret=Parallel.Text("⌄",13,Parallel.Muted);caret.Margin=new(7,0,0,0);caret.VerticalAlignment=VerticalAlignment.Center;
-        DockPanel.SetDock(caret,Dock.Right);line.Children.Add(caret);
-        cityName=Parallel.Text(place,15,Parallel.Ink);cityName.VerticalAlignment=VerticalAlignment.Center;cityName.ToolTip=place;line.Children.Add(cityName);
-        var button=new Button{Name="WeatherChangeCity",Content=line,Height=26,Padding=new(0),HorizontalAlignment=HorizontalAlignment.Left,
-            ToolTip=Ui.Pick("Изменить город: ","Change city: ")+place};
-        button.SetResourceReference(StyleProperty,"SectionNav");AutomationProperties.SetName(button,button.ToolTip.ToString());
-        button.Click+=(_,_)=>enterCity();return button;
+        cityName=Parallel.Text(place,15,Parallel.Ink);cityName.VerticalAlignment=VerticalAlignment.Center;cityName.ToolTip=place;
+        cityTitleButton=new Button{Name="WeatherChangeCity",Content=cityName,Height=26,Padding=new(0),HorizontalAlignment=HorizontalAlignment.Left,
+            ToolTip=Ui.Pick("Изменить город: ","Change city: ")+place,Focusable=true};
+        cityTitleButton.SetResourceReference(StyleProperty,"SectionNav");
+        AutomationProperties.SetName(cityTitleButton,cityTitleButton.ToolTip.ToString());
+        cityTitleButton.Click+=(_,_)=>BeginInlineCity();return cityTitleButton;
+    }
+
+    void BeginInlineCity()
+    {
+        if(CityEditing||CitySaving)return;
+        // Old/general route may still use the separate editor. The Parallel
+        // shell attaches the durable, expected-query city callback.
+        if(SaveCityRequested==null){enterCity();return;}
+        CityEditing=true;expectedCityQuery=lastCityQuery;cityEditGeneration++;
+        cityDraft=new TextBox{Tag="weather-city-draft",Text=expectedCityQuery,MaxLength=100,MinHeight=30,
+            FontFamily=Parallel.Font,FontSize=12,Margin=new(0,0,0,5),HorizontalAlignment=HorizontalAlignment.Stretch};
+        AutomationProperties.SetName(cityDraft,Ui.Pick("Город и страна","City and country"));
+        cityDraft.ToolTip=Ui.Pick("Город и страна, например Казань, Россия","City and country, e.g. Berlin, Germany");
+        var editor=new StackPanel{Margin=new(0,0,0,6)};
+        editor.Children.Add(cityDraft);
+        cityEditStatus=Parallel.Text(Ui.Pick("Город и страна","City and country"),10.5,Parallel.Muted);
+        cityEditStatus.TextWrapping=TextWrapping.Wrap;cityEditStatus.TextTrimming=TextTrimming.None;
+        AutomationProperties.SetLiveSetting(cityEditStatus,AutomationLiveSetting.Polite);
+        editor.Children.Add(cityEditStatus);
+        var actions=new WrapPanel{HorizontalAlignment=HorizontalAlignment.Right,Margin=new(0,5,0,0)};
+        cityCancel=new Button{Tag="weather-city-cancel",Content=Ui.Pick("Отмена","Cancel"),Height=25,Padding=new(7,0,7,0),Margin=new(0,0,4,0)};
+        citySave=new Button{Tag="weather-city-save",Height=25,MinWidth=66,Padding=new(7,0,7,0),Background=Parallel.Ink,Foreground=Brushes.Black};
+        foreach(var b in new[]{cityCancel,citySave})b.SetResourceReference(FocusVisualStyleProperty,"SectionNavFocus");
+        cityCancel.Click+=(_,_)=>{if(!CitySaving)EndInlineCity(true);};
+        citySave.Click+=async (_,_)=>await CommitInlineCityAsync();
+        cityDraft.TextChanged+=(_,_)=>RefreshCitySaveCaption();
+        cityDraft.PreviewKeyDown+=async (_,e)=>{if(e.Key==Key.Enter&&!CitySaving){e.Handled=true;await CommitInlineCityAsync();}};
+        actions.Children.Add(cityCancel);actions.Children.Add(citySave);editor.Children.Add(actions);
+        cityHeaderSlot.Content=editor;RefreshCitySaveCaption();
+        SectionHeightChanged?.Invoke();
+        if(IsLoaded&&IsVisible)
+        {
+            if(Window.GetWindow(this) is Capsule owner&&owner.IsVisible&&!owner.IsActive)
+            {cityInputOwner=owner;Windowing.Host.Input(owner,true);}
+            Dispatcher.BeginInvoke(()=>{if(CityEditing&&cityDraft!=null){cityDraft.Focus();cityDraft.SelectAll();}},DispatcherPriority.Input);
+        }
+    }
+
+    void RefreshCitySaveCaption()
+    {
+        if(citySave==null||cityDraft==null)return;
+        citySave.Content=CitySaving?Ui.Pick("Сохраняем…","Saving…"):string.IsNullOrWhiteSpace(cityDraft.Text)?
+            Ui.Pick("Отключить прогноз","Disable forecast"):Ui.Pick("Сохранить","Save");
+        AutomationProperties.SetName(citySave,citySave.Content.ToString());
+    }
+
+    internal async Task CommitInlineCityAsync()
+    {
+        if(!CityEditing||CitySaving||cityDraft==null||SaveCityRequested is not {} save)return;
+        string original=expectedCityQuery,desired=cityDraft.Text.Trim();int generation=cityEditGeneration;
+        if(string.Equals(original,desired,StringComparison.Ordinal)){EndInlineCity(true);return;}
+        CitySaving=true;cityDraft.IsEnabled=citySave!.IsEnabled=cityCancel!.IsEnabled=false;
+        cityEditStatus!.Text=Ui.Pick("Сохраняем город…","Saving city…");cityEditStatus.Foreground=Parallel.Muted;RefreshCitySaveCaption();
+        SectionHeightChanged?.Invoke();
+        try
+        {
+            // Expected query is the persisted input, not a resolved display
+            // label. The shell saves durably before requesting fresh data.
+            await save(original,desired);
+            if(generation==cityEditGeneration&&CityEditing)
+            {
+                CitySaving=false;EndInlineCity(true);
+            }
+        }
+        catch
+        {
+            if(generation==cityEditGeneration&&CityEditing)
+            {
+                CitySaving=false;cityDraft.IsEnabled=citySave.IsEnabled=cityCancel.IsEnabled=true;
+                cityEditStatus.Text=Ui.Pick("Не удалось сохранить город. Повторите или отмените.","Could not save city. Retry or cancel.");
+                cityEditStatus.Foreground=Parallel.Danger;RefreshCitySaveCaption();
+                SectionHeightChanged?.Invoke();
+            }
+        }
+        finally
+        {
+            if(generation==cityEditGeneration)CitySaving=false;
+        }
+    }
+
+    void EndInlineCity(bool restoreFocus)
+    {
+        if(!CityEditing||CitySaving)return;
+        CityEditing=false;cityEditGeneration++;
+        cityDraft=null;citySave=null;cityCancel=null;cityEditStatus=null;
+        cityHeaderSlot.Content=ParallelCity(lastParallelForecast?.Place??lastCityQuery);
+        FitParallelWeather(ActualWidth>0?ActualWidth:712);SectionHeightChanged?.Invoke();
+        if(restoreFocus&&IsLoaded&&IsVisible)cityTitleButton?.Focus();
+        if(cityInputOwner is {IsVisible:true,PageOpen:false} owner)Windowing.Host.Input(owner,false);
+        cityInputOwner=null;
+    }
+
+    // Shell-first Escape and implicit navigation guard use the same local route.
+    // Once an explicit durable save is in flight, Escape cannot pretend to
+    // cancel an already admitted mutation.
+    internal bool TryCloseParallelDetailOrEdit()
+    {
+        if(!parallel||!CityEditing)return false;
+        if(!CitySaving)EndInlineCity(true);
+        return true;
     }
 
     static FrameworkElement ParallelMetric(string name,string label,string value)
