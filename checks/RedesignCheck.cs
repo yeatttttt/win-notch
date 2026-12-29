@@ -228,7 +228,7 @@ internal static class RedesignCheck
         Shot(w,"link");
         w.ShowCompactTab(Capsule.CompactTab.Clipboard);
         await Task.Delay(450);
-        Check(!w.PageOpen && w.CurrentWidget is ClipBoardPage,"navigation closes tool");
+        Check(!w.PageOpen && w.CurrentWidget is TransferPage,"navigation closes tool");
         Shot(w,"clipboard");
         w.ShowCompactTab(Capsule.CompactTab.Tools);
         w.OpenTool(Ui.Pick("Заметки","Notes"),new NoteBook(Path.Combine(directory,"notes.json")));
@@ -252,7 +252,7 @@ internal static class RedesignCheck
             File.WriteAllText(Path.Combine(directory,name),"test");
         w.ShowCompactTab(Capsule.CompactTab.Files);
         await Task.Delay(450);
-        var shelf = (FileShelf)w.CurrentWidget!;
+        var shelf = ((TransferPage)w.CurrentWidget!).Files;
         var list = (System.Windows.Controls.ListBox)((Grid)shelf.Children[shelf.Children.Count - 1]).Children[0];
         shelf.BeginSelection((FileShelf.Tile)list.Items[0],ModifierKeys.None);
         shelf.BeginSelection((FileShelf.Tile)list.Items[2],ModifierKeys.Control);
@@ -276,13 +276,11 @@ internal static class RedesignCheck
         var cards = (System.Windows.Controls.Primitives.UniformGrid)devices.Children[1];
         if (cards.Children.Count > 0 && cards.Children[0] is DeviceCard card)
         {
-            Check(cards.Columns == 4,"four device columns");
-            var editor = (System.Windows.Controls.ComboBox)((Grid)card.Child).Children[1];
-            editor.IsDropDownOpen = true;
-            await Task.Delay(180);
-            var menu = (ComboBoxItem)editor.ItemContainerGenerator.ContainerFromIndex(0);
-            Check(menu.IsVisible && menu.ActualWidth > 80,"pencil menu visible");
-            editor.IsDropDownOpen = false;
+            Check(cards.Columns >= 1 && cards.Columns <= Math.Min(cards.Children.Count,5),"adaptive device columns");
+            var editor = ((Grid)card.Child).Children.OfType<System.Windows.Controls.Primitives.Popup>().Single();
+            Check(!editor.IsOpen && card.Background == System.Windows.Media.Brushes.Transparent &&
+                ((StackPanel)((Border)editor.Child).Child).Children.Count == 8,
+                "device type override is a secondary action, not an always-visible editor");
         }
         w.StopFeeds();
     }

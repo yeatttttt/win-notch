@@ -34,6 +34,7 @@ internal static class OledCheck
             state.SetValue(shell.Sony, connected);
             shell.Configure(new(Compact: true, Accent: 1, English: true, AutoClipboard: false));
             shell.CapsuleMode = CapsuleStyle.Notch;
+            shell.Feeds.SetCodexInstalled(true);
             shell.EnsureWorkspace();
             var song = new WinNotch.Media.Track(Source: "Test", Title: "Afterglow", Artist: "Mira", Art: Cover(),
                 Previous: true, Toggle: true, Next: true, Seek: true, Position: 84, End: 236, SessionId: 7);
@@ -55,8 +56,11 @@ internal static class OledCheck
             Check(home.Volume.ActualWidth > 100 && home.Brightness.ActualWidth > 100 &&
                 home.HomeGrid.RowDefinitions[5].ActualHeight >= 23, "system controls fit below the media strip");
 
-            Check(home.Artwork.ActualWidth == 104 && home.Artwork.ActualHeight == 104 && home.SonyBlock.ActualWidth > 350 &&
-                home.Volume.ActualWidth is > 180 and < 260, "cover and connected Sony controls fit the reference proportions");
+            Check(home.Artwork.ActualWidth == 76 && home.Artwork.ActualHeight == 76 && home.SonyBlock.ActualWidth is > 220 and < 260 &&
+                home.Volume.ActualWidth is > 180 and < 320, "compact cover and Sony controls fit without oversized margins");
+            Check(new[] { home.Quota,home.Timer,home.Forecast }.All(b => Math.Abs(b.ActualWidth - home.Timer.ActualWidth) < 2 &&
+                Math.Abs(b.ActualHeight - home.Timer.ActualHeight) < 2), "status controls have matching measured sizes");
+            double originalVolume = home.Volume.ActualWidth;
             var quick = (SonyQuick)home.SonyControl.Content;
             var meter = new Meter();
             meter.SetHomeLayout(true);
@@ -71,7 +75,7 @@ internal static class OledCheck
             shell.Player.Display(song with { Playing = true, Stamp = System.Diagnostics.Stopwatch.GetTimestamp() });
             home.RenderMedia();
             Draw(shell, "playing");
-            Check(levels[0] > levels[4] && meter.ActualWidth == 92 && home.Track.ActualWidth > 170,
+            Check(levels[0] > levels[4] && meter.ActualWidth == 92 && home.Track.ActualWidth > 120,
                 "measured bass spectrum leaves space for track title");
             foreach (int scale in new[] { 100, 125, 150 })
             {
@@ -81,7 +85,8 @@ internal static class OledCheck
             state.SetValue(shell.Sony, new SonyState());
             quick.Render();
             Draw(shell, "no-sony");
-            Check(home.SonyBlock.Visibility == Visibility.Collapsed && home.Volume.ActualWidth < 320, "disconnect restores compact system controls");
+            Check(home.SonyBlock.Visibility == Visibility.Visible && !quick.TransparencyButton.IsEnabled &&
+                Math.Abs(originalVolume - home.Volume.ActualWidth) < .1, "disconnected Sony remains visible and disabled without reflow");
             home.Signal.Content = null;
             shell.Player.Display(new());
             home.RenderMedia();
@@ -109,22 +114,59 @@ internal static class OledCheck
             ((SonyQuick)home.SonyControl.Content).Render();
             Draw(shell, "ambient-ru");
             Check(home.SonyControl.ActualHeight <= home.SonyBlock.ActualHeight + 1, "ambient slider fits the Russian layout");
-            var more = Buttons(shell.Panel).Single(b => b.ToolTip as string == "Другие вкладки");
-            more.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
-            Draw(shell, "tabs");
-            var player = Buttons(shell.Panel).Single(b => b.Content as string == "Плеер");
-            Check(player.ActualWidth > 100, "secondary tabs are accessible");
+            var player = Buttons(shell.Panel).Single(b => b.ToolTip as string == "Плеер");
+            var settings = Buttons(shell.Panel).Single(b => b.ToolTip as string == "Настройки");
+            var playerPoint = player.TranslatePoint(new Point(),shell.Body);
+            var settingsPoint = settings.TranslatePoint(new Point(),shell.Body);
+            Check(player.ActualHeight > 20 && settings.ActualHeight > 20 && settingsPoint.X > playerPoint.X,
+                "Player and settings accessible directly in the header");
+            Check(!Buttons(shell.Panel).Any(b => b.ToolTip as string == "Другие вкладки"), "no secondary overflow");
             player.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
-            Check(shell.SelectedTab == Capsule.CompactTab.Player, "secondary menu opens Player");
+            Check(shell.SelectedTab == Capsule.CompactTab.Player, "direct tab opens Player");
+            Draw(shell, "player");
+            var portrait = Capsule.CompactDimensions(Capsule.CompactTab.Files,485,12,1200);
+            Check(portrait.Width == 485 && portrait.SplitHeader && portrait.Height > 300, "narrow portrait reflows without hidden tabs");
             for (int i = 0; i < 60; i++) shell.Feeds.RecordMetrics(new(10 + i * .5, 20 + i * .6, 48, null));
             shell.ShowCompactTab(Capsule.CompactTab.System, false);
             var system = (PerformancePage)shell.CurrentWidget!;
             system.SelectMetric(1);
             Draw(shell, "system");
-            Check(system.SelectedMetric == 1 && system.SelectedValue == "55%" && system.VisiblePointCount == 60,
+            Check(system.GraphCount == 3 && system.SelectedMetric == 1 && system.SelectedValue == "55%" && system.VisiblePointCount == 60,
                 "selected GPU graph renders all retained samples");
             system.SelectMetric(2);
             Check(system.SelectedValue == "48%" && system.VisiblePointCount == 60, "RAM selection updates the same graph");
+            var clips = (List<ClipBoardPage.Snippet>)typeof(Capsule).GetField("clips",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(shell)!;
+            clips.AddRange([new("https://example.org/project/releases",0,true),
+                new("var filtered = items.Where(x => x.Visible);",3,false),new("#86C9FF",0,false),new("Review release notes",0,false)]);
+            shell.ShowCompactTab(Capsule.CompactTab.Clipboard,false);
+            var transfer = (TransferPage)shell.CurrentWidget!;
+            var list = (System.Windows.Controls.ListBox)typeof(FileShelf).GetField("list",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(transfer.Files)!;
+            list.ItemsSource = new[]
+            {
+                new FileShelf.Tile("C:/Sample/Overview.pdf","Overview.pdf","\uEA90","#FF7979","PDF") { Size = "84 KB" },
+                new FileShelf.Tile("C:/Sample/Cover.png","Cover.png","\uEB9F","#BF98FF","PNG") { Size = "1.6 MB" }
+            };
+            Draw(shell, "transfer");
+            Check(transfer.SplitColumns && transfer.Clipboard.ActualWidth > transfer.Files.ActualWidth * 1.7,
+                "wide transfer page keeps both stores visible in two columns");
+            shell.ShowCompactTab(Capsule.CompactTab.Files,false);
+            Check(shell.FilesSelected && ReferenceEquals(shell.CurrentWidget,transfer),"file shortcut preserves the shared workspace");
+            var link = (TextBlock)ClipBoardPage.Preview(new("https://example.org/project",0,false));
+            Check(link.Inlines.OfType<System.Windows.Documents.Run>().First().Text == "example.org",
+                "link preview makes the domain prominent without changing the saved URL");
+            Check(ClipBoardPage.Preview(new("#86C9FF",0,false)) is StackPanel,
+                "valid clipboard color gets a swatch");
+            shell.ShowCompactTab(Capsule.CompactTab.Devices,false);
+            var devices = (Batteries)((ScrollViewer)shell.CurrentWidget!).Content;
+            var cards = (System.Windows.Controls.Primitives.UniformGrid)devices.Children[1];
+            cards.Children.Add(new DeviceCard("sony","WH-1000XM6",73,[],()=>{},"Connected"));
+            cards.Children.Add(new DeviceCard("demo-keyboard","Desk keyboard",61,[]));
+            cards.Children.Add(new DeviceCard("demo-mouse","Wireless mouse",12,[]));
+            Draw(shell, "devices");
+            Check(cards.Columns == 3 && cards.Children.Cast<DeviceCard>().All(c => c.Background == System.Windows.Media.Brushes.Transparent),
+                "device grid fits the exact number of entries without gray tiles");
         }
         finally
         {
@@ -169,9 +211,12 @@ internal static class OledCheck
         shell.Panel.Visibility = Visibility.Visible;
         shell.Panel.Opacity = 1;
         ((TranslateTransform)shell.Panel.RenderTransform).Y = 0;
-        shell.Body.Clip = Capsule.AttachedNotch(66, Capsule.CompactWidth, Capsule.CompactHeight + 8, Capsule.NotchRadius, 1);
-        Check(shell.Body.Clip.FillContains(new Point(476, .1)) && shell.Body.Clip.FillContains(new Point(48, .1)) &&
-            !shell.Body.Clip.FillContains(new Point(48, 120)) && !shell.Body.Clip.FillContains(new Point(66.5, 339.5)),
+        var (panelWidth,panelHeight) = shell.FitCompact();
+        double edge = (width - panelWidth) / 2, depth = panelHeight + 8;
+        shell.Body.Clip = Capsule.AttachedNotch(edge,panelWidth,depth,Capsule.NotchRadius,1);
+        Check(shell.Body.Clip.FillContains(new Point(476,.1)) && shell.Body.Clip.FillContains(new Point(edge - 9,.1)) &&
+            !shell.Body.Clip.FillContains(new Point(edge - 9,120)) &&
+            !shell.Body.Clip.FillContains(new Point(edge + .5,depth - .5)),
             "notch touches the top edge, with shaped shoulders and rounded lower corners");
         shell.Body.Measure(new Size(width, height));
         shell.Body.Arrange(new Rect(0, 0, width, height));
@@ -189,8 +234,8 @@ internal static class OledCheck
         if (shell.CurrentWidget is Home h)
         {
             Check(px <= screen && py <= rows &&
-                h.Brightness.TranslatePoint(new Point(0,h.Brightness.ActualHeight), shell.Body).Y < Capsule.CompactHeight &&
-                h.Artwork.ActualWidth >= 103 && h.HomeGrid.ActualWidth > 640 &&
+                h.Brightness.TranslatePoint(new Point(0,h.Brightness.ActualHeight), shell.Body).Y < depth &&
+                h.Artwork.ActualWidth >= 76 && h.HomeGrid.ActualWidth > 600 &&
                 h.Track.ActualWidth >= h.Track.DesiredSize.Width - 1 &&
                 Math.Abs(VisualTreeHelper.GetDpi(h).DpiScaleX - zoom) < .001,
                 $"Home fits {screen} × {rows} at {zoom:P0}");

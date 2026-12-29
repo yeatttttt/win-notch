@@ -276,7 +276,7 @@ internal static class SonyCheck
             Check(slider.Cursor==System.Windows.Input.Cursors.Hand&&slider.ForceCursor,"slider uses hand cursor over its entire interactive area");
         player.Measure(new System.Windows.Size(392,400));
         player.Arrange(new Rect(0,0,392,player.DesiredSize.Height));
-        Check(player.Height>254 && player.SonyControl.Content is SonyQuick { Visibility:Visibility.Visible },"expanded player fits Sony controls");
+        Check(player.Height>218 && player.SonyControl.Content is SonyQuick { Visibility:Visibility.Visible },"expanded player fits Sony controls");
         using var data=new WinNotch.Integration.LiveData();
         var batteryDevices=new System.Collections.Generic.Dictionary<string,(string Name,int? Level)> {
             ["sony"]=("WH-1000XM6",100),["keyboard"]=("Wireless Keyboard",12),["mouse"]=("Wireless Mouse",20),
