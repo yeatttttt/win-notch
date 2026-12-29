@@ -141,12 +141,14 @@ public partial class Home : UserControl
     internal void SetPinned(HomeWidgets value)
     {
         pinned = value & HomeWidgets.All;
+        if(Inline.Child!=null && Inline.Tag is bool sound && !pinned.HasFlag(sound?HomeWidgets.Volume:HomeWidgets.Brightness))
+        { Inline.Child=null; Inline.Visibility=Visibility.Collapsed; Apps.Content=Displays.Content="\uE76C"; }
         FitWidth(fitWidth);
     }
 
-    readonly record struct Layout(bool Music,bool Sound,bool Light,bool Sony,bool Status,bool Side,bool Narrow,bool Summary,bool Empty,bool StackTransport,double Controls,double Extra)
+    readonly record struct Layout(bool Music,bool Sound,bool Light,bool Sony,bool Status,bool Side,bool Narrow,bool Summary,bool Empty,bool StackTransport,double ControlTop,double VolumeRow,double LightRow,double ControlBottom,double Extra)
     {
-        internal double Height => (Status?44:0)+(Music?(StackTransport?120:88):0)+Controls+(Summary?28:0)+(Empty?44:0)+Extra;
+        internal double Height => (Status?44:0)+(Music?(StackTransport?120:88):0)+ControlTop+VolumeRow+LightRow+ControlBottom+(Summary?28:0)+(Empty?44:0)+Extra;
     }
 
     Layout Plan(double width)
@@ -157,10 +159,12 @@ public partial class Home : UserControl
         bool side=width>=580&&sony&&(sound||light);
         bool narrow=width<580;
         var extra=sony?(quick?.InstrumentExtraHeight??0):0;
-        var sliders=(sound?28:0)+(light?28:0);
-        double controls=(sony||sliders>0)?(side?Math.Max(56,46+extra):sliders+(sony?46+extra+8:0))+12:0;
+        double controlTop=side?4:sony?58+extra:sound||light?12:0;
+        double volumeRow=sound||side?28:0;
+        double lightRow=side?Math.Max(30,28+extra):light?28:0;
+        double controlBottom=sony||sound||light?6:0;
         return new(music,sound,light,sony,status,side,narrow,On(HomeWidgets.System)||On(HomeWidgets.Devices),pinned==HomeWidgets.None,width<400,
-            controls,Inline.Visibility==Visibility.Visible?181:0);
+            controlTop,volumeRow,lightRow,controlBottom,Inline.Visibility==Visibility.Visible?181:0);
     }
     internal double DesiredHeight(double width) => Plan(width).Height;
 
@@ -200,10 +204,10 @@ public partial class Home : UserControl
         HomeGrid.ColumnDefinitions[1].Width=p.Side?new GridLength(width/2):new(0);
         SoundRow.Visibility=V(p.Sound); LightRow.Visibility=V(p.Light);
         SoundRow.Margin=LightRow.Margin=p.Side?new(0,0,12,0):new(0);
-        double statusExtra=p.Sony?(quick?.InstrumentExtraHeight??0):0;
-        HomeGrid.RowDefinitions[3].Height=new(p.Side?4:p.Sony?58+statusExtra:p.Sound||p.Light?12:0);
-        HomeGrid.RowDefinitions[4].Height=new(p.Sound||p.Side?28:0);
-        HomeGrid.RowDefinitions[5].Height=new(p.Side?Math.Max(30,28+statusExtra):p.Light?28:0);
+        HomeGrid.RowDefinitions[3].Height=new(p.ControlTop);
+        HomeGrid.RowDefinitions[4].Height=new(p.VolumeRow);
+        HomeGrid.RowDefinitions[5].Height=new(p.LightRow);
+        HomeGrid.RowDefinitions[8].Height=new(p.ControlBottom);
         ControlsSeparator.Visibility=V(p.Music&&(p.Sony||p.Sound||p.Light));
         SystemSummary.Visibility=V(On(HomeWidgets.System)); DeviceSummary.Visibility=V(On(HomeWidgets.Devices));
         EmptyHome.Visibility=Customize.Visibility=V(p.Empty);
@@ -243,7 +247,7 @@ public partial class Home : UserControl
         if (entry?.Reset is { } reset && reset > DateTimeOffset.Now)
         {
             var delta = reset - DateTimeOffset.Now;
-            Reset.Text = Ui.Pick("до ","at ") + reset.ToLocalTime().ToString("HH:mm");
+            Reset.Text = Ui.Pick("до ","at ") + reset.ToLocalTime().ToString(reset.ToLocalTime().Date==DateTime.Today?"HH:mm":"dd.MM HH:mm");
         }
         else Reset.Text = "";
         Quota.ToolTip = data.QuotaHint; PetButton.ToolTip=Ui.Pick("Показать или скрыть питомца","Toggle pet");

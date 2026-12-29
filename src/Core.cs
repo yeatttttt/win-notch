@@ -174,7 +174,8 @@ internal sealed partial class Core : IDisposable
     public void Dispose()
     {
         trackGrace.Stop();
-        try { pinWrite.GetAwaiter().GetResult(); } catch (Exception ex) { Trace.TraceWarning(ex.Message); }
+        // Only shutdown waits briefly for the last explicit pin choice; never block render or input.
+        try { if(!pinWrite.Wait(TimeSpan.FromMilliseconds(500))) Trace.TraceWarning("Home pin save still pending during shutdown"); } catch (Exception ex) { Trace.TraceWarning(ex.Message); }
         window.RecordRequested -= ToggleRecording;
         recordHotkey.Pressed -= StopRecording;
         recordHotkey.Dispose();

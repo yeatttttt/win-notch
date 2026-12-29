@@ -343,7 +343,18 @@ internal static class OledCheck
         shell.Panel.Opacity = 1;
         ((TranslateTransform)shell.Panel.RenderTransform).Y = 0;
         var (panelWidth,panelHeight) = shell.FitCompact();
-        double edge = (width - panelWidth) / 2, depth = panelHeight + 8;
+        var flags=System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic;
+        var expanded=typeof(Capsule).GetProperty("Expanded",flags)!;
+        bool old=(bool)expanded.GetValue(shell)!;
+        expanded.SetValue(shell,true);
+        shell.UpdateShape();
+        var targetHeight=(WinNotch.Animation.Spring)typeof(Capsule).GetField("height",flags)!.GetValue(shell)!;
+        var targetWidth=(WinNotch.Animation.Spring)typeof(Capsule).GetField("width",flags)!.GetValue(shell)!;
+        double edge=(width-targetWidth.Target)/2,depth=targetHeight.Target;
+        expanded.SetValue(shell,old);
+        shell.Panel.Visibility=Visibility.Visible; shell.Panel.Opacity=1;
+        ((TranslateTransform)shell.Panel.RenderTransform).Y=0;
+        Check(Math.Abs(targetWidth.Target-panelWidth)<.1 && Math.Abs(depth-panelHeight-8)<.1,"actual expanded spring targets match measured capsule plan");
         shell.Body.Clip = Capsule.AttachedNotch(edge,panelWidth,depth,Capsule.NotchRadius,1);
         Check(shell.Body.Clip.FillContains(new Point(476,.1)) && shell.Body.Clip.FillContains(new Point(edge - 9,.1)) &&
             !shell.Body.Clip.FillContains(new Point(edge - 9,120)) &&
@@ -393,6 +404,8 @@ internal static class OledCheck
                 var centers=TransportCenters(h,shell);
                 Check(centers.Zip(new[]{550d,592d,634d}).All(p=>Math.Abs(p.First.X-edge-p.Second)<1.1 && Math.Abs(p.First.Y-110)<1.1),"transport reference centers");
             }
+            foreach(var element in new FrameworkElement[]{h.SonyBlock,h.PinRow,h.Inline,h.LightRow,h.SoundRow})
+            { if(element.Visibility!=Visibility.Visible)continue;var bottom=element.TranslatePoint(new Point(element.ActualWidth/2,element.ActualHeight),shell.Body);Check(bottom.Y<=depth-1,"actual target mask contains visible Home row: "+element.Name); }
             Check(px <= screen && py <= rows &&
                 (!h.Pinned.HasFlag(HomeWidgets.Brightness) || h.Brightness.TranslatePoint(new Point(0,h.Brightness.ActualHeight), shell.Body).Y < depth) &&
                 (h.HomePlayer.Visibility == Visibility.Collapsed || (portrait ? h.Artwork.ActualWidth == 64 && h.HomeGrid.ActualWidth > 400 : h.Artwork.ActualWidth == 64 && h.HomeGrid.ActualWidth > 550)) &&

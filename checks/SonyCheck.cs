@@ -355,7 +355,13 @@ internal static class SonyCheck
         }
         player.ShowVolume(new WinNotch.Audio.VolumeState(.55f,false,true));
         home.UpdateVolume(new WinNotch.Audio.VolumeState(.55f,false,true));
-        Check(player.Toggle.Foreground is System.Windows.Media.SolidColorBrush playAccent&&home.PlayGlyph.Fill == System.Windows.Media.Brushes.White&&playAccent.Color==((System.Windows.Media.SolidColorBrush)app.FindResource("Accent")).Color,"Home has a white play glyph and Player retains the selected accent");
+                home.Play.ApplyTemplate();
+        var playFace=(System.Windows.Shapes.Ellipse)home.Play.Template.FindName("PlayFace",home.Play);
+        Check(player.Toggle.Foreground is System.Windows.Media.SolidColorBrush playAccent &&
+            home.PlayGlyph.Fill is System.Windows.Media.SolidColorBrush ink && ink.Color.R<32 &&
+            playFace.Fill is System.Windows.Media.SolidColorBrush face && face.Color.R>230 &&
+            playAccent.Color==((System.Windows.Media.SolidColorBrush)app.FindResource("Accent")).Color,
+            "Home has a dark play glyph on white circular control and Player retains selected accent");
         foreach(var slider in new[]{player.Volume,home.Volume})
         {
             slider.ApplyTemplate();slider.UpdateLayout();
