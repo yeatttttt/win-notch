@@ -102,6 +102,16 @@ internal static class ClipboardGroupMetadataCheck
         {
             string file=Path.Combine(folder.FullName,"groups.json");
             var old=System.Text.Encoding.UTF8.GetBytes("[\"Project\",\"Archive\"]");File.WriteAllBytes(file,old);
+            string previousBinary=Path.Combine(folder.FullName,"clipboard-groups.json"),metadata=Path.Combine(folder.FullName,"clipboard-group-metadata.json");
+            File.WriteAllBytes(previousBinary,old);
+            var interoperable=ClipboardGroupCatalog.LoadMigrated(previousBinary,metadata);
+            Check(interoperable.Label(5)=="Project"&&!File.Exists(metadata),"new metadata file is not written until explicit edit");
+            interoperable.Rename(5,"Migrated project");interoperable.SaveAsync().GetAwaiter().GetResult();
+            Check(File.ReadAllBytes(previousBinary).SequenceEqual(old)&&ClipboardGroupCatalog.LoadMigrated(previousBinary,metadata).Label(5)=="Migrated project",
+                "legacy string-array bytes retained for rollback, new stable metadata authoritative");
+            File.WriteAllText(previousBinary,"[\"Old binary edit\"]");byte[] rollbackBytes=File.ReadAllBytes(previousBinary);
+            var returned=ClipboardGroupCatalog.LoadMigrated(previousBinary,metadata);returned.SetColor(5,"#19D8DE");returned.SaveAsync().GetAwaiter().GetResult();
+            Check(File.ReadAllBytes(previousBinary).SequenceEqual(rollbackBytes)&&ClipboardGroupCatalog.LoadMigrated(previousBinary,metadata).Label(5)=="Migrated project", "old binary changes cannot overwrite the new metadata file");
             var catalog=ClipboardGroupCatalog.Load(file);
             Check(catalog.Label(5)=="Project"&&catalog.Label(6)=="Archive"&&catalog.FilterIds.TakeLast(2).SequenceEqual(new[]{5,6})&&
                 File.ReadAllBytes(file).SequenceEqual(old),"legacy names migrate in memory without changing file or IDs");

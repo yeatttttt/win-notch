@@ -33,8 +33,22 @@ internal sealed class ClipboardGroupCatalog
     internal static ClipboardGroupCatalog Memory(IEnumerable<string>? names=null)=>new(LegacyEntries(names??[]));
     internal static ClipboardGroupCatalog LoadDefault()
     {
-        try{return Load(Path.Combine(Voice.ObsidianNotes.DataFolder,"clipboard-groups.json"));}
+        try
+        {
+            var folder=Voice.ObsidianNotes.DataFolder;
+            return LoadMigrated(Path.Combine(folder,"clipboard-groups.json"),Path.Combine(folder,"clipboard-group-metadata.json"));
+        }
         catch{return new([],blocked:true);}
+    }
+    // Preserve the actual legacy string[] file. Older binaries may be used for
+    // rollback and must not interpret a versioned object as an empty group list.
+    // The new file is authoritative only after an explicit edit has saved it.
+    internal static ClipboardGroupCatalog LoadMigrated(string legacyFile,string metadataFile)
+    {
+        var metadata=Load(metadataFile);
+        if(metadata.blocked||metadata.expectedBytes!=null)return metadata;
+        var legacy=Load(legacyFile);
+        return new(legacy.entries.Values,metadataFile,blocked:legacy.blocked);
     }
     internal static ClipboardGroupCatalog Load(string file)
     {
