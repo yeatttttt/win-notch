@@ -99,6 +99,7 @@ class Checks
     {
         System.IO.Directory.CreateDirectory("artifacts");
         if (args.Contains("--mixer-target")) { MixerTargetCheck.Run(); return 0; }
+        if(args.Contains("--recording-shell")){SectionShellCheck.RunRecording();return 0;}
         if(args.Contains("--display-shell")){SectionShellCheck.RunDisplays();return 0;}
         if (args.Contains("--brightness-target")) { BrightnessTargetCheck.Run(); return 0; }
         if (args.Contains("--calendar-spans")) { CalendarSpansCheck.Run(); return 0; }
@@ -107,7 +108,7 @@ class Checks
         if (args.Contains("--monitor-history-retention")) { MonitorHistoryRetentionCheck.Run(); return 0; }
         if(args.Contains("--antigravity-usage")){AntigravityUsageCheck.Run();return 0;}
         if (args.Contains("--section-core")) { SectionCoreCheck.Run(); return 0; }
-        if (args.Contains("--section-ui")) { SectionCoreCheck.Run(SectionShellCheck.Run,SectionOptionsCheck.Run,SectionPlayerCheck.Run,ClipboardGroupMetadataCheck.RunUi,ParallelInboxCheck.Run,CalendarPresentationCheck.Run,ParallelQrCheck.Run,ParallelOcrCheck.Run,ParallelColorCheck.Run,ParallelSonyCheck.Run,ParallelToolsCheck.Run,ParallelDictationCheck.Run,DictationNavigationCheck.Run,ParallelNotesCheck.Run,ParallelMonitorLayoutCheck.Run); return 0; }
+        if (args.Contains("--section-ui")) { SectionCoreCheck.Run(SectionShellCheck.Run,SectionOptionsCheck.Run,SectionPlayerCheck.Run,ClipboardGroupMetadataCheck.RunUi,ParallelInboxCheck.Run,CalendarPresentationCheck.Run,ParallelQrCheck.Run,ParallelOcrCheck.Run,ParallelColorCheck.Run,ParallelSonyCheck.Run,ParallelToolsCheck.Run,ParallelDictationCheck.Run,DictationNavigationCheck.Run,ParallelNotesCheck.Run,ParallelMonitorLayoutCheck.Run,ParallelRecordingCheck.Run); return 0; }
         if(args.Contains("--monitor-layout")){MonitorLayoutCheck.Run();return 0;}
         if(args.Contains("--monitor-discover")){MonitorLayoutCheck.Discover();return 0;}
         if(args.Contains("--monitor-geometry")){foreach(var row in WindowsMonitorLayoutAdapter.GeometryDiagnostic())Console.WriteLine(row);return 0;}

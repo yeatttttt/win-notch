@@ -4,7 +4,7 @@ using WinNotch.Settings;
 
 namespace WinNotch.Widgets;
 
-internal sealed partial class RecordingSetup : StackPanel
+internal sealed partial class RecordingSetup : StackPanel,IDisposable
 {
     internal event Action<Windows.Graphics.Capture.GraphicsCaptureItem,bool,bool,int,int,int>? Start;
     internal RecordingSetup(Preferences current,bool parallel=false,RecordingSourceOperations? operations=null)

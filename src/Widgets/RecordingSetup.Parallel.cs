@@ -16,10 +16,12 @@ internal sealed partial class RecordingSetup
     Slider? bitrateParallel;
     CheckBox? systemParallel,micParallel;
     int resolutionParallel,fpsParallel;
-    bool narrowParallel,confirming;
+    bool narrowParallel,confirming,disposed;
     internal bool ParallelPresentation=>sourceChooser!=null;
     internal bool NarrowParallel=>narrowParallel;
     internal SourceChooser? SourcePicker=>sourceChooser;
+    internal Button? BackAction=>sourceChooser?.BackAction;
+    internal void AttachBack(Action close)=>sourceChooser?.AttachBack(close);
     internal event Action? SectionHeightChanged;
     internal RecordingPlan CurrentPlan=>new(systemParallel?.IsChecked==true,micParallel?.IsChecked==true,
         resolutionParallel,fpsParallel,(int)(bitrateParallel?.Value??0));
@@ -208,9 +210,14 @@ internal sealed partial class RecordingSetup
         if(optionControls!=null)optionControls.IsEnabled=!confirming;
     }
 
+    public void Dispose()
+    {
+        if(disposed)return;disposed=true;sourceChooser?.RetireParallel();RefreshParallelStart();
+    }
+
     internal async Task RequestParallelRecordingAsync()
     {
-        if(confirming||sourceChooser?.CanConfirm!=true)return;
+        if(disposed||confirming||sourceChooser?.CanConfirm!=true)return;
         // A single immutable snapshot is taken only on the explicit Start
         // action, before asynchronous source opening. A selection alone never
         // creates a capture item or changes preferences.
@@ -219,7 +226,7 @@ internal sealed partial class RecordingSetup
         try
         {
             var confirmed=await sourceChooser.ConfirmParallelAsync();
-            confirmed?.Deliver(plan,(item,options)=>Start?.Invoke(item,options.System,options.Microphone,
+            if(!disposed)confirmed?.Deliver(plan,(item,options)=>Start?.Invoke(item,options.System,options.Microphone,
                 options.Height,options.Fps,options.Mbps));
         }
         catch(Exception ex)

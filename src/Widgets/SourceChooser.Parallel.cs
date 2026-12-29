@@ -32,12 +32,22 @@ internal sealed partial class SourceChooser
     readonly RecordingSourceOperations? operations;
     UniformGrid? parallelTiles;
     Button? refreshParallel;
-    SourceState parallelState;int confirmationVersion;
+    SourceState parallelState;int confirmationVersion;bool retired;
     internal SourceState PresentationState=>parallelState;
     internal CaptureSource? SelectedSource=>selection;
-    internal bool CanConfirm=>operations!=null&&parallelState==SourceState.Selected&&selection!=null;
+    internal bool CanConfirm=>!retired&&operations!=null&&parallelState==SourceState.Selected&&selection!=null;
+    internal void RetireParallel(){retired=true;request++;confirmationVersion++;selection=null;selected=null;SourceStateChanged?.Invoke();}
     internal bool ParallelPresentation=>operations!=null;
     internal event Action? SourceStateChanged;
+    internal Button? BackAction {get;private set;}
+    internal void AttachBack(Action close)
+    {
+        if(BackAction!=null||Children[0] is not DockPanel heading)return;
+        var title=heading.Children.OfType<TextBlock>().Single();title.Text=Ui.Pick("Запись экрана","Record screen");
+        var back=BackAction=new Button{Content="‹",Width=24,Height=24,FontSize=18,Margin=new(0,0,4,0),Padding=new(0),Background=Brushes.Transparent,Foreground=Parallel.Muted,BorderThickness=new(0)};
+        AutomationProperties.SetName(back,Ui.Pick("Назад к утилитам","Back to tools"));back.ToolTip=Ui.Pick("Назад к утилитам","Back to tools");
+        back.Click+=(_,_)=>close();SetDock(back,Dock.Left);heading.Children.Insert(1,back);
+    }
 
     internal SourceChooser(RecordingSourceOperations operations)
     {
@@ -106,7 +116,7 @@ internal sealed partial class SourceChooser
 
     internal async Task LoadParallelAsync(bool displays)
     {
-        if(operations==null||parallelTiles==null)return;
+        if(retired||operations==null||parallelTiles==null)return;
         monitors=displays;int id=++request;
         selected=null;selection=null;confirmationVersion++;parallelTiles.Children.Clear();scroll.ScrollToTop();ApplyParallelTabs();
         SetParallelState(SourceState.Loading,Ui.Pick("Поиск источников…","Finding sources…"));

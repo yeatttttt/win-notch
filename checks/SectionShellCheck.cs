@@ -210,6 +210,7 @@ internal static class SectionShellCheck
                     CheckDictationNavigationShell(shell,lang,p);
                     CheckParallelNotesShell(shell,lang,folder.FullName);
                     CheckParallelCleanLink(shell,lang);
+                    CheckParallelRecordingShell(shell,lang,p);
                     // Approved single-row 440×180 idle / 440×200 active.
                     // All configured sections remain reachable via native overflow.
                     Fold(shell);shell.OpenCollapsedSection(CompactTab.Player);
@@ -504,6 +505,108 @@ internal static class SectionShellCheck
         }
         if(!task.IsCompleted)throw new TimeoutException("native fixture timed out");
         task.GetAwaiter().GetResult();
+    }
+
+    internal static void RunRecording()
+    {
+        var folder=Directory.CreateTempSubdirectory("WinNotch-recording-shell-");
+        try{foreach(bool en in new[]{false,true})
+        {
+            var shell=new Capsule(folder.FullName,dismissOnOutsideClick:false);
+            try{var p=new Preferences(SectionFirst:true,SectionHiddenTabs:0,AutoClipboard:false,English:en,Accent:6);
+                shell.CapsuleMode=CapsuleStyle.Notch;shell.Configure(p);shell.Toggle();CheckParallelRecordingShell(shell,en?"en":"ru",p);}
+            finally{shell.Close();}
+        }}finally{folder.Delete(true);}
+    }
+
+    static void CheckParallelRecordingShell(Capsule shell,string lang,Preferences preferences)
+    {
+        var prior=System.Threading.SynchronizationContext.Current;
+        System.Threading.SynchronizationContext.SetSynchronizationContext(new System.Windows.Threading.DispatcherSynchronizationContext());
+        var displays=new CaptureSource[]{new((nint)1,null,Ui.Pick("Монитор 1","Display 1"),"2560 × 1440","synthetic-display-1"),
+            new((nint)2,null,Ui.Pick("Монитор 2","Display 2"),"1080 × 1920","synthetic-display-2")};
+        var windows=new CaptureSource[]{new((nint)3,42,Ui.Pick("Синтетическое длинное название окна редактора","Synthetic long editor window title"),"Editor","synthetic-window-1")};
+        var opts=preferences with{VideoHeight=1440,VideoFps=24,VideoMbps=37,RecordSystem=false,RecordMic=true};
+        int routeCalls=0,opens=0,starts=0;RecordingPlan? actualPlan=null;CaptureSource? exactTarget=null;
+        TaskCompletionSource<ConfirmedRecordingSource>? pending=null;
+        var operation=new RecordingSourceOperations(
+            monitor=>Task.FromResult<IReadOnlyList<CaptureSource>>(monitor?displays:windows),
+            target=>{opens++;exactTarget=target;return pending?.Task??Task.FromResult(new ConfirmedRecordingSource((plan,begin)=>begin(null!,plan)));},false);
+        RecordingSetup Create()
+        {
+            var setup=new RecordingSetup(opts,true,operation);
+            setup.Start+=(item,system,mic,height,fps,mbps)=>
+            {
+                Check(item==null,"only synthetic sentinel reached test-only subscriber");
+                starts++;actualPlan=new RecordingPlan(system,mic,height,fps,mbps);
+            };
+            return setup;
+        }
+        void ToolRequest(){routeCalls++;shell.OpenRecordingSetup(Create());}
+        try
+        {
+            shell.ShowCompactTab(CompactTab.Tools,false);shell.RecordRequested+=ToolRequest;
+            Capture(shell,$"{lang}-wide-top-parallel-recording-origin-100",false,1);
+            var shortcut=Find<Button>(shell.Tools).Single(b=>Equals(b.Tag,PinnedUtility.Recording)&&b.Visibility==Visibility.Visible);
+            shortcut.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var setup=(RecordingSetup)shell.PageScroll.Content;var picker=setup.SourcePicker!;
+            Check(routeCalls==1&&setup.ParallelPresentation&&shell.PageOpen&&shell.SelectedTab==CompactTab.Tools,"real recording utility button invokes native contextual setup");
+            AwaitFixture(picker.LoadParallelAsync(true));
+            Button Named(string value)=>Find<Button>(picker).Single(b=>System.Windows.Automation.AutomationProperties.GetName(b)==value);
+            var start=Field<Button>(setup,"startParallel");
+            Check(!start.IsEnabled&&opens==0&&starts==0,"actual setup loads honest source metadata without opening capture");
+            shell.SetDock(new DockPosition("Synthetic",DockEdge.Top,true));Capture(shell,$"{lang}-wide-top-parallel-recording-unselected-100",false,1);
+            Named(displays[0].Name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(start.IsEnabled&&picker.SelectedSource==displays[0]&&opens==0,"actual source click only selects, never starts capture");
+            foreach(var edge in new[]{DockEdge.Top,DockEdge.Left,DockEdge.Right})
+            {
+                shell.SetDock(new DockPosition("Synthetic",edge,true));
+                foreach(bool portrait in new[]{false,true})foreach(double dpi in new[]{1d,1.25,1.5})
+                {
+                    Capture(shell,$"{lang}-{Layout(portrait)}-{edge.ToString().ToLowerInvariant()}-parallel-recording-setup-{dpi*100:0}",portrait,dpi);
+                    CheckPlayerNav(shell,portrait,dpi,CompactTab.Tools);Inside(shell,start,"real start recording action");
+                    Inside(shell,setup.BackAction!,"actual contextual Back without duplicate header");
+                    Inside(shell,Named(displays[0].Name),"actual selected display tile");
+                    Check(picker.SelectedSource==displays[0]&&setup.CurrentPlan==new RecordingPlan(false,true,1440,24,37)&&starts==0,
+                        "actual reflow preserves exact source and immutable requested options; no capture");
+                    if(!portrait)Check(Math.Abs(shell.Body.Clip.Bounds.Width-620)<.2,"approved recording setup width");
+                }
+            }
+            AwaitFixture(picker.LoadParallelAsync(false));Check(!start.IsEnabled,"actual source mode switch requires new deliberate selection");
+            Named(windows[0].Name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            shell.SetDock(new DockPosition("Synthetic",DockEdge.Right,true));Capture(shell,$"{lang}-portrait-right-parallel-recording-window-150",true,1.5);
+            Inside(shell,start,"long window-title source leaves actual Start visible");
+            pending=new(TaskCreationOptions.RunContinuationsAsynchronously);var request=setup.RequestParallelRecordingAsync();
+            Check(!start.IsEnabled&&opens==1&&ReferenceEquals(exactTarget,windows[0])&&starts==0,"actual explicit Start checks precisely selected source, no early Start");
+            Capture(shell,$"{lang}-portrait-right-parallel-recording-opening-150",true,1.5);
+            AwaitFixture(setup.RequestParallelRecordingAsync());Check(opens==1,"duplicate Start while pending is refused");
+            pending.SetResult(new ConfirmedRecordingSource((plan,begin)=>begin(null!,plan)));AwaitFixture(request);pending=null;
+            Check(starts==1&&actualPlan==new RecordingPlan(false,true,1440,24,37),"verified one-shot Start delivers exact draft to test-only callback");
+            setup.BackAction!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Check(shell.SelectedTab==CompactTab.Tools&&!shell.PageOpen,"actual contextual Back restores Tools");
+            AwaitFixture(setup.RequestParallelRecordingAsync());Check(starts==1&&opens==1,"closed setup cannot initiate later capture");
+            shell.ShowCompactTab(CompactTab.System,false);var second=Create();shell.OpenRecordingSetup(second);
+            Check(shell.SelectedTab==CompactTab.Tools&&ReferenceEquals(shell.PageScroll.Content,second),"tray entry from another section routes to real Tools setup");
+            picker=second.SourcePicker!;AwaitFixture(picker.LoadParallelAsync(true));Named(displays[1].Name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            pending=new(TaskCreationOptions.RunContinuationsAsynchronously);var late=second.RequestParallelRecordingAsync();
+            shell.ShowCompactTab(CompactTab.Player,false);
+            Check(!shell.PageOpen&&shell.SelectedTab==CompactTab.Player,"leaving source selection closes it without capture");
+            pending.SetResult(new ConfirmedRecordingSource((plan,begin)=>begin(null!,plan)));AwaitFixture(late);pending=null;
+            Check(starts==1&&opens==2&&!picker.CanConfirm,"late result for retired selection never reaches actual Start callback");
+            Fold(shell);var third=Create();shell.OpenRecordingSetup(third);
+            Check(shell.Expanded&&shell.SelectedTab==CompactTab.Tools&&ReferenceEquals(shell.PageScroll.Content,third),"collapsed tray entry opens real Tools setup");
+            picker=third.SourcePicker!;AwaitFixture(picker.LoadParallelAsync(true));Named(displays[0].Name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            pending=new(TaskCreationOptions.RunContinuationsAsynchronously);var rejected=third.RequestParallelRecordingAsync();
+            pending.SetException(new IOException("Synthetic source unavailable"));AwaitFixture(rejected);pending=null;
+            shell.SetDock(new DockPosition("Synthetic",DockEdge.Top,true));Capture(shell,$"{lang}-wide-top-parallel-recording-source-error-100",false,1);
+            Check(picker.PresentationState==SourceChooser.SourceState.Unavailable&&!picker.CanConfirm&&starts==1,"source failure truthfully blocks capture and preserves explicit refresh");
+            shell.ClosePage();
+        }
+        finally
+        {
+            shell.RecordRequested-=ToolRequest;if(shell.PageOpen)shell.ClosePage();
+            shell.ShowCompactTab(CompactTab.Tools,false,remember:false);
+            System.Threading.SynchronizationContext.SetSynchronizationContext(prior);
+        }
     }
 
     static void CheckParallelCleanLink(Capsule shell,string lang)

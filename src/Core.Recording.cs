@@ -138,9 +138,9 @@ internal sealed partial class Core
         if (tray.Hidden) tray.Toggle();
         window.SetDesktopVisibility(true, false);
         window.EnsureWorkspace();
-        var setup = new Widgets.RecordingSetup(preferences);
+        var setup = new Widgets.RecordingSetup(preferences,parallel:window.SectionFirstMode);
         setup.Start += ChooseSource;
-        window.OpenTool(Ui.Pick("Запись экрана", "Screen recording"),setup);
+        window.OpenRecordingSetup(setup);
     }
 
     void ChooseSource(GraphicsCaptureItem target, bool system, bool microphone, int height, int fps, int mbps)

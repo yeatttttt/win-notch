@@ -434,7 +434,7 @@ public partial class Capsule
         double availableHeight = dockScreen is { } screen ? screen.WorkArea.Height / dpi.DpiScaleY - 64 : 540;
         if(sectionFirst&&Side)availableHeight=Math.Max(136,availableHeight-24);
         if(sectionFirst&&inlineTool&&PageOpen&&ParallelUtility(PageScroll.Content))
-        {double nativeWidth=PageScroll.Content is Options settings?settings.SettingsWidth:PageScroll.Content is SonyPage sonyDetail?sonyDetail.ConnectedSnapshot?760:620:PageScroll.Content is ParallelQrPage or ParallelCleanLinkPage?520:PageScroll.Content is ParallelImageReader or NoteBook or ParallelMonitorLayout?620:460;availableWidth=Math.Min(availableWidth,nativeWidth-(Side?0:24));}
+        {double nativeWidth=PageScroll.Content is Options settings?settings.SettingsWidth:PageScroll.Content is SonyPage sonyDetail?sonyDetail.ConnectedSnapshot?760:620:PageScroll.Content is ParallelQrPage or ParallelCleanLinkPage?520:PageScroll.Content is ParallelImageReader or NoteBook or ParallelMonitorLayout or RecordingSetup?620:460;availableWidth=Math.Min(availableWidth,nativeWidth-(Side?0:24));}
         if(sectionFirst&&!InlineSettings&&compactTab==CompactTab.Player)availableWidth=Math.Min(availableWidth,Side?440:416);
         if(sectionFirst&&!InlineSettings&&compactTab==CompactTab.Notifications)availableWidth=Math.Min(availableWidth,Side?620:596);
         if(sectionFirst&&!PageOpen&&compactTab==CompactTab.Brightness)availableWidth=Math.Min(availableWidth,Side?460:436);
@@ -520,6 +520,7 @@ public partial class Capsule
             // scroll margins so the capsule mask cannot hide the perceived viewport.
             double width=contentWidth-PageScroll.Margin.Left-PageScroll.Margin.Right;
             if(content is NoteBook{ParallelPresentation:true} notes)notes.ConfigureParallelWidth(Math.Max(1,width));
+            if(content is RecordingSetup{ParallelPresentation:true} recordingSetup)recordingSetup.ConfigureParallelWidth(Math.Max(1,width));
             if(content is ParallelMonitorLayout displayLayout)
             {
                 double monitorChrome=Page.RowDefinitions[0].Height.Value+PageScroll.Margin.Top+PageScroll.Margin.Bottom+4+4+headerHeight+extraHeader;

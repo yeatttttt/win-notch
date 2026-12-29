@@ -147,6 +147,9 @@ function Get-SectionEvidence {
                 foreach ($edge in 'top','left','right') { foreach ($state in 'ready','partial') { "section-shell-$locale-$layout-$edge-parallel-dictation-$state-$scale.png" } }
                 foreach ($edge in 'top','left','right') { "section-shell-$locale-$layout-$edge-parallel-notes-$scale.png" }
                 foreach ($edge in 'top','left','right') { "section-shell-$locale-$layout-$edge-parallel-brightness-$scale.png"; "section-shell-$locale-$layout-$edge-parallel-displays-$scale.png" }
+                foreach ($edge in 'top','left','right') { "section-shell-$locale-$layout-$edge-parallel-recording-setup-$scale.png" }
+                if ($layout -eq 'wide' -and $scale -eq 100) { "section-shell-$locale-wide-top-parallel-recording-unselected-100.png"; "section-shell-$locale-wide-top-parallel-recording-source-error-100.png" }
+                if ($layout -eq 'portrait' -and $scale -eq 150) { "section-shell-$locale-portrait-right-parallel-recording-window-150.png"; "section-shell-$locale-portrait-right-parallel-recording-opening-150.png" }
                 if ($layout -eq 'wide' -and $scale -eq 100) { "section-shell-$locale-wide-top-parallel-brightness-empty-100.png"; "section-shell-$locale-wide-top-parallel-displays-preview-100.png" }
                 if ($layout -eq 'portrait' -and $scale -eq 150) { "section-shell-$locale-portrait-right-parallel-brightness-unavailable-150.png"; "section-shell-$locale-portrait-right-parallel-displays-pending-150.png" }
                 foreach ($edge in 'top','left','right') { foreach ($state in 'empty','cleaned') { "section-shell-$locale-$layout-$edge-parallel-link-$state-$scale.png" } }

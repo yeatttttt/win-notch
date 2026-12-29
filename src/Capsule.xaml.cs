@@ -297,7 +297,7 @@ public partial class Capsule : Window
     bool InlineNotes=>inlineTool&&PageScroll.Content is Widgets.NoteBook{ParallelPresentation:true};
     bool InlineMonitor=>inlineTool&&PageScroll.Content is Widgets.ParallelMonitorLayout;
     bool InlineSectionDetail=>InlineSony||InlineSettings||InlineNotes||InlineMonitor;
-    bool ParallelUtility(object? content)=>sectionFirst&&content is Widgets.ParallelQrPage or Widgets.ParallelImageReader or Widgets.PickerPreview or Widgets.SonyPage{ParallelPresentation:true} or Options{ParallelPresentation:true} or Voice.VoiceNote{ParallelPresentation:true} or Widgets.NoteBook{ParallelPresentation:true} or Widgets.ParallelCleanLinkPage or Widgets.ParallelMonitorLayout;
+    bool ParallelUtility(object? content)=>sectionFirst&&content is Widgets.ParallelQrPage or Widgets.ParallelImageReader or Widgets.PickerPreview or Widgets.SonyPage{ParallelPresentation:true} or Options{ParallelPresentation:true} or Voice.VoiceNote{ParallelPresentation:true} or Widgets.NoteBook{ParallelPresentation:true} or Widgets.ParallelCleanLinkPage or Widgets.ParallelMonitorLayout or Widgets.RecordingSetup{ParallelPresentation:true};
     bool SizeInlineUtility(object? content) =>
         content is Widgets.NoteBook or Widgets.Toolbox.QrContent or Voice.VoiceNote || ParallelUtility(content);
     Style? oldPageButtonStyle;
@@ -315,6 +315,18 @@ public partial class Capsule : Window
     Point toolOrigin;
     internal void OpenPage(string title, FrameworkElement content) => OpenContent(title, content, false);
     internal void OpenTool(string title, FrameworkElement content) => OpenContent(title, content, true);
+
+    internal void OpenRecordingSetup(Widgets.RecordingSetup setup)
+    {
+        if(gameActive||sliding||CurrentWidget is Widgets.AgendaPage{IsDialogOpen:true}||PageScroll.Content is Options{IsSaving:true}){setup.Dispose();return;}
+        if(!AllowDictationNavigation(()=>OpenRecordingSetup(setup),setup.Dispose))return;
+        if(setup.ParallelPresentation&&SectionFirstMode)
+        {
+            if(!Expanded)OpenCollapsedSection(CompactTab.Tools);else ShowCompactTab(CompactTab.Tools,false,explicitRoute:true);
+            if(!Expanded||compactTab!=CompactTab.Tools){setup.Dispose();return;}
+        }
+        OpenTool(Ui.Pick("Запись экрана","Screen recording"),setup);
+    }
 
     void OpenContent(string title, FrameworkElement content, bool utility)
     {
@@ -334,6 +346,7 @@ public partial class Capsule : Window
         bool parallelSettings=sectionFirst&&content is Options{ParallelPresentation:true};
         bool parallelNotes=sectionFirst&&content is Widgets.NoteBook{ParallelPresentation:true};
         bool parallelMonitor=sectionFirst&&content is Widgets.ParallelMonitorLayout&&compactTab==CompactTab.Brightness;
+        bool parallelRecording=sectionFirst&&content is Widgets.RecordingSetup{ParallelPresentation:true}&&compactTab==CompactTab.Tools;
         if(parallelNotes&&content is Widgets.NoteBook note){note.AttachBack(ClosePage);note.SectionHeightChanged+=RefitInlineTool;}
         inlineTool = compactMode && compactContent!=null && (utility && compactTab==CompactTab.Tools||sonyDetail||parallelSettings||parallelMonitor);
         if(parallelSettings&&content is Options draft)draft.SectionHeightChanged+=RefitInlineTool;
@@ -342,6 +355,7 @@ public partial class Capsule : Window
             monitor.AttachBack(ClosePage);
             monitor.SectionHeightChanged+=()=>{if(ReferenceEquals(PageScroll.Content,monitor)){RefitInlineTool();QueueDeferredDictationTransitions();}};
         }
+        if(parallelRecording&&content is Widgets.RecordingSetup recordingSetup){recordingSetup.AttachBack(ClosePage);recordingSetup.SectionHeightChanged+=RefitInlineTool;}
         if(sectionFirst&&content is Voice.VoiceNote{ParallelPresentation:true} voice)voice.SectionHeightChanged+=()=>{RefitInlineTool();QueueDeferredDictationTransitions();};
         if (inlineTool)
         {
@@ -367,9 +381,9 @@ public partial class Capsule : Window
         bool settingsPage=content is Options;
         bool parallelTool=inlineTool&&ParallelUtility(content);
         SetNativeUtilityPageStyle(parallelTool);
-        Page.Children.OfType<DockPanel>().Single().Visibility=sonyDetail||parallelSettings||parallelNotes||parallelMonitor?Visibility.Collapsed:Visibility.Visible;
-        Page.Children.OfType<Border>().Single().Visibility=sonyDetail||parallelSettings||parallelNotes||parallelMonitor?Visibility.Collapsed:Visibility.Visible;
-        Page.RowDefinitions[0].Height=new(sonyDetail||parallelSettings||parallelNotes||parallelMonitor?0:parallelTool?36:settingsPage?44:54);
+        Page.Children.OfType<DockPanel>().Single().Visibility=sonyDetail||parallelSettings||parallelNotes||parallelMonitor||parallelRecording?Visibility.Collapsed:Visibility.Visible;
+        Page.Children.OfType<Border>().Single().Visibility=sonyDetail||parallelSettings||parallelNotes||parallelMonitor||parallelRecording?Visibility.Collapsed:Visibility.Visible;
+        Page.RowDefinitions[0].Height=new(sonyDetail||parallelSettings||parallelNotes||parallelMonitor||parallelRecording?0:parallelTool?36:settingsPage?44:54);
         PageScroll.Margin=parallelTool?new Thickness(0,0,0,8):settingsPage?new Thickness(8,0,8,7):new Thickness(14,0,14,17);
         PageScroll.VerticalScrollBarVisibility = content is Options or Widgets.SonyPage or Widgets.ParallelMonitorLayout ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto;
         PageScroll.Content = content;
