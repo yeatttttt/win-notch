@@ -11,7 +11,7 @@ namespace WinNotch.Widgets;
 internal sealed class QuotaPair : StackPanel
 {
     readonly bool side;
-    readonly TextBlock name=Parallel.Text("Codex",10.5,Parallel.Muted);
+    readonly TextBlock name=Parallel.Text("Codex",11.5,Parallel.Muted);
     readonly TextBlock value=Parallel.Text("",11.5,Parallel.Ink,true);
     readonly Border[] fill=new Border[2];
     readonly TextBlock[] missing=new TextBlock[2];

@@ -111,8 +111,30 @@ internal static class ParallelLivePolishCheck
         }
     }
 
+    static void Quotas()
+    {
+        foreach(bool english in new[]{false,true})foreach(bool side in new[]{false,true})foreach(double dpi in new[]{1d,1.5})
+        {
+            var root=Host(new Border(),english,dpi);
+            var pair=new QuotaPair(side){Density=WinNotch.Settings.CollapsedDensity.Detailed};
+            pair.Update([new WinNotch.Integration.CodexLimits.Window(69,300,null),new WinNotch.Integration.CodexLimits.Window(84,10080,null)],false);
+            root.Child=pair;Layout(root,side?64:200,side?74:50);
+            var name=(TextBlock)pair.Children[1];var value=(TextBlock)pair.Children[2];
+            string label=$"{(english?"en":"ru")}-{(side?"side":"top")}-{dpi*100:0}";
+            double Baseline(TextBlock t)=>t.TranslatePoint(new Point(0,t.BaselineOffset),root).Y;
+            double Center(TextBlock t)=>t.TranslatePoint(new Point(t.ActualWidth/2,0),root).X;
+            Check(name.Text=="Codex"&&value.Text=="69%"&&name.FontSize==value.FontSize&&
+                (side?Math.Abs(Center(name)-Center(value))<=.7:Math.Abs(Baseline(name)-Baseline(value))<=.7),
+                label+" detailed Codex and actual minimum align on shared baseline/center");
+            Snap(root,"quota-"+label,dpi);
+            pair.Density=WinNotch.Settings.CollapsedDensity.Standard;Check(name.Visibility==Visibility.Collapsed&&value.Visibility==Visibility.Visible,label+" M keeps actual percentage");
+            pair.Density=WinNotch.Settings.CollapsedDensity.Compact;Check(name.Visibility==Visibility.Collapsed&&value.Visibility==Visibility.Collapsed,label+" S keeps indicators only");
+            root.Child=null;
+        }
+    }
+
     internal static void Run()
     {
-        checks=0;ClipboardFiles();Devices();Console.WriteLine("Parallel live polish passed: "+checks+" (synthetic only)");
+        checks=0;ClipboardFiles();Devices();Quotas();Console.WriteLine("Parallel live polish passed: "+checks+" (synthetic only)");
     }
 }
