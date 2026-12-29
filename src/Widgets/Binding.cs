@@ -121,6 +121,7 @@ public partial class Player
         Title.Text = value.Title.Length > 0 ? value.Title : value.SessionId == 0 ? Ui.Pick("Нет воспроизведения", "Nothing playing") : Ui.Pick("Без названия", "Untitled");
         Artist.Text = value.SessionId == 0 ? Ui.Pick("Включите музыку или видео", "Play music or a video") : value.Artist;
         SourceName.Text = value.Source;
+        Title.ToolTip=Title.Text;Artist.ToolTip=Artist.Text;SourceName.ToolTip=SourceName.Text;
         SourceName.Visibility = value.SessionId == 0 ? Visibility.Collapsed : Visibility.Visible;
         Record.Visibility = value.Art == null ? Visibility.Visible : Visibility.Collapsed;
         Cover.ImageSource = value.Art;

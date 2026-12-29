@@ -55,7 +55,7 @@ public partial class Capsule
         CompactTab.Files, CompactTab.Devices, CompactTab.Calendar, CompactTab.Weather, CompactTab.Notifications,
         CompactTab.Codex, CompactTab.Tools, CompactTab.Mixer, CompactTab.Brightness];
     Grid? compactHeader;
-    StackPanel? compactTabs;
+    System.Windows.Controls.Panel? compactTabs;
     TextBlock? compactClock;
     Button? compactCustomize;
     TextBlock? compactCustomizeLabel, compactContextLabel;
@@ -147,6 +147,7 @@ public partial class Capsule
                 if (Expanded) EnsureWorkspace();
             }
         }
+        Player.ConfigureSectionFirst(SectionFirstMode);
         UpdateShape();
     }
 
@@ -206,9 +207,14 @@ public partial class Capsule
         clockTimer.Tick += TickCompactClock;
         compactHeader.IsVisibleChanged += (_,_) => SyncCompactClock();
 
-        compactTabs = new StackPanel { Orientation = Orientation.Horizontal, Height = HeaderHeight,
-            HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center };
-        KeyboardNavigation.SetTabNavigation(compactTabs, KeyboardNavigationMode.Once);
+        // A narrow/high-DPI display can be smaller than all eleven square tabs.
+        // Wrap only the experimental section nav; legacy spacing stays unchanged.
+        compactTabs = sectionFirst
+            ? new WrapPanel { Orientation=Orientation.Horizontal,
+                HorizontalAlignment=HorizontalAlignment.Left,VerticalAlignment=VerticalAlignment.Top }
+            : new StackPanel { Orientation = Orientation.Horizontal, Height = HeaderHeight,
+                HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center };
+        KeyboardNavigation.SetTabNavigation(compactTabs, sectionFirst?KeyboardNavigationMode.Continue:KeyboardNavigationMode.Once);
         KeyboardNavigation.SetDirectionalNavigation(compactTabs, KeyboardNavigationMode.Cycle);
         string[] icons = ["\uE943","\uE8D6","\uE9D9","\uE77F","\uE83F","\uEA8F","\uE787","\uE753","\uE90F","\uE8B7","\uE767","\uE80F","\uE706"];
         Array.Clear(compactButtons);
@@ -232,7 +238,10 @@ public partial class Capsule
             underline.SetResourceReference(Border.BackgroundProperty,"Accent");
             nav.Children.Add(underline);button.Content=nav;
             compactButtons[(int)tab] = button;
-            button.Margin = new(0,0,TabGap,0);
+            // Let collapsed items measure to zero. A fixed WrapPanel.ItemWidth
+            // would leave a blank slot for hidden routes and wrap a live icon.
+            double vertical=sectionFirst?(HeaderHeight-TabSize)/2:0;
+            button.Margin = new(0,vertical,TabGap,vertical);
             compactTabs.Children.Add(button);
         }
         compactHeader.Children.Add(compactTabs);
@@ -365,23 +374,38 @@ public partial class Capsule
         var dpi = VisualTreeHelper.GetDpi(this);
         double availableWidth = dockScreen is { } display ? display.WorkArea.Width / dpi.DpiScaleX - 28 : 952;
         double availableHeight = dockScreen is { } screen ? screen.WorkArea.Height / dpi.DpiScaleY - 64 : 540;
-        var (w,h,split) = CompactDimensions(compactTab,availableWidth,NavigationOrder.Count(HeaderTab),availableHeight);
+        int count=NavigationOrder.Count(HeaderTab);
+        var (w,h,split) = CompactDimensions(compactTab,availableWidth,count,availableHeight);
+        double headerWidth=w-24-2*PanelInset;
+        // Keep 24-DIP hit targets. On the smallest display a 2-DIP gap is
+        // enough to fit all current tabs on one nav row; wrap if even that fails.
+        double navGap=sectionFirst&&count*(TabSize+TabGap)>headerWidth&&count*(TabSize+2)<=headerWidth?2:TabGap;
+        int columns=Math.Max(1,(int)Math.Floor(headerWidth/(TabSize+navGap)));
+        int extraRows=sectionFirst&&split?Math.Max(0,(count+columns-1)/columns-1):0;
+        double extraHeader=(split?HeaderHeight:0)+extraRows*HeaderHeight;
+        if(extraRows>0) h=Math.Min(Math.Max(160,availableHeight),h+extraRows*HeaderHeight);
+        if(sectionFirst&&compactTabs is WrapPanel wrap)
+        {
+            wrap.Width=Math.Min(count,columns)*(TabSize+navGap);
+            double vertical=(HeaderHeight-TabSize)/2;
+            foreach(Button button in wrap.Children)button.Margin=new(0,vertical,navGap,vertical);
+        }
         if (compactTab == CompactTab.Home && home != null)
         {
             home.FitWidth(w - 48);
-            h = Math.Min(availableHeight, Math.Max(92,home.DesiredHeight(w-48) + 36 + (split ? HeaderHeight : 0)));
+            h = Math.Min(availableHeight, Math.Max(92,home.DesiredHeight(w-48) + 36 + extraHeader));
         }
         if (compactTab == CompactTab.Devices && devices != null)
         {
             // Measure at the real content width before the scroller is constrained. A
             // short display still scrolls; a roomy portrait display fits both rows.
-            var fit=Math.Ceiling(devices.HeightAt(w - 24 - 2*PanelInset))+4+HeaderHeight+(split?HeaderHeight:0)+6;
+            var fit=Math.Ceiling(devices.HeightAt(w - 24 - 2*PanelInset))+4+HeaderHeight+extraHeader+6;
             h=Math.Min(availableHeight,Math.Max(h,fit));
         }
         if (compactTab == CompactTab.Player)
         {
             Player.Width = Math.Clamp(w - 56, 320, 620);
-            var playerHeight=Player.Height + 44 + (split ? HeaderHeight : 0);
+            var playerHeight=Player.Height + 44 + extraHeader;
             h = Math.Min(availableHeight, sectionFirst?playerHeight:Math.Max(h,playerHeight));
         }
         if (inlineTool && PageOpen && PageScroll.Content is FrameworkElement content && SizeInlineUtility(content))
@@ -393,11 +417,13 @@ public partial class Capsule
             content.Measure(new Size(Math.Max(1,width),double.PositiveInfinity));
             double pageHeight=Page.RowDefinitions[0].Height.Value+PageScroll.Margin.Top+PageScroll.Margin.Bottom
                 +Math.Ceiling(content.DesiredSize.Height)+4;
-            double chrome=4+HeaderHeight+(split?HeaderHeight:0);
+            double chrome=4+HeaderHeight+extraHeader;
             h=Math.Min(availableHeight,Math.Max(160,pageHeight+chrome));
         }
         // An edge move changes screen placement, never the expanded content size.
         if (compactTabs != null) Grid.SetRow(compactTabs, split ? 1 : 0);
+        if(sectionFirst&&compactContextLabel!=null)
+            compactContextLabel.Width=Math.Max(0,Math.Min(92,(w-48)/2-62));
         if(compactCustomize!=null && compactCustomizeLabel!=null){ compactCustomize.Width=w<400?24:100; compactCustomizeLabel.Visibility=w<400?Visibility.Collapsed:Visibility.Visible; }
         if (compactClock != null) TickCompactClock(null, EventArgs.Empty);
         if (workspace != null && compactMode)

@@ -1,0 +1,212 @@
+using System.IO;
+using System.Reflection;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using WinNotch;
+using WinNotch.Animation;
+using WinNotch.Integration;
+using WinNotch.Settings;
+using WinNotch.Widgets;
+using WinNotch.Windowing;
+using WinNotch.Media;
+using static WinNotch.Capsule;
+using Button=System.Windows.Controls.Button;
+using Size=System.Windows.Size;
+using Point=System.Windows.Point;
+
+internal static class SectionShellCheck
+{
+    const BindingFlags Hidden=BindingFlags.Instance|BindingFlags.NonPublic;
+    static T Field<T>(object source,string name)=>(T)source.GetType().GetField(name,Hidden)!.GetValue(source)!;
+    static void SetProperty(object source,string name,object value)=>source.GetType().GetProperty(name,Hidden|BindingFlags.Public)!.SetValue(source,value);
+    static void Check(bool success,string label)
+    { if(!success)throw new InvalidOperationException("section shell: "+label);Console.WriteLine("OK section shell "+label); }
+    static void Fold(Capsule shell){if(shell.Expanded)shell.Toggle();}
+    static double Target(Capsule shell,string field)=>Field<Spring>(shell,field).Target;
+
+    internal static void Run()
+    {
+        Directory.CreateDirectory("artifacts");
+        var folder=Directory.CreateTempSubdirectory("WinNotch-section-shell-");
+        try
+        {
+            foreach(bool en in new[]{false,true})
+            {
+                var shell=new Capsule(folder.FullName,dismissOnOutsideClick:false);
+                try
+                {
+                    string lang=en?"en":"ru";
+                    var p=new Preferences(SectionFirst:true,Compact:false,AutoClipboard:false,English:en,Accent:1,
+                        PinnedHome:HomeWidgets.Music|HomeWidgets.Codex);
+                    shell.CapsuleMode=CapsuleStyle.Notch;
+                    SetProperty(shell.Feeds,"CodexInstalled",true);
+                    shell.Configure(p);
+                    var windows=new CodexLimits.Window[]{
+                        new(82,300,DateTimeOffset.Now.AddMinutes(40)),
+                        new(54,10080,DateTimeOffset.Now.AddDays(3))};
+                    var forecast=new Forecast(Ui.Pick("Казань · Россия","Kazan · Russia"),-9,3,7,60,
+                        Enumerable.Range(0,5).Select(i=>new Forecast.Day(DateTime.Today.AddDays(i),3,-11+i,-6+i)).ToArray());
+                    SetProperty(shell.Feeds,"Limits",windows);
+                    SetProperty(shell.Feeds,"Weather",forecast);
+                    shell.Toggle();
+                    Check(shell.SelectedTab==CompactTab.Codex&&shell.CurrentWidget is UsagePage,"real general opening selects ready Codex");
+                    ((UsagePage)shell.CurrentWidget!).RenderLimits(windows,DateTime.Now,false);
+                    var navReference=new Dictionary<(bool,double),Point[]>();
+                    foreach(bool portrait in new[]{false,true}) foreach(double dpi in new[]{1d,1.25,1.5})
+                    {
+                        Capture(shell,$"{lang}-{Layout(portrait)}-codex-{dpi*100:0}",portrait,dpi);
+                        navReference[(portrait,dpi)]=CheckNav(shell,portrait,dpi,all:true);
+                    }
+                    // Route with no media is honest compact idle rather than a second Home.
+                    Fold(shell);shell.OpenCollapsedSection(CompactTab.Player);
+                    Check(shell.CurrentWidget is Viewbox&&shell.Player.NoSession&&shell.Player.Height<80,"actual route uses compact idle Player");
+                    foreach(bool portrait in new[]{false,true})foreach(double dpi in new[]{1d,1.25,1.5})
+                    {
+                        Capture(shell,$"{lang}-{Layout(portrait)}-player-idle-{dpi*100:0}",portrait,dpi);
+                        CompareNav(navReference[(portrait,dpi)],CheckNav(shell,portrait,dpi,all:true));
+                        Check(shell.Player.Seek.Visibility==Visibility.Collapsed&&shell.Player.VolumeStrip.Visibility==Visibility.Collapsed,
+                            "idle player leaves no inactive controls");
+                    }
+                    double idle=Target(shell,"height");
+                    var artwork=new DrawingImage(new GeometryDrawing(Oled.BrushFrom("#504A69"),null,new RectangleGeometry(new Rect(0,0,60,60),6,6)));
+                    shell.Player.Display(new Track(Source:Ui.Pick("Браузер","Browser"),Title:Ui.Pick("Северный ветер","Northern wind"),Artist:Ui.Pick("Мира","Mira"),Art:artwork,
+                        Previous:true,Toggle:true,Next:true,Seek:true,Position:84,End:236,SessionId:7));
+                    Check(Target(shell,"height")>idle+30,"media binding automatically grows actual shell, without navigation");
+                    foreach(bool portrait in new[]{false,true})foreach(double dpi in new[]{1d,1.25,1.5})
+                    {
+                        Capture(shell,$"{lang}-{Layout(portrait)}-player-active-{dpi*100:0}",portrait,dpi);
+                        CompareNav(navReference[(portrait,dpi)],CheckNav(shell,portrait,dpi,all:true));
+                        foreach(var control in new FrameworkElement[]{shell.Player.Title,shell.Player.Seek,shell.Player.Toggle,shell.Player.Previous,shell.Player.Next})
+                            Inside(shell,control,"actual active player "+control.Name);
+                    }
+                    double active=Target(shell,"height");
+                    shell.Player.Display(new Track());
+                    Check(Target(shell,"height")<active-30,"closing media automatically shrinks the same actual shell");
+                    Fold(shell);
+                    var hidden=p with{SectionHiddenTabs=1<<(int)CompactTab.Weather,LastSection=CompactTab.System};
+                    shell.Configure(hidden);
+                    SetProperty(shell.Feeds,"Weather",forecast);
+                    shell.OpenCollapsedSection(CompactTab.Weather);
+                    Check(shell.SelectedTab==CompactTab.Weather&&shell.CurrentWidget is WeatherPage,"hidden widget opens actual Weather route");
+                    ((WeatherPage)shell.CurrentWidget!).Render(forecast);
+                    foreach(bool portrait in new[]{false,true})foreach(double dpi in new[]{1d,1.25,1.5})
+                    {
+                        Capture(shell,$"{lang}-{Layout(portrait)}-weather-explicit-{dpi*100:0}",portrait,dpi);
+                        CheckNav(shell,portrait,dpi,all:false);
+                        Check(Field<Button[]>(shell,"compactButtons")[(int)CompactTab.Weather].Visibility==Visibility.Collapsed,
+                            "hidden weather never adds a navigation item");
+                        Inside(shell,Field<TextBlock>(shell,"compactContextLabel"),"hidden route context label");
+                    }
+                    Fold(shell);shell.Toggle();Check(shell.SelectedTab==CompactTab.System,"next implicit expansion uses saved System, not hidden Weather");
+                    Fold(shell);
+                    SetProperty(shell.Feeds,"CodexInstalled",false);SetProperty(shell.Feeds,"Limits",Array.Empty<CodexLimits.Window>());
+                    shell.Configure(p with{StartupSection=CompactTab.Codex});
+                    shell.Toggle();
+                    Check(shell.CurrentWidget is PerformancePage&&shell.SelectedTab==CompactTab.System,"installed/unavailable fallback opens System, not empty Codex");
+                    for(int i=0;i<60;i++) shell.Feeds.RecordMetrics(new(24+i%11,51+i%7,32+i%15,null));
+                    var system=(PerformancePage)shell.CurrentWidget!;
+                    for(int j=0;j<16;j++) system.RenderDetails(new MonitorDetails.Snapshot(8UL<<30,16UL<<30,1048576+j*1000,220000+j*1000,210L<<30,480L<<30,[22,35,7,46,15,66,34,19],[],3UL<<30,ProcessesAt:DateTimeOffset.Now,VramTotal:16UL<<30));
+                    foreach(bool portrait in new[]{false,true})foreach(double dpi in new[]{1d,1.25,1.5})
+                    {
+                        Capture(shell,$"{lang}-{Layout(portrait)}-system-fallback-{dpi*100:0}",portrait,dpi);
+                        CheckNav(shell,portrait,dpi,all:false);
+                    }
+                    Fold(shell);
+                    // The compact screenshots use the real reading graph and only synthetic sources.
+                    var readings=new Readings(shell.Feeds){Height=30,VerticalAlignment=VerticalAlignment.Top};
+                    typeof(Capsule).GetField("readings",Hidden)!.SetValue(shell,readings);shell.Body.Children.Insert(0,readings);
+                    SetProperty(shell.Feeds,"CodexInstalled",true);SetProperty(shell.Feeds,"Limits",windows);SetProperty(shell.Feeds,"Weather",forecast);
+                    shell.Feeds.RecordDeviceCharges([new("fixture-critical","Fixture critical",4,1),new("fixture-low","Fixture low",12,2)]);
+                    SetProperty(shell.Tools,"Active",true);shell.LiveTime.Text="25:00";
+                    shell.Playing=true;shell.Caption.Text=Ui.Pick("Северный ветер","Northern wind");
+                    shell.MiniCover.ImageSource=artwork;
+                    foreach(var density in Enum.GetValues<CollapsedDensity>())
+                    {
+                        shell.Configure(p with { Density=density,Strip=StripWidgets.Codex|StripWidgets.Player|StripWidgets.Timer|StripWidgets.Clock|StripWidgets.Devices,
+                            CollapsedQuotaReset=false });
+                        readings.Update();
+                        foreach(double dpi in new[]{1d,1.25,1.5})
+                        {
+                            Capture(shell,$"{lang}-collapsed-{density.ToString().ToLowerInvariant()}-{dpi*100:0}",false,dpi);
+                            Check(shell.Live.Visibility==Visibility.Visible&&readings.VisibleBatteryAlerts==2,"timer and actual alerts remain in "+density);
+                        }
+                    }
+                    SetProperty(shell.Tools,"Active",false);
+                }
+                finally{shell.Tools.Dispose();shell.StopFeeds();shell.Close();}
+            }
+        }
+        finally{folder.Delete(true);}
+    }
+
+    static string Layout(bool portrait)=>portrait?"portrait":"wide";
+    static void Capture(Capsule shell,string name,bool portrait,double zoom)
+    {
+        VisualTreeHelper.SetRootDpi((Visual)shell.Content,new DpiScale(zoom,zoom));
+        // Emulate the intended physical work area at the target DPI even when the
+        // detached Window itself carries the runner's default native DPI.
+        var native=VisualTreeHelper.GetDpi(shell);
+        int hostWidth=(int)Math.Round((portrait?510:1440)/zoom*native.DpiScaleX);
+        int hostHeight=(int)Math.Round(1800/zoom*native.DpiScaleY);
+        typeof(Capsule).GetField("dockScreen",Hidden)!.SetValue(shell,new Display("Synthetic",new System.Drawing.Rectangle(0,0,hostWidth,hostHeight),true));
+        double depth=0;
+        for(int i=0;i<2;i++)
+        {
+            shell.UpdateShape();
+            foreach(string field in new[]{"width","height","radius","reveal","compact","attachment"})Field<Spring>(shell,field).Advance(2);
+            typeof(Capsule).GetMethod("UpdateReveal",Hidden)!.Invoke(shell,null);
+            typeof(Capsule).GetMethod("DrawMask",Hidden)!.Invoke(shell,null);
+            depth=Target(shell,"height");
+            shell.Body.Measure(new Size(952,Math.Max(376,depth+4)));shell.Body.Arrange(new Rect(0,0,952,Math.Max(376,depth+4)));shell.Body.UpdateLayout();
+        }
+        var bodyHeight=Math.Max(376,depth+4);
+        var bmp=new RenderTargetBitmap((int)Math.Ceiling(952*zoom),(int)Math.Ceiling(bodyHeight*zoom),96*zoom,96*zoom,PixelFormats.Pbgra32);
+        bmp.Render(shell.Body);
+        var bounds=shell.Body.Clip.Bounds;
+        int left=Math.Max(0,(int)Math.Floor((bounds.Left-5)*zoom));
+        int right=Math.Min(bmp.PixelWidth,(int)Math.Ceiling((bounds.Right+5)*zoom));
+        int bottom=Math.Min(bmp.PixelHeight,(int)Math.Ceiling((bounds.Bottom+5)*zoom));
+        var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(new CroppedBitmap(bmp,new Int32Rect(left,0,right-left,bottom))));
+        using var output=File.Create("artifacts/section-shell-"+name+".png");png.Save(output);
+    }
+    static Rect Inside(Capsule shell,FrameworkElement element,string name)
+    {
+        Rect b=element.TransformToAncestor(shell.Body).TransformBounds(new Rect(new Point(),element.RenderSize));
+        Check(element.Visibility==Visibility.Visible&&b.Width>0&&b.Height>0&&
+            shell.Body.Clip.FillContains(new Point(b.Left+.5,b.Top+.5))&&shell.Body.Clip.FillContains(new Point(b.Right-.5,b.Bottom-.5)),
+            name+" fully within actual capsule mask");
+        return b;
+    }
+    static Point[] CheckNav(Capsule shell,bool portrait,double dpi,bool all)
+    {
+        var buttons=Field<Button[]>(shell,"compactButtons");
+        var visible=buttons.Where(b=>b!=null&&b.Visibility==Visibility.Visible).ToArray();
+        Check(buttons[(int)CompactTab.Home]==null&&Field<Button>(shell,"compactCustomize").Visibility==Visibility.Collapsed,"section header never includes Home/pin command");
+        if(all)
+            Check(visible.Length==11,"all eleven available tabs in actual header");
+        var header=Field<Grid>(shell,"compactHeader");
+        var clock=Field<TextBlock>(shell,"compactClock");
+        var settings=header.Children.OfType<Button>().Single(b=>b.ToolTip?.ToString()==Ui.Pick("Настройки","Settings"));
+        var viewport=header.TransformToAncestor(shell.Body).TransformBounds(new Rect(new Point(),header.RenderSize));
+        var time=Inside(shell,clock,"clock");var gear=Inside(shell,settings,"settings");
+        var bounds=visible.Select(b=>{var box=Inside(shell,b,"nav "+b.ToolTip);Check(box.Left>=viewport.Left-.5&&box.Right<=viewport.Right+.5&&
+            box.Top>=viewport.Top-.5&&box.Bottom<=viewport.Bottom+.5&&Math.Abs(box.Width-box.Height)<.5&&b.Focusable,
+            $"square keyboard-reachable {b.ToolTip} {box} inside viewport {viewport} at {dpi:P0}");return box;}).ToArray();
+        foreach(var b in bounds)Check(!b.IntersectsWith(time)&&!b.IntersectsWith(gear),"nav does not cover clock or settings");
+        if(portrait&&dpi==1.5&&all)
+        {
+            Check(bounds.Length==11,"all eleven tabs fit the narrow high-DPI viewport");
+            foreach(var row in bounds.GroupBy(b=>Math.Round(b.Top)))
+            {
+                var ordered=row.OrderBy(b=>b.Left).ToArray();
+                Check(ordered.Zip(ordered.Skip(1)).All(pair=>pair.Second.Left-pair.First.Right>=1.4),
+                    "even compact navigation preserves distinct hit targets");
+            }
+        }
+        return bounds.Select(b=>b.TopLeft).ToArray();
+    }
+    static void CompareNav(Point[] expected,Point[] actual)=>Check(expected.Length==actual.Length&&expected.Zip(actual).All(pair=>(pair.First-pair.Second).Length<1),
+        "navigation positions do not jump when tab changes height");
+}

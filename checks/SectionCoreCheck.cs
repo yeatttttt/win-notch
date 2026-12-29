@@ -28,7 +28,7 @@ internal static class SectionCoreCheck
     static double Width(Capsule shell)=>Field<WinNotch.Animation.Spring>(shell,"width").Target;
     static void Fold(Capsule shell){if(shell.Expanded)shell.Toggle();}
 
-    internal static void Run()
+    internal static void Run(params Action[] viewChecks)
     {
         var old=JsonSerializer.Deserialize<Preferences>("""{"Compact":false,"ShowPlayerTab":false,"ShowCodexTab":false,"PinnedHome":17}""")!;
         Check(old.SectionFirst&&old.PinnedHome==(HomeWidgets.Music|HomeWidgets.Codex)&&
@@ -151,6 +151,7 @@ internal static class SectionCoreCheck
             shell.Configure(p with{SectionFirst=false,Compact=true,PinnedHome=HomeWidgets.Music});
             shell.ShowCompactTab(CompactTab.Home,false);
             Check(!shell.SectionFirstMode&&shell.CurrentWidget is Home h&&h.Pinned==HomeWidgets.Music,"rollback restores legacy Home and its unchanged pins");
+            foreach(var check in viewChecks)check();
         }
         finally
         {
