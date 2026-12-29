@@ -68,8 +68,51 @@ internal static class AiUsageProviderCheck
                 registry.Snapshots[2].Windows.Count==0,"failed provider is isolated from other real snapshots");
         }
         Check(future.Visibility.SequenceEqual([true,false]),"registry disposal releases selected adapter");
+        CheckResetPresentation();
     }
 
+    // Detached real UI, no activation, no live quota/CLI source. The top
+    // header has no shared reset value: resets belong to individual windows.
+    static void CheckResetPresentation()
+    {
+        bool prior=WinNotch.Ui.English;
+        try
+        {
+            foreach(bool english in new[]{false,true})
+            {
+                WinNotch.Ui.Apply(new System.Windows.ResourceDictionary(),english);
+                using var data=new LiveData();
+                var view=new WinNotch.Widgets.UsagePage(data,sectionFirst:true);
+                string orphan=english?"Reset in":"До сброса";
+                string timePrefix=english?"Resets ":"Сброс ";
+                string[] Texts()=>Labels(view).Select(t=>t.Text).ToArray();
+                int Timers()=>Labels(view).Count(t=>t.Text.StartsWith("↻ ",StringComparison.Ordinal)&&
+                    t.ToolTip is string text&&text.StartsWith(timePrefix,StringComparison.Ordinal));
+                Check(!Texts().Contains(orphan)&&Timers()==0,
+                    "detached "+(english?"EN":"RU")+" empty provider overview has no unbound reset label or fake timer");
+                var reset=DateTimeOffset.Now.AddHours(2);
+                var updated=DateTime.Now;
+                view.RenderLimits([new(35,300,reset),new(60,10080,null)],updated,false);
+                Check(!Texts().Contains(orphan)&&Texts().Contains("35%")&&Texts().Contains("60%")&&Timers()==1,
+                    "real individual horizon timer appears only for its reported timestamp");
+                view.RenderLimits([new(60,10080,null)],updated,false);
+                Check(!Texts().Contains(orphan)&&Timers()==0&&Texts().Contains("60%")&&Texts().Contains("—"),
+                    "missing reset and missing primary horizon do not fabricate timing");
+                view.RenderLimits([new(35,300,reset),new(60,10080,reset.AddDays(2))],updated,true);
+                Check(!Texts().Contains(orphan)&&Timers()==2&&
+                    Texts().Contains(english?"Data is stale":"Данные устарели"),
+                    "stale snapshot retains two genuine window timers and visible stale warning");
+            }
+        }
+        finally{WinNotch.Ui.Apply(new System.Windows.ResourceDictionary(),prior);}
+    }
+
+    static IEnumerable<System.Windows.Controls.TextBlock> Labels(System.Windows.DependencyObject root)
+    {
+        if(root is System.Windows.Controls.TextBlock text)yield return text;
+        foreach(var child in System.Windows.LogicalTreeHelper.GetChildren(root).OfType<System.Windows.DependencyObject>())
+            foreach(var item in Labels(child))yield return item;
+    }
     sealed class Fixture(string id,IReadOnlyList<AiUsageQuotaWindow> windows):IAiUsageProviderAdapter
     {
         public AiUsageProviderDescriptor Descriptor{get;}=new(id,id,AiUsageCapability.QuotaWindows);

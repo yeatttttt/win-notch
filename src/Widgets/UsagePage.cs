@@ -103,8 +103,6 @@ internal sealed class UsagePage : DockPanel
         Parallel.ApplyHeader(Resources);
         Margin=new(0,0,0,0);
         var heading=new DockPanel{Margin=new(0,0,0,4)};
-        var reset=Parallel.Text(Ui.Pick("До сброса","Reset in"),10,Parallel.Muted);
-        SetDock(reset,Dock.Right);heading.Children.Add(reset);
         heading.Children.Add(Parallel.Text(Ui.Pick("Остаток лимитов","Remaining allowance"),10.5,Parallel.Muted));
         providerHeader.Children.Add(heading);SetDock(providerHeader,Dock.Top);Children.Add(providerHeader);
         rows.Children.Add(providerCards);providerScroll=Oled.Scroll(rows);Children.Add(providerScroll);
