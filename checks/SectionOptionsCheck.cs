@@ -41,6 +41,13 @@ internal static class SectionOptionsCheck
             Check(Tab(Capsule.CompactTab.Tools).IsChecked==true&&!Tab(Capsule.CompactTab.Tools).IsEnabled&&
                 Tab(Capsule.CompactTab.Files).IsChecked==true&&!Tab(Capsule.CompactTab.Files).IsEnabled,"mandatory routes honest");
             Check(view.CapturePreferences().SectionHiddenTabs==null,"viewing settings does not migrate stored mask");
+            Check(view.CapturePreferences().Palette==VisualPalette.Classic,"old options default to Classic without rewriting preferences");
+            var impulse=view.VisualPaletteChoices.Children.OfType<System.Windows.Controls.Button>().Single(b=>Equals(b.Tag,VisualPalette.Impulse));
+            impulse.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+            Check(view.CapturePreferences().Palette==VisualPalette.Impulse&&view.CapturePreferences().Accent==original.Accent,"Impulse is explicit and independent of saved accent");
+            var classic=view.VisualPaletteChoices.Children.OfType<System.Windows.Controls.Button>().Single(b=>Equals(b.Tag,VisualPalette.Classic));
+            classic.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+            Check(view.CapturePreferences().Palette==VisualPalette.Classic,"palette selection can be reverted without saving");
             Tab(Capsule.CompactTab.Notifications).IsChecked=true;
             Check((view.CapturePreferences().SectionHiddenTabs!.Value&Bit(Capsule.CompactTab.Notifications))==0,"optional notification section can be explicitly enabled");
             Tab(Capsule.CompactTab.Notifications).IsChecked=false;

@@ -9,6 +9,7 @@ internal sealed record DockPosition(string Monitor = "", DockEdge Edge = DockEdg
 
 internal enum CapsuleStyle { Island, Notch }
 internal enum CollapsedDensity { Compact, Standard, Detailed }
+internal enum VisualPalette { Classic, Impulse }
 
 [Flags]
 internal enum GameMetrics { Cpu = 1, Gpu = 2, Ram = 4, Clock = 8, Battery = 16, All = Cpu | Gpu | Ram | Clock | Battery }
@@ -31,7 +32,8 @@ internal sealed record Preferences(bool Fullscreen = true, bool Visualizer = tru
     int VideoHeight = 1080, int VideoFps = 60, int VideoMbps = 14, bool ShowCollapsedCodec = true, int LowBatteryThreshold = 20, bool ShowPlayerTab = false, bool ShowCodexTab = false, HomeWidgets PinnedHome = HomeWidgets.Default,
     bool SectionFirst = true, int? SectionHiddenTabs = null, Capsule.CompactTab? StartupSection = null,
     Capsule.CompactTab? LastSection = null, CollapsedDensity Density = CollapsedDensity.Standard,
-    bool CollapsedMediaTitle = true, bool CollapsedQuotaReset = true, bool CollapsedWeatherTemperature = true, bool CollapsedBatteryPercent = true)
+    bool CollapsedMediaTitle = true, bool CollapsedQuotaReset = true, bool CollapsedWeatherTemperature = true, bool CollapsedBatteryPercent = true,
+    VisualPalette Palette = VisualPalette.Classic)
 {
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     static string FileName => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WinNotch", "settings.json");
@@ -65,7 +67,8 @@ internal sealed record Preferences(bool Fullscreen = true, bool Visualizer = tru
         PinnedHome=PinnedHome & HomeWidgets.All,
         StartupSection=StartupSection is Capsule.CompactTab startup && SectionNavigation.IsRoute(startup)? startup : null,
         LastSection=LastSection is Capsule.CompactTab last && SectionNavigation.IsRoute(last)? last : null,
-        Density=Enum.IsDefined(Density)?Density:CollapsedDensity.Standard
+        Density=Enum.IsDefined(Density)?Density:CollapsedDensity.Standard,
+        Palette=Enum.IsDefined(Palette)?Palette:VisualPalette.Classic
     };
 
     internal static bool Startup()
@@ -155,6 +158,7 @@ internal sealed record Preferences(bool Fullscreen = true, bool Visualizer = tru
             GameShortcut=Pick(current.GameShortcut,baseline.GameShortcut,edited.GameShortcut),
             English=Pick(current.English,baseline.English,edited.English),
             Theme=Pick(current.Theme,baseline.Theme,edited.Theme),
+            Palette=Pick(current.Palette,baseline.Palette,edited.Palette),
             HiddenTabs=Pick(current.HiddenTabs,baseline.HiddenTabs,edited.HiddenTabs),
             AutoClipboard=Pick(current.AutoClipboard,baseline.AutoClipboard,edited.AutoClipboard),
             Strip=Pick(current.Strip,baseline.Strip,edited.Strip),

@@ -38,6 +38,10 @@ internal static class SectionCoreCheck
         {
             var baseline=new Preferences(City:"old city",Position:new("old display",DockEdge.Top,false),
                 PinnedHome:HomeWidgets.Music,LastSection:CompactTab.System,Density:CollapsedDensity.Standard);
+            // A pre-palette file keeps its explicit background/accent; no migration writes on read.
+            File.WriteAllText(file,"{\"Accent\":4,\"Theme\":1}");
+            var legacy=Preferences.LoadFile(file);
+            Check(legacy.Palette==VisualPalette.Classic&&legacy.Accent==4&&legacy.Theme==1&&File.ReadAllText(file)=="{\"Accent\":4,\"Theme\":1}","old JSON loads original appearance without palette migration or rewrite");
             // Seed only the synthetic file. No production settings/registry calls.
             Preferences.QueueFileUpdate(file,_=>baseline).GetAwaiter().GetResult();
             var first=Preferences.QueueFileUpdate(file,p=>
@@ -56,7 +60,7 @@ internal static class SectionCoreCheck
             var edited=baseline with
             {
                 Density=CollapsedDensity.Compact,SectionHiddenTabs=1<<(int)CompactTab.Weather,StartupSection=CompactTab.Player,
-                CollapsedMediaTitle=false,Position=baseline.Position! with{Locked=true},
+                CollapsedMediaTitle=false,Position=baseline.Position! with{Locked=true},Palette=VisualPalette.Impulse,
                 City="stale city",RecordMic=false,LastSection=CompactTab.Codex,PinnedHome=HomeWidgets.Timer
             };
             var options=Preferences.QueueFileUpdate(file,p=>Preferences.MergeOptions(p,baseline,edited));
@@ -70,14 +74,14 @@ internal static class SectionCoreCheck
                 actual.PinnedHome==(HomeWidgets.Sony|HomeWidgets.Volume),
                 "ordered city/recording/last/pins updates survive a stale dialog snapshot");
             Check(actual.Position==new DockPosition("later display",DockEdge.Bottom,true)&&actual.Density==CollapsedDensity.Compact&&
-                actual.SectionHiddenTabs==(1<<(int)CompactTab.Weather)&&actual.StartupSection==CompactTab.Player&&!actual.CollapsedMediaTitle,
+                actual.SectionHiddenTabs==(1<<(int)CompactTab.Weather)&&actual.StartupSection==CompactTab.Player&&!actual.CollapsedMediaTitle&&actual.Palette==VisualPalette.Impulse,
                 "explicit options survive later placement/city writes; move does not undo lock");
             // Another stale dialog changes only accent; do not overwrite a newer
             // density/hidden configuration simply because it was in the old draft.
             var accent=baseline with{Accent=4};
             var untouched=Preferences.QueueFileUpdate(file,p=>Preferences.MergeOptions(p,baseline,accent)).GetAwaiter().GetResult();
             Check(untouched.Accent==4&&untouched.Density==CollapsedDensity.Compact&&untouched.SectionHiddenTabs==actual.SectionHiddenTabs&&
-                untouched.Position==actual.Position,"unchanged dialog fields preserve newer settings");
+                untouched.Position==actual.Position&&untouched.Palette==VisualPalette.Impulse,"unchanged dialog fields preserve newer settings including palette");
             var newerLock=actual with{Position=actual.Position! with{Locked=false}};
             var memory=Preferences.MergeOptions(newerLock,baseline,edited,applyLock:false);
             Check(memory.Position==newerLock.Position&&memory.LastSection==actual.LastSection&&memory.City==actual.City,

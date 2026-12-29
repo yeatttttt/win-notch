@@ -24,6 +24,7 @@ public partial class Options : System.Windows.Controls.UserControl
     readonly DockPosition? position;
     readonly Preferences previous;
     int accent, theme;
+    VisualPalette visualPalette;
 
     async void OpenCodex(object sender, RoutedEventArgs args)
     {
@@ -50,6 +51,8 @@ public partial class Options : System.Windows.Controls.UserControl
         AutoClipboard.IsChecked = current.AutoClipboard;
         ThemeTitle.Text = Ui.Pick("Тема панели", "Panel theme");
         ChooseTheme(current.Theme);
+        VisualPaletteTitle.Text=Ui.Pick("Палитра системы и буфера","System and clipboard palette");
+        ChooseVisualPalette(current.Palette);
          Fullscreen.IsChecked = current.Fullscreen;
         Notch.IsChecked = current.Style == CapsuleStyle.Notch;
         Compact.IsChecked = current.Compact;
@@ -117,6 +120,22 @@ public partial class Options : System.Windows.Controls.UserControl
         }
     }
 
+    void ChooseVisualPalette(VisualPalette value)
+    {
+        visualPalette=Enum.IsDefined(value)?value:VisualPalette.Classic;
+        VisualPaletteChoices.Children.Clear();
+        foreach(var choice in Enum.GetValues<VisualPalette>())
+        {
+            string label=choice==VisualPalette.Impulse?Ui.Pick("Импульс","Impulse"):Ui.Pick("Текущая","Classic");
+            bool selected=choice==visualPalette;
+            var button=new Button{Content=label,Tag=choice,Margin=new(0,0,5,0),Padding=new(8,3,8,3),MinHeight=25};
+            if(selected)button.SetResourceReference(Control.BackgroundProperty,"LinearPressed");
+            AutomationProperties.SetName(button,label);AutomationProperties.SetItemStatus(button,selected?Ui.Pick("Выбрано","Selected"):"");
+            button.ToolTip=choice==VisualPalette.Impulse?Ui.Pick("Тестовая палитра только для системы и буфера. Акцент и данные не изменяются.","Pilot palette for System and Clipboard only. Accent and data are unchanged."):Ui.Pick("Вернуть прежние цвета","Restore previous colors");
+            button.Click+=(_,_)=>ChooseVisualPalette(choice);VisualPaletteChoices.Children.Add(button);
+        }
+    }
+
     void ChooseAccent(int value)
     {
         accent = Math.Clamp(value, 0, Oled.Accents.Length - 1);
@@ -179,7 +198,7 @@ public partial class Options : System.Windows.Controls.UserControl
             Fullscreen=Fullscreen.IsChecked==true,Visualizer=Visualizer.IsChecked==true,Alerts=Alerts.IsChecked==true,HoverToOpen=Hover.IsChecked==true,
             Style=Notch.IsChecked==true?CapsuleStyle.Notch:CapsuleStyle.Island,Compact=Compact.IsChecked==true,Accent=accent,
             GameOverlay=GameOverlay.IsChecked==true,Metrics=metrics,Games=legacyGames,GameShortcut=Shortcut.Text.Trim(),
-            English=Locale.SelectedIndex==1,Theme=theme,City=city,HiddenTabs=legacyHiddenDraft,AutoClipboard=AutoClipboard.IsChecked==true,
+            English=Locale.SelectedIndex==1,Theme=theme,Palette=visualPalette,City=city,HiddenTabs=legacyHiddenDraft,AutoClipboard=AutoClipboard.IsChecked==true,
             Position=(position??new()) with { Locked=LockPosition.IsChecked==true },Strip=SelectedStrip,ShowCollapsedCodec=CollapsedCodec.IsChecked==true,
             LowBatteryThreshold=(int)BatteryThreshold.Value,ShowPlayerTab=legacyPlayerDraft,ShowCodexTab=legacyCodexDraft,
             SectionFirst=SectionFirstMode.IsChecked==true,SectionHiddenTabs=sectionHiddenDraft,StartupSection=startupDraft,Density=DraftDensity,
