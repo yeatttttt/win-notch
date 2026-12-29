@@ -87,6 +87,10 @@ internal static class TransferCheck
             System.IO.Directory.CreateDirectory(source);
             string busy=System.IO.Path.Combine(source,"busy.txt"),good=System.IO.Path.Combine(source,"good.txt"),
                 missing=System.IO.Path.Combine(source,"missing.txt");
+            // Filename-only classifier fixture: no file/metadata operation on this string.
+            string hostileLabel=FileShelf.CopyLabel("C:/fixture/first\u2028second\u2029third\u202E.txt");
+            Check(hostileLabel=="firstsecondthird.txt"&&hostileLabel.IndexOfAny(['\u2028','\u2029','\u202E','\n','\r'])<0,
+                "shelf failure basename strips Unicode line and paragraph separators as well as bidi formatting");
             System.IO.File.WriteAllText(busy,"owned fixture busy");
             System.IO.File.WriteAllText(good,"owned fixture good");
             var shelf=new FileShelf(target);
@@ -166,7 +170,7 @@ internal static class TransferCheck
             var fake=new FileShelf.CopyReport([
                 new("held.txt",FileShelf.CopyOutcome.InUse),
                 new("denied.docx",FileShelf.CopyOutcome.AccessDenied),
-                new("broken"+new string('x',48)+".zip",FileShelf.CopyOutcome.Failed),
+                new(FileShelf.CopyLabel("C:/fixture/broken\u2028"+new string('x',48)+"\u2029.zip"),FileShelf.CopyOutcome.Failed),
                 new("lost.txt",FileShelf.CopyOutcome.Missing),
                 new("good.txt",FileShelf.CopyOutcome.Saved)]);
             foreach(bool english in new[]{false,true})
@@ -189,6 +193,7 @@ internal static class TransferCheck
                     &&status.Text.Contains(english?"Copy failed":"Ошибка копирования",StringComparison.Ordinal)
                     &&status.Text.Contains(english?"+1 more":"ещё 1",StringComparison.Ordinal)
                     &&status.Text.Split('\n').Length==4
+                    &&status.Text.IndexOfAny(['\u2028','\u2029','\u202E'])<0
                     &&status.TextTrimming==TextTrimming.CharacterEllipsis
                     &&status.ActualHeight<=85&&files.ActualHeight>=75&&files.Items.Count==1
                     &&System.Windows.Automation.AutomationProperties.GetName(status).Contains("held.txt",StringComparison.Ordinal),

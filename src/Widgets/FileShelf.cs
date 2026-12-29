@@ -548,12 +548,13 @@ internal sealed class FileShelf : DockPanel
     // Only the basename of an explicitly selected input is retained in the
     // transient feedback. In particular, never put raw exceptions/paths in UI
     // or copy diagnostics, and keep maliciously long/formatting labels bounded.
-    static string CopyLabel(string? path)
+    internal static string CopyLabel(string? path)
     {
         try
         {
             string label=new((Path.GetFileName(path)??"").Where(c=>!char.IsControl(c)&&
-                char.GetUnicodeCategory(c)!=System.Globalization.UnicodeCategory.Format).Take(65).ToArray());
+                char.GetUnicodeCategory(c) is not (System.Globalization.UnicodeCategory.Format or
+                    System.Globalization.UnicodeCategory.LineSeparator or System.Globalization.UnicodeCategory.ParagraphSeparator)).Take(65).ToArray());
             if(label.Length<=64)return label;
             int length=char.IsHighSurrogate(label[63])?63:64;
             return label[..length]+"…";
