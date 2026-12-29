@@ -95,7 +95,7 @@ internal sealed class Tray : IDisposable
         try
         {
             using var permit=await prepareShutdown();
-            if(permit==null)return;
+            if(permit==null||!permit.ReadyToHandoff())return;
             Application.Current.Shutdown();
             permit.Commit();
         }

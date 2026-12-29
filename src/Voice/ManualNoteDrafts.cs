@@ -83,6 +83,10 @@ internal static class ManualNoteDrafts
     }
 
     internal static bool IsDirty(Document doc){lock(gate)return doc.Dirty;}
+    // Synchronous final handoff check. InputBlocked guards ordinary UI input,
+    // but an already delivered TextChanged can still stage a newer revision.
+    // Never equate an earlier successful FIFO completion with the current draft.
+    internal static bool HasPendingDirty { get { lock(gate)return documents.Values.Any(d=>d.Dirty); } }
 
     // Staging is synchronous memory only (on each actual edit before debounce).
     // Input blocking is a UI admission control, not a reason to discard a

@@ -96,8 +96,9 @@ internal sealed class Updates
                 // updater start and the ordinary shutdown handoff succeed.
                 // A declined/failed preparation must not launch the updater.
                 permit=BeforeShutdown==null?null:await BeforeShutdown();
-                if(permit==null)
+                if(permit==null||!permit.ReadyToHandoff())
                 {
+                    permit?.Dispose();
                     Directory.Delete(staging,true);
                     return;
                 }
@@ -118,6 +119,7 @@ internal sealed class Updates
             // owns that staged payload; a failed handoff still releases the gate.
             using(permit)
             {
+                if(!permit.ReadyToHandoff())return;
                 Application.Current.Shutdown();
                 permit.Commit();
             }

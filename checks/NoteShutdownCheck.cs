@@ -183,6 +183,119 @@ internal static class NoteShutdownCheck
                     "aborted updater handoff releases note input gate");
                 Drop(book);
             }
+            // Reproduced on 49ccb before changing production: the first
+            // successful Notes Flush plus a later recording/confirmation await
+            // granted a permit even when a real detached WPF TextChanged had
+            // staged a dirty revision under blocked interactive input.
+            using(var book=Open(file))
+            {
+                var editor=Field<TextBox>(book,"editor");
+                var doc=Field<ManualNoteDrafts.Document>(book,"document");
+                editor.Text="early settlement fixture";
+                var firstFlush=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                var finishOtherWork=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                var controller=new MonitorLayoutController(new NoDisplays());
+                var shutdown=new WinNotch.ShutdownCoordinator(controller,blockNoteEditing:NoteBook.BlockEditingForShutdown);
+                bool Ready()=>!ManualNoteDrafts.HasPendingDirty;
+                var prepare=shutdown.PrepareAsync(async ()=>
+                {
+                    var notes=NoteBook.Flush(book);
+                    firstFlush.SetResult(await notes);
+                    await finishOtherWork.Task;
+                    return await notes; // Core retains its earlier settlement result
+                },attempt=>attempt.Lease!=null,()=>NoteBook.Flush(book),Ready);
+                Check(Await(firstFlush.Task)&&editor.IsReadOnly&&LocalNoteStore.Read(file,legacy)[0]=="early settlement fixture","first strict Flush succeeds before later settlement completes");
+                using(var locked=new FileStream(file,FileMode.Open,FileAccess.Read,FileShare.Read))
+                {
+                    editor.Text="late delivered text fixture";
+                    Check(ManualNoteDrafts.IsDirty(doc)&&editor.Text=="late delivered text fixture","detached actual TextChanged after successful Flush stages dirty revision under input gate");
+                    finishOtherWork.SetResult(true);
+                    Check(Await(prepare)==null&&ManualNoteDrafts.HasPendingDirty&&ManualNoteDrafts.IsDirty(doc)&&
+                        LocalNoteStore.Read(file,legacy)[0]=="early settlement fixture"&&editor.Text=="late delivered text fixture"&&
+                        !editor.IsReadOnly&&!shutdown.InProgress&&!controller.ShutdownInProgress,
+                        "final strict Flush failure after prior success denies permit and releases gate with exact newer draft retained");
+                }
+                using(var retry=Await(shutdown.PrepareAsync(()=>NoteBook.Flush(book),attempt=>attempt.Lease!=null,()=>NoteBook.Flush(book),Ready)))
+                {
+                    Check(retry!=null&&retry.ReadyToHandoff()&&!ManualNoteDrafts.HasPendingDirty&&LocalNoteStore.Read(file,legacy)[0]=="late delivered text fixture",
+                        "after lock removed, retry saves exact late draft before actual handoff");
+                }
+
+                // A late delivered event with a writable destination must be
+                // committed by the final flush, rather than always refuse exit.
+                editor.Text="first writable settlement";
+                firstFlush=new(TaskCreationOptions.RunContinuationsAsynchronously);finishOtherWork=new(TaskCreationOptions.RunContinuationsAsynchronously);
+                prepare=shutdown.PrepareAsync(async ()=>
+                {
+                    var notes=NoteBook.Flush(book);firstFlush.SetResult(await notes);
+                    await finishOtherWork.Task;return await notes;
+                },attempt=>attempt.Lease!=null,()=>NoteBook.Flush(book),Ready);
+                Check(Await(firstFlush.Task),"writable first settlement completed");
+                editor.Text="late writable fixture";finishOtherWork.SetResult(true);
+                using(var permit=Await(prepare))
+                    Check(permit!=null&&permit.ReadyToHandoff()&&LocalNoteStore.Read(file,legacy)[0]=="late writable fixture"&&!ManualNoteDrafts.HasPendingDirty,
+                        "late actual TextChanged persisted by final flush after other settlement before permit");
+
+                // A FIFO write can finish before its awaited WPF continuation.
+                // Freeze the UI pump until worker acknowledgement, then deliver
+                // a newer TextChanged. Flush itself must not say Saved for it.
+                editor.Text="pre continuation fixture";
+                var workerRelease=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                var held=LocalNoteStore.QueueAsync(()=>workerRelease.Task);
+                var flushing=NoteBook.Flush(book);
+                var fence=LocalNoteStore.Queue(()=>true);
+                workerRelease.SetResult(true);
+                // Deliberately do not pump the dispatcher before staging the text.
+                fence.WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
+                using(var locked=new FileStream(file,FileMode.Open,FileAccess.Read,FileShare.Read))
+                {
+                    editor.Text="late before flush continuation";
+                    Check(!Await(flushing)&&ManualNoteDrafts.HasPendingDirty&&LocalNoteStore.Read(file,legacy)[0]=="pre continuation fixture",
+                        "Flush rechecks global dirty on UI continuation after its acknowledged worker revision");
+                }
+                Check(Await(NoteBook.Flush(book))&&!ManualNoteDrafts.HasPendingDirty,"continuation-race fixture retry saves latest revision");
+
+                // The coordinator also checks after the final awaited callback,
+                // before creating any permit. Simulate a delivered UI event
+                // between final acknowledgement and return to the coordinator.
+                editor.Text="pre final callback fixture";
+                var declinedAfterFinal=Await(shutdown.PrepareAsync(()=>NoteBook.Flush(book),attempt=>attempt.Lease!=null,async ()=>
+                {
+                    bool ok=await NoteBook.Flush(book);
+                    editor.Text="late final callback fixture";
+                    return ok;
+                },Ready));
+                Check(declinedAfterFinal==null&&ManualNoteDrafts.HasPendingDirty&&!editor.IsReadOnly&&editor.Text=="late final callback fixture"&&
+                    LocalNoteStore.Read(file,legacy)[0]=="pre final callback fixture",
+                    "a delivered edit after final callback's acknowledged flush denies permit before handoff");
+                Check(Await(NoteBook.Flush(book))&&!ManualNoteDrafts.HasPendingDirty,"retry saves final-callback revision without discarding it");
+
+                // An additional event after the final Flush but before a
+                // caller's continuation must make the permit unusable at the
+                // actual tray/installer handoff boundary (no real process).
+                editor.Text="final acknowledged fixture";
+                var handoff=Await(shutdown.PrepareAsync(()=>NoteBook.Flush(book),attempt=>attempt.Lease!=null,()=>NoteBook.Flush(book),Ready));
+                Check(handoff!=null&&handoff.ReadyToHandoff()&&editor.IsReadOnly&&!ManualNoteDrafts.HasPendingDirty,
+                    "final clean permit initially authorizes handoff");
+                using(var locked=new FileStream(file,FileMode.Open,FileAccess.Read,FileShare.Read))
+                {
+                    editor.Text="late before actual handoff";
+                    bool launchCalled=false,shutdownCalled=false;
+                    using(handoff)
+                    {
+                        if(handoff!.ReadyToHandoff())launchCalled=true;
+                        if(handoff.ReadyToHandoff())shutdownCalled=true;
+                        Check(!launchCalled&&!shutdownCalled&&ManualNoteDrafts.HasPendingDirty&&LocalNoteStore.Read(file,legacy)[0]=="final acknowledged fixture",
+                            "late post-permit delivered edit blocks tray/updater handoff, no false shutdown or launch");
+                    }
+                    Check(!editor.IsReadOnly&&!shutdown.InProgress&&!controller.ShutdownInProgress&&editor.Text=="late before actual handoff"&&ManualNoteDrafts.HasPendingDirty,
+                        "disposing invalidated permit reopens editing and retains exact unsaved text");
+                }
+                using(var retry=Await(shutdown.PrepareAsync(()=>NoteBook.Flush(book),attempt=>attempt.Lease!=null,()=>NoteBook.Flush(book),Ready)))
+                    Check(retry!=null&&retry.ReadyToHandoff()&&LocalNoteStore.Read(file,legacy)[0]=="late before actual handoff"&&!ManualNoteDrafts.HasPendingDirty,
+                        "retry after handoff denial commits latest text exactly once");
+                Drop(book);
+            }
             Check(Await(ManualNoteDrafts.FlushAsync()) && !folder.GetFiles("*.tmp",SearchOption.AllDirectories).Any(),
                 "all fixture edits committed, no new recovery or temporary files retained");
             Console.WriteLine($"OK {checks} notes shutdown checks (synthetic, no actual file/user data)");

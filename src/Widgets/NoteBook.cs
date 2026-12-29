@@ -192,6 +192,9 @@ internal sealed class NoteBook : Grid, IDisposable
         bool saved;
         try{saved=await Voice.ManualNoteDrafts.FlushAsync();}
         catch(Exception){saved=false;}
+        // The worker may have acknowledged its revision while a later actual
+        // TextChanged was delivered on the UI dispatcher before continuation.
+        saved=saved&&!Voice.ManualNoteDrafts.HasPendingDirty;
         if(book is {disposed:false} && book.document!=null)
             book.state.Text=saved?Ui.Pick("Сохранено","Saved"):NotSaved;
         return saved;

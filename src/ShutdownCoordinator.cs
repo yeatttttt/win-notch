@@ -7,9 +7,13 @@ namespace WinNotch;
 // actual caller commits exit. Disposing an uncommitted permit (e.g. updater
 // launch failed or exit declined) reopens admission. A committed one stays
 // closed for the remainder of this process.
-internal sealed class ShutdownPermit(Action release):IDisposable
+internal sealed class ShutdownPermit(Action release,Func<bool>? readyToHandoff=null):IDisposable
 {
     Action? abort=release;
+    // Called synchronously on the actual tray/updater dispatcher continuation,
+    // immediately before launch/shutdown. A newer staged edit after the last
+    // await invalidates permission; the caller aborts/disposes the permit.
+    internal bool ReadyToHandoff()=>Volatile.Read(ref abort)!=null&&(readyToHandoff?.Invoke()??true);
     internal void Commit()=>Interlocked.Exchange(ref abort,null);
     public void Dispose()=>Interlocked.Exchange(ref abort,null)?.Invoke();
 }
@@ -22,7 +26,7 @@ internal sealed class ShutdownCoordinator(MonitorLayoutController monitors,Func<
     internal bool InProgress=>Volatile.Read(ref active)!=0;
 
     internal async Task<ShutdownPermit?> PrepareAsync(Func<Task<bool>> settleRecording,
-        Func<MonitorShutdownAttempt,bool> acceptDisplayState)
+        Func<MonitorShutdownAttempt,bool> acceptDisplayState,Func<Task<bool>>? settleFinalNotes=null,Func<bool>? notesReadyToHandoff=null)
     {
         if(Interlocked.CompareExchange(ref active,1,0)!=0)return null;
         MonitorShutdownLease? displayLease=null;
@@ -54,7 +58,12 @@ internal sealed class ShutdownCoordinator(MonitorLayoutController monitors,Func<
             bool accepted=acceptDisplayState(attempt);
             if(displayLease==null || !accepted)return null;
             if(!await settleRecording())return null;
-            var permit=new ShutdownPermit(Release);
+            // Recording settlement/dialogs may outlive the first successful
+            // Notes flush. Retain the input gate and verify the latest revision
+            // again *after* all other settlement, before handing out a permit.
+            if(settleFinalNotes!=null&&!await settleFinalNotes())return null;
+            if(notesReadyToHandoff!=null&&!notesReadyToHandoff())return null;
+            var permit=new ShutdownPermit(Release,notesReadyToHandoff);
             handed=true;
             return permit;
         }

@@ -8,7 +8,20 @@ internal sealed partial class Core
     bool quitting=>shutdown.InProgress;
 
     internal Task<ShutdownPermit?> PrepareForShutdownAsync()=>
-        shutdown.PrepareAsync(SettleRecordingForShutdownAsync,ConfirmDisplayExit);
+        shutdown.PrepareAsync(SettleRecordingForShutdownAsync,ConfirmDisplayExit,FlushFinalNotesForShutdownAsync,ConfirmNotesReadyToHandoff);
+
+    async Task<bool> FlushFinalNotesForShutdownAsync()=>
+        await Widgets.NoteBook.Flush(window.PageScroll.Content as FrameworkElement)||WarnNotesNotSaved();
+
+    static bool ConfirmNotesReadyToHandoff()=>!Voice.ManualNoteDrafts.HasPendingDirty||WarnNotesNotSaved();
+
+    static bool WarnNotesNotSaved()
+    {
+        MessageBox.Show(Ui.Pick("Заметки не сохранены. WinNotch продолжает работу, черновик остаётся в памяти. Откройте Заметки и повторите сохранение (Ctrl+S), затем повторите выход.",
+            "Notes were not saved. WinNotch will stay open with the draft in memory. Open Notes and retry saving (Ctrl+S), then try exiting again."),
+            "WinNotch",MessageBoxButton.OK,MessageBoxImage.Warning);
+        return false;
+    }
 
     static bool ConfirmDisplayExit(MonitorShutdownAttempt attempt)
     {
