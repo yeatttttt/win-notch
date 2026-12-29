@@ -51,7 +51,7 @@ public partial class Options : System.Windows.Controls.UserControl
         AutoClipboard.IsChecked = current.AutoClipboard;
         ThemeTitle.Text = Ui.Pick("Тема панели", "Panel theme");
         ChooseTheme(current.Theme);
-        VisualPaletteTitle.Text=Ui.Pick("Палитра буфера (прежняя)","Clipboard palette (legacy)");
+        VisualPaletteTitle.Text=Ui.Pick("Палитра буфера (прежняя)","Clipboard palette");
         ChooseVisualPalette(current.Palette);
          Fullscreen.IsChecked = current.Fullscreen;
         Notch.IsChecked = current.Style == CapsuleStyle.Notch;
@@ -131,7 +131,7 @@ public partial class Options : System.Windows.Controls.UserControl
             var button=new Button{Content=label,Tag=choice,Margin=new(0,0,5,0),Padding=new(8,3,8,3),MinHeight=25};
             if(selected)button.SetResourceReference(Control.BackgroundProperty,"LinearPressed");
             AutomationProperties.SetName(button,label);AutomationProperties.SetItemStatus(button,selected?Ui.Pick("Выбрано","Selected"):"");
-            button.ToolTip=choice==VisualPalette.Impulse?Ui.Pick("Тестовая палитра только для системы и буфера. Акцент и данные не изменяются.","Pilot palette for System and Clipboard only. Accent and data are unchanged."):Ui.Pick("Вернуть прежние цвета","Restore previous colors");
+            button.ToolTip=choice==VisualPalette.Impulse?Ui.Pick("Тестовая палитра только для системы и буфера. Акцент и данные не изменяются.","Optional vivid Clipboard colors. Layout, accent and data stay unchanged."):Ui.Pick("Вернуть прежние цвета","Use approved Parallel colors");
             button.Click+=(_,_)=>ChooseVisualPalette(choice);VisualPaletteChoices.Children.Add(button);
         }
     }

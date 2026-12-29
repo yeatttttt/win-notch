@@ -79,6 +79,13 @@ function Get-SectionEvidence {
         foreach ($state in 'selected','gpu-unavailable','zero') { "section-shell-$locale-wide-parallel-system-$state-150.png" }
         "section-player-$locale-overflow-menu-100.png"
         "section-shell-$locale-wide-impulse-rollback-100.png"
+        foreach ($scale in 100,125,150) { foreach ($edge in "top","left","right") { foreach ($layout in "wide","portrait") {
+            "section-shell-$locale-$layout-$edge-parallel-clipboard-$scale.png"
+            if ($layout -eq "portrait") { "section-shell-$locale-$layout-$edge-parallel-files-$scale.png" }
+        } } }
+        foreach ($state in "work","confirm","favorites-confirm") { "section-shell-$locale-wide-parallel-clipboard-$state-100.png" }
+        "section-shell-$locale-wide-parallel-files-selected-100.png"
+        "section-shell-$locale-wide-parallel-transfer-empty-100.png"
         foreach ($scale in 100,150) {
             foreach ($layout in 'wide','portrait') {
                 "section-shell-$locale-$layout-impulse-clipboard-$scale.png"

@@ -460,6 +460,8 @@ public partial class Capsule
         }
         if (sectionFirst&&compactTab==CompactTab.System)
             h=Math.Min(availableHeight,(PerformancePage.NeedsStack(contentWidth)?390:240)+extraHeader);
+        if(sectionFirst&&compactTab==CompactTab.Files)
+            h=Math.Min(availableHeight,240+extraHeader+(contentWidth<620&&VisibleTab(CompactTab.Clipboard)?30:0));
         if(sectionFirst&&compactTab==CompactTab.Calendar&&compactContent?.Child is AgendaPage planner)
         {
             double chrome=headerHeight+extraHeader+12;
@@ -545,8 +547,8 @@ public partial class Capsule
             })),
             CompactTab.Weather => weather ??= CreateWeatherPage(),
             CompactTab.Tools => tools,
-            CompactTab.Files => transfer ??= new TransferPage(new ClipBoardPage(clips, captureText, clipGroups,ImpulsePaletteActive),
-                shelf ??= new FileShelf(shelfStorage), VisibleTab(CompactTab.Clipboard),ImpulsePaletteActive),
+            CompactTab.Files => transfer ??= new TransferPage(new ClipBoardPage(clips, captureText, clipGroups,ImpulsePaletteActive,parallel:sectionFirst),
+                shelf ??= new FileShelf(shelfStorage), VisibleTab(CompactTab.Clipboard),ImpulsePaletteActive,parallel:sectionFirst),
             CompactTab.Mixer => new SoundAndDisplay(),
             _ => new InboxPage(inbox,sectionFirst)
         };

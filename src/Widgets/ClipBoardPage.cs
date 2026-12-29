@@ -8,9 +8,9 @@ using System.Windows.Controls;
 
 namespace WinNotch.Widgets;
 
-internal sealed class ClipBoardPage : DockPanel
+internal sealed partial class ClipBoardPage : DockPanel
 {
-    internal sealed record Snippet(string Text, int Group, bool Favorite, BitmapSource? Image = null)
+    internal sealed record Snippet(string Text, int Group, bool Favorite, BitmapSource? Image = null, DateTimeOffset? CapturedAt=null)
     {
         public ClipKind Kind { get; } = ClipClassification.Identify(Text, Image != null);
         public int Bytes => Image == null ? 0 : Image.PixelWidth * Image.PixelHeight * 4;
@@ -75,7 +75,7 @@ internal sealed class ClipBoardPage : DockPanel
     void RefreshClear()
     {
         var current = ClearCandidates(clips,group);
-        if (pendingClear != null && !current.Any(pendingClear.Contains)) pendingClear = null;
+        if (pendingClear != null && !current.Any(pendingClear.Contains)){pendingClear = null;ReleaseGroupInput();}
         clearCategory.IsEnabled = current.Length > 0;
         cancelClear.Visibility = pendingClear == null ? Visibility.Collapsed : Visibility.Visible;
         bool favorites=group==ClipboardGroupCatalog.Favorites;
@@ -86,10 +86,12 @@ internal sealed class ClipBoardPage : DockPanel
             status.Text=favorites?Ui.Pick("Снимутся только звёздочки. История сохранится.","Only removes stars. History stays."):Ui.Pick("Избранное останется.","Favorites stay.");
         }
         else clearCategory.Content=favorites?Ui.Pick("Очистить избранное","Clear favorites"):Ui.Pick("Очистить","Clear");
+        if(parallel){clearCategory.Content="\uE74D";clearCategory.IsEnabled=pendingClear==null&&current.Length>0;if(pendingClear!=null)status.Text="";}
         if(impulse)clearCategory.SetResourceReference(Control.ForegroundProperty,pendingClear!=null?"LinearError":"LinearText");
         clearCategory.ToolTip=favorites?Ui.Pick("Снять отметки избранного, не удаляя историю","Unstar favorites without deleting history"):
             Ui.Pick($"Очистить «{FilterLabel(group)}», кроме избранных",$"Clear {FilterLabel(group)}, except favorites");
         System.Windows.Automation.AutomationProperties.SetName(clearCategory,(string)clearCategory.ToolTip);
+        if(parallel)RefreshParallelConfirmation();
     }
     void BeginClear(int id)
     {
@@ -97,8 +99,8 @@ internal sealed class ClipBoardPage : DockPanel
         CancelGroupEdit();
         var candidates=ClearCandidates(clips,group);
         if(candidates.Length==0)return;
-        pendingClear=new HashSet<Snippet>(candidates,ReferenceEqualityComparer.Instance);Render();
-        if(IsVisible)cancelClear.Focus();
+        pendingClear=new HashSet<Snippet>(candidates,ReferenceEqualityComparer.Instance);if(parallel)AcquireGroupInput();Render();
+        if(IsVisible&&!cancelClear.Focus())Dispatcher.BeginInvoke(()=>{if(ClearDialogOpen||!parallel&&pendingClear!=null)cancelClear.Focus();},DispatcherPriority.Input);
     }
     void ConfirmClear()
     {
@@ -108,12 +110,15 @@ internal sealed class ClipBoardPage : DockPanel
             for(int i=0;i<clips.Count;i++)if(clips[i].Favorite&&captured.Contains(clips[i]))clips[i]=clips[i] with{Favorite=false};
         }
         else clips.RemoveAll(c=>!c.Favorite&&MatchesFilter(c,group)&&captured.Contains(c));
-        pendingClear=null;Render();
+        pendingClear=null;Render();RestoreClearFocus();ReleaseGroupInput();
     }
+    internal bool ClearDialogOpen=>parallel&&pendingClear!=null;
+    internal void CancelClear(){if(pendingClear==null)return;pendingClear=null;Render();RestoreClearFocus();ReleaseGroupInput();}
+    void RestoreClearFocus(){if(parallel&&IsVisible&&groupTabs.TryGetValue(group,out var tab))tab.Focus();}
     static readonly ResourceDictionary MenuStyles = new()
         { Source = new Uri("/WinNotch;component/Widgets/ClipboardMenu.xaml",UriKind.Relative) };
     string FilterLabel(int filter)=>groups.Label(filter);
-    Brush GroupInk(int id)=>Oled.BrushFrom(groups.Color(id,impulse));
+    Brush GroupInk(int id)=>Oled.BrushFrom(groups.Color(id,impulse,parallel&&!impulse));
     int EffectiveCategory(Snippet clip)=>groups.Contains(PrimaryCategory(clip))?PrimaryCategory(clip):AutomaticCategory(clip);
 
     // Manual grouping remains independent of automatic type detection. The row marker
@@ -137,7 +142,7 @@ internal sealed class ClipBoardPage : DockPanel
     };
     internal static ClipboardGroupCatalog LoadGroups()=>ClipboardGroupCatalog.LoadDefault();
 
-    readonly bool automatic,impulse;
+    readonly bool automatic,impulse,parallel;
     internal static bool Remember(List<Snippet> clips, string text) => Remember(clips, new Snippet(text,0,false));
     internal static bool Remember(List<Snippet> clips, Snippet incoming)
     {
@@ -152,7 +157,7 @@ internal sealed class ClipBoardPage : DockPanel
             next.RemoveAt(index);
         }
         clips.Clear();
-        clips.Add(item ?? incoming);
+        clips.Add((item ?? incoming) with{CapturedAt=incoming.CapturedAt??DateTimeOffset.UtcNow});
         clips.AddRange(next);
         return true;
     }
@@ -161,13 +166,15 @@ internal sealed class ClipBoardPage : DockPanel
     // passes the single catalog loaded from its authorized metadata location.
     internal ClipBoardPage(List<Snippet> storage,bool automatic,List<string> custom,bool impulse=false)
         :this(storage,automatic,ClipboardGroupCatalog.Memory(custom),impulse){}
-    internal ClipBoardPage(List<Snippet> storage,bool automatic,ClipboardGroupCatalog catalog,bool impulse=false)
+    internal ClipBoardPage(List<Snippet> storage,bool automatic,ClipboardGroupCatalog catalog,bool impulse=false,bool parallel=false)
     {
         clips = storage;
         groups=catalog;
-        this.automatic = automatic;this.impulse=impulse;
+        this.automatic = automatic;this.impulse=impulse;this.parallel=parallel;
+        if(parallel){Parallel.ApplySystem(Resources);if(impulse)Oled.ApplyImpulse(Resources,true);System.Windows.Documents.TextElement.SetFontFamily(this,Parallel.Font);}
         Margin = new(0);
-        var top = new DockPanel { Margin = new(0,0,0,4) };
+        var top = new DockPanel { Margin = new(0,0,0,parallel?2:4) };
+        if(parallel){parallelHeader=top;var heading=Parallel.Text(Ui.Pick("Буфер","Clipboard"),14,Parallel.Ink,true);heading.Margin=new(0,0,8,0);heading.VerticalAlignment=VerticalAlignment.Center;SetDock(heading,Dock.Left);top.Children.Add(heading);}
         SetDock(top,Dock.Top);
         Children.Add(top);
         Button Action(string icon, string label)
@@ -179,10 +186,12 @@ internal sealed class ClipBoardPage : DockPanel
         }
         var create = Action("\uE710",Ui.Pick("Новая группа","New group"));create.Tag="new-group";
         var add = Action("\uE77F",Ui.Pick("Добавить из буфера","Add from clipboard"));
-        foreach (var b in new[] { add,create }) { SetDock(b,Dock.Right); top.Children.Add(b); }
+        foreach (var b in new[] { add,create }) { SetDock(b,Dock.Right); top.Children.Add(b);if(parallel)b.SetResourceReference(StyleProperty,"LinearNav"); }
+        if(parallel){clearCategory.SetResourceReference(StyleProperty,"LinearNav");clearCategory.Width=24;clearCategory.Height=24;clearCategory.Padding=new(0);clearCategory.FontFamily=new("Segoe Fluent Icons, Segoe MDL2 Assets");clearCategory.FontSize=13;SetDock(clearCategory,Dock.Right);top.Children.Add(clearCategory);}
         categories = Oled.Scroll(filters);
         categories.VerticalScrollBarVisibility = ScrollBarVisibility.Disabled;
-        categories.HorizontalScrollBarVisibility = ScrollBarVisibility.Auto;
+        categories.HorizontalScrollBarVisibility = parallel?ScrollBarVisibility.Hidden:ScrollBarVisibility.Auto;
+        if(parallel)AddParallelGroupOverflow(top);
         categories.PreviewMouseWheel += (_,e) =>
         {
             if (categories.ScrollableWidth <= 0) return;
@@ -191,21 +200,20 @@ internal sealed class ClipBoardPage : DockPanel
         };
         top.Children.Add(categories);
         create.Click+=(_,_)=>{if(inlineEditor!=null&&editedId==null)CancelGroupEdit(true);else BeginGroupEdit(null);};
-        Unloaded+=(_,_)=>{pendingClear=null;foreach(var tab in groupTabs.Values)if(tab.ContextMenu?.IsOpen==true)tab.ContextMenu.IsOpen=false;CancelGroupEdit();openGroupMenus=0;ReleaseGroupInput();};
-        foreach(int id in groups.FilterIds)AddFilter(id);
+        Unloaded+=(_,_)=>{CancelClear();foreach(var tab in groupTabs.Values)if(tab.ContextMenu?.IsOpen==true)tab.ContextMenu.IsOpen=false;CancelGroupEdit();openGroupMenus=0;ReleaseGroupInput();};
+        foreach(int id in parallel?groups.FilterIds.OrderBy(id=>id switch{0=>0,1=>1,2=>2,3=>3,_=>4}).ToArray():groups.FilterIds)AddFilter(id);
         SetGroup(ClipboardGroupCatalog.All);
         status.SetResourceReference(TextBlock.ForegroundProperty,"LinearMuted");
         var footer = new DockPanel { LastChildFill = true, Margin = new(0,4,0,0) };
-        clearCategory.Click+=(_,_)=>{if(pendingClear==null)BeginClear(group);else ConfirmClear();};
+        clearCategory.Click+=(_,_)=>{if(pendingClear==null)BeginClear(group);else if(!parallel)ConfirmClear();};
         cancelClear.Content = Ui.Pick("Отмена","Cancel");
-        cancelClear.Click += (_,_) => { pendingClear = null; Render(); };
+        cancelClear.Click += (_,_) => CancelClear();
         status.FontSize = 11;
         status.VerticalAlignment = VerticalAlignment.Center;
-        SetDock(cancelClear,Dock.Right); footer.Children.Add(cancelClear);
-        SetDock(clearCategory,Dock.Right); footer.Children.Add(clearCategory);
+        if(!parallel){SetDock(cancelClear,Dock.Right); footer.Children.Add(cancelClear);SetDock(clearCategory,Dock.Right); footer.Children.Add(clearCategory);}
         footer.Children.Add(status);
         SetDock(footer,Dock.Bottom); Children.Add(footer);
-        Children.Add(Oled.Scroll(rows));
+        if(parallel)BuildParallelBody(footer);else Children.Add(Oled.Scroll(rows));
         add.Click += async (_,_) =>
         {
             add.IsEnabled = false;
@@ -231,7 +239,7 @@ internal sealed class ClipBoardPage : DockPanel
     void SetGroup(int id)
     {
         if(!groups.Contains(id))return;
-        CancelGroupEdit();pendingClear=null;group=id;RefreshSelection();Render();
+        CancelGroupEdit();CancelClear();group=id;RefreshSelection();Render();
         if(groupTabs.TryGetValue(id,out var tab))tab.BringIntoView();
     }
     void RefreshSelection()
@@ -239,7 +247,8 @@ internal sealed class ClipBoardPage : DockPanel
         foreach(var (id,tab) in groupTabs)
         {
             bool selected=id==group;
-            if(impulse)
+            if(parallel){ApplyParallelFilterState(tab,selected);}
+            else if(impulse)
             {
                 tab.SetResourceReference(Control.ForegroundProperty,selected?"LinearText":"LinearMuted");
                 if(selected)tab.SetResourceReference(Control.BackgroundProperty,"LinearPressed");else tab.Background=Brushes.Transparent;
@@ -254,7 +263,7 @@ internal sealed class ClipBoardPage : DockPanel
     void AddFilter(int id)
     {
         var tab=new Button{Tag=id,Height=24,Padding=new(4,0,4,0),Margin=new(0,0,2,0),MaxWidth=125,FontSize=11};
-        if(impulse)tab.BorderThickness=new(0);
+        if(impulse)tab.BorderThickness=new(0);if(parallel){tab.Height=24;tab.Template=ParallelFilterTemplate;tab.BorderThickness=new(0);tab.FontFamily=Parallel.Font;}
         tab.Click+=(_,_)=>SetGroup(id);groupTabs.Add(id,tab);filters.Children.Add(tab);UpdateTab(id);
     }
     void UpdateTab(int id)
@@ -327,7 +336,7 @@ internal sealed class ClipBoardPage : DockPanel
     }
     void ReleaseGroupInput()
     {
-        if(inlineEditor!=null||openGroupMenus>0)return;
+        if(inlineEditor!=null||openGroupMenus>0||ClearDialogOpen)return;
         var owner=groupInputOwner;groupInputOwner=null;
         if(owner is {IsVisible:true,PageOpen:false})Windowing.Host.Input(owner,false);
     }
@@ -341,7 +350,7 @@ internal sealed class ClipBoardPage : DockPanel
             if(id is int existing){changed=groups.Rename(existing,name);CancelGroupEdit();UpdateTab(existing);Render();}
             else
             {
-                int created=groups.Add(name,impulse);changed=true;CancelGroupEdit();AddFilter(created);SetGroup(created);groupTabs[created].BringIntoView();
+                int created=groups.Add(name,impulse,parallel&&!impulse);changed=true;CancelGroupEdit();AddFilter(created);SetGroup(created);groupTabs[created].BringIntoView();
             }
         }
         catch(InvalidOperationException){status.Text=Ui.Pick("Группа уже существует","Group already exists");return;}
@@ -366,7 +375,7 @@ internal sealed class ClipBoardPage : DockPanel
     ContextMenu StyledGroupMenu(bool trackGroupInput=false)
     {
         var menu=new ContextMenu{Style=(Style)MenuStyles["ClipboardMenu"]};
-        foreach(var (key,hex) in impulse?new[]{("ClipMenuSurface","#15151A"),("ClipMenuInk","#FFFFFF"),("ClipMenuBorder","#2B2C32"),("ClipMenuHighlight","#1B1B22"),("ClipMenuMuted","#B9BEC8")}:
+        foreach(var (key,hex) in parallel?new[]{("ClipMenuSurface","#121212"),("ClipMenuInk","#F5F5F7"),("ClipMenuBorder","#242424"),("ClipMenuHighlight","#242424"),("ClipMenuMuted","#929298")}:impulse?new[]{("ClipMenuSurface","#15151A"),("ClipMenuInk","#FFFFFF"),("ClipMenuBorder","#2B2C32"),("ClipMenuHighlight","#1B1B22"),("ClipMenuMuted","#B9BEC8")}:
             new[]{("ClipMenuSurface","#17171A"),("ClipMenuInk","#F2F2F3"),("ClipMenuBorder","#343437"),("ClipMenuHighlight","#2A2A30"),("ClipMenuMuted","#ABACB4")})menu.Resources[key]=Oled.BrushFrom(hex);
         if(trackGroupInput)
         {
@@ -386,7 +395,7 @@ internal sealed class ClipBoardPage : DockPanel
     {
         var reset=GroupCommand(Ui.Pick("Цвет по умолчанию","Default color"),"group-color-default",()=>ApplyGroupColor(id,null));
         reset.IsCheckable=true;reset.IsChecked=groups.CustomColor(id)==null;yield return reset;
-        foreach(string hex in ClipboardGroupCatalog.ColorChoices.Append(groups.Color(id,impulse)).Distinct(StringComparer.OrdinalIgnoreCase))
+        foreach(string hex in (parallel&&!impulse?ClipboardGroupCatalog.ParallelColorChoices:ClipboardGroupCatalog.ColorChoices).Append(groups.Color(id,impulse,parallel)).Distinct(StringComparer.OrdinalIgnoreCase))
         {
             var choice=GroupCommand(hex,"group-color-"+hex,()=>ApplyGroupColor(id,hex));choice.IsCheckable=true;
             choice.IsChecked=string.Equals(groups.CustomColor(id),hex,StringComparison.OrdinalIgnoreCase);
@@ -439,12 +448,12 @@ internal sealed class ClipBoardPage : DockPanel
         RefreshClear();
         foreach (var clip in clips.Where(c => MatchesFilter(c,group)))
         {
-            var row = new DockPanel { Margin = new(0,1,0,1), MinHeight = 28 };
+            var row = new DockPanel { Margin = parallel?new(0):new(0,1,0,1), MinHeight = parallel?26:28 };
             var remove = new Button { Content = "×", ToolTip = Ui.Pick("Удалить", "Remove") };
             remove.Click += (_,_) => { clips.Remove(clip); Render(); };
             StyleRowAction(remove);
             SetDock(remove, Dock.Right);
-            row.Children.Add(remove);
+            if(!parallel)row.Children.Add(remove);
             var star = new Button { Content = clip.Favorite ? "★" : "☆", ToolTip = FilterLabel(ClipboardGroupCatalog.Favorites), Margin = new(4,0,4,0) };
             star.Click += (_,_) =>
             {
@@ -455,7 +464,7 @@ internal sealed class ClipBoardPage : DockPanel
             StyleRowAction(star);
             if(clip.Favorite)star.Foreground=GroupInk(ClipboardGroupCatalog.Favorites);
             SetDock(star, Dock.Right);
-            row.Children.Add(star);
+            if(!parallel)row.Children.Add(star);
             var groupAction = new Button { Content = "\uE8B7", FontFamily = new("Segoe Fluent Icons, Segoe MDL2 Assets"),
                 FontSize = 13, Tag = "group-action", ToolTip = clip.Group > 0 && groups.Contains(clip.Group)
                     ? Ui.Pick("Группа: ","Group: ") + FilterLabel(clip.Group) : Ui.Pick("Назначить группу","Assign group") };
@@ -468,11 +477,11 @@ internal sealed class ClipBoardPage : DockPanel
                 groupAction.ContextMenu.IsOpen = true;
             };
             SetDock(groupAction,Dock.Right);
-            row.Children.Add(groupAction);
+            if(!parallel)row.Children.Add(groupAction);
             FrameworkElement preview=Preview(clip);
             int categoryId=EffectiveCategory(clip);string category=FilterLabel(categoryId);
             if(categoryId!=AutomaticCategory(clip)) category+=" · "+FilterLabel(AutomaticCategory(clip));
-            if(group==0)
+            if(group==0&&!parallel)
             {
                 var marked=new DockPanel();
                 var ink=GroupInk(categoryId);
@@ -491,7 +500,7 @@ internal sealed class ClipBoardPage : DockPanel
             copy.BorderThickness = new(0);
             copy.Click += async (_,_) => await Copy(clip);
             row.ContextMenu = copy.ContextMenu = BuildMenu(clip);
-            row.Children.Add(copy);
+            if(parallel)BuildParallelRow(row,copy,remove,star,groupAction,clip,categoryId,category);else row.Children.Add(copy);
             rows.Children.Add(row);
         }
         if (rows.Children.Count == 0)

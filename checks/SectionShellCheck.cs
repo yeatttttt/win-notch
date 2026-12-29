@@ -634,12 +634,88 @@ internal static class SectionShellCheck
         Capture(shell,$"{lang}-wide-impulse-rollback-100",false,1,1080);
         Check(shell.FitCompact()==impulseFilesSize,"Clipboard palette and rollback preserve exact geometry at 1080/100");
         Check(!shell.ImpulsePaletteActive&&rolledBack.Files==transfer.Files&&clips.Count==5&&
-            IsColor(rolledBack.TryFindResource("LinearSurface") as System.Windows.Media.Brush,"#121214")&&
+            IsColor(rolledBack.TryFindResource("LinearSurface") as System.Windows.Media.Brush,"#121212")&&
             Find<System.Windows.Shapes.Ellipse>(rolledBack.Clipboard).Count(b=>Equals(b.Tag,"category-marker"))==5,
-            "Classic opt-out restores dots and colors without replacing shelf or losing clipboard records");
+            "Classic opt-out restores approved Parallel dots and colors without replacing shelf or losing clipboard records");
+        shell.Configure(original with{Palette=VisualPalette.Classic});shell.ShowCompactTab(CompactTab.Clipboard,false);
+        CheckParallelTransfer(shell,(TransferPage)shell.CurrentWidget!,clips,tiles,lang);
         shell.Configure(impulse with{SectionFirst=false,Compact=true});shell.ShowCompactTab(CompactTab.System,false);
         Check(!shell.ImpulsePaletteActive&&IsColor(shell.CurrentWidget!.TryFindResource("LinearCpu") as System.Windows.Media.Brush,"#75BCFF"),"legacy opt-out remains unchanged even with stored Impulse choice");
         shell.Configure(original);shell.ShowCompactTab(CompactTab.System,false);clips.Clear();filesList.ItemsSource=Array.Empty<FileShelf.Tile>();
+    }
+
+
+    static void CheckParallelTransfer(Capsule shell,TransferPage page,List<ClipBoardPage.Snippet> clips,FileShelf.Tile[] tiles,string lang)
+    {
+        var list=Field<System.Windows.Controls.ListBox>(page.Files,"list");
+        var catalog=Field<ClipboardGroupCatalog>(shell,"clipGroups");
+        catalog.SetColor(ClipboardGroupCatalog.Work,"#98DBB0");
+        var before=DateTimeOffset.UtcNow;
+        for(int i=0;i<clips.Count;i++)clips[i]=clips[i] with{CapturedAt=before.AddMinutes(-2-i*3)};
+        var work=new ClipBoardPage.Snippet("Synthetic work note",ClipboardGroupCatalog.Work,false,CapturedAt:before.AddMinutes(-18));
+        clips.Add(work);page.Clipboard.Render();
+        var captureProbe=new List<ClipBoardPage.Snippet>();ClipBoardPage.Remember(captureProbe,"Capture probe");
+        Check(captureProbe.Single().CapturedAt is {} captured&&captured>=before&&captured<=DateTimeOffset.UtcNow,"actual capture path records timestamp only upon successful history insertion");
+        Button Btn(string tag)=>Find<Button>(page.Clipboard).Single(b=>Equals(b.Tag,tag));
+        Button Tab(int id)=>Find<Button>(page.Clipboard).Single(b=>Equals(b.Tag,id));
+        void Click(Button b)=>b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Click(Tab(ClipboardGroupCatalog.All));
+        bool ColorIs(System.Windows.Media.Brush? brush,string hex)=>brush is SolidColorBrush solid&&solid.Color==(System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString(hex);
+        foreach(var edge in new[]{DockEdge.Top,DockEdge.Left,DockEdge.Right})
+        {
+            shell.SetDock(new DockPosition("Synthetic",edge,true));
+            foreach(bool portrait in new[]{false,true})foreach(double dpi in new[]{1d,1.25,1.5})
+            {
+                page.SelectFiles(false);Capture(shell,$"{lang}-{Layout(portrait)}-{edge.ToString().ToLowerInvariant()}-parallel-clipboard-{dpi*100:0}",portrait,dpi);
+                CheckNav(shell,portrait,dpi,all:true);
+                bool split=page.ActualWidth>=620;
+                Check(page.SplitColumns==split&&page.Clipboard.ActualWidth>0,"Parallel transfer uses real width and responsive single/split layout");
+                var marker=Find<System.Windows.Shapes.Ellipse>(page.Clipboard).Where(b=>Equals(b.Tag,"category-marker")).ToArray();
+                var workDot=Find<System.Windows.Shapes.Ellipse>(Tab(ClipboardGroupCatalog.Work)).Single(b=>Equals(b.Tag,"filter-category-marker"));
+                Check(marker.Length==clips.Count&&marker.Count(b=>ColorIs(b.Fill,"#98DBB0"))==2&&ColorIs(workDot.Fill,"#98DBB0")&&
+                    marker.All(b=>System.Windows.Automation.AutomationProperties.GetName(b).Length>0),"actual All category dots equal explicit assigned group and saved color");
+                Check(Find<TextBlock>(page.Clipboard).Count(t=>Equals(t.Tag,"clip-age"))==clips.Count&&Find<TextBlock>(page.Clipboard).Any(t=>Equals(t.Tag,"clip-age")&&t.Text.Contains("2")),
+                    "actual capture ages reflect seeded timestamps, not fabricated metadata");
+                var selected=Tab(ClipboardGroupCatalog.All);selected.ApplyTemplate();
+                Check(selected.Template.FindName("Underline",selected) is Border {Visibility:Visibility.Visible},"exactly one active flat category underline");
+                foreach(var name in new[]{"new-group","group-overflow","clear-category"})Inside(shell,Btn(name),"reachable actual transfer action "+name);
+                if(split)
+                {
+                    double total=page.Clipboard.ActualWidth+page.Files.ActualWidth;
+                    Check(Math.Abs(page.Clipboard.ActualWidth/total-.6)<.04&&page.Files.ActualWidth>220,"wide transfer real 60/40 content split");
+                    var mask=shell.Body.Clip.Bounds;Check(Math.Abs(mask.Width-760)<.2&&Math.Abs(mask.Height-(edge==DockEdge.Top?240:264))<.2,"roomy Clipboard exact Parallel reference geometry");
+                    var scroller=Find<ScrollViewer>(list).First();Check(scroller.ScrollableHeight<=1,"three actual file rows fit without gratuitous shelf scroll");
+                }
+                else
+                {
+                    page.SelectFiles(true);Capture(shell,$"{lang}-{Layout(portrait)}-{edge.ToString().ToLowerInvariant()}-parallel-files-{dpi*100:0}",portrait,dpi);
+                    Check(page.Files.ActualWidth>200,"narrow Files page remains directly reachable");
+                }
+                var glyphs=Find<TextBlock>(page.Files).Where(t=>tiles.Any(tile=>tile.Glyph==t.Text)).ToArray();
+                foreach(var tile in tiles)Check(glyphs.Any(g=>g.Text==tile.Glyph&&ColorIs(g.Foreground,tile.ParallelColor)),"Parallel shelf icon uses only actual file type");
+            }
+        }
+        shell.SetDock(new DockPosition("Synthetic",DockEdge.Top,true));page.SelectFiles(false);
+        var overflow=page.Clipboard.BuildParallelGroupOverflowMenu();
+        Check(overflow.Items.Count==catalog.FilterIds.Count&&overflow.Items.OfType<MenuItem>().All(item=>item.IsEnabled),"all group IDs reachable through actual overflow menu");
+        var workItem=overflow.Items.OfType<MenuItem>().Single(m=>Equals(m.Tag,"overflow-group-"+ClipboardGroupCatalog.Work));
+        workItem.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        Capture(shell,$"{lang}-wide-parallel-clipboard-work-100",false,1);
+        Check(Find<Button>(page.Clipboard).Count(b=>Equals(b.Tag,"clip-row"))==2,"explicit group filter opens its actual entries");
+        Click(Btn("clear-category"));Capture(shell,$"{lang}-wide-parallel-clipboard-confirm-100",false,1);
+        Check(page.Clipboard.ClearDialogOpen&&clips.Contains(work)&&Btn("confirm-clear").IsEnabled&&!Btn("clear-category").IsEnabled,"modal clear captures explicit scope without mutating data");
+        shell.CloseFromOutside();Check(!page.Clipboard.ClearDialogOpen&&clips.Contains(work),"outside dismissal cancels captured clipboard clear");
+        Click(Btn("clear-category"));var late=work with{Text="New arrival",CapturedAt=before.AddSeconds(1)};clips.Insert(0,late);page.Clipboard.Render();
+        Click(Btn("confirm-clear"));Check(!page.Clipboard.ClearDialogOpen&&!clips.Contains(work)&&clips.Contains(late)&&clips.Any(c=>c.Favorite),"confirmed clear removes only captured unstarred matching records");
+        Click(Tab(ClipboardGroupCatalog.Favorites));Click(Btn("clear-category"));Capture(shell,$"{lang}-wide-parallel-clipboard-favorites-confirm-100",false,1);
+        int count=clips.Count;Click(Btn("confirm-clear"));Check(clips.Count==count&&clips.All(c=>!c.Favorite),"favorite clear only unstars; actual history stays");
+        Click(Tab(ClipboardGroupCatalog.All));list.SelectAll();Capture(shell,$"{lang}-wide-parallel-files-selected-100",false,1);
+        Check(list.SelectedItems.Count==tiles.Length,"actual shelf multi-selection represented");
+        shell.ShowCompactTab(CompactTab.Player,false,remember:false);Check(list.SelectedItems.Count==0&&tiles.All(t=>!File.Exists(t.FullName)),"leaving section clears transient selection, never touches files");
+        shell.ShowCompactTab(CompactTab.Clipboard,false,remember:false);page=(TransferPage)shell.CurrentWidget!;
+        clips.Clear();page.Clipboard.Render();list.ItemsSource=Array.Empty<FileShelf.Tile>();
+        Capture(shell,$"{lang}-wide-parallel-transfer-empty-100",false,1);
+        Check(!Find<Button>(page.Clipboard).Any(b=>Equals(b.Tag,"clip-row"))&&Find<TextBlock>(page.Files).Any(t=>Equals(t.Tag,"shelf-empty")&&t.Visibility==Visibility.Visible)&&!Find<Button>(page.Files).Single(b=>Equals(b.Tag,"select-all-files")).IsEnabled,"visible empty stores have honest empty state and no fake rows");
     }
 
     static void CheckProcessColumns(PerformancePage page)

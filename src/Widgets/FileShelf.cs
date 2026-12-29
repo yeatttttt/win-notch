@@ -10,8 +10,30 @@ internal sealed class FileShelf : DockPanel
 {
     readonly string directory;
     readonly ListBox list = new() { SelectionMode = SelectionMode.Extended };
+    readonly TextBlock shelfHeading = Parallel.Text("",14,Parallel.Ink,true);
+    readonly TextBlock shelfEmpty = Parallel.Text("",11.5,Parallel.Muted);
     readonly TextBlock message = new() { TextWrapping = TextWrapping.Wrap, Foreground = Brushes.Silver, Margin = new(0,0,0,8) };
-    bool busy, compactList;
+    bool busy, compactList,parallelList;
+    Style? baseShelfItemStyle;
+    bool parallelShelfStyleActive;
+    static readonly Style ParallelShelfItemStyle=(Style)System.Windows.Markup.XamlReader.Parse("""
+        <Style xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" TargetType="ListBoxItem">
+          <Setter Property="Padding" Value="3,0"/><Setter Property="Margin" Value="0"/><Setter Property="Height" Value="36"/>
+          <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+          <Setter Property="Template"><Setter.Value>
+            <ControlTemplate TargetType="ListBoxItem">
+              <Border x:Name="Row" Background="Transparent" BorderBrush="Transparent" BorderThickness="1" CornerRadius="4" Padding="{TemplateBinding Padding}">
+                <ContentPresenter VerticalAlignment="Center"/>
+              </Border>
+              <ControlTemplate.Triggers>
+                <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Row" Property="Background" Value="{DynamicResource LinearHover}"/></Trigger>
+                <Trigger Property="IsSelected" Value="True"><Setter TargetName="Row" Property="Background" Value="{DynamicResource LinearPressed}"/></Trigger>
+                <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Row" Property="BorderBrush" Value="{DynamicResource LinearNavFocus}"/></Trigger>
+              </ControlTemplate.Triggers>
+            </ControlTemplate>
+          </Setter.Value></Setter>
+        </Style>
+        """);
     readonly DockPanel bar = new() { Margin = new(0,0,0,7), LastChildFill = false };
     readonly Border confirmation = new() { Visibility=Visibility.Collapsed, Padding=new(10), CornerRadius=new(8), BorderThickness=new(1) };
     readonly TextBlock confirmationHeading = Oled.Label("", "LinearTitle"), explanation=Oled.Label("", "LinearBody");
@@ -103,6 +125,7 @@ internal sealed class FileShelf : DockPanel
         Children.Add(bar);
         var all = new Button { Content = Ui.Pick("Выбрать все","Select all"), Tag="select-all-files" };
         var delete = new Button { Content = "\uE74D", FontFamily = new("Segoe Fluent Icons"), ToolTip = Ui.Pick("Удалить с полки","Remove from shelf"), IsEnabled = false };
+        shelfHeading.Visibility=Visibility.Collapsed;shelfHeading.VerticalAlignment=VerticalAlignment.Center;shelfHeading.Margin=new(0,0,9,0);bar.Children.Add(shelfHeading);
         bar.Children.Add(all);
         SetDock(delete,Dock.Right);
         bar.Children.Add(delete);
@@ -120,6 +143,8 @@ internal sealed class FileShelf : DockPanel
         };
         var surface = new Grid { ClipToBounds = true };
         surface.Children.Add(list);
+        shelfEmpty.Tag="shelf-empty";shelfEmpty.Visibility=Visibility.Collapsed;shelfEmpty.TextWrapping=TextWrapping.Wrap;shelfEmpty.Margin=new(3,10,3,0);shelfEmpty.VerticalAlignment=VerticalAlignment.Top;shelfEmpty.IsHitTestVisible=false;surface.Children.Add(shelfEmpty);
+        ((System.Collections.Specialized.INotifyCollectionChanged)list.Items).CollectionChanged+=(_,_)=>UpdateShelfEmpty();
         surface.Children.Add(box);
         confirmation.SetResourceReference(Border.BackgroundProperty,"LinearSurface");
         confirmation.SetResourceReference(Border.BorderBrushProperty,"LinearBorder");
@@ -174,13 +199,7 @@ internal sealed class FileShelf : DockPanel
         Unloaded += (_,_) => ResetSelectionOnLeave();
         Loaded += async (_,_) =>
         {
-            if (list.ReadLocalValue(ItemsControl.ItemContainerStyleProperty) == DependencyProperty.UnsetValue)
-            {
-                var style = new Style(typeof(ListBoxItem), list.ItemContainerStyle);
-                style.Setters.Add(new Setter(MarginProperty,new Thickness(3)));
-                style.Setters.Add(new Setter(Control.PaddingProperty,new Thickness(7,4,7,4)));
-                list.ItemContainerStyle = style;
-            }
+            ApplyShelfItemStyle();
             anchor = -1;
             await Refresh();
         };
@@ -196,13 +215,43 @@ internal sealed class FileShelf : DockPanel
         owner=null;
     }
 
-    internal void SetCompactList(bool value,bool impulse=false)
+    void UpdateShelfEmpty()
     {
-        compactList = value;
+        shelfEmpty.Visibility=parallelList&&list.ItemsSource!=null&&list.Items.Count==0?Visibility.Visible:Visibility.Collapsed;
+        shelfEmpty.Text=Ui.Pick("Перетащите файлы на капсулу.","Drop files here to keep a copy.");
+        if(parallelList&&bar.Children.OfType<Button>().FirstOrDefault() is {} select)select.IsEnabled=list.Items.Count>0;
+    }
+
+    void ApplyShelfItemStyle()
+    {
+        if(parallelList)
+        {
+            if(!parallelShelfStyleActive){baseShelfItemStyle=list.ReadLocalValue(ItemsControl.ItemContainerStyleProperty) as Style;parallelShelfStyleActive=true;}
+            list.ItemContainerStyle=ParallelShelfItemStyle;return;
+        }
+        if(parallelShelfStyleActive){list.ClearValue(ItemsControl.ItemContainerStyleProperty);if(baseShelfItemStyle!=null)list.ItemContainerStyle=baseShelfItemStyle;parallelShelfStyleActive=false;baseShelfItemStyle=null;}
+        if(list.ReadLocalValue(ItemsControl.ItemContainerStyleProperty)==DependencyProperty.UnsetValue&&list.ItemContainerStyle is {} inherited)
+        {var style=new Style(typeof(ListBoxItem),inherited);style.Setters.Add(new Setter(MarginProperty,new Thickness(3)));style.Setters.Add(new Setter(Control.PaddingProperty,new Thickness(7,4,7,4)));list.ItemContainerStyle=style;}
+    }
+
+    internal void SetCompactList(bool value,bool impulse=false,bool parallel=false)
+    {
+        compactList = value;parallelList=value&&parallel;
+        shelfHeading.Text=Ui.Pick("Файлы","Files");shelfHeading.Visibility=parallelList?Visibility.Visible:Visibility.Collapsed;
+        bar.Margin=parallelList?new(0,0,0,2):new(0,0,0,7);
+        list.Padding=parallelList?new(0):new(5);
+        var all=bar.Children.OfType<Button>().First();var delete=bar.Children.OfType<Button>().Skip(1).First();
+        all.Content=Ui.Pick("Выбрать всё","Select all");
+        all.Height=parallelList?24:28;all.FontSize=parallelList?10.5:12;all.Padding=parallelList?new(4,0,4,0):new(8,3,8,3);
+        delete.Height=parallelList?24:28;delete.Width=parallelList?24:28;delete.Padding=new(0);
+        if(parallelList){all.SetResourceReference(StyleProperty,"LinearNav");delete.SetResourceReference(StyleProperty,"LinearNav");}else{all.ClearValue(StyleProperty);delete.ClearValue(StyleProperty);}
+        ApplyShelfItemStyle();UpdateShelfEmpty();
+        if(!parallelList)all.IsEnabled=true;
+        SetDock(message,parallelList?Dock.Bottom:Dock.Top);
         Margin = value ? new(0) : new(12,5,12,12);
         if (value) list.Background = Brushes.Transparent;
         else list.ClearValue(Control.BackgroundProperty);
-        message.Margin = value ? new(0,0,0,4) : new(0,0,0,8);
+        message.Margin = parallelList?new(0):value ? new(0,0,0,4) : new(0,0,0,8);
         if (!value)
         {
             list.SetResourceReference(ItemsControl.ItemTemplateProperty,"FileTile");
@@ -212,13 +261,13 @@ internal sealed class FileShelf : DockPanel
         var vertical = new FrameworkElementFactory(typeof(StackPanel));
         list.ItemsPanel = new ItemsPanelTemplate(vertical);
         var row = new FrameworkElementFactory(typeof(DockPanel));
-        row.SetBinding(ToolTipProperty,new System.Windows.Data.Binding(nameof(Tile.Description)));
-        row.SetValue(MinWidthProperty,80d);
+        row.SetBinding(ToolTipProperty,new System.Windows.Data.Binding(parallelList?nameof(Tile.ParallelDescription):nameof(Tile.Description)));
+        row.SetValue(MinWidthProperty,80d);if(parallelList)row.SetValue(MinHeightProperty,34d);
         var glyph = new FrameworkElementFactory(typeof(TextBlock));
         glyph.SetBinding(TextBlock.TextProperty,new System.Windows.Data.Binding(nameof(Tile.Glyph)));
-        glyph.SetBinding(TextBlock.ForegroundProperty,new System.Windows.Data.Binding(impulse?nameof(Tile.ImpulseColor):nameof(Tile.Color)));
+        glyph.SetBinding(TextBlock.ForegroundProperty,new System.Windows.Data.Binding(impulse?nameof(Tile.ImpulseColor):parallelList?nameof(Tile.ParallelColor):nameof(Tile.Color)));
         glyph.SetValue(TextBlock.FontFamilyProperty,new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"));
-        glyph.SetValue(TextBlock.FontSizeProperty,17d);
+        glyph.SetValue(TextBlock.FontSizeProperty,parallelList?18d:17d);
         glyph.SetValue(WidthProperty,26d);
         glyph.SetValue(VerticalAlignmentProperty,VerticalAlignment.Center);
         row.AppendChild(glyph);
@@ -226,10 +275,10 @@ internal sealed class FileShelf : DockPanel
         var name = new FrameworkElementFactory(typeof(TextBlock));
         name.SetBinding(TextBlock.TextProperty,new System.Windows.Data.Binding(nameof(Tile.Name)));
         name.SetValue(TextBlock.TextTrimmingProperty,TextTrimming.CharacterEllipsis);
-        name.SetValue(TextBlock.FontSizeProperty,12d);
+        name.SetValue(TextBlock.FontSizeProperty,parallelList?11.5d:12d);
         text.AppendChild(name);
         var size = new FrameworkElementFactory(typeof(TextBlock));
-        size.SetBinding(TextBlock.TextProperty,new System.Windows.Data.Binding(nameof(Tile.Metadata)));
+        size.SetBinding(TextBlock.TextProperty,new System.Windows.Data.Binding(parallelList?nameof(Tile.ParallelMetadata):nameof(Tile.Metadata)));
         size.SetResourceReference(TextBlock.ForegroundProperty,"LinearMuted");
         size.SetValue(TextBlock.FontSizeProperty,10d);
         size.SetValue(TextBlock.TextTrimmingProperty,TextTrimming.CharacterEllipsis);
@@ -407,10 +456,28 @@ internal sealed class FileShelf : DockPanel
             "MP3" or "FLAC" or "WAV" or "OGG" or "M4A"=>"#FF63B0",
             "MP4" or "WEBM" or "MKV" or "AVI" or "MOV"=>"#189FFF",_=>"#B9BEC8"
         };
+        public string ParallelColor=>Kind switch
+        {
+            "ZIP" or "RAR" or "7Z" or "GZ" or "TAR"=> "#E5C890",
+            "PNG" or "JPG" or "JPEG" or "WEBP" or "GIF" or "SVG" or "BMP"=> "#B9A2F0",
+            "MP3" or "FLAC" or "WAV" or "OGG" or "M4A"=> "#C07BC1",
+            _=> "#D4D5DF"
+        };
         public string Size { get; init; } = "";
         public DateTime? CreatedAt { get; init; }
         public string Metadata => CreatedAt is { } time
             ? $"{Size} · {time.ToLocalTime():d}" : Size;
+        public long? LengthBytes {get;init;}
+        public string ParallelMetadata
+        {
+            get
+            {
+                var culture=System.Globalization.CultureInfo.GetCultureInfo(Ui.English?"en-US":"ru-RU");
+                string size=LengthBytes is long bytes?(bytes<1024?bytes.ToString(culture)+" B":bytes<1048576?(bytes/1024d).ToString("0.#",culture)+" KB":bytes<1073741824?(bytes/1048576d).ToString("0.#",culture)+" MB":(bytes/1073741824d).ToString("0.#",culture)+" GB"):Size;
+                return CreatedAt is {} time?size+" · "+time.ToLocalTime().ToString("d",culture):size;
+            }
+        }
+        public string ParallelDescription=>Name+"\n"+ParallelMetadata;
         public string Description => string.IsNullOrEmpty(Metadata) ? Name : $"{Name}\n{Metadata}";
 
         static bool KnownCreationTime(DateTime utc) => utc > DateTime.FromFileTimeUtc(0);
@@ -446,7 +513,7 @@ internal sealed class FileShelf : DockPanel
             var bytes = file.Length;
             var size = bytes < 1024 ? $"{bytes} B" : bytes < 1024 * 1024 ? $"{bytes / 1024d:0.#} KB"
                 : bytes < 1024L * 1024 * 1024 ? $"{bytes / (1024d * 1024):0.#} MB" : $"{bytes / (1024d * 1024 * 1024):0.#} GB";
-            return new(file.FullName, file.Name, glyph, color, ext.Length is > 0 and <= 6 ? ext : "•") { Size = size,
+            return new(file.FullName, file.Name, glyph, color, ext.Length is > 0 and <= 6 ? ext : "•") { Size = size,LengthBytes=bytes,
                 CreatedAt = KnownCreationTime(file.CreationTimeUtc) ? file.CreationTimeUtc : null };
         }
     }
@@ -461,7 +528,7 @@ internal sealed class FileShelf : DockPanel
                     : []);
             anchor = -1;
             list.ItemsSource = entries;
-            message.Text = entries.Length == 0 ? Ui.Pick("Полка пуста. Перетащите файлы на капсулу.", "Drop files on WinNotch to keep a copy here.") :
+            message.Text = entries.Length == 0 && parallelList?"" : entries.Length == 0 ? Ui.Pick("Полка пуста. Перетащите файлы на капсулу.", "Drop files on WinNotch to keep a copy here.") :
                 compactList ? Ui.Pick($"Файлов: {entries.Length}", $"Files: {entries.Length}") :
                 Ui.Pick($"Файлов: {entries.Length} · Выделите рамкой или Ctrl+A и перетащите.", $"Files: {entries.Length} · Drag to select or use Ctrl+A, then drag out.");
         }

@@ -133,6 +133,8 @@ public partial class Capsule : Window
         {
             if(shelf?.DialogOpen==true && !shelf.IsConfirmationSource(e.OriginalSource as DependencyObject))
             { e.Handled=true;shelf.CancelDeletion(); }
+            else if(transfer?.Clipboard.ClearDialogOpen==true&&!transfer.Clipboard.IsClearConfirmationSource(e.OriginalSource as DependencyObject))
+            { e.Handled=true;transfer.Clipboard.CancelClear(); }
         };
         PreviewKeyDown += (_, e) =>
         {
@@ -141,6 +143,12 @@ public partial class Capsule : Window
                 if(e.Key==Key.Escape) { e.Handled=true;shelf.CancelDeletion(); }
                 else if(!shelf.IsConfirmationSource(e.OriginalSource as DependencyObject))
                 { e.Handled=true;if(e.Key==Key.Enter)shelf.CancelDeletion(); }
+                return;
+            }
+            if(transfer?.Clipboard.ClearDialogOpen==true)
+            {
+                if(e.Key==Key.Escape){e.Handled=true;transfer.Clipboard.CancelClear();}
+                else if(!transfer.Clipboard.IsClearConfirmationSource(e.OriginalSource as DependencyObject)){e.Handled=true;if(e.Key==Key.Enter)transfer.Clipboard.CancelClear();}
                 return;
             }
             if (e.Key != Key.Escape || !PageOpen || HasPopup(Page)) return;
@@ -187,7 +195,7 @@ public partial class Capsule : Window
         {
             leave.Stop();
             if (hovering || !preview || dockStart != null) return;
-            if (shelf?.DialogOpen==true || HasPopup(Panel) || !previewOrigin.IsEmpty && Host.PointerInside(previewOrigin)) leave.Start();
+            if (shelf?.DialogOpen==true || transfer?.Clipboard.ClearDialogOpen==true || HasPopup(Panel) || !previewOrigin.IsEmpty && Host.PointerInside(previewOrigin)) leave.Start();
             else Toggle();
         };
         IsVisibleChanged += (_,_) =>
@@ -230,7 +238,7 @@ public partial class Capsule : Window
 
     private void Pressed(object sender, MouseButtonEventArgs e)
     {
-        if (gameActive || sliding || PageOpen || dragging || shelf?.DialogOpen==true) return;
+        if (gameActive || sliding || PageOpen || dragging || shelf?.DialogOpen==true || transfer?.Clipboard.ClearDialogOpen==true) return;
         for (var node = e.OriginalSource as DependencyObject; node != null && node != Body; node = InputTree.Parent(node))
             if (node is ButtonBase or RangeBase or ListBoxItem or TextBox or ScrollBar) return;
         BeginDock(e);
@@ -253,7 +261,7 @@ public partial class Capsule : Window
     void ToggleCore(CompactTab? explicitTab)
     {
         if (Expanded && PageOpen) ClosePage();
-        if (Expanded) shelf?.CancelDeletion();
+        if (Expanded){shelf?.CancelDeletion();transfer?.Clipboard.CancelClear();}
         toast.Stop();
         dwell.Stop();
         leave.Stop();
@@ -475,6 +483,7 @@ public partial class Capsule : Window
     internal void CloseFromOutside()
     {
         if(shelf?.DialogOpen==true){shelf.CancelDeletion();return;}
+        if(transfer?.Clipboard.ClearDialogOpen==true){transfer.Clipboard.CancelClear();return;}
         if (PageScroll.Content is Widgets.ImageReader or Widgets.PickerPreview || HasPopup(Panel)) return;
         if (Expanded && dockStart == null && !dragging && !preview && !HasPopup(Page)) Toggle();
     }

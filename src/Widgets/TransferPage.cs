@@ -12,15 +12,16 @@ internal sealed class TransferPage : DockPanel
     readonly StackPanel options = new() { Orientation = Orientation.Horizontal };
     readonly Border divider = new() { Width = 1, Margin = new(0,7,0,3) };
     bool filesSelected;
-    readonly bool showClipboard;
+    readonly bool showClipboard,parallel;
     internal bool SplitColumns { get; private set; }
 
-    internal TransferPage(ClipBoardPage clipboard, FileShelf files, bool showClipboard,bool impulse=false)
+    internal TransferPage(ClipBoardPage clipboard, FileShelf files, bool showClipboard,bool impulse=false,bool parallel=false)
     {
         Clipboard = clipboard;
         Files = files;
-        this.showClipboard = showClipboard;
-        Margin = new(0,2,0,2);
+        this.showClipboard = showClipboard;this.parallel=parallel;
+        if(parallel){Parallel.ApplySystem(Resources);if(impulse)Oled.ApplyImpulse(Resources,true);System.Windows.Documents.TextElement.SetFontFamily(this,Parallel.Font);}
+        Margin = parallel?new(0):new(0,2,0,2);
         foreach (var (label, chooseFiles) in new[] { (Ui.Pick("Буфер","Clipboard"),false), (Ui.Pick("Файлы","Files"),true) })
         {
             var button = new Button { Content = label, Height = 26, Margin = new(0,0,5,4) };
@@ -39,9 +40,12 @@ internal sealed class TransferPage : DockPanel
         Grid.SetColumn(divider,1);
         Grid.SetColumn(filePane,2);
         divider.SetResourceReference(Border.BackgroundProperty,"LinearBorder");
-        Pane(clipboardPane, Ui.Pick("Буфер обмена","Clipboard"),clipboard);
+        if(!parallel){Pane(clipboardPane, Ui.Pick("Буфер обмена","Clipboard"),clipboard);
         Pane(filePane, Ui.Pick("Полка файлов","File shelf"),files);
-        Files.SetCompactList(true,impulse);
+        }
+        else{clipboardPane.Children.Add(clipboard);filePane.Children.Add(files);divider.Margin=new(0,0,0,0);}
+        Files.SetCompactList(true,impulse,parallel);
+        if(parallel)clipboard.ClearDialogChanged+=open=>{options.IsEnabled=!open;filePane.IsEnabled=!open;};
         SizeChanged += (_,_) => LayoutPanes();
         LayoutPanes();
     }
@@ -58,26 +62,28 @@ internal sealed class TransferPage : DockPanel
 
     internal void SelectFiles(bool show)
     {
+        if(filesSelected!=show)Clipboard.CancelClear();
         filesSelected = show;
         LayoutPanes();
     }
 
     internal void DetachShelf()
     {
-        Files.ResetSelectionOnLeave();
+        Clipboard.CancelClear();Files.ResetSelectionOnLeave();
         if (filePane.Children.Contains(Files)) filePane.Children.Remove(Files);
         Files.SetCompactList(false);
     }
 
     void LayoutPanes()
     {
-        SplitColumns = showClipboard && ActualWidth >= 476;
+        SplitColumns = showClipboard && ActualWidth >= (parallel?620:476);
         bool clipboardVisible = showClipboard && (SplitColumns || !filesSelected);
         bool filesVisible = SplitColumns || !clipboardVisible;
         options.Visibility = showClipboard && !SplitColumns ? Visibility.Visible : Visibility.Collapsed;
         var active = (Button)options.Children[filesVisible ? 1 : 0];
         var inactive = (Button)options.Children[filesVisible ? 0 : 1];
-        active.SetResourceReference(Control.ForegroundProperty,"Accent");
+        active.SetResourceReference(Control.ForegroundProperty,parallel?"LinearText":"Accent");
+        if(parallel){active.Background=Parallel.Selected;inactive.Background=Brushes.Transparent;}
         inactive.SetResourceReference(Control.ForegroundProperty,"LinearMuted");
         System.Windows.Automation.AutomationProperties.SetItemStatus(active, Ui.Pick("Выбрано","Selected"));
         System.Windows.Automation.AutomationProperties.SetItemStatus(inactive, "");
@@ -85,7 +91,7 @@ internal sealed class TransferPage : DockPanel
         if(!filesVisible&&filePane.Visibility==Visibility.Visible)Files.ResetSelectionOnLeave();
         filePane.Visibility = filesVisible ? Visibility.Visible : Visibility.Collapsed;
         divider.Visibility = SplitColumns ? Visibility.Visible : Visibility.Collapsed;
-        columns.ColumnDefinitions[0].Width = clipboardVisible ? new(2,GridUnitType.Star) : new(0);
+        columns.ColumnDefinitions[0].Width = clipboardVisible ? new(parallel?1.5:2,GridUnitType.Star) : new(0);
         columns.ColumnDefinitions[1].Width = new(SplitColumns ? 1 : 0);
         columns.ColumnDefinitions[2].Width = filesVisible ? new(1,GridUnitType.Star) : new(0);
         clipboardPane.Margin = new(0,0,SplitColumns ? 9 : 0,0);
