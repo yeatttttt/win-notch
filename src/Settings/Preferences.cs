@@ -61,6 +61,11 @@ internal sealed record Preferences(bool Fullscreen = true, bool Visualizer = tru
         lock (SaveLock) (Load() with { Position = position }).SaveCore(null);
     }
 
+    internal static void SaveHomePins(HomeWidgets pins)
+    {
+        lock (SaveLock) (Load() with { PinnedHome = pins & HomeWidgets.All }).SaveCore(null);
+    }
+
     internal void SaveOnly()
     {
         lock (SaveLock) SaveCore(null);

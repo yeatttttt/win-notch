@@ -67,7 +67,7 @@ internal sealed partial class Core : IDisposable
         window.HomePinsChanged += pins =>
         {
             preferences = preferences with { PinnedHome = pins };
-            try { preferences.SaveOnly(); } catch (Exception ex) { Trace.TraceWarning(ex.Message); }
+            pinWrite=pinWrite.ContinueWith(_=>{ try { Preferences.SaveHomePins(pins); } catch (Exception ex) { Trace.TraceWarning(ex.Message); } }, TaskScheduler.Default);
         };
         window.Player.Bind(media);
         window.Player.BindAudio(audio);
@@ -132,7 +132,7 @@ internal sealed partial class Core : IDisposable
         window.UpdateShape();
     }
 
-    Task dockWrite = Task.CompletedTask;
+    Task dockWrite = Task.CompletedTask, pinWrite=Task.CompletedTask;
     void OnDockChanged(DockPosition position)
     {
         preferences = preferences with { Position = position };
@@ -174,6 +174,7 @@ internal sealed partial class Core : IDisposable
     public void Dispose()
     {
         trackGrace.Stop();
+        try { pinWrite.GetAwaiter().GetResult(); } catch (Exception ex) { Trace.TraceWarning(ex.Message); }
         window.RecordRequested -= ToggleRecording;
         recordHotkey.Pressed -= StopRecording;
         recordHotkey.Dispose();
