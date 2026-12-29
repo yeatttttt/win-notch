@@ -103,7 +103,7 @@ internal sealed class MonthWidget : StackPanel
         if(sectionFirst)
         {
             todayButton.SetResourceReference(StyleProperty,"LinearNav");todayButton.FontFamily=Parallel.Font;
-            todayButton.Foreground=Parallel.Cpu;todayButton.FontSize=10.5;todayButton.Height=20;
+            todayButton.SetResourceReference(Control.ForegroundProperty,"Accent");todayButton.SetResourceReference(FocusVisualStyleProperty,"SectionNavFocus");todayButton.FontSize=10.5;todayButton.Height=20;
         }
         else todayButton.SetResourceReference(Control.ForegroundProperty,"Accent");
         AutomationProperties.SetName(todayButton,Ui.Pick("Перейти к сегодняшней дате","Go to today"));

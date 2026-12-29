@@ -80,6 +80,7 @@ internal static class ParallelDictationCheck
             page.VaultCaption.Text=VoiceNote.Describe(default);
             page.PresentStage(VoiceNote.DictationVisualStage.Ready);page.RefreshSession();Layout("ready");
             Check(page.Record.IsEnabled&&Shown(page.Record)&&page.ProgressTrack?.Visibility==Visibility.Collapsed&&page.Glow.Opacity==0,"ready state exposes native Start without fake capture");
+            Check(ReferenceEquals(page.Record.FocusVisualStyle,root.FindResource("SectionNavFocus"))&&!page.Record.Template.Triggers.OfType<Trigger>().Any(t=>t.Property==UIElement.IsKeyboardFocusedProperty),"actual Dictation Start has keyboard-only shared focus, no blue pointer border");
             Check(page.Record.Foreground==Brushes.Black&&page.Record.Template.Triggers.OfType<Trigger>().Any(t=>t.Property==UIElement.IsMouseOverProperty&&
                 t.Setters.OfType<Setter>().Any(v=>v.Property==Border.BackgroundProperty&&v.Value is SolidColorBrush brush&&brush.Color.R>190)),
                 "white Start retains high contrast on native hover");

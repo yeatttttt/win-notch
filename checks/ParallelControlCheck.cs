@@ -146,6 +146,11 @@ internal static class ParallelControlCheck
             foreach(var button in new[]{primary,neutral,accent}){button.Press(false);SetPointerState(button,false);}
             Layout(root,240,136,dpi);
             Check(((SolidColorBrush)pface.Background).Color==((SolidColorBrush)primary.Background).Color,"actual pointer release restores exact semantic fill");
+            stack.Children.Clear();var now=new DateTime(2026,12,29);var month=new MonthWidget(true,()=>now);stack.Children.Add(month);month.SelectDate(now.AddDays(-1));
+            Oled.Apply(root.Resources,2);Layout(root,320,290,dpi);
+            var today=(Button)typeof(MonthWidget).GetField("todayButton",BindingFlags.Instance|BindingFlags.NonPublic)!.GetValue(month)!;
+            Check(today.Visibility==Visibility.Visible&&ReferenceEquals(today.Foreground,root.FindResource("Accent"))&&ReferenceEquals(today.FocusVisualStyle,root.FindResource("SectionNavFocus")),"actual Calendar Today action follows selected non-blue accent and keyboard-only focus");
+            Snap(root,label+"calendar-today-"+(int)(dpi*100),dpi);
 
         }
         Console.WriteLine($"OK {checks} Parallel controls checks");

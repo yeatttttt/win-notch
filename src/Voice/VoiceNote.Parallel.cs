@@ -58,7 +58,6 @@ public partial class VoiceNote
         <ControlTemplate.Triggers>
           <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Face" Property="Background" Value="#E2E2E5"/></Trigger>
           <Trigger Property="IsPressed" Value="True"><Setter TargetName="Face" Property="Background" Value="#D2D2D6"/></Trigger>
-          <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Face" Property="BorderBrush" Value="#0A84FF"/></Trigger>
           <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Face" Property="Opacity" Value=".48"/></Trigger>
         </ControlTemplate.Triggers>
       </ControlTemplate>
@@ -66,6 +65,7 @@ public partial class VoiceNote
     static void VoiceAction(Button button,string text, bool primary=false, bool danger=false)
     {
         button.Content=text;button.FontFamily=ParallelStyle.Font;button.FontSize=11.5;
+        button.SetResourceReference(FocusVisualStyleProperty,"SectionNavFocus");
         if(primary)button.Template=PrimaryVoiceAction;else button.ClearValue(Control.TemplateProperty);
         button.Width=double.NaN;button.Height=double.NaN;button.MinHeight=26;
         button.Padding=new(8,3,8,3);button.Margin=new(0,0,0,0);

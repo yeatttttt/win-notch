@@ -146,6 +146,7 @@ internal static class ParallelMonitorLayoutCheck
                         MonitorBezel.Left=>bezel.HorizontalAlignment==System.Windows.HorizontalAlignment.Left,_=>bezel.HorizontalAlignment==System.Windows.HorizontalAlignment.Right},prefix+" actual bezel painted on physical edge "+edge);
                 }
                 Frame();
+                Check(new System.Windows.Controls.Control[]{page.ApplyButton,page.ResetButton,page.RotationPicker,page.DisplayPicker}.All(control=>ReferenceEquals(control.FocusVisualStyle,root.FindResource("SectionNavFocus"))&&!control.Template.Triggers.OfType<Trigger>().Any(t=>t.Property==UIElement.IsKeyboardFocusedProperty||t.Property==UIElement.IsKeyboardFocusWithinProperty)),"actual display actions and selectors use one keyboard-only neutral focus cue");
                 void VerifyRotationCaption(int degrees,string ru,string eng)
                 {
                     var picker=page.RotationPicker;

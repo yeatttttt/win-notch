@@ -84,14 +84,13 @@ internal sealed class ParallelMonitorLayout : UserControl, IDisposable
         <Setter Property="Background" Value="Transparent"/><Setter Property="Foreground" Value="#F5F5F7"/>
         <Setter Property="BorderBrush" Value="Transparent"/><Setter Property="BorderThickness" Value="1"/>
         <Setter Property="FontFamily" Value="Segoe UI Variable Text, Segoe UI"/><Setter Property="FontSize" Value="12"/>
-        <Setter Property="Padding" Value="8,4"/><Setter Property="Cursor" Value="Hand"/><Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+        <Setter Property="Padding" Value="8,4"/><Setter Property="Cursor" Value="Hand"/>
         <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
           <Border x:Name="Face" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="6" Padding="{TemplateBinding Padding}">
             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
           </Border><ControlTemplate.Triggers>
             <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Face" Property="Opacity" Value=".86"/><Setter TargetName="Face" Property="BorderBrush" Value="#525259"/></Trigger>
             <Trigger Property="IsPressed" Value="True"><Setter TargetName="Face" Property="Opacity" Value=".72"/></Trigger>
-            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Face" Property="BorderBrush" Value="#0A84FF"/></Trigger>
             <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Face" Property="Opacity" Value=".4"/></Trigger>
           </ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter>
       </Style>
@@ -100,6 +99,7 @@ internal sealed class ParallelMonitorLayout : UserControl, IDisposable
     {
         var b=new Button{Content=name,Style=ButtonStyle,MinHeight=28,Background=primary?Parallel.Ink:Brushes.Transparent,
             BorderBrush=border?Parallel.Track:Brushes.Transparent,Foreground=primary?Brushes.Black:Parallel.Ink};
+        b.SetResourceReference(FocusVisualStyleProperty,"SectionNavFocus");
         AutomationProperties.SetName(b,name);b.Click+=(_,_)=>action();return b;
     }
     static TextBlock Wrap(string value,double font=12,Brush? color=null,bool bold=false)
@@ -164,12 +164,12 @@ internal sealed class ParallelMonitorLayout : UserControl, IDisposable
         picker.MinHeight=28;picker.FontFamily=Parallel.Font;picker.FontSize=12;picker.Foreground=Parallel.Ink;
         picker.Background=Parallel.Fill;picker.BorderBrush=Parallel.Track;picker.HorizontalContentAlignment=HorizontalAlignment.Stretch;
         picker.ToolTip=label;AutomationProperties.SetName(picker,label);
-        picker.Style=MonitorPickerStyle;
+        picker.Style=MonitorPickerStyle;picker.SetResourceReference(FocusVisualStyleProperty,"SectionNavFocus");
     }
     static readonly Style MonitorPickerStyle=(Style)System.Windows.Markup.XamlReader.Parse("""
       <Style xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" TargetType="ComboBox">
         <Setter Property="Foreground" Value="#F5F5F7"/><Setter Property="Background" Value="#121212"/><Setter Property="BorderBrush" Value="#323232"/><Setter Property="BorderThickness" Value="1"/>
-        <Setter Property="FocusVisualStyle" Value="{x:Null}"/><Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Auto"/><Setter Property="Padding" Value="8,4"/>
+        <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Auto"/><Setter Property="Padding" Value="8,4"/>
         <Setter Property="ItemContainerStyle"><Setter.Value><Style TargetType="ComboBoxItem"><Setter Property="Foreground" Value="#F5F5F7"/>
           <Setter Property="Padding" Value="8,5"/><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ComboBoxItem">
             <Border x:Name="Item" Padding="{TemplateBinding Padding}" Background="Transparent" CornerRadius="4"><ContentPresenter/></Border>
@@ -191,7 +191,6 @@ internal sealed class ParallelMonitorLayout : UserControl, IDisposable
             </Popup>
           </Grid>
           <ControlTemplate.Triggers>
-            <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="Box" Property="BorderBrush" Value="#0A84FF"/></Trigger>
             <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Box" Property="Opacity" Value=".45"/></Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate></Setter.Value></Setter>
