@@ -5,6 +5,7 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Data;
 using System.Windows.Input;
+using System.Windows.Media.Animation;
 using System.Windows.Shapes;
 
 namespace WinNotch.Widgets;
@@ -75,6 +76,87 @@ public partial class ToolsPanel
           </ControlTemplate></Setter.Value></Setter>
         </Style>
         """);
+    // Shortcut tiles have their own borderless pointer feedback. Timer,
+    // Pin and other action controls intentionally keep their existing style.
+    static readonly Style ToolTileStyle=(Style)System.Windows.Markup.XamlReader.Parse("""
+        <Style xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" TargetType="Button">
+          <Setter Property="Background" Value="Transparent"/><Setter Property="Foreground" Value="#F5F5F7"/>
+          <Setter Property="BorderBrush" Value="Transparent"/><Setter Property="BorderThickness" Value="1"/>
+          <Setter Property="FontFamily" Value="Segoe UI Variable Text, Segoe UI"/><Setter Property="FontSize" Value="12"/>
+          <Setter Property="Cursor" Value="Hand"/>
+          <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
+            <Border x:Name="Face" Background="Transparent" BorderBrush="Transparent" BorderThickness="{TemplateBinding BorderThickness}" Padding="{TemplateBinding Padding}">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Face" Property="Opacity" Value=".4"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate></Setter.Value></Setter>
+        </Style>
+        """);
+    // Coerce rather than overwrite the idle label so active Timer text/color
+    // updates remain meaningful even when the pointer stays over its tile.
+    sealed class ToolShortcutLabel:TextBlock
+    {
+        Brush? feedback;
+        static ToolShortcutLabel()=>ForegroundProperty.OverrideMetadata(typeof(ToolShortcutLabel),
+            new FrameworkPropertyMetadata(Brushes.Black,FrameworkPropertyMetadataOptions.Inherits,null,(d,value)=>((ToolShortcutLabel)d).feedback??value));
+        internal void Feedback(Brush? brush){feedback=brush;CoerceValue(ForegroundProperty);}
+    }
+    internal sealed class ToolShortcutButton:Button
+    {
+        readonly StackPanel stack;
+        readonly System.Windows.Shapes.Path icon;
+        readonly ToolShortcutLabel label;
+        readonly System.Windows.Shapes.Path hoverIcon;
+        readonly ScaleTransform scale=new(1,1);
+        internal Brush SemanticBrush{get;}
+        internal ToolShortcutButton(PinnedUtility route,StackPanel content,System.Windows.Shapes.Path glyph,TextBlock text)
+        {
+            stack=content;icon=glyph;label=(ToolShortcutLabel)text;
+            var tone=(Color)ColorConverter.ConvertFromString(route switch
+            {
+                PinnedUtility.Timer=>"#FFAE42",PinnedUtility.Notes=>"#E5C890",PinnedUtility.Dictation=>"#5BE0E2",
+                PinnedUtility.Recording=>"#FF6379",PinnedUtility.Qr=>"#B9A2F0",PinnedUtility.Ocr=>"#9CB9FF",
+                PinnedUtility.Color=>"#FF8FB6",PinnedUtility.CleanLink=>"#6CC892",_=>"#EFAB85"
+            });
+            var color=new SolidColorBrush(tone);color.Freeze();SemanticBrush=color;
+            // Shape.Stroke affects WPF measure. Use a fixed-size layered glyph
+            // and opacity instead, so even fractional DPI cannot move a row.
+            var glyphLayer=new Grid{Width=glyph.Width,Height=glyph.Height,HorizontalAlignment=HorizontalAlignment.Center};
+            stack.Children.Remove(glyph);glyphLayer.Children.Add(glyph);
+            hoverIcon=ToolGlyph(route,glyph.Width);hoverIcon.Stroke=SemanticBrush;hoverIcon.Opacity=0;
+            hoverIcon.SetBinding(System.Windows.Shapes.Path.DataProperty,new Binding(nameof(System.Windows.Shapes.Path.Data)){Source=glyph});
+            glyphLayer.Children.Add(hoverIcon);stack.Children.Insert(0,glyphLayer);
+            Style=ToolTileStyle;Content=stack;MinHeight=60;Padding=new(2,3,2,3);
+            HorizontalContentAlignment=HorizontalAlignment.Center;VerticalContentAlignment=VerticalAlignment.Center;
+            SetResourceReference(FocusVisualStyleProperty,"SectionNavFocus");
+            ToolTipService.SetIsEnabled(this,false); // UI Automation name remains available.
+            stack.RenderTransformOrigin=new(.5,.5);stack.RenderTransform=scale;
+            Unloaded+=(_,_)=>PresentFeedback(false,false,false);
+            IsVisibleChanged+=(_,_)=>{if(!IsVisible)PresentFeedback(false,false,false);};
+        }
+        protected override void OnPropertyChanged(DependencyPropertyChangedEventArgs e)
+        {
+            base.OnPropertyChanged(e);
+            if(label!=null&&e.Property is {} property&&(property==IsMouseOverProperty||property==IsPressedProperty||property==IsEnabledProperty))
+                PresentFeedback(IsMouseOver,IsPressed,SystemParameters.ClientAreaAnimation&&IsLoaded&&IsVisible);
+        }
+        internal void PresentFeedback(bool hovered,bool pressed,bool animate)
+        {
+            bool highlighted=IsEnabled&&(hovered||pressed);
+            icon.Opacity=highlighted?0:1;hoverIcon.Opacity=highlighted?1:0;
+            label.Feedback(highlighted?SemanticBrush:null);
+            double target=!IsEnabled?1:pressed?.98:hovered?1.035:1;
+            void SetScale(DependencyProperty property)
+            {
+                double from=(double)scale.GetValue(property);scale.BeginAnimation(property,null);scale.SetCurrentValue(property,target);
+                if(animate&&Math.Abs(from-target)>.001)scale.BeginAnimation(property,new DoubleAnimation(from,target,TimeSpan.FromMilliseconds(140))
+                {FillBehavior=FillBehavior.Stop,EasingFunction=new CubicEase{EasingMode=EasingMode.EaseOut}});
+            }
+            SetScale(ScaleTransform.ScaleXProperty);SetScale(ScaleTransform.ScaleYProperty);
+        }
+    }
     static readonly Style PinMenuStyle=(Style)System.Windows.Markup.XamlReader.Parse("""
         <Style xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" TargetType="MenuItem">
@@ -178,12 +260,12 @@ public partial class ToolsPanel
         foreach(var route in new[]{PinnedUtility.Timer}.Concat(ToolOrder))
         {
             var icon=ToolGlyph(route);
-            var label=Parallel.Text(UtilityName(route),11,Parallel.Muted);
+            var label=new ToolShortcutLabel{Text=UtilityName(route),FontFamily=Parallel.Font,FontSize=11,Foreground=Parallel.Muted};
             label.TextWrapping=TextWrapping.Wrap;label.TextTrimming=TextTrimming.None;label.TextAlignment=TextAlignment.Center;label.MinHeight=28;label.LineHeight=14;label.LineStackingStrategy=LineStackingStrategy.BlockLineHeight;
             label.Margin=new(0,5,0,0);
             var stack=new StackPanel{VerticalAlignment=VerticalAlignment.Center};
             stack.Children.Add(icon);stack.Children.Add(label);
-            var button=ToolButton(stack,()=>DispatchTool(route),60);
+            var button=new ToolShortcutButton(route,stack,icon,label);button.Click+=(_,_)=>DispatchTool(route);
             button.Tag=route;button.Padding=new(2,3,2,3);
             if(route==PinnedUtility.Recording)
             {

@@ -159,6 +159,29 @@ internal static class ParallelToolsCheck
                     PinnedUtility[] GridOrder()=>Shorts().Select(b=>(PinnedUtility)b.Tag).ToArray();
                     Check(page.CurrentPin==PinnedUtility.Timer&&page.ActivePinnedView==null,prefix+" initial native Timer");Layout("timer");
                     Check(page.ParallelToolsSplit==!narrow&&Shorts().Length==8&&Shorts().All(b=>b.Focusable&&b.IsEnabled&&Within(b,root)&&b.ActualHeight>=45),prefix+" eight accessible real shortcuts and responsive layout");
+                    var tiles=Shorts().Cast<ToolsPanel.ToolShortcutButton>().ToArray();
+                    Check(tiles.Select(b=>((SolidColorBrush)b.SemanticBrush).Color).Distinct().Count()==8&&tiles.All(b=>
+                        !ToolTipService.GetIsEnabled(b)&&AutomationProperties.GetName(b).Length>0&&b.FocusVisualStyle!=null),prefix+" each tile has distinct hover tone, keyboard focus and accessible name without pointer tooltip");
+                    Layout();Layout();
+                    foreach(var tile in tiles)
+                    {
+                        var stack=(StackPanel)tile.Content;var glyphLayer=(Grid)stack.Children[0];var icon=(System.Windows.Shapes.Path)glyphLayer.Children[0];var hoverIcon=(System.Windows.Shapes.Path)glyphLayer.Children[1];var label=(TextBlock)stack.Children[1];
+                        var idle=label.Foreground;var idleStroke=icon.Stroke;var scale=(ScaleTransform)stack.RenderTransform;
+                        root.UpdateLayout();var tileBounds=tiles.Select(b=>b.TransformToAncestor(root).TransformBounds(new Rect(new Point(),b.RenderSize))).ToArray();
+                        tile.PresentFeedback(true,false,false);root.UpdateLayout();
+                        Check(icon.Opacity==0&&hoverIcon.Opacity==1&&ReferenceEquals(hoverIcon.Stroke,tile.SemanticBrush)&&ReferenceEquals(label.Foreground,tile.SemanticBrush)&&scale.ScaleX==1.035&&scale.ScaleY==1.035&&!scale.HasAnimatedProperties&&
+                            tiles.Select((b,i)=>(b.TransformToAncestor(root).TransformBounds(new Rect(new Point(),b.RenderSize)),tileBounds[i])).All(pair=>
+                                Math.Abs(pair.Item1.X-pair.Item2.X)<.05&&Math.Abs(pair.Item1.Y-pair.Item2.Y)<.05&&Math.Abs(pair.Item1.Width-pair.Item2.Width)<.05&&Math.Abs(pair.Item1.Height-pair.Item2.Height)<.05),prefix+" static hover tint/scale stays inside unchanged measured hitboxes "+tile.Tag);
+                        if((PinnedUtility)tile.Tag==PinnedUtility.Dictation)Snapshot(root,prefix+"-tile-hover"+suffix,dpi);
+                        tile.PresentFeedback(true,true,false);
+                        Check(scale.ScaleX==.98&&scale.ScaleY==.98&&scale.HasAnimatedProperties==false&&routes.Count==0,prefix+" press feedback doesn't call action "+tile.Tag);
+                        if((PinnedUtility)tile.Tag==PinnedUtility.Dictation)Snapshot(root,prefix+"-tile-pressed"+suffix,dpi);
+                        tile.PresentFeedback(true,false,true);
+                        Check(scale.HasAnimatedProperties,prefix+" release hover uses short content-only transition "+tile.Tag);
+                        tile.PresentFeedback(false,false,false);
+                        Check(scale.ScaleX==1&&scale.ScaleY==1&&!scale.HasAnimatedProperties&&ReferenceEquals(label.Foreground,idle)&&ReferenceEquals(icon.Stroke,idleStroke)&&icon.Opacity==1&&hoverIcon.Opacity==0,prefix+" leave restores semantic idle without stale clocks "+tile.Tag);
+                    }
+                    Layout("tile-released");
                     Check(page.CreatePinMenu().Items.OfType<MenuItem>().All(i=>!i.IsEnabled),prefix+" no unauthorised pin write");
                     foreach(var b in Shorts())Click(b);
                     Check(routes.SequenceEqual(GridOrder())&&routes.Contains(PinnedUtility.Screenshot),prefix+" Screenshot remains direct route and all eight shortcuts dispatch only to synthetic callback");
@@ -181,6 +204,12 @@ internal static class ParallelToolsCheck
                     pending.SetResult(true);Wait(saveTask);Layout("dictation");
                     original[Array.IndexOf(original,PinnedUtility.Dictation)]=PinnedUtility.Timer;
                     Check(saveTask.Result&&page.CurrentPin==PinnedUtility.Dictation&&page.ActivePinnedView is WinNotch.Voice.VoiceNote&&page.Active&&!page.Running&&routes.Count==0&&GridOrder().SequenceEqual(original),prefix+" native Dictation swaps exactly with prior Timer without restarting clock");
+                    var timerTile=Shorts().OfType<ToolsPanel.ToolShortcutButton>().Single(b=>Equals(b.Tag,PinnedUtility.Timer));
+                    var timerLabel=(TextBlock)((StackPanel)timerTile.Content).Children[1];
+                    timerTile.PresentFeedback(true,false,false);timerLabel.Foreground=Parallel.Warning;
+                    Check(ReferenceEquals(timerLabel.Foreground,timerTile.SemanticBrush),prefix+" timer refresh cannot overwrite hover tint while active");
+                    timerTile.PresentFeedback(false,false,false);
+                    Check(ReferenceEquals(timerLabel.Foreground,Parallel.Warning),prefix+" timer hover leave restores actual active timer color");
                     var held=(WinNotch.Voice.VoiceNote)page.ActivePinnedView!;
                     Check(Find<Button>(held).Any(b=>Shown(b)&&b==held.Record)&&held.Record.IsEnabled&&Within(held,root),prefix+" real Start control mounted, not Open shortcut");
                     page.PinRequested-=delayed;page.PinRequested+=save;saveResult=false;
