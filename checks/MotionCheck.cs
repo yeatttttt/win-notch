@@ -10,7 +10,7 @@ internal static class MotionCheck
     {
         var monitor = WinNotch.Windowing.Display.All().Last();
         var area = monitor.WorkArea;
-        window.Configure(new(Compact: true, AutoClipboard: false));
+        window.Configure(new(SectionFirst:false,Compact: true, AutoClipboard: false));
         window.SetDock(new(monitor.DeviceName));
         window.PlaceDock(monitor);
         window.EnsureWorkspace();

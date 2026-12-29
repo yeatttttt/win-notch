@@ -98,6 +98,7 @@ class Checks
     [STAThread] static int Main(string[] args)
     {
         System.IO.Directory.CreateDirectory("artifacts");
+        if (args.Contains("--section-ui")) { SectionCoreCheck.Run(); return 0; }
         if (args.Contains("--note-storage")) { VoiceCheck.TestNotes(); return 0; }
         if (args.Contains("--sony-watch")) return SonyCheck.Watch();
         if (args.Contains("--sony-probe")) return SonyCheck.Probe().GetAwaiter().GetResult();
@@ -297,7 +298,7 @@ class Checks
                 {
                     await CheckLimitsNotification();
                     w.HoverToOpen = false;
-                    w.Configure(new(Compact:true,AutoClipboard:false));
+                    w.Configure(new(SectionFirst:false,Compact:true,AutoClipboard:false));
                     w.StartFeeds();
                     try
                     {
@@ -330,7 +331,7 @@ class Checks
                 }
                 if (args.Contains("--codex-strip"))
                 {
-                    var prefs = new Preferences(Compact: true, AutoClipboard: false, Strip: StripWidgets.Codex);
+                    var prefs = new Preferences(SectionFirst:false,Compact: true, AutoClipboard: false, Strip: StripWidgets.Codex);
                     w.HoverToOpen = false;
                     w.Configure(prefs);
                     w.StartFeeds();
@@ -364,7 +365,7 @@ class Checks
                 }
                 if (args.Contains("--widgets"))
                 {
-                    var all = new Preferences(Compact: true, AutoClipboard: false);
+                    var all = new Preferences(SectionFirst:false,Compact: true, AutoClipboard: false);
                     w.Configure(all);
                     w.StartFeeds();
                     w.Player.Display(new(Toggle: true, SessionId: 7, Playing: true));
@@ -407,7 +408,7 @@ class Checks
                 }
                 if (args.Contains("--dock") || args.Contains("--dock-input"))
                 {
-                    w.Configure(new(Compact: true, AutoClipboard: false));
+                    w.Configure(new(SectionFirst:false,Compact: true, AutoClipboard: false));
                     using var desktop = new WinNotch.Windowing.Desktop(w);
                     w.DockChanged += p => desktop.Apply(p.Monitor, false, false);
                     desktop.Apply("", false, false);
@@ -496,7 +497,7 @@ class Checks
                 }
                 if (args.Contains("--dashboard"))
                 {
-                    w.Configure(new(Compact: true, AutoClipboard: false, City: "Berlin", Theme: 2));
+                    w.Configure(new(SectionFirst:false,Compact: true, AutoClipboard: false, City: "Berlin", Theme: 2));
                     w.StartFeeds();
                     w.Player.Display(new(Toggle: true, SessionId: 7, Playing: true));
                     w.Playing = true;
@@ -524,7 +525,7 @@ class Checks
                 {
                     var foreground = Host.GetForegroundWindow();
                     Check(Hit(0,22), "island receives hits on the desktop");
-                    w.Configure(new(GameOverlay: true));
+                    w.Configure(new(SectionFirst:false,GameOverlay: true));
                     w.SetGameActive(true);
                     await Task.Delay(750);
                     Check(w.GameVisible && w.OutsideHookActive && !Hit(0,22), "native game click-through");
@@ -555,7 +556,7 @@ class Checks
                 }
                 if (args.Contains("--compact"))
                 {
-                    w.Configure(new(Compact: true, GameOverlay: true));
+                    w.Configure(new(SectionFirst:false,Compact: true, GameOverlay: true));
                     w.Toggle();
                     await Task.Delay(850);
                     Check(w.Mask.Rect.Width == WinNotch.Capsule.CompactWidth && w.SelectedTab == Capsule.CompactTab.Home, "home first");
@@ -573,13 +574,13 @@ class Checks
                     await Task.Delay(650);
                     Check(w.Mask.Rect.Width == WinNotch.Capsule.CompactWidth && !w.PlayerVisible, "fixed navigation across tabs");
                     CompactShot("compact-calendar");
-                    w.Configure(new(Compact: true, Theme: 2, HiddenTabs: 1 << (int)Capsule.CompactTab.Files));
+                    w.Configure(new(SectionFirst:false,Compact: true, Theme: 2, HiddenTabs: 1 << (int)Capsule.CompactTab.Files));
                     w.ShowCompactTab(Capsule.CompactTab.System);
                     await Task.Delay(6000);
                     CompactShot("system");
-                    w.Configure(new(Compact: true, HiddenTabs: 1 << (int)Capsule.CompactTab.System));
+                    w.Configure(new(SectionFirst:false,Compact: true, HiddenTabs: 1 << (int)Capsule.CompactTab.System));
                     Check(w.SelectedTab == Capsule.CompactTab.Home, "hidden current tab falls back to home");
-                    w.Configure(new(Compact: true));
+                    w.Configure(new(SectionFirst:false,Compact: true));
                     w.ShowCompactTab(Capsule.CompactTab.Clipboard);
                     await Task.Delay(450);
                     CompactShot("clipboard");
@@ -597,17 +598,17 @@ class Checks
                     w.ShowCompactTab(Capsule.CompactTab.Tools);
                     await Task.Delay(650);
                     CompactShot("compact-tools");
-                    w.Configure(new(Compact: true, English: true));
+                    w.Configure(new(SectionFirst:false,Compact: true, English: true));
                     await Task.Delay(350);
                     Check(w.Tools.TimerButton.Content as string == "Start", "English timer");
                     CompactShot("english-tools");
                     var preset = (System.Windows.Controls.Button)w.Tools.Presets.Children[0];
                     preset.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
                     Check(w.Tools.Running && w.LiveTime.Text == "05:00", "English timer preset");
-                    w.Configure(new(Compact: true));
+                    w.Configure(new(SectionFirst:false,Compact: true));
                     Check(w.Tools.Running && w.Tools.TimerButton.Content as string == "Пауза", "language preserves countdown");
                     w.Tools.ResetButton.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
-                    w.Configure(new(Compact: true, GameOverlay: true));
+                    w.Configure(new(SectionFirst:false,Compact: true, GameOverlay: true));
                     Check(w.Tools.TimerButton.Content as string == "Старт", "Russian timer");
                     w.ShowCompactTab(Capsule.CompactTab.Files);
                     await Task.Delay(650);
@@ -623,7 +624,7 @@ class Checks
                     w.ShowCompactTab(Capsule.CompactTab.Notifications);
                     await Task.Delay(700);
                     CompactShot("compact-notifications");
-                    w.OpenPage("Настройки", new WinNotch.Settings.Options(new(Compact: true, GameOverlay: true)));
+                    w.OpenPage("Настройки", new WinNotch.Settings.Options(new(SectionFirst:false,Compact: true, GameOverlay: true)));
                     await Task.Delay(700);
                     CompactShot("compact-settings");
                     w.ClosePage();
@@ -636,10 +637,10 @@ class Checks
                     Check(!string.IsNullOrWhiteSpace(charge.Details), $"peripheral charge: {charge.Label}");
                     w.SetGameActive(false);
                     w.Toggle();
-                    w.Configure(new());
+                    w.Configure(new(SectionFirst:false));
                     await Task.Delay(650);
                     Check(w.Mask.Rect.Width > 900, "return to wide workspace");
-                    w.Configure(new(Compact: true));
+                    w.Configure(new(SectionFirst:false,Compact: true));
                     w.ShowCompactTab(Capsule.CompactTab.Calendar);
                     Check(w.CompactMode && w.SelectedTab == Capsule.CompactTab.Calendar, "restore compact calendar");
                     app.Shutdown(0);

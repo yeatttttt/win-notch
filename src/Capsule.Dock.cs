@@ -250,7 +250,7 @@ public partial class Capsule
         {
             if (pressedTab is CompactTab tab)
             {
-                if(SectionFirstMode)ToggleCore(tab);
+                if(SectionFirstMode)OpenCollapsedSection(tab);
                 else { Toggle(); if (compactMode) Navigate(tab); }
             }
             else ClickBody();

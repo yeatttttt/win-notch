@@ -1,0 +1,167 @@
+using System.IO;
+using System.Reflection;
+using System.Text.Json;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using WinNotch;
+using WinNotch.Settings;
+using WinNotch.Integration;
+using WinNotch.Widgets;
+using WinNotch.Windowing;
+using static WinNotch.Capsule;
+using Application=System.Windows.Application;
+using Button=System.Windows.Controls.Button;
+
+internal static class SectionCoreCheck
+{
+    const BindingFlags Hidden=BindingFlags.Instance|BindingFlags.NonPublic;
+    static void Check(bool ok,string label)
+    {
+        if(!ok)throw new Exception("Section-first: "+label);
+        Console.WriteLine("OK section-first "+label);
+    }
+    static T Field<T>(object source,string name)=>
+        (T)source.GetType().GetField(name,Hidden)!.GetValue(source)!;
+    static void SetProperty(object source,string name,object? value)=>
+        source.GetType().GetProperty(name,Hidden|BindingFlags.Public)!.SetValue(source,value);
+    static double Width(Capsule shell)=>Field<WinNotch.Animation.Spring>(shell,"width").Target;
+    static void Fold(Capsule shell){if(shell.Expanded)shell.Toggle();}
+
+    internal static void Run()
+    {
+        var old=JsonSerializer.Deserialize<Preferences>("""{"Compact":false,"ShowPlayerTab":false,"ShowCodexTab":false,"PinnedHome":17}""")!;
+        Check(old.SectionFirst&&old.PinnedHome==(HomeWidgets.Music|HomeWidgets.Codex)&&
+            !old.ShowPlayerTab&&!old.ShowCodexTab,"old preferences default experiment without erasing legacy pins/flags");
+        var p=new Preferences(Compact:false,AutoClipboard:false,SectionFirst:true,PinnedHome:HomeWidgets.Music);
+        Check(SectionStartupTabs(p,false).Contains(CompactTab.Player)&&!SectionStartupTabs(p,false).Contains(CompactTab.Codex)&&
+            !SectionStartupTabs(p,true).Contains(CompactTab.Home),"direct Player/Codex availability excludes legacy Home");
+        Check(SectionNavigation.Resolve(p,true,false,false)==CompactTab.System&&SectionNavigation.Resolve(p,true,true,false)==CompactTab.Codex,
+            "fresh implicit route uses only a ready provider, else System");
+        Check(SectionNavigation.Resolve(p with{LastSection=CompactTab.Codex},true,false,false)==CompactTab.System&&
+            SectionNavigation.Resolve(p with{StartupSection=CompactTab.Player},false,false,false)==CompactTab.System&&
+            SectionNavigation.Resolve(p with{StartupSection=CompactTab.Player},false,false,true)==CompactTab.Player,"empty media and unready provider never become implicit empty startup");
+        var hidden=p with{SectionHiddenTabs=1<<(int)CompactTab.Weather,LastSection=CompactTab.Calendar,Density=CollapsedDensity.Compact,
+            CollapsedMediaTitle=false,CollapsedQuotaReset=false,CollapsedWeatherTemperature=false,CollapsedBatteryPercent=false,ShowCollapsedCodec=false};
+        Check(JsonSerializer.Deserialize<Preferences>(JsonSerializer.Serialize(hidden))==hidden,"preferences roundtrip preserves startup, density, switches, codec and old pins");
+        Check((p with{StartupSection=CompactTab.Home,LastSection=(CompactTab)999,Density=(CollapsedDensity)999}).Normalized()
+            is {StartupSection:null,LastSection:null,Density:CollapsedDensity.Standard},"invalid persisted routes and density normalize without touching Home pins");
+
+        var app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};
+        var temp=Directory.CreateTempSubdirectory("WinNotch-section-fixtures-");
+        var shell=new Capsule(temp.FullName,dismissOnOutsideClick:false);
+        try
+        {
+            // Inject only detached synthetic content; do not StartFeeds or show HWND.
+            SetProperty(shell.Feeds,"CodexInstalled",false);
+            shell.Configure(p);
+            var visits=new System.Collections.Generic.List<CompactTab>();
+            shell.SectionChanged+=visits.Add;
+            shell.Toggle();
+            Check(shell.Expanded&&shell.SectionFirstMode&&shell.SelectedTab==CompactTab.System&&
+                shell.CurrentWidget is PerformancePage,"actual general expansion directly opens System");
+            Check(Field<Button[]>(shell,"compactButtons")[(int)CompactTab.Home]==null&&
+                Field<Button>(shell,"compactCustomize").Visibility==Visibility.Collapsed,"no mandatory Home or pin action in real header");
+            shell.ShowCompactTab(CompactTab.Calendar,false);
+            Check(visits.Last()==CompactTab.Calendar,"explicit ordinary section updates Last");
+            Fold(shell);shell.Toggle();
+            Check(shell.SelectedTab==CompactTab.Calendar,"general reopen remembers last ordinary section");
+            shell.Configure(hidden);
+            Fold(shell);shell.OpenCollapsedSection(CompactTab.Weather);
+            Check(shell.SelectedTab==CompactTab.Weather&&shell.CurrentWidget is WeatherPage&&
+                Field<Button[]>(shell,"compactButtons")[(int)CompactTab.Weather].Visibility==Visibility.Collapsed&&
+                Field<TextBlock>(shell,"compactContextLabel").Visibility==Visibility.Visible&&visits.Last()==CompactTab.Calendar,
+                "explicit hidden collapsed widget opens honest page without changing nav or Last");
+            Fold(shell);shell.Toggle();
+            Check(shell.SelectedTab==CompactTab.Calendar,"hidden explicit route never becomes implicit startup");
+            Fold(shell);
+            SetProperty(shell.Feeds,"CodexInstalled",true);
+            shell.Configure(p with{LastSection=null});
+            shell.Toggle();
+            Check(shell.SelectedTab==CompactTab.System,"provider installed but data unavailable does not open empty Codex");
+            Fold(shell);
+            SetProperty(shell.Feeds,"Limits",new CodexLimits.Window[]{new(73,300,DateTimeOffset.Now.AddMinutes(40))});
+            shell.Toggle();
+            Check(shell.SelectedTab==CompactTab.Codex&&shell.CurrentWidget is UsagePage,"actual ready Codex direct startup");
+            Fold(shell);SetProperty(shell.Feeds,"CodexInstalled",false);SetProperty(shell.Feeds,"Limits",Array.Empty<CodexLimits.Window>());
+            shell.Configure(p with{StartupSection=CompactTab.Player});
+            shell.Toggle();
+            Check(shell.SelectedTab==CompactTab.System,"actual no media skips selected implicit Player");
+            Fold(shell);shell.OpenCollapsedSection(CompactTab.Player);
+            Check(shell.SelectedTab==CompactTab.Player&&shell.CurrentWidget is Viewbox,"explicit Player opens even with no track");
+            Fold(shell);
+
+            // Actual collapsed reading graph with synthetic values and no hardware source.
+            var readings=new Readings(shell.Feeds){Height=30,VerticalAlignment=VerticalAlignment.Top};
+            typeof(Capsule).GetField("readings",Hidden)!.SetValue(shell,readings);
+            shell.Body.Children.Insert(0,readings);
+            SetProperty(shell.Feeds,"CodexInstalled",true);
+            SetProperty(shell.Feeds,"Limits",new CodexLimits.Window[]{new(61,300,DateTimeOffset.Now.AddMinutes(35))});
+            SetProperty(shell.Feeds,"Weather",new Forecast("Fixture city",-9,3,7,60,[]));
+            shell.Feeds.RecordDeviceCharges([new("critical","Fixture 1",4,1),new("ordinary","Fixture 2",12,2),new("third","Fixture 3",17,3)]);
+            shell.CapsuleMode=CapsuleStyle.Notch;
+            shell.Playing=true;shell.Caption.Text=new string('W',80);
+            var all=p with{Strip=StripWidgets.All,Density=CollapsedDensity.Detailed};
+            shell.Configure(all);shell.UpdateShape();
+            double detailed=Width(shell),resetLead=readings.LeadingWidth;
+            Check(detailed>0&&readings.VisibleBatteryAlerts==3,"detailed preset preserves three live alerts");
+            shell.Configure(all with{Density=CollapsedDensity.Compact});shell.UpdateShape();
+            double compact=Width(shell);
+            Check(compact<detailed&&readings.VisibleBatteryAlerts==3,"compact reduces actual width without losing enabled alerts");
+            shell.Configure(all with{Density=CollapsedDensity.Compact,CollapsedMediaTitle=false,CollapsedQuotaReset=false,
+                CollapsedBatteryPercent=false,CollapsedWeatherTemperature=false});
+            shell.UpdateShape();double labelsOff=Width(shell);
+            Check(labelsOff<compact&&readings.LeadingWidth<resetLead&&shell.Caption.Visibility==Visibility.Collapsed,
+                "disabled details release measured space instead of leaving blank slots");
+            var badges=Field<StackPanel>(readings,"batteries");
+            Check(Find<TextBlock>(badges).Any(t=>t.Text=="4%")&&!Find<TextBlock>(badges).Any(t=>t.Text=="12%")&&
+                badges.Children.Count==3,"critical level remains readable while optional percentages disappear");
+            var forecast=Field<TextBlock>(readings,"weather");
+            Check(!forecast.Text.Contains("-9")&&forecast.ToolTip?.ToString()?.Contains("-9")==true,"hidden temperature remains available via tooltip");
+            Check(Field<TextBlock>(readings,"time").Tag is CompactTab.Calendar,"clock explicit route opens Calendar");
+            shell.Playing=false;shell.UpdateShape();
+            Check(Width(shell)<labelsOff,"no media frees its slot");
+            var beforeAlerts=Width(shell);
+            shell.Feeds.RecordDeviceCharges([]);readings.Update();shell.UpdateShape();
+            Check(readings.VisibleBatteryAlerts==0&&Width(shell)<beforeAlerts,"no alerts frees its slot");
+
+            SetProperty(shell.Tools,"Active",true);shell.LiveTime.Text="25:00";shell.UpdateShape();
+            Check(shell.Live.Visibility==Visibility.Visible,"active enabled timer remains visible in compact preset");
+            double running=Width(shell);shell.ShowRecording(true,false);
+            Check(shell.RecordingStop.Visibility==Visibility.Visible&&Width(shell)>=running+31,"REC stop remains explicit and gets own width");
+            foreach(var scale in new[]{1.0,1.25,1.5})
+            {
+                VisualTreeHelper.SetRootDpi((Visual)shell.Content,new DpiScale(scale,scale));
+                shell.PlaceDock(new Display("Fixture",new System.Drawing.Rectangle(0,0,1080,1920),true));
+                foreach(var edge in Enum.GetValues<DockEdge>())
+                {
+                    shell.SetDock(new DockPosition("Fixture",edge,true));shell.UpdateShape();
+                    bool side=edge is DockEdge.Left or DockEdge.Right;
+                    Check(double.IsFinite(Width(shell))&&Width(shell)>0&&shell.RecordingStop.Visibility==Visibility.Visible&&
+                        (side?Field<TextBlock>(readings,"sideTimer").Visibility==Visibility.Visible:shell.Live.Visibility==Visibility.Visible),
+                        $"enabled timer and REC remain on {edge} {scale:P0}");
+                }
+            }
+            shell.ShowRecording(false,false);SetProperty(shell.Tools,"Active",false);
+            shell.SetDock(new DockPosition("Fixture",DockEdge.Top,true));
+            shell.Configure(all with{Strip=StripWidgets.None,Density=CollapsedDensity.Compact,LowBatteryThreshold=0});
+            shell.UpdateShape();
+            Check(Width(shell)<=144&&readings.VisibleBatteryAlerts==0&&shell.Live.Visibility==Visibility.Collapsed,
+                "empty compact strip has no reserved media, timer or alert slot");
+            shell.Configure(p with{SectionFirst=false,Compact=true,PinnedHome=HomeWidgets.Music});
+            shell.ShowCompactTab(CompactTab.Home,false);
+            Check(!shell.SectionFirstMode&&shell.CurrentWidget is Home h&&h.Pinned==HomeWidgets.Music,"rollback restores legacy Home and its unchanged pins");
+        }
+        finally
+        {
+            shell.Tools.Dispose();shell.StopFeeds();shell.Close();app.Shutdown();temp.Delete(true);
+        }
+    }
+
+    static System.Collections.Generic.IEnumerable<T> Find<T>(DependencyObject root) where T:DependencyObject
+    {
+        if(root is T match)yield return match;
+        for(int i=0;i<VisualTreeHelper.GetChildrenCount(root);i++)
+            foreach(var child in Find<T>(VisualTreeHelper.GetChild(root,i)))yield return child;
+    }
+}

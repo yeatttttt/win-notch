@@ -36,7 +36,7 @@ internal static class OledCheck
                 System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
             var connected = new SonyState(Seen: true, Connected: true, Ready: true, Noise: new(NoiseMode.Anc, 10, false, 0x17));
             state.SetValue(shell.Sony, connected);
-            shell.Configure(new(Compact: true, Accent: 1, English: true, AutoClipboard: false));
+            shell.Configure(new(SectionFirst:false,Compact: true, Accent: 1, English: true, AutoClipboard: false));
             shell.CapsuleMode = CapsuleStyle.Notch;
             shell.Feeds.SetCodexInstalled(true);
             shell.EnsureWorkspace();
@@ -128,7 +128,7 @@ internal static class OledCheck
             Draw(shell, "no-music");
             Check(home.SonyBlock.Visibility == Visibility.Visible, "reconnection restores Sony without reopening Home");
 
-            shell.Configure(new(Compact: true, Accent: 1, English: false, AutoClipboard: false));
+            shell.Configure(new(SectionFirst:false,Compact: true, Accent: 1, English: false, AutoClipboard: false));
             shell.EnsureWorkspace();
             home = (Home)shell.CurrentWidget!;
             shell.Player.Display(song with { Title="Северный ветер", Artist="Мира" });
@@ -357,7 +357,7 @@ internal static class OledCheck
             SettingsInputCheck.Run(shell);
             // Change language through the shell (recreates localized pages); keep the
             // device source synthetic, without probing Mark's actual Bluetooth devices.
-            shell.Configure(new(Compact:true,Accent:1,English:true,AutoClipboard:false));
+            shell.Configure(new(SectionFirst:false,Compact:true,Accent:1,English:true,AutoClipboard:false));
             shell.EnsureWorkspace();
             shell.ShowCompactTab(Capsule.CompactTab.Home,false);
             CheckNarrowFacts(shell,(Home)shell.CurrentWidget!,"facts-en-narrow-long");

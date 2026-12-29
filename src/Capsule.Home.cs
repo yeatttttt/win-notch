@@ -51,7 +51,7 @@ public partial class Capsule
     internal void StartFeeds()
     {
         readings = new Readings(data) { Height = 30, VerticalAlignment = VerticalAlignment.Top };
-        readings.Configure(AvailableStrip);
+        readings.Configure(AvailableStrip,sectionPreferences);
         data.CodexInstallationChanged += RefreshCodex;
         readings.Orient(CounterAngle);
         readings.WidthChanged += UpdateShape;
@@ -71,7 +71,7 @@ public partial class Capsule
 
     void RefreshCodex()
     {
-        readings?.Configure(AvailableStrip);
+        readings?.Configure(AvailableStrip,sectionPreferences);
         if (compactMode && compactContent != null)
         {
             if (!VisibleTab(compactTab) && compactTab==CompactTab.Codex)

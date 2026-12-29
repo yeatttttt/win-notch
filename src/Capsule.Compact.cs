@@ -85,10 +85,13 @@ public partial class Capsule
     internal void Configure(Preferences preferences)
     {
         Oled.Apply(Resources, preferences.Accent);
+        var previousSection=sectionPreferences; bool previousMode=sectionFirst;
+        sectionFirst=preferences.SectionFirst;
+        sectionPreferences=preferences.Normalized();
         strip = preferences.Strip & StripWidgets.All;
         showCollapsedCodec=preferences.ShowCollapsedCodec;
         data.SetBatteryThreshold(preferences.LowBatteryThreshold);
-        readings?.Configure(AvailableStrip);
+        readings?.Configure(AvailableStrip,sectionPreferences);
         if (!StripPlayer && !SystemNotice) toast.Stop();
         gameMetrics = preferences.Metrics & GameMetrics.All;
         surface = preferences.Theme switch
@@ -97,9 +100,7 @@ public partial class Capsule
             2 => new LinearGradientBrush(Color.FromRgb(11,39,51), Color.FromRgb(6,13,22), 65),
             _ => Brushes.Black
         };
-        bool rebuild = sectionFirst!=preferences.SectionFirst || sectionPreferences.SectionHiddenTabs!=preferences.SectionHiddenTabs || showPlayerTab != preferences.ShowPlayerTab || showCodexTab != preferences.ShowCodexTab || captureText != preferences.AutoClipboard || hiddenTabs != preferences.HiddenTabs || city != preferences.City;
-        sectionFirst=preferences.SectionFirst;
-        sectionPreferences=preferences.Normalized();
+        bool rebuild = previousMode!=sectionFirst || previousSection.SectionHiddenTabs!=sectionPreferences.SectionHiddenTabs || showPlayerTab != preferences.ShowPlayerTab || showCodexTab != preferences.ShowCodexTab || captureText != preferences.AutoClipboard || hiddenTabs != preferences.HiddenTabs || city != preferences.City;
         hiddenTabs = preferences.HiddenTabs;
         showPlayerTab = preferences.ShowPlayerTab; showCodexTab = preferences.ShowCodexTab;
         pinnedHome = preferences.PinnedHome & HomeWidgets.All;

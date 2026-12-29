@@ -96,7 +96,7 @@ internal static class RedesignCheck
         await PetFiles(Directory.CreateDirectory(Path.Combine(directory,"test-pets")).FullName);
         var screen = WinNotch.Windowing.Display.All().Last();
         w.HoverToOpen = false;
-        var prefs = new Preferences(Compact:true,AutoClipboard:false,English:english);
+        var prefs = new Preferences(SectionFirst:false,Compact:true,AutoClipboard:false,English:english);
         w.Configure(prefs);
         w.StartFeeds();
         w.SetDock(new(screen.DeviceName,DockEdge.Left));

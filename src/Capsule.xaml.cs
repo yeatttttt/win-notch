@@ -43,7 +43,7 @@ public partial class Capsule : Window
     internal bool FilesSelected => filesSelected;
     internal Widgets.ToolsPanel Tools => tools!;
     internal Widgets.FileShelf Shelf => shelf!;
-    bool LiveVisible => strip.HasFlag(StripWidgets.Timer) && tools?.Active == true && !toast.IsEnabled;
+    bool LiveVisible => strip.HasFlag(StripWidgets.Timer) && tools?.Active == true && (!toast.IsEnabled || CollapsedLayout.Adaptive(sectionPreferences));
     internal bool PageOpen => Page.Visibility == Visibility.Visible;
     internal bool HoverToOpen { get; set; }
     internal bool ShowingTools => PageOpen;
@@ -112,6 +112,8 @@ public partial class Capsule : Window
         this.shelfStorage = shelfStorage;
         agenda = new(shelfStorage == null ? null : System.IO.Path.Combine(shelfStorage, "calendar.json"));
         InitializeComponent();
+        Caption.SizeChanged+=(_,e)=>{if(e.WidthChanged)QueueCollapsedResize();};
+        MiniMeter.SizeChanged+=(_,e)=>{if(e.WidthChanged)QueueCollapsedResize();};
         Ui.Apply(Resources, false);
         GameHost.Content = gameStrip;
         Body.RenderTransform = new TransformGroup { Children = { edgeShift, placement } };
@@ -244,6 +246,7 @@ public partial class Capsule : Window
     }
 
     internal void Toggle()=>ToggleCore(null);
+    internal void OpenCollapsedSection(CompactTab tab)=>ToggleCore(tab);
     void ToggleCore(CompactTab? explicitTab)
     {
         if (Expanded && PageOpen) ClosePage();
@@ -458,7 +461,7 @@ public partial class Capsule : Window
         if (Side && readings != null)
         {
             double previous = readings.SideLength;
-            readings.ArrangeColumn(Playing, LiveVisible, LiveTime.Text, MiniCover, CollapsedCodec);
+            readings.ArrangeColumn(Playing, LiveVisible, LiveTime.Text, MiniCover, CollapsedCodec,Caption.Text);
             if (previous != readings.SideLength) UpdateShape();
         }
         else if (LiveVisible != (Live.Visibility == Visibility.Visible)) UpdateShape();
@@ -640,6 +643,18 @@ public partial class Capsule : Window
         UpdateShape();
     }
 
+    bool collapsedResizeQueued;
+    void QueueCollapsedResize()
+    {
+        if(collapsedResizeQueued||Expanded||!IsVisible||!CollapsedLayout.Adaptive(sectionPreferences))return;
+        collapsedResizeQueued=true;
+        Dispatcher.BeginInvoke(()=>
+        {
+            collapsedResizeQueued=false;
+            if(!Expanded&&IsVisible)UpdateShape();
+        },DispatcherPriority.Background);
+    }
+
     internal void UpdateShape()
     {
         UpdateGame();
@@ -648,6 +663,14 @@ public partial class Capsule : Window
         bool banner = saved && !Expanded;
         SavedClip.Visibility = saved ? Visibility.Visible : Visibility.Collapsed;
         bool column = Side && readings != null && !game;
+        bool adaptive=CollapsedLayout.Adaptive(sectionPreferences);
+        var density=CollapsedLayout.For(sectionPreferences.Density);
+        Mini.Tag=SectionFirstMode?(toast.IsEnabled?CompactTab.Notifications:CompactTab.Player):null;
+        Live.Tag=SectionFirstMode?CompactTab.Tools:null;
+        Caption.Visibility=!adaptive || toast.IsEnabled || sectionPreferences.CollapsedMediaTitle ? Visibility.Visible:Visibility.Collapsed;
+        Caption.MaxWidth=adaptive&&!toast.IsEnabled?density.Title:double.PositiveInfinity;
+        Mini.ToolTip=Caption.Text;
+        System.Windows.Automation.AutomationProperties.SetName(Mini,Caption.Text);
         MiniCodec.Text = CollapsedCodec ?? "";
         MiniCodec.Visibility = !SystemNotice && CollapsedCodec != null ? Visibility.Visible : Visibility.Collapsed;
         bool details = !banner && !column && !game && (StripPlayer && Playing || toast.IsEnabled);
@@ -665,21 +688,54 @@ public partial class Capsule : Window
             double top = notch ? (toast.IsEnabled ? 9 : 1) : (style == CapsuleStyle.Notch ? 6 : 14) - (Side ? 2 : 0);
             double leading = readings.LeadingWidth;
             double trailing = readings.TrailingWidth;
-            Mini.Width = toast.IsEnabled ? 228 : 180;
+            double gap=adaptive?density.Group:12;
+            if(adaptive&&!toast.IsEnabled)
+            {
+                Caption.Measure(new Size(double.PositiveInfinity,30));
+                MiniCodec.Measure(new Size(double.PositiveInfinity,30));
+                MiniMeter.Measure(new Size(double.PositiveInfinity,30));
+                double caption=Caption.Visibility==Visibility.Visible?Caption.DesiredSize.Width:0;
+                double codec=MiniCodec.Visibility==Visibility.Visible?MiniCodec.DesiredSize.Width:0;
+                double meter=MiniMeter.DesiredSize.Width;
+                MiniArt.Margin=new(0,0,caption+codec+meter>0?density.Inner+1:0,0);
+                Mini.Width=Math.Max(MiniArt.Width,MiniArt.Width+MiniArt.Margin.Right+caption+codec+meter+2);
+            }
+            else { Mini.Width=toast.IsEnabled?228:180; MiniArt.Margin=new(0,0,8,0); }
             double playerWidth = details ? Mini.Width : 0;
-            double timerWidth = live ? 104 : 0;
-            double before = leading > 0 && (details || live || trailing > 0) ? leading + 12 : leading;
-            double after = trailing > 0 && (details || live) ? trailing + 12 : trailing;
-            readings.Width = before + playerWidth + timerWidth + after;
+            LiveTime.Margin=new(adaptive?density.Inner+2:9,0,0,0);
+            LiveTime.Measure(new Size(double.PositiveInfinity,30));
+            double timerWidth = live ? (adaptive?24+LiveTime.DesiredSize.Width+2:104) : 0;
+            if(adaptive && !column)
+            {
+                var dpi=VisualTreeHelper.GetDpi(this);
+                double available=Math.Max(96,Math.Min(Body.Width-20,dockScreen is { } display?display.WorkArea.Width/dpi.DpiScaleX-28:952));
+                double used=CollapsedLayout.Span(density,leading,playerWidth,timerWidth,trailing)+density.Outer+(recording?32:0);
+                double excess=Math.Max(0,used-available);
+                if(excess>0&&details&&!toast.IsEnabled&&Caption.Visibility==Visibility.Visible)
+                {
+                    double old=Caption.DesiredSize.Width;
+                    Caption.MaxWidth=Math.Max(0,old-excess);
+                    Caption.Measure(new Size(double.PositiveInfinity,30));
+                    double reduction=Math.Max(0,old-Caption.DesiredSize.Width);
+                    Mini.Width=Math.Max(MiniArt.Width,Mini.Width-reduction);
+                    playerWidth=Mini.Width; excess=Math.Max(0,excess-reduction);
+                }
+                int groups=new[]{leading,playerWidth,timerWidth,trailing}.Count(v=>v>0);
+                if(excess>0&&groups>1)gap=Math.Max(2,gap-excess/(groups-1));
+            }
+            double before = leading > 0 && (details || live || trailing > 0) ? leading + gap : leading;
+            double after = trailing > 0 && (details || live) ? trailing + gap : trailing;
+            double between=adaptive&&details&&live?gap:0;
+            readings.Width = before + playerWidth + between + timerWidth + after;
             readings.Margin = new(0, top, 0, 0);
-            Mini.Margin = new(before, top, after + timerWidth, 0);
-            Live.Margin = new(before + playerWidth, top, after, 0);
+            Mini.Margin = new(before, top, after + timerWidth + between, 0);
+            Live.Margin = new(before + playerWidth + between, top, after, 0);
             if (column)
             {
-                readings.ArrangeColumn(Playing, LiveVisible, LiveTime.Text, MiniCover, CollapsedCodec);
+                readings.ArrangeColumn(Playing, LiveVisible, LiveTime.Text, MiniCover, CollapsedCodec,Caption.Text);
                 readings.Width = readings.SideLength;
             }
-            stripWidth = Math.Max(72, readings.Width + 30);
+            stripWidth = Math.Max(adaptive?density.Outer+24:72, readings.Width + (adaptive?density.Outer:30));
         }
         var extra = hovering && !Expanded;
         var panelSize = compactMode ? FitCompact() : (Width: 942d, Height: 298d);
@@ -695,7 +751,7 @@ public partial class Capsule : Window
         if (style == CapsuleStyle.Notch && Expanded) height.Target += 8;
         if (notch)
         {
-            width.Target = Math.Max(200, width.Target);
+            width.Target = Math.Max(adaptive?density.Minimum:200, width.Target);
             height.Target = toast.IsEnabled ? 48 : 32;
         }
         if (banner)
@@ -705,13 +761,14 @@ public partial class Capsule : Window
         }
         if (saved)
             SavedClip.Margin = new(0,Expanded ? height.Target - 40 : (notch ? 3 : 14),0,0);
-        bool showStop = recording && bar && !Expanded;
+        bool showStop = recording && !Expanded;
+        GameHost.Margin=new(0,8,showStop&&game?32:0,0);
         RecordingStop.Visibility = showStop ? Visibility.Visible : Visibility.Collapsed;
         if (showStop)
         {
             width.Target += 32;
-            RecordingStop.Margin = new((Body.Width + width.Target) / 2 - 36, readings!.Margin.Top + 2, 0, 0);
-            readings.Margin = readings.Margin with { Right = 32 };
+            RecordingStop.Margin = new((Body.Width + width.Target) / 2 - 36, (readings?.Margin.Top??(notch?2:8)) + 2, 0, 0);
+            if(readings!=null)readings.Margin = readings.Margin with { Right = 32 };
             Mini.Margin = Mini.Margin with { Right = Mini.Margin.Right + 32 };
             Live.Margin = Live.Margin with { Right = Live.Margin.Right + 32 };
         }
