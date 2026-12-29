@@ -11,8 +11,11 @@ internal sealed class LiveData : IDisposable
     readonly CancellationTokenSource lifetime = new();
     readonly PerformanceSample metrics = new();
     readonly MonitorDetails monitorDetails = new();
-    readonly Queue<MonitorDetails.Snapshot> monitorHistory = new(16);
-    internal IReadOnlyCollection<MonitorDetails.Snapshot> MonitorHistory => monitorHistory;
+    // The historical chart consumes only network values; retain the full
+    // snapshot (processes, cores, capacities) solely as the current detail.
+    internal readonly record struct NetworkPoint(double? Download,double? Upload);
+    readonly Queue<NetworkPoint> monitorHistory = new(16);
+    internal IReadOnlyCollection<NetworkPoint> MonitorHistory => monitorHistory;
     internal MonitorDetails.Snapshot? MonitorSnapshot {get; private set;}
     internal event Action? MonitorChanged;
     internal DateTimeOffset? MonitorUpdatedAt {get; private set;}
@@ -34,7 +37,7 @@ internal sealed class LiveData : IDisposable
         if(disposed)return;
         MonitorSnapshot=sample; MonitorUpdatedAt=DateTimeOffset.Now;
         if(monitorHistory.Count==16)monitorHistory.Dequeue();
-        monitorHistory.Enqueue(sample);
+        monitorHistory.Enqueue(new(sample.Download,sample.Upload));
         MonitorChanged?.Invoke();
     }
     async Task SampleMonitor()

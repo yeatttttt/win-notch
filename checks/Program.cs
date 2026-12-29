@@ -99,6 +99,7 @@ class Checks
     {
         System.IO.Directory.CreateDirectory("artifacts");
         if (args.Contains("--calendar-spans")) { CalendarSpansCheck.Run(); return 0; }
+        if (args.Contains("--monitor-history-retention")) { MonitorHistoryRetentionCheck.Run(); return 0; }
         if(args.Contains("--antigravity-usage")){AntigravityUsageCheck.Run();return 0;}
         if (args.Contains("--section-core")) { SectionCoreCheck.Run(); return 0; }
         if (args.Contains("--section-ui")) { SectionCoreCheck.Run(SectionShellCheck.Run,SectionOptionsCheck.Run,SectionPlayerCheck.Run,ClipboardGroupMetadataCheck.RunUi,ParallelInboxCheck.Run,CalendarPresentationCheck.Run,ParallelQrCheck.Run,ParallelOcrCheck.Run,ParallelColorCheck.Run); return 0; }
@@ -179,6 +180,7 @@ class Checks
               WinNotch.Integration.RadioBattery.ParseVoltage([0,2,7,0,6,0x81,0,0xf0,0x0f]) == null, "G435 battery reply");
         BatteryCacheCheck.Run().GetAwaiter().GetResult();
         PetDemandCheck.Run().GetAwaiter().GetResult();
+        MonitorHistoryRetentionCheck.Run();
         var clips = new List<WinNotch.Widgets.ClipBoardPage.Snippet>();
         clips.Add(new("star", 2, true));
         for (int i = 0; i < 53; i++) WinNotch.Widgets.ClipBoardPage.Remember(clips, $"item{i}");
