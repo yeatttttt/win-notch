@@ -8,6 +8,7 @@ internal enum DockEdge { Top, Right, Bottom, Left }
 internal sealed record DockPosition(string Monitor = "", DockEdge Edge = DockEdge.Top, bool Locked = false);
 
 internal enum CapsuleStyle { Island, Notch }
+internal enum CollapsedDensity { Compact, Standard, Detailed }
 
 [Flags]
 internal enum GameMetrics { Cpu = 1, Gpu = 2, Ram = 4, Clock = 8, Battery = 16, All = Cpu | Gpu | Ram | Clock | Battery }
@@ -27,7 +28,10 @@ internal sealed record Preferences(bool Fullscreen = true, bool Visualizer = tru
     bool GameOverlay = false, GameMetrics Metrics = GameMetrics.All, string Games = "", string GameShortcut = "Alt+=",
     bool English = false, int Theme = 0, string City = "", int HiddenTabs = 0, bool AutoClipboard = true, DockPosition? Position = null,
     StripWidgets Strip = StripWidgets.All, bool RecordSystem = true, bool RecordMic = false,
-    int VideoHeight = 1080, int VideoFps = 60, int VideoMbps = 14, bool ShowCollapsedCodec = true, int LowBatteryThreshold = 20, bool ShowPlayerTab = false, bool ShowCodexTab = false, HomeWidgets PinnedHome = HomeWidgets.Default)
+    int VideoHeight = 1080, int VideoFps = 60, int VideoMbps = 14, bool ShowCollapsedCodec = true, int LowBatteryThreshold = 20, bool ShowPlayerTab = false, bool ShowCodexTab = false, HomeWidgets PinnedHome = HomeWidgets.Default,
+    bool SectionFirst = true, int? SectionHiddenTabs = null, Capsule.CompactTab? StartupSection = null,
+    Capsule.CompactTab? LastSection = null, CollapsedDensity Density = CollapsedDensity.Standard,
+    bool CollapsedMediaTitle = true, bool CollapsedQuotaReset = true, bool CollapsedWeatherTemperature = true, bool CollapsedBatteryPercent = true)
 {
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     static string FileName => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WinNotch", "settings.json");
@@ -37,11 +41,19 @@ internal sealed record Preferences(bool Fullscreen = true, bool Visualizer = tru
     {
         try
         {
-            if (File.Exists(FileName)) { var saved=JsonSerializer.Deserialize<Preferences>(File.ReadAllText(FileName)) ?? new(); return saved with { PinnedHome=saved.PinnedHome & HomeWidgets.All }; }
+            if (File.Exists(FileName)) { var saved=JsonSerializer.Deserialize<Preferences>(File.ReadAllText(FileName)) ?? new(); return saved.Normalized(); }
         }
         catch (Exception ex) { Trace.TraceWarning(ex.Message); }
         return new(Style: CapsuleStyle.Notch, Compact: true, Accent: 1);
     }
+
+    internal Preferences Normalized() => this with
+    {
+        PinnedHome=PinnedHome & HomeWidgets.All,
+        StartupSection=StartupSection is Capsule.CompactTab startup && SectionNavigation.IsRoute(startup)? startup : null,
+        LastSection=LastSection is Capsule.CompactTab last && SectionNavigation.IsRoute(last)? last : null,
+        Density=Enum.IsDefined(Density)?Density:CollapsedDensity.Standard
+    };
 
     internal static bool Startup()
     {
@@ -61,6 +73,12 @@ internal sealed record Preferences(bool Fullscreen = true, bool Visualizer = tru
         lock (SaveLock) (Load() with { Position = position }).SaveCore(null);
     }
 
+    internal static void SaveLastSection(Capsule.CompactTab tab)
+    {
+        if(!SectionNavigation.IsRoute(tab))return;
+        lock (SaveLock) (Load() with { LastSection = tab }).SaveCore(null);
+    }
+
     internal static void SaveHomePins(HomeWidgets pins)
     {
         lock (SaveLock) (Load() with { PinnedHome = pins & HomeWidgets.All }).SaveCore(null);
@@ -74,7 +92,7 @@ internal sealed record Preferences(bool Fullscreen = true, bool Visualizer = tru
     void SaveCore(bool? startup)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(FileName)!);
-        File.WriteAllText(FileName + ".tmp", JsonSerializer.Serialize(this with {PinnedHome=PinnedHome & HomeWidgets.All}));
+        File.WriteAllText(FileName + ".tmp", JsonSerializer.Serialize(Normalized()));
         if (startup.HasValue && startup != Startup())
         {
             using var key = Registry.CurrentUser.CreateSubKey(RunKey);

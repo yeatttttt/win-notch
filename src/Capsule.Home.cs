@@ -29,7 +29,7 @@ public partial class Capsule
     Home? home;
     Settings.HomeWidgets pinnedHome = Settings.HomeWidgets.Default;
     internal event Action<Settings.HomeWidgets>? HomePinsChanged;
-    internal bool HomeVisible => !PageOpen && !dragging && compactMode && compactTab == CompactTab.Home && pinnedHome.HasFlag(Settings.HomeWidgets.Music);
+    internal bool HomeVisible => !sectionFirst && !PageOpen && !dragging && compactMode && compactTab == CompactTab.Home && pinnedHome.HasFlag(Settings.HomeWidgets.Music);
     internal void RefreshHomeMedia()
     {
         if (home?.IsVisible == true) home.RenderMedia();
@@ -74,7 +74,10 @@ public partial class Capsule
         readings?.Configure(AvailableStrip);
         if (compactMode && compactContent != null)
         {
-            if (!VisibleTab(compactTab)) ShowCompactTab(CompactTab.Home, false);
+            if (!VisibleTab(compactTab) && compactTab==CompactTab.Codex)
+            {
+                if(sectionFirst)OpenStartupSection(); else ShowCompactTab(CompactTab.Home,false);
+            }
             RefreshCompactNavigation();
         }
         UpdateShape();
@@ -119,6 +122,11 @@ public partial class Capsule
 
     void Navigate(CompactTab tab)
     {
+        if(SectionFirstMode)
+        {
+            ShowCompactTab(tab==CompactTab.Home?CompactTab.Calendar:tab,explicitRoute:true);
+            return;
+        }
         if (tab == CompactTab.Codex && data.CodexInstalled != true) return;
         if (tab == CompactTab.Weather && data.City.Length == 0)
         {

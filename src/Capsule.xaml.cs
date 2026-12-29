@@ -175,6 +175,7 @@ public partial class Capsule : Window
             EnsureWorkspace();
             if (!IsVisible || dockStart != null || Expanded) return;
             preview = Expanded = true;
+            OpenStartupSection();
             UpdateShape();
         };
         leave.Tick += (_,_) =>
@@ -242,7 +243,8 @@ public partial class Capsule : Window
         else Toggle();
     }
 
-    internal void Toggle()
+    internal void Toggle()=>ToggleCore(null);
+    void ToggleCore(CompactTab? explicitTab)
     {
         if (Expanded && PageOpen) ClosePage();
         if (Expanded) shelf?.CancelDeletion();
@@ -251,7 +253,14 @@ public partial class Capsule : Window
         leave.Stop();
         preview = false;
         Expanded = !Expanded;
-        if (Expanded) EnsureWorkspace();
+        if (Expanded)
+        {
+            EnsureWorkspace();
+            if(SectionFirstMode)
+            {
+                if(explicitTab is CompactTab tab)Navigate(tab); else OpenStartupSection();
+            }
+        }
         SyncInput();
         UpdateShape();
     }

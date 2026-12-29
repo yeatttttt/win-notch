@@ -64,6 +64,11 @@ internal sealed partial class Core : IDisposable
             preferences = next;
         };
         window.SettingsRequested += Settings;
+        window.SectionChanged += tab =>
+        {
+            preferences=preferences with { LastSection=tab };
+            pinWrite=pinWrite.ContinueWith(_=>{try { Preferences.SaveLastSection(tab); }catch(Exception ex){Trace.TraceWarning(ex.Message);}},TaskScheduler.Default);
+        };
         window.HomePinsChanged += pins =>
         {
             preferences = preferences with { PinnedHome = pins };
@@ -175,7 +180,7 @@ internal sealed partial class Core : IDisposable
     {
         trackGrace.Stop();
         // Only shutdown waits briefly for the last explicit pin choice; never block render or input.
-        try { if(!pinWrite.Wait(TimeSpan.FromMilliseconds(500))) Trace.TraceWarning("Home pin save still pending during shutdown"); } catch (Exception ex) { Trace.TraceWarning(ex.Message); }
+        try { if(!pinWrite.Wait(TimeSpan.FromMilliseconds(500))) Trace.TraceWarning("Navigation preference save still pending during shutdown"); } catch (Exception ex) { Trace.TraceWarning(ex.Message); }
         window.RecordRequested -= ToggleRecording;
         recordHotkey.Pressed -= StopRecording;
         recordHotkey.Dispose();

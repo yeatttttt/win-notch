@@ -37,7 +37,13 @@ public partial class Capsule
     readonly List<ClipBoardPage.Snippet> clips = [];
     readonly Agenda agenda;
     int hiddenTabs;
-    bool showPlayerTab, showCodexTab;
+    bool showPlayerTab, showCodexTab, sectionFirst;
+    Preferences sectionPreferences=new(SectionFirst:false);
+    internal bool SectionFirstMode => sectionFirst && compactMode;
+    internal event Action<CompactTab>? SectionChanged;
+    internal static bool SectionTabVisible(Preferences p,CompactTab tab,bool? installed) => SectionNavigation.Visible(p,tab,installed);
+    internal static CompactTab[] SectionStartupTabs(Preferences p,bool? installed) => SectionNavigation.StartupTabs(p,installed);
+    CompactTab[] NavigationOrder=>sectionFirst?SectionNavigation.Order:Primary;
     string city = "";
     Brush surface = Brushes.Black;
     UsagePage? usage;
@@ -52,7 +58,7 @@ public partial class Capsule
     StackPanel? compactTabs;
     TextBlock? compactClock;
     Button? compactCustomize;
-    TextBlock? compactCustomizeLabel;
+    TextBlock? compactCustomizeLabel, compactContextLabel;
     TransferPage? transfer;
     DispatcherTimer? clockTimer;
 
@@ -91,7 +97,9 @@ public partial class Capsule
             2 => new LinearGradientBrush(Color.FromRgb(11,39,51), Color.FromRgb(6,13,22), 65),
             _ => Brushes.Black
         };
-        bool rebuild = showPlayerTab != preferences.ShowPlayerTab || showCodexTab != preferences.ShowCodexTab || captureText != preferences.AutoClipboard || hiddenTabs != preferences.HiddenTabs || city != preferences.City;
+        bool rebuild = sectionFirst!=preferences.SectionFirst || sectionPreferences.SectionHiddenTabs!=preferences.SectionHiddenTabs || showPlayerTab != preferences.ShowPlayerTab || showCodexTab != preferences.ShowCodexTab || captureText != preferences.AutoClipboard || hiddenTabs != preferences.HiddenTabs || city != preferences.City;
+        sectionFirst=preferences.SectionFirst;
+        sectionPreferences=preferences.Normalized();
         hiddenTabs = preferences.HiddenTabs;
         showPlayerTab = preferences.ShowPlayerTab; showCodexTab = preferences.ShowCodexTab;
         pinnedHome = preferences.PinnedHome & HomeWidgets.All;
@@ -107,9 +115,10 @@ public partial class Capsule
             Player.RefreshLanguage();
             tools?.RefreshLanguage();
         }
-        if (compactMode != preferences.Compact || translate || rebuild)
+        bool nextCompact=preferences.Compact || sectionFirst;
+        if (compactMode != nextCompact || translate || rebuild)
         {
-            compactMode = preferences.Compact;
+            compactMode = nextCompact;
             if (translate || rebuild)
             {
                 home = null;
@@ -201,7 +210,8 @@ public partial class Capsule
         KeyboardNavigation.SetTabNavigation(compactTabs, KeyboardNavigationMode.Once);
         KeyboardNavigation.SetDirectionalNavigation(compactTabs, KeyboardNavigationMode.Cycle);
         string[] icons = ["\uE943","\uE8D6","\uE9D9","\uE77F","\uE83F","\uEA8F","\uE787","\uE753","\uE90F","\uE8B7","\uE767","\uE80F","\uE706"];
-        foreach (var tab in Primary)
+        Array.Clear(compactButtons);
+        foreach (var tab in NavigationOrder)
         {
             var label = tab == CompactTab.Files && VisibleTab(CompactTab.Clipboard) ? Ui.Pick("Буфер и файлы","Clipboard & files") : TabName(tab);
             var button = CompactNavButton(icons[(int)(tab == CompactTab.Files && VisibleTab(CompactTab.Clipboard) ? CompactTab.Clipboard : tab)], label);
@@ -237,6 +247,15 @@ public partial class Capsule
         compactCustomize.Width=100;compactCustomize.Content=widgetContent;compactCustomize.HorizontalAlignment=HorizontalAlignment.Right;compactCustomize.Margin=new(0,0,38,0);
         compactCustomize.Click+=(_,_)=>home?.ShowWidgetMenu(compactCustomize);
         compactHeader.Children.Add(compactCustomize);
+        compactContextLabel=Oled.Text("",11);
+        compactContextLabel.Foreground=Instrument.Muted;
+        compactContextLabel.HorizontalAlignment=HorizontalAlignment.Right;
+        compactContextLabel.VerticalAlignment=VerticalAlignment.Center;
+        compactContextLabel.TextAlignment=TextAlignment.Right;
+        compactContextLabel.TextTrimming=TextTrimming.CharacterEllipsis;
+        compactContextLabel.Width=92; compactContextLabel.Margin=new(0,0,38,0);
+        compactContextLabel.IsHitTestVisible=false; compactContextLabel.Visibility=Visibility.Collapsed;
+        compactHeader.Children.Add(compactContextLabel);
         workspace.Children.Add(compactHeader);
 
         compactContent = new Border { ClipToBounds = true, Padding = new(PanelInset,0,PanelInset,0) };
@@ -244,7 +263,12 @@ public partial class Capsule
         workspace.Children.Add(compactContent);
         Panel.Children.Add(workspace);
         RefreshCompactNavigation();
-        ShowCompactTab(!filesSelected && compactTab == CompactTab.Files && VisibleTab(CompactTab.Clipboard) ? CompactTab.Clipboard : VisibleTab(compactTab) ? compactTab : CompactTab.Home, false);
+        if(sectionFirst)
+        {
+            var initial = VisibleTab(compactTab)?compactTab:ResolveStartupSection();
+            if(initial is CompactTab chosen)ShowCompactTab(DefaultRoute(chosen),false,remember:false);
+        }
+        else ShowCompactTab(!filesSelected && compactTab == CompactTab.Files && VisibleTab(CompactTab.Clipboard) ? CompactTab.Clipboard : VisibleTab(compactTab) ? compactTab : CompactTab.Home, false);
     }
 
     Button CompactNavButton(string icon, string label)
@@ -273,17 +297,34 @@ public partial class Capsule
         else clockTimer.Stop();
     }
 
-    static int Order(CompactTab tab) => Array.IndexOf(Primary, tab);
+    int Order(CompactTab tab) => Array.IndexOf(NavigationOrder, tab);
+    CompactTab DefaultRoute(CompactTab tab)=>tab==CompactTab.Files && VisibleTab(CompactTab.Clipboard)?CompactTab.Clipboard:tab;
+    internal CompactTab? ResolveStartupSection()=>SectionNavigation.Resolve(sectionPreferences,data.CodexInstalled,data.DisplayLimit!=null,Playing);
+    void OpenStartupSection()
+    {
+        if(!SectionFirstMode)return;
+        if(ResolveStartupSection() is CompactTab tab)ShowCompactTab(DefaultRoute(tab),false,remember:false);
+        else SettingsRequested?.Invoke();
+    }
+    void RememberSection(CompactTab tab)
+    {
+        if(!SectionFirstMode || !VisibleTab(tab))return;
+        if(tab==CompactTab.Clipboard)tab=CompactTab.Files;
+        if(sectionPreferences.LastSection==tab)return;
+        sectionPreferences=sectionPreferences with { LastSection=tab };
+        SectionChanged?.Invoke(tab);
+    }
 
-    bool VisibleTab(CompactTab tab) => (tab != CompactTab.Codex || data.CodexInstalled == true)
+    bool VisibleTab(CompactTab tab) => sectionFirst ? SectionNavigation.Visible(sectionPreferences,tab,data.CodexInstalled) : (tab != CompactTab.Codex || data.CodexInstalled == true)
         && (tab is CompactTab.Player or CompactTab.Codex || !Optional(tab) || (hiddenTabs & (1 << (int)tab)) == 0);
 
-    bool HeaderTab(CompactTab tab) => VisibleTab(tab) && (tab != CompactTab.Player || showPlayerTab) && (tab != CompactTab.Codex || showCodexTab);
+    bool HeaderTab(CompactTab tab) => VisibleTab(tab) && (sectionFirst || (tab != CompactTab.Player || showPlayerTab) && (tab != CompactTab.Codex || showCodexTab));
 
     void RefreshCompactNavigation()
     {
-        if(compactCustomize!=null) compactCustomize.Visibility=compactTab==CompactTab.Home?Visibility.Visible:Visibility.Collapsed;
-        foreach (var tab in Primary)
+        if(compactCustomize!=null) compactCustomize.Visibility=!sectionFirst && compactTab==CompactTab.Home?Visibility.Visible:Visibility.Collapsed;
+        if(compactContextLabel!=null){ compactContextLabel.Text=TabName(compactTab);compactContextLabel.Visibility=sectionFirst&&!HeaderTab(compactTab)?Visibility.Visible:Visibility.Collapsed; }
+        foreach (var tab in NavigationOrder)
         {
             var button = compactButtons[(int)tab];
             var active = compactTab == tab;
@@ -323,7 +364,7 @@ public partial class Capsule
         var dpi = VisualTreeHelper.GetDpi(this);
         double availableWidth = dockScreen is { } display ? display.WorkArea.Width / dpi.DpiScaleX - 28 : 952;
         double availableHeight = dockScreen is { } screen ? screen.WorkArea.Height / dpi.DpiScaleY - 64 : 540;
-        var (w,h,split) = CompactDimensions(compactTab,availableWidth,Primary.Count(HeaderTab),availableHeight);
+        var (w,h,split) = CompactDimensions(compactTab,availableWidth,NavigationOrder.Count(HeaderTab),availableHeight);
         if (compactTab == CompactTab.Home && home != null)
         {
             home.FitWidth(w - 48);
@@ -339,7 +380,8 @@ public partial class Capsule
         if (compactTab == CompactTab.Player)
         {
             Player.Width = Math.Clamp(w - 56, 320, 620);
-            h = Math.Min(availableHeight, Math.Max(h, Player.Height + 44 + (split ? HeaderHeight : 0)));
+            var playerHeight=Player.Height + 44 + (split ? HeaderHeight : 0);
+            h = Math.Min(availableHeight, sectionFirst?playerHeight:Math.Max(h,playerHeight));
         }
         if (inlineTool && PageOpen && PageScroll.Content is FrameworkElement content && SizeInlineUtility(content))
         {
@@ -365,9 +407,9 @@ public partial class Capsule
         return (w,h);
     }
 
-    internal void ShowCompactTab(CompactTab tab, bool animate = true)
+    internal void ShowCompactTab(CompactTab tab, bool animate = true, bool explicitRoute=false, bool remember=true)
     {
-        if (!compactMode || !VisibleTab(tab)) return;
+        if (!compactMode || !VisibleTab(tab) && !(sectionFirst && explicitRoute && SectionNavigation.IsRoute(tab))) return;
         bool focusFiles = tab == CompactTab.Files;
         if (tab == CompactTab.Clipboard) tab = CompactTab.Files;
         if (inlineTool) ClosePage();
@@ -375,6 +417,7 @@ public partial class Capsule
         if (tab == compactTab && compactContent!.Child != null)
         {
             if (tab == CompactTab.Files) { filesSelected = focusFiles; transfer?.SelectFiles(focusFiles); }
+            if(remember)RememberSection(tab);
             return;
         }
         if (playerHost != null) playerHost.Child = null;
@@ -408,6 +451,7 @@ public partial class Capsule
         };
         if(tab==CompactTab.Home && compactCustomize!=null) compactCustomize.ContextMenu=home?.WidgetMenu;
         if (tab == CompactTab.Files) transfer!.SelectFiles(focusFiles);
+        if(remember)RememberSection(tab);
         if (animate && compactContent.Child is FrameworkElement view) Transition(view, direction * 24);
         UpdateShape();
     }
