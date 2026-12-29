@@ -41,7 +41,7 @@ internal sealed record Preferences(bool Fullscreen = true, bool Visualizer = tru
 
     internal static Preferences Load()=>LoadFile(FileName);
 
-    static Preferences Defaults()=>new(Style:CapsuleStyle.Notch,Compact:true,Accent:1);
+    static Preferences Defaults()=>new(Style:CapsuleStyle.Notch,Compact:true,Accent:6);
 
     internal static Preferences LoadFile(string file)
     {

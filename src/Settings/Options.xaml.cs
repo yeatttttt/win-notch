@@ -9,7 +9,7 @@ public partial class Options : System.Windows.Controls.UserControl
     internal event Action<Preferences>? Saved;
     internal event Action? Cancelled, Saving;
 
-    static readonly string[] EnglishColors = ["Purple", "Lime", "Blue", "Green", "Pink", "White"];
+    static readonly string[] EnglishColors = ["Purple", "Lime", "Blue", "Green", "Pink", "White", "Parallel blue"];
     readonly string city, legacyGames;
     internal StripWidgets SelectedStrip
     {

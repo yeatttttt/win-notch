@@ -433,6 +433,8 @@ public partial class Capsule : Window
     static void AnimateClick(object sender, RoutedEventArgs e)
     {
         if (!SystemParameters.ClientAreaAnimation || e.OriginalSource is not Button { IsVisible: true } button) return;
+        // Parallel navigation has a fixed visible hit target, not a scale pulse.
+        if(sender is Capsule { SectionFirstMode:true })return;
         var scale = new ScaleTransform();
         button.RenderTransformOrigin = new Point(.5, .5);
         button.RenderTransform = scale;
@@ -769,7 +771,14 @@ public partial class Capsule : Window
             height.Target=Page.Height+18;
         }
         if (bar && Side && !Expanded) height.Target = extra ? 40 : 38;
-        if (style == CapsuleStyle.Notch && Expanded) height.Target += 8;
+        if(SectionFirstMode&&Expanded&&!PageOpen&&!dragging)
+        {
+            // The Parallel C silhouette includes upright content; the side
+            // attachment's 12 DIP along-edge shoulders lie outside that content.
+            Panel.Margin=new Thickness(0,Side?12:style==CapsuleStyle.Island?8:0,0,0);
+            if(Side)height.Target+=24;
+        }
+        else if (style == CapsuleStyle.Notch && Expanded) height.Target += 8;
         if (notch)
         {
             width.Target = Math.Max(adaptive?density.Minimum:200, width.Target);
@@ -801,9 +810,10 @@ public partial class Capsule : Window
         }
         Live.Opacity = Math.Max(0, 1 - reveal.Value * 3);
         if (details) Mini.Visibility = Visibility.Visible;
-        radius.Target = style == CapsuleStyle.Notch ? (Expanded ? compactMode && !PageOpen ? NotchRadius : 18 : 10) : Expanded ? 32 : Side ? 13 : height.Target / 2;
+        radius.Target = SectionFirstMode&&!game&&!PageOpen?(Expanded?16:8):
+            style == CapsuleStyle.Notch ? (Expanded ? compactMode && !PageOpen ? NotchRadius : 18 : 10) : Expanded ? 32 : Side ? 13 : height.Target / 2;
         attachment.Target = style == CapsuleStyle.Notch && !DockDragging && !DockAnimating &&
-            (Position.Edge == DockEdge.Top || Side && !Expanded) ? 1 : 0;
+            (Position.Edge == DockEdge.Top || Side && (!Expanded||SectionFirstMode&&!PageOpen)) ? 1 : 0;
         reveal.Target = Expanded ? 1 : 0;
         compact.Target = details ? 1 : 0;
         UpdateReveal();
@@ -873,7 +883,15 @@ public partial class Capsule : Window
         }
         // The signed upper edge offset interpolates from a concave shoulder to
         // a normal convex rounded corner. No translated shoulder survives a drag.
-        Body.Clip = AttachedNotch(x, w, h, r, reveal.Value, attachment.Value);
+        if(SectionFirstMode&&Expanded&&Side&&!PageOpen&&h>24)
+        {
+            // Rotate the SHAPE only. Keep the actual WPF header/content upright.
+            var edge=AttachedNotch(12,h-24,w,r,1,attachment.Value).Clone();
+            edge.Transform=new MatrixTransform(Position.Edge==DockEdge.Left
+                ?new Matrix(0,-1,1,0,x,h):new Matrix(0,1,-1,0,x+w,0));
+            edge.Freeze();Body.Clip=edge;
+        }
+        else Body.Clip = AttachedNotch(x, w, h, r, reveal.Value, attachment.Value);
     }
 
     internal static Geometry AttachedNotch(double x, double w, double h, double r, double reveal, double attached = 1)
