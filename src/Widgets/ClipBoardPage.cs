@@ -89,6 +89,19 @@ internal sealed class ClipBoardPage : DockPanel
         _ => labels[filter]
     };
 
+    // Manual grouping remains independent of automatic type detection. The row marker
+    // favors an explicit group, while the tooltip/accessible name exposes both identities.
+    internal static int AutomaticCategory(Snippet clip) => clip.Kind switch
+    {
+        ClipKind.Code=>3, ClipKind.Link=>Links, ClipKind.Color=>Colors, ClipKind.Image=>4, _=>PlainText
+    };
+    internal static int PrimaryCategory(Snippet clip) => clip.Group>1?clip.Group:AutomaticCategory(clip);
+    internal static Brush CategoryColor(int category, string label) => Oled.BrushFrom(category switch
+    {
+        0=>"#B9BBC1",1=>"#F6D17B",2=>"#E4C16C",3=>"#C5ADFF",4=>"#82D6B0",
+        Links=>"#85C6FF",Colors=>"#F4A8A0",PlainText=>"#ADB2BE",
+        _=>new[]{"#E7A8CF","#8DD7DB","#F5B189","#B9C9F0","#A8D69B"}[(int)(label.ToUpperInvariant().Aggregate(0u,(h,c)=>unchecked(h*31+c))%5)]
+    });
     internal static bool MatchesFilter(Snippet clip, int filter) => filter switch
     {
         0 => true,
@@ -174,7 +187,9 @@ internal sealed class ClipBoardPage : DockPanel
             {
                 var tab = (Button)filters.Children[i];
                 bool selected = (int)tab.Tag == group;
-                tab.SetResourceReference(Control.ForegroundProperty,selected ? "Accent" : "LinearMuted");
+                // Preserve visible category identity in both selection states. Selection uses
+                // a separate fill, and the localized name is always visible.
+                tab.Foreground=CategoryColor((int)tab.Tag,FilterLabel((int)tab.Tag));
                 tab.SetResourceReference(Control.BackgroundProperty,selected ? "LinearPressed" : "LinearSurface");
                 System.Windows.Automation.AutomationProperties.SetItemStatus(tab,selected ? Ui.Pick("Выбрано","Selected") : "");
             }
@@ -323,8 +338,21 @@ internal sealed class ClipBoardPage : DockPanel
             };
             SetDock(groupAction,Dock.Right);
             row.Children.Add(groupAction);
-            var copy = new Button { Tag = "clip-row", Content = Preview(clip), Template = PreviewTemplate, HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            FrameworkElement preview=Preview(clip);
+            string category=FilterLabel(PrimaryCategory(clip));
+            if(PrimaryCategory(clip)!=AutomaticCategory(clip)) category+=" · "+FilterLabel(AutomaticCategory(clip));
+            if(group==0)
+            {
+                var marked=new DockPanel();
+                var dot=new System.Windows.Shapes.Ellipse { Width=6,Height=6,Fill=CategoryColor(PrimaryCategory(clip),FilterLabel(PrimaryCategory(clip))),
+                    VerticalAlignment=VerticalAlignment.Center,Margin=new(0,0,6,0),ToolTip=category,Tag="category-marker" };
+                System.Windows.Automation.AutomationProperties.SetName(dot,category);
+                SetDock(dot,Dock.Left);marked.Children.Add(dot);marked.Children.Add(preview);preview=marked;
+            }
+            var copy = new Button { Tag = "clip-row", Content = preview, Template = PreviewTemplate, HorizontalContentAlignment = HorizontalAlignment.Stretch,
                 Padding = new(5,2,3,2), ToolTip = Ui.Pick("Копировать", "Copy") };
+            copy.ToolTip=copy.ToolTip+" · "+category;
+            System.Windows.Automation.AutomationProperties.SetName(copy,(string)copy.ToolTip);
             copy.Background = Brushes.Transparent;
             copy.BorderThickness = new(0);
             copy.Click += async (_,_) => await Copy(clip);

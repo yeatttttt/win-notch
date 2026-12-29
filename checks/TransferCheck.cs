@@ -93,6 +93,12 @@ internal static class TransferCheck
         var page = new ClipBoardPage(clips,true,["Project"]);
         var root = Root(page);
         Layout(root,420,206);
+        var allMarkers=Find<System.Windows.Shapes.Ellipse>(page).Where(dot=>Equals(dot.Tag,"category-marker")).ToArray();
+        Check(allMarkers.Length==clips.Count&&System.Windows.Automation.AutomationProperties.GetName(allMarkers[0])==WinNotch.Ui.Pick("Код","Code")&&
+            !Equals(allMarkers[0].Fill,allMarkers[1].Fill),"All has one labeled primary category marker per item");
+        Check(ClipBoardPage.PrimaryCategory(new ClipBoardPage.Snippet("const work=1;",2,false))==2&&
+            ClipBoardPage.AutomaticCategory(new ClipBoardPage.Snippet("const work=1;",2,false))==3,
+            "explicit Work category and automatic Code retain separate meanings");
         var copyButton = Find<System.Windows.Controls.Button>(page).First(b => Equals(b.Tag,"clip-row") && b.ContextMenu != null);
         Check(copyButton.Focusable && !Find<System.Windows.Controls.ComboBox>(page).Any(), "no row selectors and the context menu has a focusable owner");
         var directGroup = Find<System.Windows.Controls.Button>(page).First(b => Equals(b.Tag,"group-action"));
@@ -121,6 +127,7 @@ internal static class TransferCheck
         codeTab.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
         Layout(root,420,206);
         Check(Find<System.Windows.Controls.Button>(page).Count(b => Equals(b.Tag,"clip-row") && b.ContextMenu != null) == 1,"Code displays only code in this fixture");
+        Check(!Find<System.Windows.Shapes.Ellipse>(page).Any(dot=>Equals(dot.Tag,"category-marker")),"filtered rows do not repeat All markers");
         Save(root,"clipboard-code",420,206);
         var favorites = new ClipBoardPage.Snippet("const keep = 1;",5,true);
         var groupedCode = new ClipBoardPage.Snippet("var n = 2;",5,false);
