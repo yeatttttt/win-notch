@@ -169,6 +169,7 @@ public partial class Capsule : Window
             {e.Handled=true;activeDictation.CancelCloseConfirmation();return;}
             if(e.Key==Key.Escape&&ActiveDictationView is Voice.VoiceNote{DiscardConfirmationOpen:true} dictation)
             {e.Handled=true;dictation.CancelDiscardButton?.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));return;}
+            if(e.Key==Key.Escape&&!PageOpen&&CurrentWidget is Widgets.WeatherPage weatherPage&&weatherPage.TryCloseParallelDetailOrEdit()){e.Handled=true;return;}
             if (e.Key != Key.Escape || !PageOpen || HasPopup(Page)) return;
             e.Handled = true;
             BackTool();
@@ -286,7 +287,7 @@ public partial class Capsule : Window
         if(Expanded&&(CurrentWidget is Widgets.AgendaPage{IsDialogOpen:true}||PageScroll.Content is Options{BlocksNavigation:true}))return;
         if(Expanded&&!AllowDictationNavigation(()=>ToggleCore(explicitTab)))return;
         if (Expanded && PageOpen) ClosePage();
-        if (Expanded){shelf?.CancelDeletion();transfer?.Clipboard.CancelClear();tools?.SuspendPinnedView();}
+        if (Expanded){shelf?.CancelDeletion();transfer?.Clipboard.CancelClear();tools?.SuspendPinnedView();if(CurrentWidget is Widgets.WeatherPage weatherPage)weatherPage.TryCloseParallelDetailOrEdit();}
         toast.Stop();
         dwell.Stop();
         leave.Stop();
@@ -351,6 +352,7 @@ public partial class Capsule : Window
         if (PageOpen) ClosePage();
         if (!Expanded) Toggle();
         tools?.SuspendPinnedView();
+        if(CurrentWidget is Widgets.WeatherPage weatherPage)weatherPage.TryCloseParallelDetailOrEdit();
         preview = false;
         leave.Stop();
         if(IsVisible)outside.Start();
@@ -573,6 +575,7 @@ public partial class Capsule : Window
     internal void CloseFromOutside()
     {
         if(CurrentWidget is Widgets.AgendaPage{IsDialogOpen:true} calendar){calendar.TryCloseDialog();return;}
+        if(!PageOpen&&CurrentWidget is Widgets.WeatherPage weatherPage&&weatherPage.TryCloseParallelDetailOrEdit())return;
         if(shelf?.DialogOpen==true){shelf.CancelDeletion();return;}
         if(transfer?.Clipboard.ClearDialogOpen==true){transfer.Clipboard.CancelClear();return;}
         if(ActiveUtilityView is Widgets.NoteBook{DeleteConfirmationOpen:true} noteBook){noteBook.CancelDeleteConfirmation();return;}

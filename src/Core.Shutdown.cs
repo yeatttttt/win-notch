@@ -10,6 +10,7 @@ internal sealed partial class Core
     int settingsShutdownAdmission;
     internal async Task<ShutdownPermit?> PrepareForShutdownAsync()
     {
+        if(window.WeatherCitySaving){WarnSettingsNotSaved();return null;}
         if(shutdown.InProgress||System.Threading.Interlocked.CompareExchange(ref settingsShutdownAdmission,1,0)!=0)return null;
         IDisposable? settingsLease=null;
         try

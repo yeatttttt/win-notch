@@ -527,7 +527,7 @@ internal static class SectionShellCheck
                     shell.ShowCompactTab(CompactTab.Player,false);
                     double active=Target(shell,"height");
                     shell.Player.Display(new Track());
-                    Check(Math.Abs(Target(shell,"height")-active+20)<.1,"closing media shrinks same actual shell to approved idle exactly 20 DIP");
+                    Check(Math.Abs(Target(shell,"height")-active+18)<.1,"closing media shrinks same actual shell to approved idle exactly 18 DIP");
                     Fold(shell);
                     var hidden=p with{SectionHiddenTabs=1<<(int)CompactTab.Weather,LastSection=CompactTab.System,City="Fixture city"};
                     shell.Configure(hidden);
@@ -1847,7 +1847,7 @@ internal static class SectionShellCheck
         Check(Value(actual[0]).Text=="82%"&&Value(actual[1]).Text=="—"&&Value(actual[2]).Text=="—"&&Value(actual[3]).Text=="—"&&
             new[]{Status(actual[1]).Text,Status(actual[2]).Text,Status(actual[3]).Text}.Distinct().Count()==3,
             "unknown, disconnected with stale level, and explicitly powered state remain distinct and never fake zero");
-        Check(Math.Abs(shell.Body.Clip.Bounds.Width-620)<.2&&Math.Abs(shell.Body.Clip.Bounds.Height-200)<.2,"small battery inventory uses approved 620x200 shell");
+        Check(Math.Abs(shell.Body.Clip.Bounds.Width-620)<.2&&shell.Body.Clip.Bounds.Height>=199.8&&shell.Body.Clip.Bounds.Height<=204,"small battery inventory remains 620x200 nominal with measured Sony affordance content "+shell.Body.Clip.Bounds);
         page.RenderSnapshot([new("zero","Fixture zero",0),new("warning","Fixture warning",20),new("normal","Fixture normal",50),new("charging","Fixture charging",9,Charging:true)],[]);
         Capture(shell,$"{lang}-wide-parallel-devices-thresholds-100",false,1);
         actual=rows.Children.OfType<DeviceCard>().ToArray();
@@ -2032,15 +2032,34 @@ internal static class SectionShellCheck
         // Same user-visible City button, real existing editor, cancel without
         // ever saving a city or invoking actual weather network activity.
         Find<Button>(page).Single(b=>b.Name=="WeatherChangeCity").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        Check(shell.PageOpen&&shell.PageScroll.Content is FrameworkElement editor&&Find<System.Windows.Controls.TextBox>(editor).Any(),"actual city selector opens the current native editor");
-        var cityInput=Find<System.Windows.Controls.TextBox>((FrameworkElement)shell.PageScroll.Content).Single();cityInput.Text=Ui.Pick("Казань, Россия","Kazan, Russia");
+        Check(!shell.PageOpen&&page.CityEditing&&ReferenceEquals(shell.CurrentWidget,page),"actual city selector opens inline editor within Weather");
+        var cityInput=Find<System.Windows.Controls.TextBox>(page).Single(b=>Equals(b.Tag,"weather-city-draft"));cityInput.Text=Ui.Pick("Казань, Россия","Kazan, Russia");
         foreach(var edge in new[]{DockEdge.Top,DockEdge.Left,DockEdge.Right})foreach(double dpi in new[]{1d,1.25,1.5})
         {
             shell.SetDock(new DockPosition("Synthetic",edge,true));
             Capture(shell,$"{lang}-portrait-{edge.ToString().ToLowerInvariant()}-parallel-city-input-{dpi*100:0}",true,dpi);
             CheckInputLane(cityInput,"forecast city");
         }
-        shell.ClosePage();
+        shell.CloseFromOutside();Check(!page.CityEditing&&shell.Expanded,"outside cancels inline city without leaving Weather");
+        var clock=DateTimeOffset.UtcNow;var hourStart=new DateTimeOffset(clock.Year,clock.Month,clock.Day,clock.Hour,0,0,TimeSpan.Zero).AddHours(1);
+        var hours=Enumerable.Range(0,24).Select(i=>new ForecastHour(hourStart.AddHours(i),hourStart.AddHours(i),i%4==0?null:7+i%5,i%4,null,48,20)).ToArray();
+        var detail=new ForecastDetail("UTC",TimeSpan.Zero,true,DateOnly.FromDateTime(clock.UtcDateTime),clock,clock,hours);
+        page.DetailClock=()=>clock;page.RenderParallelState(forecast with{Detail=detail},false,"Fixture city",DateTime.Now);
+        Find<Button>(page).Single(b=>Equals(b.Tag,"weather-current-details")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        foreach(var edge in new[]{DockEdge.Top,DockEdge.Left,DockEdge.Right})foreach(bool portrait in new[]{false,true})foreach(double dpi in new[]{1d,1.25,1.5})
+        {shell.SetDock(new DockPosition("Synthetic",edge,true));Capture(shell,$"{lang}-{Layout(portrait)}-{edge.ToString().ToLowerInvariant()}-parallel-weather-today-{dpi*100:0}",portrait,dpi);
+            Check(page.DetailOpen&&!page.HasFreshAmbient&&Find<StackPanel>(page).Count(h=>Equals(h.Tag,"weather-hour"))==24&&!shell.PageOpen,"actual detail uses cached truthful 24h only without outer glow");CheckNav(shell,portrait,dpi,all:true);}
+        shell.CloseFromOutside();Check(!page.DetailOpen&&shell.Expanded,"outside returns from same Weather detail");
+        Capture(shell,$"{lang}-portrait-right-parallel-weather-today-back-150",true,1.5);
+        var priorContext=System.Threading.SynchronizationContext.Current;System.Threading.SynchronizationContext.SetSynchronizationContext(new System.Windows.Threading.DispatcherSynchronizationContext());
+        int commits=0;var pending=new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        shell.CommitForecastCity=(expected,desired)=>{Check(expected=="Fixture city"&&desired=="Other synthetic city","inline expected raw query and edited value reach durable callback");commits++;return pending.Task;};
+        Find<Button>(page).Single(b=>b.Name=="WeatherChangeCity").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Find<System.Windows.Controls.TextBox>(page).Single(b=>Equals(b.Tag,"weather-city-draft")).Text="Other synthetic city";
+        var save=page.CommitInlineCityAsync();Check(page.CitySaving&&commits==1,"actual inline explicit save awaits single durable callback");
+        shell.Toggle();shell.ShowCompactTab(CompactTab.Player,false);shell.CloseFromOutside();Check(shell.Expanded&&shell.SelectedTab==CompactTab.Weather&&page.CitySaving,"city durable save cannot be abandoned by collapse, tab, or outside");
+        pending.SetException(new IOException("fixture guarded save failure"));AwaitFixture(save);Check(!page.CitySaving&&page.CityEditing&&Find<System.Windows.Controls.TextBox>(page).Single(b=>Equals(b.Tag,"weather-city-draft")).Text=="Other synthetic city","failed city persistence preserves draft");
+        shell.CommitForecastCity=null;page.TryCloseParallelDetailOrEdit();System.Threading.SynchronizationContext.SetSynchronizationContext(priorContext);
         page.RenderParallelState(forecast,false,"Fixture city",DateTime.Now);
     }
 

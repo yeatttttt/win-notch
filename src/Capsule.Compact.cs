@@ -571,6 +571,7 @@ public partial class Capsule
         if (calendar?.Parent is Border calendarHost) calendarHost.Child = null;
         if(compactTab==CompactTab.Files)transfer?.Files.ResetSelectionOnLeave();
         if(compactTab==CompactTab.Tools)tools?.SuspendPinnedView();
+        if(CurrentWidget is WeatherPage weatherLeaving)weatherLeaving.TryCloseParallelDetailOrEdit();
         compactContent!.Child = null;
         int direction = Math.Sign(Order(tab) - Order(compactTab));
         compactTab = tab;
@@ -632,11 +633,17 @@ public partial class Capsule
         page.SectionHeightChanged+=()=>{if(Expanded&&!PageOpen&&SelectedTab==CompactTab.Calendar)UpdateShape();};
         return page;
     }
-    internal void ApplyForecastCity(string value){city=value;data.SetCity(value);}
+    internal void ApplyForecastCity(string value)
+    {
+        city=value;sectionPreferences=sectionPreferences with{City=value};
+        if(deferredDictationPreferences is {} queued)deferredDictationPreferences=queued with{City=value};
+        data.SetCity(value);
+    }
     WeatherPage CreateWeatherPage()
     {
         var page=new WeatherPage(data,EditCity,sectionFirst);
-        page.SectionHeightChanged+=()=>{if(Expanded&&!PageOpen&&SelectedTab==CompactTab.Weather)UpdateShape();};
+        if(sectionFirst)page.SaveCityRequested=async(expected,desired)=>{if(CommitForecastCity is not {} save)throw new InvalidOperationException("City persistence unavailable.");await save(expected,desired);};
+        page.SectionHeightChanged+=()=>{if(Expanded&&!PageOpen&&SelectedTab==CompactTab.Weather)UpdateShape();QueueDeferredDictationTransitions();};
         page.AmbientGeometryChanged+=UpdateParallelAmbientInk;
         return page;
     }

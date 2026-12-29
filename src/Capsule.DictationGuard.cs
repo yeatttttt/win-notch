@@ -14,12 +14,13 @@ public partial class Capsule
     internal bool DictationBlocksImplicitClose=>ActiveDictationView?.BlocksImplicitClose==true;
 
     internal bool MonitorBlocksNavigation=>PageOpen&&PageScroll.Content is Widgets.ParallelMonitorLayout{BlocksNavigation:true};
-    bool ProtectedPageBlocksImplicitClose=>DictationBlocksImplicitClose||MonitorBlocksNavigation||PageScroll.Content is Options{BlocksNavigation:true};
+    internal bool WeatherCitySaving=>Expanded&&!PageOpen&&CurrentWidget is Widgets.WeatherPage{CitySaving:true};
+    bool ProtectedPageBlocksImplicitClose=>WeatherCitySaving||DictationBlocksImplicitClose||MonitorBlocksNavigation||PageScroll.Content is Options{BlocksNavigation:true};
     bool AllowDictationNavigation(Action resume,Action? abandon=null)
     {
         // A monitor preview transaction must retain the actual recovery controls
         // until its authoritative terminal result. Navigation never means Keep.
-        if(MonitorBlocksNavigation){abandon?.Invoke();return false;}
+        if(MonitorBlocksNavigation||WeatherCitySaving){abandon?.Invoke();return false;}
         return ActiveDictationView is not {} voice||voice.TryLeaveForNavigation(resume,abandon);
     }
 
