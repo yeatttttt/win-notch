@@ -47,7 +47,7 @@ public partial class Capsule
     internal ContentControl? HomeSignal => home?.Signal;
     Readings? readings;
     VolumeState volume;
-    internal event Action<float>? SetMaster;
+    internal event Action<AudioVolumeIntent>? SetMaster;
     internal event Func<string, Task>? CitySelected;
 
     internal void UpdateVolume(VolumeState value)
@@ -122,7 +122,7 @@ public partial class Capsule
 
     Home CreateHome()
     {
-        var result = new Home(data, tools!, Player, Navigate, level => SetMaster?.Invoke(level), Sony, OpenSony);
+        var result = new Home(data, tools!, Player, Navigate, intent => SetMaster?.Invoke(intent), Sony, OpenSony);
         result.SetPinned(pinnedHome);
         result.PinsChanged += pins => { pinnedHome = pins; HomePinsChanged?.Invoke(pins); UpdateShape(); };
         result.LayoutRequested += UpdateShape;

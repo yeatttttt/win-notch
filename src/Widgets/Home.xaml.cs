@@ -16,6 +16,8 @@ public partial class Home : UserControl
     IReadOnlyList<MonitorBrightness.Entry> monitors = [];
     bool reading, writing, adjusting, adjustingLight;
     LatestWriter<double>? lightWriter;
+    readonly AudioVolumeGesture volumeGesture=new();
+    readonly LatestWriter<AudioVolumeIntent> volumeWriter;
     HomeWidgets pinned = HomeWidgets.Default;
     readonly Headphones.SonyHeadphoneProvider? headphoneProvider;
     internal bool HeadphoneControlsAvailable => headphoneProvider is { } provider && (provider.HasPairedDevice || provider.State.Connected);
@@ -27,7 +29,7 @@ public partial class Home : UserControl
     internal event Action<HomeWidgets>? PinsChanged;
     internal HomeWidgets Pinned => pinned;
 
-    internal Home(LiveData source, ToolsPanel tools, Player player, Action<Capsule.CompactTab> go, Action<float> volume, Headphones.SonyHeadphoneProvider? sony = null, Action? openSony = null)
+    internal Home(LiveData source, ToolsPanel tools, Player player, Action<Capsule.CompactTab> go, Action<AudioVolumeIntent> volume, Headphones.SonyHeadphoneProvider? sony = null, Action? openSony = null)
     {
         InitializeComponent();
         data = source;
@@ -86,7 +88,8 @@ public partial class Home : UserControl
         Prev.Click += (_,_) => Click(player.Previous);
         Play.Click += (_,_) => Click(player.Toggle);
         Next.Click += (_,_) => Click(player.Next);
-        Player.Drag(Volume, v => VolumeLabel.Text = $"{v:P0}", v => { volume((float)v);return Task.CompletedTask; }, held => adjusting = held);
+        volumeWriter=Player.DragBound(Volume,v=>VolumeLabel.Text=$"{v:P0}",volumeGesture.Bind,
+            intent=>{volume(intent);return Task.CompletedTask;},held=>{adjusting=held;volumeGesture.Capture(held);});
         lightWriter=Player.Drag(Brightness, v => LightLabel.Text = $"{v:P0}", WriteLight, held=>adjustingLight=held,150);
         IsVisibleChanged += (_,_) =>
         {
@@ -303,6 +306,12 @@ public partial class Home : UserControl
 
     internal void UpdateVolume(VolumeState state)
     {
+        if(volumeGesture.Update(state))
+        {
+            volumeWriter.CancelPending();
+            if(Volume.IsMouseCaptured)Volume.ReleaseMouseCapture();
+            adjusting=false;
+        }
         Volume.IsEnabled = state.Available;
         if (adjusting) return;
         Volume.Value = state.Available ? state.Level : 0;

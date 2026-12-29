@@ -58,7 +58,7 @@ internal sealed partial class Core : IDisposable
         window.RecordRequested += ToggleRecording;
         recordHotkey.Pressed += StopRecording;
         desktop.Resumed += () => { connected = false; audio.Start(); media.Start(); };
-        window.SetMaster += level => audio.SetLevel(level);
+        window.SetMaster += audio.SetLevel;
         window.DockChanged += OnDockChanged;
         window.CitySelected += async city =>
         {

@@ -111,6 +111,7 @@ class Checks
         if(args.Length==3 && args[0]=="--voice-stream")return VoiceStreamingCheck.Paced(args[1],args[2]).GetAwaiter().GetResult();
         if (args.Contains("--note-shutdown")) { NoteShutdownCheck.Run(); return 0; }
         if (args.Contains("--notes-versioned")) { VersionedNotesCheck.Run(); return 0; }
+        if (args.Contains("--audio-route")) { AudioRouteCheck.Run(); return 0; }
         if (args.Contains("--note-storage")) { VoiceCheck.TestNotes(); return 0; }
         if (args.Contains("--sony-watch")) return SonyCheck.Watch();
         if (args.Contains("--sony-probe")) return SonyCheck.Probe().GetAwaiter().GetResult();

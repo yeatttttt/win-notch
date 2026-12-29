@@ -78,9 +78,14 @@ public partial class Player
     }
 
     // Update immediately, pace writes, preserve the last drag value.
-    internal static LatestWriter<double> Drag(Slider slider, Action<double> preview, Func<double,Task> apply, Action<bool> captured,int interval=40)
+    internal static LatestWriter<double> Drag(Slider slider, Action<double> preview, Func<double,Task> apply, Action<bool> captured,int interval=40)=>
+        DragBound(slider,preview,value=>value,apply,captured,interval);
+
+    // Bind identity at submission, before LatestWriter delays/coalesces the
+    // payload. Existing unrelated controls still use the scalar Drag wrapper.
+    internal static LatestWriter<T> DragBound<T>(Slider slider,Action<double> preview,Func<double,T> bind,Func<T,Task> apply,Action<bool> captured,int interval=40)
     {
-        var writer=new LatestWriter<double>(apply,interval);
+        var writer=new LatestWriter<T>(apply,interval);
         var gesture=TrackDrag.Attach(slider);
         writer.Settled+=()=>{if(!gesture.Active)captured(false);};
         double last=double.NaN;
@@ -88,7 +93,7 @@ public partial class Player
         {
             preview(value);
             if(last==value)return;
-            last=value;writer.Submit(value);
+            last=value;writer.Submit(bind(value));
         }
         gesture.Started+=()=>{last=double.NaN;captured(true);};
         gesture.Input+=Submit;
