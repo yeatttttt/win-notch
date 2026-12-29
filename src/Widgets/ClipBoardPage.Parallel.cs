@@ -166,8 +166,8 @@ internal sealed partial class ClipBoardPage
         SetDock(suffix,Dock.Right);row.Children.Add(suffix);
         if(group==ClipboardGroupCatalog.All)
         {
-            FrameworkElement mark=impulse?new Border{Width=3,Height=15,Background=GroupInk(categoryId),CornerRadius=new(1.5),VerticalAlignment=VerticalAlignment.Center,Margin=new(3,0,5,0),ToolTip=category,Tag="category-marker"}:
-                new Ellipse{Width=6,Height=6,Fill=GroupInk(categoryId),VerticalAlignment=VerticalAlignment.Center,Margin=new(3,0,5,0),ToolTip=category,Tag="category-marker"};
+            // A single canonical row rail for either persisted palette; group tabs retain dots.
+            FrameworkElement mark=new Border{Width=3,Height=15,Background=GroupInk(categoryId),CornerRadius=new(1.5),VerticalAlignment=VerticalAlignment.Center,Margin=new(3,0,5,0),ToolTip=category,Tag="category-marker"};
             AutomationProperties.SetName(mark,category);SetDock(mark,Dock.Left);row.Children.Add(mark);
         }
         row.Children.Add(copy);

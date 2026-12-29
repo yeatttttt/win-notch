@@ -66,7 +66,10 @@ internal static class ParallelLivePolishCheck
             Check(marks.Length==clips.Count&&marks.All(mark=>mark.Parent is DockPanel row&&DockPanel.GetDock(mark)==Dock.Left&&
                 mark.TranslatePoint(new Point(mark.ActualWidth,0),row).X<=row.Children.OfType<Button>().Single(b=>Equals(b.Tag,"clip-row")).TranslatePoint(new Point(),row).X+.5&&
                 AutomationProperties.GetName(mark).Length>0),label+" each semantic category mark precedes its snippet");
-            Check(marks.All(mark=>impulse?mark is Border{Width:3}:mark is System.Windows.Shapes.Ellipse{Width:6}),label+" impulse rail and classic dot retain exact shapes");
+            Check(marks.All(mark=>mark is Border{Width:3,Height:15}),label+" both saved palettes use the same compact row rail");
+            var groupDots=Find<System.Windows.Shapes.Ellipse>(clip).Where(x=>Equals(x.Tag,"filter-category-marker")).ToArray();
+            Check(groupDots.Length>0&&groupDots.All(dot=>dot.Width==6&&dot.Height==6)&&marks.Cast<Border>().All(rail=>groupDots.Any(dot=>Hex(dot.Fill)==Hex(rail.Background))),
+                label+" group tabs keep independent circular dots and matching category ink");
             Snap(root,"clipboard-"+label,dpi);
             if(narrow){view.SelectFiles(true);Layout(root,width,224);}
             var glyphs=Find<TextBlock>(files).Where(t=>tiles.Any(tile=>tile.Glyph==t.Text)).ToArray();
