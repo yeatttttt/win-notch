@@ -184,7 +184,7 @@ internal sealed class FileShelf : DockPanel
 
     static T? Ancestor<T>(DependencyObject? node) where T : DependencyObject
     {
-        while (node != null && node is not T) node = VisualTreeHelper.GetParent(node);
+        while (node != null && node is not T) node = Windowing.InputTree.Parent(node);
         return node as T;
     }
 
@@ -197,7 +197,8 @@ internal sealed class FileShelf : DockPanel
         start = e.GetPosition(list);
         scroll = Ancestor<ScrollViewer>(source) ?? FindScroll(list);
         initialOffset = scroll?.VerticalOffset ?? 0;
-        var item = ItemsControl.ContainerFromElement(list,source) as ListBoxItem;
+        var item = Ancestor<ListBoxItem>(source);
+        if (item != null && ItemsControl.ItemsControlFromItemContainer(item) != list) item = null;
         BeginSelection(item?.Content as Tile,Keyboard.Modifiers);
         if (!list.CaptureMouse()) ResetGesture();
     }

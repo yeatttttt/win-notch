@@ -40,6 +40,7 @@ internal static class OledCheck
             shell.Feeds.SetCodexInstalled(true);
             shell.EnsureWorkspace();
             CheckMorph(shell);
+            InputRouteCheck.Run(shell);
             var song = new WinNotch.Media.Track(Source: "Test", Title: "Afterglow", Artist: "Mira", Art: Cover(),
                 Previous: true, Toggle: true, Next: true, Seek: true, Position: 84, End: 236, SessionId: 7);
             shell.Player.Display(song);

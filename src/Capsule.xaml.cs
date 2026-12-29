@@ -208,7 +208,7 @@ public partial class Capsule : Window
     private void Pressed(object sender, MouseButtonEventArgs e)
     {
         if (gameActive || sliding || PageOpen || dragging) return;
-        for (var node = e.OriginalSource as DependencyObject; node != null && node != Body; node = VisualTreeHelper.GetParent(node))
+        for (var node = e.OriginalSource as DependencyObject; node != null && node != Body; node = InputTree.Parent(node))
             if (node is ButtonBase or RangeBase or ListBoxItem or TextBox or ScrollBar) return;
         BeginDock(e);
     }

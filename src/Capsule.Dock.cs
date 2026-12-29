@@ -163,7 +163,7 @@ public partial class Capsule
         }
         e.Handled = true;
         if (Expanded) return;
-        for (var item = e.OriginalSource as DependencyObject; item != null && item != Body; item = VisualTreeHelper.GetParent(item))
+        for (var item = e.OriginalSource as DependencyObject; item != null && item != Body; item = InputTree.Parent(item))
         {
             if (item is not FrameworkElement { Tag: CompactTab tab }) continue;
             pressedTab = tab;
