@@ -10,6 +10,35 @@ internal sealed class LiveData : IDisposable
     readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromSeconds(1) };
     readonly CancellationTokenSource lifetime = new();
     readonly PerformanceSample metrics = new();
+    readonly MonitorDetails monitorDetails = new();
+    readonly Queue<MonitorDetails.Snapshot> monitorHistory = new(16);
+    internal IReadOnlyCollection<MonitorDetails.Snapshot> MonitorHistory => monitorHistory;
+    internal MonitorDetails.Snapshot? MonitorSnapshot {get; private set;}
+    internal event Action? MonitorChanged;
+    bool detailSampling, monitorVisible;
+    long nextDetail;
+    internal void SetMonitorVisible(bool show)
+    {
+        if(disposed||monitorVisible==show)return;
+        monitorVisible=show;
+        if(show)nextDetail=0;
+    }
+    internal void RecordMonitor(MonitorDetails.Snapshot sample)
+    {
+        if(disposed)return;
+        MonitorSnapshot=sample;
+        if(monitorHistory.Count==16)monitorHistory.Dequeue();
+        monitorHistory.Enqueue(sample);
+        MonitorChanged?.Invoke();
+    }
+    async Task SampleMonitor()
+    {
+        detailSampling=true;nextDetail=Environment.TickCount64+4000;
+        bool heavy=active&&monitorVisible;
+        try{RecordMonitor(await Task.Run(()=>monitorDetails.Read(heavy)));}
+        catch(Exception ex){Trace.TraceWarning(ex.Message);}
+        finally{detailSampling=false;}
+    }
     long nextPet, nextLimits, nextWeather, nextCharge, nextSample;
     bool active, limitsVisible, forecasting, sampling, collecting, disposed;
     CancellationTokenSource? limitsRequest;
@@ -97,7 +126,11 @@ internal sealed class LiveData : IDisposable
     void Tick(object? sender, EventArgs args)
     {
         long now = Environment.TickCount64;
-        if (!sampling && now >= nextSample && NeedMetrics?.Invoke() == true) _ = Sample();
+        if (NeedMetrics?.Invoke() == true)
+        {
+            if(!sampling && now>=nextSample)_=Sample();
+            if(!detailSampling && now>=nextDetail)_=SampleMonitor();
+        }
         if(!active)return;
         if (CodexInstalled == true && now >= nextPet)
         {

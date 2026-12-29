@@ -16,9 +16,12 @@ internal sealed class MonitorDetails
     readonly Dictionary<int,(DateTime Started, TimeSpan Cpu)> processes = new();
     readonly Dictionary<string,(long Read,long Sent)> networks = new(StringComparer.Ordinal);
     CoreTimes[] previous = [];
-    long last;
+    long last, lastProcesses;
+    long? cachedDiskUsed,cachedDiskTotal;
+    ulong? cachedVram;
+    App[] cachedApps=[];
 
-    internal Snapshot Read()
+    internal Snapshot Read(bool includeHeavy = true)
     {
         long now = Stopwatch.GetTimestamp();
         double elapsed = last == 0 ? 0 : Stopwatch.GetElapsedTime(last,now).TotalSeconds;
@@ -41,6 +44,14 @@ internal sealed class MonitorDetails
             }
             networks.Clear(); foreach(var item in next) networks[item.Key]=item.Value;
         } catch(NetworkInformationException) { }
+        var coreValues=Cores();
+        if(!includeHeavy)
+        {
+            processes.Clear();lastProcesses=0;
+            return new(gotMemory?memory.Total-memory.Available:null,gotMemory?memory.Total:null,read,sent,cachedDiskUsed,cachedDiskTotal,coreValues,cachedApps,cachedVram);
+        }
+        double processElapsed=lastProcesses==0?0:Stopwatch.GetElapsedTime(lastProcesses,now).TotalSeconds;
+        lastProcesses=now;
         long? total=null, used=null;
         try {
             var drive = new DriveInfo(Path.GetPathRoot(Environment.SystemDirectory)!);
@@ -58,15 +69,16 @@ internal sealed class MonitorDetails
                 try {
                     var started=p.StartTime; var time=p.TotalProcessorTime;
                     clocks[p.Id]=(started,time);
-                    if(elapsed>0 && processes.TryGetValue(p.Id,out var prior) && prior.Started==started && time>=prior.Cpu)
-                        cpu=Math.Clamp((time-prior.Cpu).TotalSeconds*100/(elapsed*Environment.ProcessorCount),0,100);
+                    if(processElapsed>0 && processes.TryGetValue(p.Id,out var prior) && prior.Started==started && time>=prior.Cpu)
+                        cpu=Math.Clamp((time-prior.Cpu).TotalSeconds*100/(processElapsed*Environment.ProcessorCount),0,100);
                 } catch(System.ComponentModel.Win32Exception) {} catch(InvalidOperationException) {}
                 if(p.Id!=0) apps.Add(new(name,cpu,rss));
             } catch(System.ComponentModel.Win32Exception) {} catch(InvalidOperationException) {}
         }
         processes.Clear(); foreach(var p in clocks) processes[p.Key]=p.Value;
         var grouped=apps.GroupBy(a=>a.Name,StringComparer.OrdinalIgnoreCase).Select(g=>new App(g.Key,g.Any(a=>a.Cpu.HasValue)?Math.Clamp(g.Sum(a=>a.Cpu??0),0,100):null,g.Sum(a=>a.Memory))).ToArray();
-        return new(gotMemory?memory.Total-memory.Available:null,gotMemory?memory.Total:null,read,sent,used,total,Cores(),grouped,DedicatedMemory());
+        cachedDiskUsed=used;cachedDiskTotal=total;cachedApps=grouped;cachedVram=DedicatedMemory();
+        return new(gotMemory?memory.Total-memory.Available:null,gotMemory?memory.Total:null,read,sent,used,total,coreValues,grouped,cachedVram);
     }
 
     // NT class 8 returns one cumulative time record per logical processor.
