@@ -7,6 +7,8 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using WinNotch;
 using WinNotch.Settings;
+using WinNotch.Headphones;
+using WinNotch.Audio;
 using WinNotch.Widgets;
 
 internal static class OledCheck
@@ -26,13 +28,22 @@ internal static class OledCheck
         var shell = new Capsule(local.FullName, dismissOnOutsideClick: false);
         try
         {
-            shell.Configure(new(Compact: true, Accent: 1, AutoClipboard: false));
+            var state = typeof(SonyHeadphoneProvider).GetField("current",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+            var connected = new SonyState(Seen: true, Connected: true, Ready: true, Noise: new(NoiseMode.Anc, 10, false, 0x17));
+            state.SetValue(shell.Sony, connected);
+            shell.Configure(new(Compact: true, Accent: 1, English: true, AutoClipboard: false));
             shell.CapsuleMode = CapsuleStyle.Notch;
             shell.EnsureWorkspace();
-            shell.Player.Display(new(Source: "Test", Title: "Afterglow", Artist: "Mira",
-                Previous: true, Toggle: true, Next: true, Seek: true, Position: 84, End: 236, SessionId: 7));
+            var song = new WinNotch.Media.Track(Source: "Test", Title: "Afterglow", Artist: "Mira", Art: Cover(),
+                Previous: true, Toggle: true, Next: true, Seek: true, Position: 84, End: 236, SessionId: 7);
+            shell.Player.Display(song);
             var home = (Home)shell.CurrentWidget!;
             home.Render();
+            home.UpdateVolume(new(.73f, false, true));
+            home.Brightness.IsEnabled = true;
+            home.Brightness.Value = .50;
+            home.LightLabel.Text = "50%";
             home.Quota.Visibility = Visibility.Visible;
             home.Remaining.Text = "56%";
             home.Reset.Text = "· 02:14";
@@ -44,6 +55,67 @@ internal static class OledCheck
             Check(home.Volume.ActualWidth > 100 && home.Brightness.ActualWidth > 100 &&
                 home.HomeGrid.RowDefinitions[5].ActualHeight >= 23, "system controls fit below the media strip");
 
+            Check(home.Artwork.ActualWidth == 104 && home.Artwork.ActualHeight == 104 && home.SonyBlock.ActualWidth > 350 &&
+                home.Volume.ActualWidth is > 180 and < 260, "cover and connected Sony controls fit the reference proportions");
+            var quick = (SonyQuick)home.SonyControl.Content;
+            var meter = new Meter();
+            meter.SetHomeLayout(true);
+            home.Signal.Content = meter;
+            var levels = new float[5];
+            var spectrum = new Spectrum(48000);
+            for (int i = 0; i < 4800; i++)
+            {
+                spectrum.Feed((float)(.36 * Math.Sin(2 * Math.PI * 85 * i / 48000)), levels);
+                if (i % 960 == 959) meter.UpdateBands(levels);
+            }
+            shell.Player.Display(song with { Playing = true, Stamp = System.Diagnostics.Stopwatch.GetTimestamp() });
+            home.RenderMedia();
+            Draw(shell, "playing");
+            Check(levels[0] > levels[4] && meter.ActualWidth == 92 && home.Track.ActualWidth > 170,
+                "measured bass spectrum leaves space for track title");
+            foreach (int scale in new[] { 100, 125, 150 })
+            {
+                foreach (int screen in new[] { 1920, 2560 })
+                    Draw(shell, $"playing-{screen}-{scale}", screen, screen * 9 / 16, scale / 100d);
+            }
+            state.SetValue(shell.Sony, new SonyState());
+            quick.Render();
+            Draw(shell, "no-sony");
+            Check(home.SonyBlock.Visibility == Visibility.Collapsed && home.Volume.ActualWidth < 320, "disconnect restores compact system controls");
+            home.Signal.Content = null;
+            shell.Player.Display(new());
+            home.RenderMedia();
+            Draw(shell, "idle");
+            Check(home.Timeline.Visibility == Visibility.Collapsed && !home.Play.IsEnabled && !home.Seek.IsEnabled && home.Art.ImageSource == null, "no stale media after closing session");
+            state.SetValue(shell.Sony, connected);
+            quick.Render();
+            Draw(shell, "no-music");
+            Check(home.SonyBlock.Visibility == Visibility.Visible, "reconnection restores Sony without reopening Home");
+
+            shell.Configure(new(Compact: true, Accent: 1, English: false, AutoClipboard: false));
+            shell.EnsureWorkspace();
+            home = (Home)shell.CurrentWidget!;
+            shell.Player.Display(song);
+            home.Render();
+            home.UpdateVolume(new(.73f, false, true));
+            home.Brightness.IsEnabled = true;
+            home.Brightness.Value = .5;
+            home.Quota.Visibility = Visibility.Visible;
+            home.Remaining.Text = "100%";
+            home.Reset.Text = "· 02:14";
+            home.Temperature.Text = "−14°";
+            Draw(shell, "ru");
+            state.SetValue(shell.Sony, connected with { Noise = new(NoiseMode.Ambient, 10, false, 0x17) });
+            ((SonyQuick)home.SonyControl.Content).Render();
+            Draw(shell, "ambient-ru");
+            Check(home.SonyControl.ActualHeight <= home.SonyBlock.ActualHeight + 1, "ambient slider fits the Russian layout");
+            var more = Buttons(shell.Panel).Single(b => b.ToolTip as string == "Другие вкладки");
+            more.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+            Draw(shell, "tabs");
+            var player = Buttons(shell.Panel).Single(b => b.Content as string == "Плеер");
+            Check(player.ActualWidth > 100, "secondary tabs are accessible");
+            player.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+            Check(shell.SelectedTab == Capsule.CompactTab.Player, "secondary menu opens Player");
             for (int i = 0; i < 60; i++) shell.Feeds.RecordMetrics(new(10 + i * .5, 20 + i * .6, 48, null));
             shell.ShowCompactTab(Capsule.CompactTab.System, false);
             var system = (PerformancePage)shell.CurrentWidget!;
@@ -64,9 +136,36 @@ internal static class OledCheck
         }
     }
 
-    static void Draw(Capsule shell, string page)
+    static IEnumerable<System.Windows.Controls.Button> Buttons(DependencyObject root)
+    {
+        if (root is System.Windows.Controls.Button button) yield return button;
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+            foreach (var child in Buttons(VisualTreeHelper.GetChild(root, i))) yield return child;
+    }
+
+    static ImageSource Cover()
+    {
+        var scene = new DrawingGroup();
+        using (var dc = scene.Open())
+        {
+            dc.DrawRectangle(new LinearGradientBrush(System.Windows.Media.Color.FromRgb(43,43,45), System.Windows.Media.Color.FromRgb(173,117,115), 90),
+                null, new Rect(0,0,100,100));
+            dc.DrawEllipse(Oled.BrushFrom("#B9404E"), null, new Point(73,29), 7,7);
+            void Layer(string color, string path) => dc.DrawGeometry(Oled.BrushFrom(color), null, Geometry.Parse(path));
+            Layer("#453638", "M0,60 L14,56 28,63 48,58 70,65 88,57 100,60 V100 H0 Z");
+            Layer("#1F1519", "M0,71 L25,64 46,56 61,48 76,56 100,69 V100 H0 Z");
+            Layer("#872F35", "M0,72 L40,60 61,48 47,60 36,62 Z M61,48 L70,57 95,73 73,63 Z");
+            Layer("#110E10", "M0,80 L28,72 50,62 61,50 56,66 68,60 84,73 100,76 V100 H0 Z");
+            Layer("#501D24", "M60,51 L59,64 49,72 61,66 78,76 Z");
+        }
+        scene.Freeze();
+        return new DrawingImage(scene);
+    }
+
+    static void Draw(Capsule shell, string page, int screen = 1120, int rows = 480, double zoom = 1)
     {
         const int width = 952, height = 376;
+        VisualTreeHelper.SetRootDpi((Visual)shell.Content, new DpiScale(zoom, zoom));
         shell.Panel.Visibility = Visibility.Visible;
         shell.Panel.Opacity = 1;
         ((TranslateTransform)shell.Panel.RenderTransform).Y = 0;
@@ -77,15 +176,34 @@ internal static class OledCheck
         shell.Body.Measure(new Size(width, height));
         shell.Body.Arrange(new Rect(0, 0, width, height));
         shell.Body.UpdateLayout();
-        var bitmap = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
+        int px = (int)(width * zoom), py = (int)(height * zoom);
+        double dpi = 96 * zoom;
+        var bitmap = new RenderTargetBitmap(px, py, dpi, dpi, PixelFormats.Pbgra32);
         bitmap.Render(shell.Body);
         byte[] pixel = new byte[4];
-        bitmap.CopyPixels(new Int32Rect(476, 0, 1, 1), pixel, 4, 0);
+        bitmap.CopyPixels(new Int32Rect(px / 2, 0, 1, 1), pixel, 4, 0);
         Check(pixel is [0, 0, 0, 255], "top center is pure black OLED, not a floating layer");
-        bitmap.CopyPixels(new Int32Rect(20, 45, 1, 1), pixel, 4, 0);
+        bitmap.CopyPixels(new Int32Rect(20, 120, 1, 1), pixel, 4, 0);
         Check(pixel[3] == 0, "backdrop outside the notch stays transparent");
         var png = new PngBitmapEncoder();
-        png.Frames.Add(BitmapFrame.Create(new CroppedBitmap(bitmap, new Int32Rect(0,0,width,height))));
+        if (shell.CurrentWidget is Home h)
+        {
+            Check(px <= screen && py <= rows &&
+                h.Brightness.TranslatePoint(new Point(0,h.Brightness.ActualHeight), shell.Body).Y < Capsule.CompactHeight &&
+                h.Artwork.ActualWidth >= 103 && h.HomeGrid.ActualWidth > 640 &&
+                h.Track.ActualWidth >= h.Track.DesiredSize.Width - 1 &&
+                Math.Abs(VisualTreeHelper.GetDpi(h).DpiScaleX - zoom) < .001,
+                $"Home fits {screen} × {rows} at {zoom:P0}");
+        }
+        var desktop = new DrawingVisual();
+        using (var dc = desktop.RenderOpen())
+        {
+            dc.DrawRectangle(Oled.BrushFrom("#292C32"), null, new Rect(0,0,screen/zoom,rows/zoom));
+            dc.DrawImage(bitmap, new Rect((screen-px)/(2*zoom),0,width,height));
+        }
+        var preview = new RenderTargetBitmap(screen,rows,dpi,dpi,PixelFormats.Pbgra32);
+        preview.Render(desktop);
+        png.Frames.Add(BitmapFrame.Create(preview));
         using var output = File.Create($"artifacts/oled-{page}.png");
         png.Save(output);
     }
