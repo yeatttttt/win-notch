@@ -62,7 +62,7 @@ public partial class Options : System.Windows.Controls.UserControl
             if (!Capsule.Optional(tab)) continue;
             int bit = 1 << (int)tab;
             TabChoices.Children.Add(new CheckBox { Content = Capsule.TabName(tab), Tag = bit, Width = 164,
-                IsChecked = (current.HiddenTabs & bit) == 0 });
+                IsChecked = tab == Capsule.CompactTab.Player ? current.ShowPlayerTab : tab == Capsule.CompactTab.Codex ? current.ShowCodexTab : (current.HiddenTabs & bit) == 0 });
         }
         Fullscreen.IsChecked = current.Fullscreen;
         Notch.IsChecked = current.Style == CapsuleStyle.Notch;
@@ -177,7 +177,7 @@ public partial class Options : System.Windows.Controls.UserControl
         var next = new Preferences(Fullscreen.IsChecked == true,
             Visualizer.IsChecked == true, Alerts.IsChecked == true, Hover.IsChecked == true,
             Notch.IsChecked == true ? CapsuleStyle.Notch : CapsuleStyle.Island, Compact.IsChecked == true, accent,
-            GameOverlay.IsChecked == true, metrics, legacyGames, shortcut, Locale.SelectedIndex == 1, theme, city, hidden, AutoClipboard.IsChecked == true, position, SelectedStrip, previous.RecordSystem, previous.RecordMic, previous.VideoHeight, previous.VideoFps, previous.VideoMbps, CollapsedCodec.IsChecked == true,(int)BatteryThreshold.Value);
+            GameOverlay.IsChecked == true, metrics, legacyGames, shortcut, Locale.SelectedIndex == 1, theme, city, hidden, AutoClipboard.IsChecked == true, position, SelectedStrip, previous.RecordSystem, previous.RecordMic, previous.VideoHeight, previous.VideoFps, previous.VideoMbps, CollapsedCodec.IsChecked == true,(int)BatteryThreshold.Value, (hidden & (1 << (int)Capsule.CompactTab.Player)) == 0, (hidden & (1 << (int)Capsule.CompactTab.Codex)) == 0);
         bool auto = Startup.IsChecked == true;
         Save.IsEnabled = false;
         try

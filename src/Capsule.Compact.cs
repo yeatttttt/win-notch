@@ -31,19 +31,20 @@ public partial class Capsule
         _ => Ui.Pick("Микшер", "Mixer")
     };
 
-    internal static bool Optional(CompactTab tab) => tab is not (CompactTab.Home or CompactTab.Player or CompactTab.Tools or CompactTab.Files);
+    internal static bool Optional(CompactTab tab) => tab is not (CompactTab.Home or CompactTab.Tools or CompactTab.Files);
     readonly List<string> clipGroups = [];
     internal void LoadClipGroups(string[] names) => clipGroups.AddRange(names);
     readonly List<ClipBoardPage.Snippet> clips = [];
     readonly Agenda agenda;
     int hiddenTabs;
+    bool showPlayerTab, showCodexTab;
     string city = "";
     Brush surface = Brushes.Black;
     UsagePage? usage;
     WeatherPage? weather;
     Batteries? devices;
     ScrollViewer? devicesView;
-    const double TabSize = 24, HeaderHeight = 32, PanelInset = 12;
+    const double TabSize = 24, TabGap = 4, HeaderHeight = 32, PanelInset = 12;
     static readonly CompactTab[] Primary = [CompactTab.Home, CompactTab.Player, CompactTab.System,
         CompactTab.Files, CompactTab.Devices, CompactTab.Calendar, CompactTab.Weather, CompactTab.Notifications,
         CompactTab.Codex, CompactTab.Tools, CompactTab.Mixer, CompactTab.Brightness];
@@ -88,8 +89,9 @@ public partial class Capsule
             2 => new LinearGradientBrush(Color.FromRgb(11,39,51), Color.FromRgb(6,13,22), 65),
             _ => Brushes.Black
         };
-        bool rebuild = captureText != preferences.AutoClipboard || hiddenTabs != preferences.HiddenTabs || city != preferences.City;
+        bool rebuild = showPlayerTab != preferences.ShowPlayerTab || showCodexTab != preferences.ShowCodexTab || captureText != preferences.AutoClipboard || hiddenTabs != preferences.HiddenTabs || city != preferences.City;
         hiddenTabs = preferences.HiddenTabs;
+        showPlayerTab = preferences.ShowPlayerTab; showCodexTab = preferences.ShowCodexTab;
         city = preferences.City ?? "";
         data.SetCity(city);
         captureText = preferences.AutoClipboard;
@@ -209,6 +211,7 @@ public partial class Capsule
                 ShowCompactTab(tab == CompactTab.Files && VisibleTab(CompactTab.Clipboard) ? CompactTab.Clipboard : tab);
             };
             compactButtons[(int)tab] = button;
+            button.Margin = new(0,0,TabGap,0);
             compactTabs.Children.Add(button);
         }
         compactHeader.Children.Add(compactTabs);
@@ -255,7 +258,9 @@ public partial class Capsule
     static int Order(CompactTab tab) => Array.IndexOf(Primary, tab);
 
     bool VisibleTab(CompactTab tab) => (tab != CompactTab.Codex || data.CodexInstalled == true)
-        && (!Optional(tab) || (hiddenTabs & (1 << (int)tab)) == 0);
+        && (tab is CompactTab.Player or CompactTab.Codex || !Optional(tab) || (hiddenTabs & (1 << (int)tab)) == 0);
+
+    bool HeaderTab(CompactTab tab) => VisibleTab(tab) && (tab != CompactTab.Player || showPlayerTab) && (tab != CompactTab.Codex || showCodexTab);
 
     void RefreshCompactNavigation()
     {
@@ -263,7 +268,7 @@ public partial class Capsule
         {
             var button = compactButtons[(int)tab];
             var active = compactTab == tab;
-            button.Visibility = VisibleTab(tab) ? Visibility.Visible : Visibility.Collapsed;
+            button.Visibility = HeaderTab(tab) ? Visibility.Visible : Visibility.Collapsed;
             button.SetResourceReference(Control.ForegroundProperty, active ? "Accent" : "LinearMuted");
             if (active) button.SetResourceReference(Control.BackgroundProperty,"LinearPressed");
             else button.ClearValue(Control.BackgroundProperty);
@@ -276,7 +281,7 @@ public partial class Capsule
     {
         // Width and the choice of one- or two-row header are per display, not per page.
         var width = Math.Min(CompactWidth, Math.Max(338, availableWidth));
-        bool split = tabs * TabSize + 4 > (width - 24 - 2 * PanelInset - 60) / 2;
+        bool split = tabs * (TabSize + TabGap) + 4 > (width - 24 - 2 * PanelInset - 60) / 2;
         double height = tab switch
         {
             CompactTab.Home => CompactHeight + (width < 560 ? 34 : 0),
@@ -298,7 +303,7 @@ public partial class Capsule
         var dpi = VisualTreeHelper.GetDpi(this);
         double availableWidth = dockScreen is { } display ? display.WorkArea.Width / dpi.DpiScaleX - 28 : 952;
         double availableHeight = dockScreen is { } screen ? screen.WorkArea.Height / dpi.DpiScaleY - 64 : 540;
-        var (w,h,split) = CompactDimensions(compactTab,availableWidth,Primary.Count(VisibleTab),availableHeight);
+        var (w,h,split) = CompactDimensions(compactTab,availableWidth,Primary.Count(HeaderTab),availableHeight);
         if (compactTab == CompactTab.Player)
         {
             Player.Width = Math.Clamp(w - 56, 320, 620);
