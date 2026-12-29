@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text.Json;
 using System.Windows.Controls;
 using System.Windows.Shapes;
@@ -45,65 +46,108 @@ internal sealed class DeviceCard : Border
 
     internal DeviceCard(string id, string name, int? level, Dictionary<string,int> types, Action? open = null, string? connection = null)
     {
-        Margin = new(3); Padding = new(3,0,3,7);
-        CornerRadius = new(7);
-        SetResourceReference(BackgroundProperty, "LinearSurface");
+        Margin = new(3); Padding = new(4,4,4,8);
+        Background = Brushes.Transparent;
+        Focusable = true;
+        System.Windows.Automation.AutomationProperties.SetName(this, name);
         var panel = new StackPanel();
         var root = new Grid();
         Child = root;
         root.Children.Add(panel);
-        var dial = new Grid { Height = 64, Width = 66, Margin = new(0,12,0,0) };
-        if (open != null)
+        var dial = new Grid { Height = 62, Width = 62, Margin = new(0,0,0,2) };
+        panel.Children.Add(dial);
+        var color = level switch
         {
-            var launch = SonyUi.Button("",open,true);
-            launch.Content = dial; launch.Padding = new(0); launch.BorderThickness = new(0); launch.Background = Brushes.Transparent;
-            System.Windows.Automation.AutomationProperties.SetName(launch, Ui.Pick("Управление наушниками Sony", "Sony headphone controls"));
-            panel.Children.Add(launch);
-        }
-        else panel.Children.Add(dial);
-        var color = level switch { null => Brushes.Silver, <= 20 => Brushes.Orange, _ => Brushes.MediumSpringGreen };
+            null => Oled.BrushFrom("#8F949F"),
+            <= 10 => Oled.BrushFrom("#F08087"),
+            <= 20 => Oled.BrushFrom("#EFC27A"),
+            _ => Oled.BrushFrom("#E7EAF0")
+        };
         void Arc(double fraction, Brush brush)
         {
             if (fraction <= 0) return;
-            dial.Children.Add(new Ellipse { Width = 57, Height = 57, Stroke = brush, StrokeThickness = 4,
-                StrokeDashCap = PenLineCap.Round, StrokeDashArray = new DoubleCollection { Math.PI * 53 / 4 * .76 * fraction, 60 },
+            dial.Children.Add(new Ellipse { Width = 52, Height = 52, Stroke = brush, StrokeThickness = 4,
+                StrokeDashCap = PenLineCap.Round, StrokeDashArray = new DoubleCollection { Math.PI * 48 / 4 * .76 * fraction, 60 },
                 RenderTransformOrigin = new(.5,.5), RenderTransform = new RotateTransform(133.2) });
         }
         Arc(1, Oled.BrushFrom("#343441")); Arc((level ?? 0)/100d, color);
-        string[] icons=Icons;
-        var glyph = new TextBlock { FontFamily = new("Segoe Fluent Icons"), FontSize = 19,
-            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        var glyph = new TextBlock { FontFamily = new("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 20,
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+            Text = Icons[Kind(id,name,types)] };
         dial.Children.Add(glyph);
-        dial.Children.Add(new TextBlock { Text = level is int p ? $"{p}%" : "—", Foreground = color, FontSize = 11, FontWeight = FontWeights.SemiBold,
-            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom });
-        panel.Children.Add(new TextBlock { Text = name, TextAlignment = TextAlignment.Center, ToolTip = name,
-            TextTrimming = TextTrimming.CharacterEllipsis, FontSize = 11, Margin = new(0,5,0,0) });
-        string[] labels = Ui.English ? ["Auto","Headphones","Mouse","Keyboard","PC","Gamepad","Phone","Speaker"]
-            : ["Авто","Наушники","Мышь","Клавиатура","ПК","Геймпад","Телефон","Колонка"];
-        var kind = new ComboBox { ItemsSource = labels, SelectedIndex = Math.Clamp(types.GetValueOrDefault(id),0,icons.Length-1),
-            FontSize = 11, ToolTip = Ui.Pick("Тип устройства","Device type") };
-        void Show() => glyph.Text = icons[kind.SelectedIndex > 0 ? kind.SelectedIndex : Guess(id,name)];
-        Show();
-        kind.SelectionChanged += async (_,_) =>
+        var percent = new TextBlock { Text = level is int p ? $"{p}%" : "—", Foreground = color, FontSize = 19,
+            FontWeight = FontWeights.SemiBold, TextAlignment = TextAlignment.Center };
+        if (level == null) percent.ToolTip = Ui.Pick("Нет данных о заряде","Battery level unavailable");
+        panel.Children.Add(percent);
+        var caption = new TextBlock { Text = name, TextAlignment = TextAlignment.Center, ToolTip = name,
+            TextTrimming = TextTrimming.CharacterEllipsis, FontSize = 12, Margin = new(0,2,0,0) };
+        panel.Children.Add(caption);
+        if (connection != null)
         {
-            Show();
-            int index = kind.SelectedIndex;
-            kind.IsEnabled = false;
-            try { await Task.Run(() => Save(id,index)); }
-            catch (Exception ex) { kind.ToolTip = ex.Message; }
-            finally { kind.IsEnabled = true; }
-        };
-        kind.Width = kind.Height = 22;
-        kind.HorizontalAlignment = HorizontalAlignment.Right;
-        kind.VerticalAlignment = VerticalAlignment.Top;
-        kind.SetResourceReference(ItemsControl.ItemContainerStyleProperty,"DeviceTypeChoice");
-        kind.SetResourceReference(Control.TemplateProperty,"DeviceTypeEditor");
-        System.Windows.Automation.AutomationProperties.SetName(kind,Ui.Pick("Изменить тип устройства", "Edit device type"));
-        root.Children.Add(kind);
+            var state = Oled.Text(connection, 11);
+            state.TextAlignment = TextAlignment.Center;
+            state.SetResourceReference(TextBlock.ForegroundProperty,"LinearMuted");
+            panel.Children.Add(state);
+        }
         if (open != null)
         {
-            panel.Children.Add(SonyUi.Text(connection ?? "", 10));
-            panel.Children.Add(SonyUi.Button(Ui.Pick("Управление", "Controls"), open, true));
+            var gear = SonyUi.Gear(Ui.Pick("Настройки наушников Sony", "Sony headphone settings"),open);
+            gear.Width = gear.Height = 25;
+            gear.HorizontalAlignment = HorizontalAlignment.Right;
+            gear.VerticalAlignment = VerticalAlignment.Top;
+            root.Children.Add(gear);
         }
+
+        // Automatic detection remains the default. Override is a secondary action,
+        // not an always-visible pencil on every device.
+        string[] labels = Ui.English ? ["Auto","Headphones","Mouse","Keyboard","PC","Gamepad","Phone","Speaker"]
+            : ["Авто","Наушники","Мышь","Клавиатура","ПК","Геймпад","Телефон","Колонка"];
+        var menu = new System.Windows.Controls.Primitives.Popup
+        {
+            StaysOpen = false, AllowsTransparency = true, PlacementTarget = this,
+            Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom
+        };
+        var choices = new StackPanel { Width = 150 };
+        var popupFace = new Border { Child = choices, Padding = new(4), CornerRadius = new(6), BorderThickness = new(1) };
+        popupFace.SetResourceReference(BackgroundProperty,"LinearSurface");
+        popupFace.SetResourceReference(BorderBrushProperty,"LinearBorder");
+        menu.Child = popupFace;
+        root.Children.Add(menu);
+        foreach (var (label, index) in labels.Select((label,index) => (label,index)))
+        {
+            var choice = new Button { Content = label, Height = 25, HorizontalContentAlignment = HorizontalAlignment.Left };
+            choice.Click += async (_,_) =>
+            {
+                menu.IsOpen = false;
+                try
+                {
+                    await Task.Run(() => Save(id,index));
+                    if (index == 0) types.Remove(id); else types[id] = index;
+                    glyph.Text = Icons[Kind(id,name,types)];
+                }
+                catch (Exception ex) { Trace.TraceWarning(ex.Message); }
+            };
+            choices.Children.Add(choice);
+        }
+        void ShowMenu()
+        {
+            menu.IsOpen = true;
+            ((Button)choices.Children[Math.Clamp(types.GetValueOrDefault(id),0,labels.Length-1)]).Focus();
+        }
+        MouseRightButtonUp += (_,e) => { ShowMenu(); e.Handled = true; };
+        KeyDown += (_,e) =>
+        {
+            if (e.Key == System.Windows.Input.Key.Apps ||
+                e.Key == System.Windows.Input.Key.F10 && System.Windows.Input.Keyboard.Modifiers.HasFlag(System.Windows.Input.ModifierKeys.Shift))
+            { ShowMenu(); e.Handled = true; }
+        };
+        choices.PreviewKeyDown += (_,e) =>
+        {
+            if (e.Key != System.Windows.Input.Key.Escape) return;
+            menu.IsOpen = false;
+            Focus();
+            e.Handled = true;
+        };
+        Unloaded += (_,_) => menu.IsOpen = false;
     }
 }

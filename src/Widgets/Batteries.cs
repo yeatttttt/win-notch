@@ -13,7 +13,6 @@ internal sealed class Batteries : StackPanel, IDisposable
 {
     readonly DispatcherTimer refresh = new() { Interval = TimeSpan.FromMinutes(2) };
     readonly System.Windows.Controls.Primitives.UniformGrid cards = new() { Columns = 4 };
-    readonly Button reload = new() { Content = Ui.Pick("Обновить", "Refresh"), Margin = new(0,6,0,0) };
     readonly Headphones.SonyHeadphoneProvider? sony;
     readonly Action? openSony;
     bool closed, busy;
@@ -24,12 +23,11 @@ internal sealed class Batteries : StackPanel, IDisposable
     {
         this.sony = sony;
         this.openSony = openSony;
-        Margin = new(6);
-        Children.Add(new TextBlock { Text = Ui.Pick("Заряд устройств", "Device batteries"), FontSize = 21,
-            FontWeight = FontWeights.SemiBold, Margin = new(0,5,0,14) });
+        Margin = new(2,5,2,2);
+        Children.Add(new TextBlock { Text = Ui.Pick("Заряд устройств", "Device batteries"), FontSize = 15,
+            FontWeight = FontWeights.SemiBold, Margin = new(0,0,0,8) });
         Children.Add(cards);
-        Children.Add(reload);
-        reload.Click += async (_,_) => await Read();
+        SizeChanged += (_,_) => FitCards();
         refresh.Tick += async (_,_) => await Read();
         IsVisibleChanged += async (_,_) =>
         {
@@ -56,8 +54,6 @@ internal sealed class Batteries : StackPanel, IDisposable
     {
         if (busy || closed) return;
         busy = true;
-        reload.IsEnabled = false;
-        reload.Content = Ui.Pick("Обновление…", "Refreshing…");
         try
         {
             var levels = await Task.Run(Collect);
@@ -66,7 +62,7 @@ internal sealed class Batteries : StackPanel, IDisposable
             if (sony?.State.Seen == true && !System.Linq.Enumerable.Any(levels.Values, v => Headphones.SonyProtocol.IsXm6(v.Name)))
                 levels["sony-xm6"] = ("WH-1000XM6", null);
             cards.Children.Clear();
-            cards.Columns = levels.Count == 0 ? 1 : 4;
+            cards.Columns = 1;
             if (levels.Count == 0)
                 cards.Children.Add(new TextBlock { Text = Ui.Pick("Нет данных о заряде. Подключите Bluetooth-устройство, которое сообщает уровень заряда Windows.", "Connect a Bluetooth device that reports battery levels to Windows."),
                     TextWrapping = TextWrapping.Wrap, Margin = new(8,16,8,16) });
@@ -77,10 +73,13 @@ internal sealed class Batteries : StackPanel, IDisposable
                 bool xm6 = Headphones.SonyProtocol.IsXm6(info.Name) && sony != null && openSony != null;
                 cards.Children.Add(new DeviceCard(id,info.Name,info.Level,types,xm6 ? openSony : null,xm6 ? (sony!.State.Connected ? Ui.Pick("Подключены", "Connected") : Ui.Pick("Не подключены", "Disconnected")) : null));
             }
+            FitCards();
         }
         catch (Exception ex) { Trace.TraceWarning(ex.Message); cards.Children.Clear(); cards.Columns = 1; cards.Children.Add(new TextBlock { Text = Ui.Pick("Не удалось получить данные Windows", "Could not read Windows data") }); }
-        finally { busy = false; reload.IsEnabled = true; reload.Content = Ui.Pick("Обновить", "Refresh"); }
+        finally { busy = false; }
     }
+
+    void FitCards() => cards.Columns = Math.Max(1, Math.Min(cards.Children.Count, Math.Clamp((int)(ActualWidth / 122), 1, 5)));
 
     internal static async Task<Dictionary<string,(string Name, int? Level)>> Collect()
     {
