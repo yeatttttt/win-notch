@@ -17,7 +17,8 @@ public partial class Home : UserControl
     bool reading, writing, adjusting, adjustingLight;
     LatestWriter<double>? lightWriter;
     HomeWidgets pinned = HomeWidgets.Default;
-    bool hasSony;
+    readonly Headphones.SonyHeadphoneProvider? headphoneProvider;
+    internal bool HeadphoneControlsAvailable => headphoneProvider is { } provider && (provider.HasPairedDevice || provider.State.Connected);
     double fitWidth = 632;
     SonyQuick? quick;
     internal event Action? LayoutRequested;
@@ -41,7 +42,7 @@ public partial class Home : UserControl
             quick.AvailabilityChanged += ()=>LayoutRequested?.Invoke();
             SonyControl.Content = quick;
             SonyBlock.Visibility = Visibility.Visible;
-            hasSony = true;
+            headphoneProvider = sony;
         }
         SetupPins(go);
         this.tools = tools;
@@ -109,7 +110,7 @@ public partial class Home : UserControl
             (HomeWidgets.Music, Ui.Pick("Плеер", "Player")),
             (HomeWidgets.Volume, Ui.Pick("Громкость", "Volume")),
             (HomeWidgets.Brightness, Ui.Pick("Яркость", "Brightness")),
-            (HomeWidgets.Sony, Ui.Pick("Управление звуком (Sony)", "Sound control (Sony)")),
+            (HomeWidgets.Sony, Ui.Pick("Управление наушниками", "Headphone controls")),
             (HomeWidgets.Codex, "Codex"),
             (HomeWidgets.Timer, Ui.Pick("Таймер", "Timer")),
             (HomeWidgets.Weather, Ui.Pick("Погода", "Weather")),
@@ -119,6 +120,7 @@ public partial class Home : UserControl
         foreach (var (widget,label) in widgets)
         {
             var item = new MenuItem { Header = label, Style = (Style)menuStyles["ClipboardMenuItem"], IsCheckable = true, StaysOpenOnClick = true };
+            if(widget==HomeWidgets.Sony) item.ToolTip=Ui.Pick("Появляется только при наличии поддерживаемых наушников. Сейчас: WH-1000XM6.","Appears only with supported headphones. Currently WH-1000XM6.");
             item.Click += (_,_) => { SetPinned(item.IsChecked ? pinned | widget : pinned & ~widget); PinsChanged?.Invoke(pinned); };
             menu.Opened += (_,_) => item.IsChecked = pinned.HasFlag(widget);
             menu.Items.Add(item);
@@ -143,7 +145,7 @@ public partial class Home : UserControl
         FitWidth(fitWidth);
     }
 
-    readonly record struct Layout(bool Music,bool Sound,bool Light,bool Sony,bool Status,bool Side,bool Narrow,bool Summary,bool Empty,bool StackTransport,double ControlTop,double VolumeRow,double LightRow,double ControlBottom,double Extra)
+    readonly record struct Layout(bool Music,bool Sound,bool Light,bool Sony,bool Status,bool Side,bool DualSliders,bool Narrow,bool Summary,bool Empty,bool StackTransport,double ControlTop,double VolumeRow,double LightRow,double ControlBottom,double Extra)
     {
         internal double Height => (Status?44:0)+(Music?(StackTransport?120:88):0)+ControlTop+VolumeRow+LightRow+ControlBottom+(Summary?28:0)+(Empty?44:0)+Extra;
     }
@@ -152,15 +154,16 @@ public partial class Home : UserControl
     {
         bool On(HomeWidgets w)=>pinned.HasFlag(w);
         bool music=On(HomeWidgets.Music), sound=On(HomeWidgets.Volume), light=On(HomeWidgets.Brightness);
-        bool sony=On(HomeWidgets.Sony)&&hasSony, status=On(HomeWidgets.Codex)||On(HomeWidgets.Timer)||On(HomeWidgets.Weather);
+        bool sony=On(HomeWidgets.Sony)&&HeadphoneControlsAvailable, status=On(HomeWidgets.Codex)||On(HomeWidgets.Timer)||On(HomeWidgets.Weather);
         bool side=width>=580&&sony&&(sound||light);
+        bool dual=width>=580&&!sony&&sound&&light;
         bool narrow=width<580;
         var extra=sony?(quick?.InstrumentExtraHeight??0):0;
         double controlTop=side?4:sony?58+extra:sound||light?12:0;
         double volumeRow=sound||side?28:0;
-        double lightRow=side?Math.Max(30,28+extra):light?28:0;
+        double lightRow=side?Math.Max(30,28+extra):light&&!dual?28:0;
         double controlBottom=sony||sound||light?6:0;
-        return new(music,sound,light,sony,status,side,narrow,On(HomeWidgets.Devices),pinned==HomeWidgets.None,width<400,
+        return new(music,sound,light,sony,status,side,dual,narrow,On(HomeWidgets.Devices),!music&&!sound&&!light&&!sony&&!status&&!On(HomeWidgets.Devices),width<400,
             controlTop,volumeRow,lightRow,controlBottom,Inline.Visibility==Visibility.Visible?181:0);
     }
     internal double DesiredHeight(double width) => Plan(width).Height;
@@ -198,9 +201,10 @@ public partial class Home : UserControl
         SonyBlock.Margin=p.Side?new(0,8,0,0):new(0,8,0,4);
         SonyBlock.Padding=p.Side?new(12,0,0,0):new(0);
         SonyBlock.BorderThickness=p.Side?new(1,0,0,0):new(0);
-        HomeGrid.ColumnDefinitions[1].Width=p.Side?new GridLength(width/2):new(0);
+        HomeGrid.ColumnDefinitions[1].Width=p.Side||p.DualSliders?new GridLength(width/2):new(0);
+        Grid.SetRow(LightRow,p.DualSliders?4:5); Grid.SetColumn(LightRow,p.DualSliders?1:0);
         SoundRow.Visibility=V(p.Sound); LightRow.Visibility=V(p.Light);
-        SoundRow.Margin=LightRow.Margin=p.Side?new(0,0,12,0):new(0);
+        SoundRow.Margin=p.Side||p.DualSliders?new(0,0,12,0):new(0); LightRow.Margin=p.Side?new(0,0,12,0):p.DualSliders?new(12,0,0,0):new(0);
         HomeGrid.RowDefinitions[3].Height=new(p.ControlTop);
         HomeGrid.RowDefinitions[4].Height=new(p.VolumeRow);
         HomeGrid.RowDefinitions[5].Height=new(p.LightRow);
@@ -208,6 +212,7 @@ public partial class Home : UserControl
         ControlsSeparator.Visibility=V(p.Music&&(p.Sony||p.Sound||p.Light));
         DeviceSummary.Visibility=V(On(HomeWidgets.Devices));
         EmptyHome.Visibility=Customize.Visibility=V(p.Empty);
+        EmptyHome.Text=p.Empty&&On(HomeWidgets.Sony)&&!p.Sony?Ui.Pick("Нет поддерживаемых наушников","No supported headphones"):Ui.Pick("Добавьте виджеты на главную","Pin widgets to Home");
         PinRow.Visibility=V(p.Summary||p.Empty);
         PinRow.Margin=p.Empty?new(0,10,0,2):new(0);
         if (!p.Sound&&!p.Light) { Inline.Child=null; Inline.Visibility=Visibility.Collapsed; }

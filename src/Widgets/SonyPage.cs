@@ -297,9 +297,9 @@ internal sealed class SonyQuick : Border
             Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
             AvailabilityChanged?.Invoke();
         }
-        gear.IsEnabled = show;
-        if(instrumentTitle!=null) instrumentTitle.Text=show?"Sony WH-1000XM6":state.Connected?Ui.Pick("Sony · управление недоступно","Sony · controls unavailable"):Ui.Pick("Sony · не подключены","Sony · disconnected");
-        ToolTip = !show && alwaysVisible ? Ui.Pick("Подключите наушники Sony WH-1000XM6", "Connect Sony WH-1000XM6 headphones") : null;
+        gear.IsEnabled = instrument ? provider.HasPairedDevice || state.Connected : show;
+        if(instrumentTitle!=null) instrumentTitle.Text=show?"Sony WH-1000XM6":state.Connected?Ui.Pick("Наушники · управление недоступно","Headphones · controls unavailable"):Ui.Pick("Наушники · не подключены","Headphones · disconnected");
+        ToolTip = !show && alwaysVisible ? (instrument?Ui.Pick("Управление доступно при подключении поддерживаемых наушников","Connect supported headphones to use controls"):Ui.Pick("Подключите наушники Sony WH-1000XM6", "Connect Sony WH-1000XM6 headphones")) : null;
         if(!show)
         {
             ambientWriter.CancelPending();
