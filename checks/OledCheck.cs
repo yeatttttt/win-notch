@@ -36,6 +36,7 @@ internal static class OledCheck
             shell.CapsuleMode = CapsuleStyle.Notch;
             shell.Feeds.SetCodexInstalled(true);
             shell.EnsureWorkspace();
+            CheckMorph(shell);
             var song = new WinNotch.Media.Track(Source: "Test", Title: "Afterglow", Artist: "Mira", Art: Cover(),
                 Previous: true, Toggle: true, Next: true, Seek: true, Position: 84, End: 236, SessionId: 7);
             shell.Player.Display(song);
@@ -191,6 +192,59 @@ internal static class OledCheck
         }
     }
 
+    static void CheckMorph(Capsule shell)
+    {
+        const double left = 120, w = 240, h = 104, radius = 18;
+        var attached = Capsule.AttachedNotch(left,w,h,radius,1);
+        var detached = Capsule.AttachedNotch(left,w,h,radius,1,0);
+        Check(attached.Bounds.Left == left - 12 && attached.FillContains(new Point(left - 8,.1)),
+            "attached notch has small concave shoulders");
+        Check(detached.Bounds.Left == left && detached.Bounds.Right == left+w &&
+            !detached.FillContains(new Point(left+.5,.5)) && detached.FillContains(new Point(left+radius,.5)),
+            "detached capsule is a regular convex rounded rectangle");
+        double last = attached.Bounds.Width;
+        for(int i=1;i<=20;i++)
+        {
+            var next = Capsule.AttachedNotch(left,w,h,radius,1,1-i/20d);
+            Check(next.Bounds.Width <= last + .001 && Math.Abs(next.Bounds.Width-last) <= 4,
+                "shoulder retracts continuously at morph step "+i);
+            last = next.Bounds.Width;
+        }
+        foreach(double zoom in new[]{1d,1.25,1.5})
+        {
+            foreach(var (suffix,amount) in new[]{("attached",1d),("middle",.5),("detached",0d)})
+            {
+                var shape = Capsule.AttachedNotch(left,w,h,radius,1,amount);
+                var visual = new DrawingVisual();
+                using(var dc = visual.RenderOpen())
+                {
+                    dc.DrawRectangle(Oled.BrushFrom("#292C32"),null,new Rect(0,0,480,132));
+                    dc.DrawGeometry(System.Windows.Media.Brushes.Black,null,shape);
+                }
+                var bitmap = new RenderTargetBitmap((int)(480*zoom),(int)(132*zoom),96*zoom,96*zoom,PixelFormats.Pbgra32);
+                bitmap.Render(visual);
+                var pixels = new byte[bitmap.PixelWidth*bitmap.PixelHeight*4]; bitmap.CopyPixels(pixels,bitmap.PixelWidth*4,0);
+                Check(Enumerable.Range(0,pixels.Length/4).Any(i=>pixels[i*4]>0&&pixels[i*4]<50),
+                    $"antialiased shape edge {suffix} at {zoom:P0}");
+                var png = new PngBitmapEncoder(); png.Frames.Add(BitmapFrame.Create(bitmap));
+                using var output = File.Create($"artifacts/notch-{suffix}-{zoom*100:0}.png"); png.Save(output);
+            }
+        }
+        var flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        var spring = (WinNotch.Animation.Spring)typeof(Capsule).GetField("attachment",flags)!.GetValue(shell)!;
+        var drag = typeof(Capsule).GetProperty("DockDragging",flags)!;
+        var draw = typeof(Capsule).GetMethod("DrawMask",flags)!;
+        shell.UpdateShape(); spring.Advance(2); draw.Invoke(shell,null);
+        Check(spring.Target == 1, "attached state chooses shoulder geometry");
+        drag.SetValue(shell,true); shell.UpdateShape(); spring.Advance(2); draw.Invoke(shell,null);
+        Check(spring.Target == 0 && shell.Body.Clip is RectangleGeometry,
+            "actual drag state chooses detached rectangle, without mouse capture");
+        drag.SetValue(shell,false); shell.UpdateShape(); spring.Advance(2); draw.Invoke(shell,null);
+        Check(spring.Target == 1, "restoring dock restores its attached shape");
+    }
+
+    static readonly Dictionary<double,Point[]> NavPositions = new();
+
     static IEnumerable<System.Windows.Controls.Button> Buttons(DependencyObject root)
     {
         if (root is System.Windows.Controls.Button button) yield return button;
@@ -234,6 +288,15 @@ internal static class OledCheck
         shell.Body.Measure(new Size(width, height));
         shell.Body.Arrange(new Rect(0, 0, width, height));
         shell.Body.UpdateLayout();
+        var headerButtons = ((StackPanel)typeof(Capsule).GetField("compactTabs",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(shell)!)
+            .Children.Cast<System.Windows.Controls.Button>().Where(b=>b.Visibility==Visibility.Visible).ToArray();
+        Check(headerButtons.All(b=>Math.Abs(b.ActualWidth-b.ActualHeight)<.1), "nav controls are square on "+page);
+        var points = headerButtons.Select(b=>b.TranslatePoint(new Point(),shell.Body)).ToArray();
+        if (NavPositions.TryGetValue(panelWidth,out var initial))
+            Check(initial.Length==points.Length && initial.Zip(points).All(pair=>(pair.First-pair.Second).Length<.1),
+                "nav x/y are stable across page changes: "+page);
+        else NavPositions[panelWidth] = points;
         int px = (int)(width * zoom), py = (int)(height * zoom);
         double dpi = 96 * zoom;
         var bitmap = new RenderTargetBitmap(px, py, dpi, dpi, PixelFormats.Pbgra32);
