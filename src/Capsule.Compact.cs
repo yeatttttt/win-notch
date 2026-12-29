@@ -505,8 +505,8 @@ public partial class Capsule
             })),
             CompactTab.Weather => weather ??= new WeatherPage(data, EditCity),
             CompactTab.Tools => tools,
-            CompactTab.Files => transfer ??= new TransferPage(new ClipBoardPage(clips, captureText, clipGroups),
-                shelf ??= new FileShelf(shelfStorage), VisibleTab(CompactTab.Clipboard)),
+            CompactTab.Files => transfer ??= new TransferPage(new ClipBoardPage(clips, captureText, clipGroups,ImpulsePaletteActive),
+                shelf ??= new FileShelf(shelfStorage), VisibleTab(CompactTab.Clipboard),ImpulsePaletteActive),
             CompactTab.Mixer => new SoundAndDisplay(),
             _ => new InboxPage(inbox,sectionFirst)
         };

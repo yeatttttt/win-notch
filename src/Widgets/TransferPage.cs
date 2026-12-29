@@ -15,7 +15,7 @@ internal sealed class TransferPage : DockPanel
     readonly bool showClipboard;
     internal bool SplitColumns { get; private set; }
 
-    internal TransferPage(ClipBoardPage clipboard, FileShelf files, bool showClipboard)
+    internal TransferPage(ClipBoardPage clipboard, FileShelf files, bool showClipboard,bool impulse=false)
     {
         Clipboard = clipboard;
         Files = files;
@@ -41,7 +41,7 @@ internal sealed class TransferPage : DockPanel
         divider.SetResourceReference(Border.BackgroundProperty,"LinearBorder");
         Pane(clipboardPane, Ui.Pick("Буфер обмена","Clipboard"),clipboard);
         Pane(filePane, Ui.Pick("Полка файлов","File shelf"),files);
-        Files.SetCompactList(true);
+        Files.SetCompactList(true,impulse);
         SizeChanged += (_,_) => LayoutPanes();
         LayoutPanes();
     }

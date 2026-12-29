@@ -31,7 +31,7 @@ internal sealed class ClipBoardPage : DockPanel
               <Setter TargetName="Row" Property="Background" Value="{DynamicResource LinearPressed}"/>
             </Trigger>
             <Trigger Property="IsKeyboardFocused" Value="True">
-              <Setter TargetName="Row" Property="BorderBrush" Value="{DynamicResource Accent}"/>
+              <Setter TargetName="Row" Property="BorderBrush" Value="{DynamicResource LinearFocus}"/>
             </Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
@@ -75,6 +75,7 @@ internal sealed class ClipBoardPage : DockPanel
             status.Text = Ui.Pick("Избранное останется.","Favorites stay.");
         }
         else clearCategory.Content = Ui.Pick("Очистить","Clear");
+        if(impulse)clearCategory.SetResourceReference(Control.ForegroundProperty,pendingClear!=null?"LinearError":"LinearText");
         clearCategory.ToolTip = Ui.Pick($"Очистить «{FilterLabel(group)}», кроме избранного",
             $"Clear {FilterLabel(group)}, except favorites");
         System.Windows.Automation.AutomationProperties.SetName(clearCategory,(string)clearCategory.ToolTip);
@@ -96,12 +97,22 @@ internal sealed class ClipBoardPage : DockPanel
         ClipKind.Code=>3, ClipKind.Link=>Links, ClipKind.Color=>Colors, ClipKind.Image=>4, _=>PlainText
     };
     internal static int PrimaryCategory(Snippet clip) => clip.Group>1?clip.Group:AutomaticCategory(clip);
-    internal static Brush CategoryColor(int category, string label) => Oled.BrushFrom(category switch
+    internal static Brush CategoryColor(int category, string label,bool impulse=false)
     {
-        0=>"#B9BBC1",1=>"#F6D17B",2=>"#E4C16C",3=>"#C5ADFF",4=>"#82D6B0",
-        Links=>"#85C6FF",Colors=>"#F4A8A0",PlainText=>"#ADB2BE",
-        _=>new[]{"#E7A8CF","#8DD7DB","#F5B189","#B9C9F0","#A8D69B"}[(int)(label.ToUpperInvariant().Aggregate(0u,(h,c)=>unchecked(h*31+c))%5)]
-    });
+        var slot=(int)(label.ToUpperInvariant().Aggregate(0u,(h,c)=>unchecked(h*31+c))%5);
+        string color=impulse?category switch
+        {
+            0=>"#FFFFFF",1=>"#FFB32A",2=>"#FFB32A",3=>"#AC60FF",4=>"#19D8DE",
+            Links=>"#189FFF",Colors=>"#FF63B0",PlainText=>"#B9BEC8",
+            _=>new[]{"#FF63B0","#19D8DE","#FFB32A","#AC60FF","#3BDF72"}[slot]
+        }:category switch
+        {
+            0=>"#B9BBC1",1=>"#F6D17B",2=>"#E4C16C",3=>"#C5ADFF",4=>"#82D6B0",
+            Links=>"#85C6FF",Colors=>"#F4A8A0",PlainText=>"#ADB2BE",
+            _=>new[]{"#E7A8CF","#8DD7DB","#F5B189","#B9C9F0","#A8D69B"}[slot]
+        };
+        return Oled.BrushFrom(color);
+    }
     internal static bool MatchesFilter(Snippet clip, int filter) => filter switch
     {
         0 => true,
@@ -130,7 +141,7 @@ internal sealed class ClipBoardPage : DockPanel
         System.IO.File.Move(GroupsPath + ".tmp",GroupsPath,true);
     }
 
-    readonly bool automatic;
+    readonly bool automatic,impulse;
     internal static bool Remember(List<Snippet> clips, string text) => Remember(clips, new Snippet(text,0,false));
     internal static bool Remember(List<Snippet> clips, Snippet incoming)
     {
@@ -150,10 +161,10 @@ internal sealed class ClipBoardPage : DockPanel
         return true;
     }
 
-    internal ClipBoardPage(List<Snippet> storage, bool automatic, List<string> custom)
+    internal ClipBoardPage(List<Snippet> storage, bool automatic, List<string> custom,bool impulse=false)
     {
         clips = storage;
-        this.automatic = automatic;
+        this.automatic = automatic;this.impulse=impulse;
         labels.AddRange(custom);
         Margin = new(0);
         var top = new DockPanel { Margin = new(0,0,0,4) };
@@ -189,8 +200,16 @@ internal sealed class ClipBoardPage : DockPanel
                 bool selected = (int)tab.Tag == group;
                 // Preserve visible category identity in both selection states. Selection uses
                 // a separate fill, and the localized name is always visible.
-                tab.Foreground=CategoryColor((int)tab.Tag,FilterLabel((int)tab.Tag));
-                tab.SetResourceReference(Control.BackgroundProperty,selected ? "LinearPressed" : "LinearSurface");
+                if(impulse)
+                {
+                    tab.SetResourceReference(Control.ForegroundProperty,selected?"LinearText":"LinearMuted");
+                    if(selected)tab.SetResourceReference(Control.BackgroundProperty,"LinearPressed");else tab.Background=Brushes.Transparent;
+                }
+                else
+                {
+                    tab.Foreground=CategoryColor((int)tab.Tag,FilterLabel((int)tab.Tag));
+                    tab.SetResourceReference(Control.BackgroundProperty,selected ? "LinearPressed" : "LinearSurface");
+                }
                 System.Windows.Automation.AutomationProperties.SetItemStatus(tab,selected ? Ui.Pick("Выбрано","Selected") : "");
             }
             Render();
@@ -200,6 +219,19 @@ internal sealed class ClipBoardPage : DockPanel
             string label = FilterLabel(index);
             var tab = new Button { Tag = index, Content = label, ToolTip = label, FontSize = 11, Height = 24,
                 Padding = new(4,0,4,0), Margin = new(0,0,2,0), MaxWidth = 125 };
+            if(impulse)
+            {
+                tab.BorderThickness=new(0);
+                if(index!=0)
+                {
+                    var face=new StackPanel{Orientation=Orientation.Horizontal,VerticalAlignment=VerticalAlignment.Center};
+                    FrameworkElement marker=index==1?new TextBlock{Text="★",FontSize=10,Foreground=CategoryColor(index,label,true),VerticalAlignment=VerticalAlignment.Center}:
+                        new System.Windows.Shapes.Ellipse{Width=5,Height=5,Fill=CategoryColor(index,label,true),VerticalAlignment=VerticalAlignment.Center,Tag="filter-category-marker"};
+                    marker.Margin=new(0,0,4,0);face.Children.Add(marker);
+                    face.Children.Add(new TextBlock{Text=label,VerticalAlignment=VerticalAlignment.Center});tab.Content=face;
+                }
+                System.Windows.Automation.AutomationProperties.SetName(tab,label);
+            }
             tab.Click += (_,_) => SetGroup(index);
             filters.Children.Add(tab);
         }
@@ -220,7 +252,7 @@ internal sealed class ClipBoardPage : DockPanel
         {
             string label = name.Text.Trim();
             if (!ok.IsEnabled || label.Length == 0) return;
-            if (filters.Children.OfType<Button>().Any(b => StringComparer.CurrentCultureIgnoreCase.Equals(b.Content,label)))
+            if (filters.Children.OfType<Button>().Any(b => StringComparer.CurrentCultureIgnoreCase.Equals(FilterLabel((int)b.Tag),label)))
             {
                 status.Text = Ui.Pick("Группа уже существует","Group already exists");
                 return;
@@ -323,13 +355,14 @@ internal sealed class ClipBoardPage : DockPanel
                 Render();
             };
             StyleRowAction(star);
+            if(impulse&&clip.Favorite)star.Foreground=CategoryColor(1,labels[1],true);
             SetDock(star, Dock.Right);
             row.Children.Add(star);
             var groupAction = new Button { Content = "\uE8B7", FontFamily = new("Segoe Fluent Icons, Segoe MDL2 Assets"),
                 FontSize = 13, Tag = "group-action", ToolTip = clip.Group > 0 && clip.Group < labels.Count
                     ? Ui.Pick("Группа: ","Group: ") + labels[clip.Group] : Ui.Pick("Назначить группу","Assign group") };
             StyleRowAction(groupAction);
-            if (clip.Group > 0) groupAction.SetResourceReference(Control.ForegroundProperty,"Accent");
+            if (clip.Group > 0&&!impulse) groupAction.SetResourceReference(Control.ForegroundProperty,"Accent");
             groupAction.ContextMenu = BuildMenu(clip,groupsOnly:true);
             groupAction.Click += (_,_) =>
             {
@@ -344,10 +377,13 @@ internal sealed class ClipBoardPage : DockPanel
             if(group==0)
             {
                 var marked=new DockPanel();
-                var dot=new System.Windows.Shapes.Ellipse { Width=6,Height=6,Fill=CategoryColor(PrimaryCategory(clip),FilterLabel(PrimaryCategory(clip))),
-                    VerticalAlignment=VerticalAlignment.Center,Margin=new(0,0,6,0),ToolTip=category,Tag="category-marker" };
-                System.Windows.Automation.AutomationProperties.SetName(dot,category);
-                SetDock(dot,Dock.Left);marked.Children.Add(dot);marked.Children.Add(preview);preview=marked;
+                var ink=CategoryColor(PrimaryCategory(clip),FilterLabel(PrimaryCategory(clip)),impulse);
+                FrameworkElement marker=impulse?new Border{Width=3,Height=15,CornerRadius=new(1.5),Background=ink,
+                    VerticalAlignment=VerticalAlignment.Center,Margin=new(0,0,8,0),ToolTip=category,Tag="category-marker"}:
+                    new System.Windows.Shapes.Ellipse{Width=6,Height=6,Fill=ink,VerticalAlignment=VerticalAlignment.Center,
+                    Margin=new(0,0,6,0),ToolTip=category,Tag="category-marker"};
+                System.Windows.Automation.AutomationProperties.SetName(marker,category);
+                SetDock(marker,Dock.Left);marked.Children.Add(marker);marked.Children.Add(preview);preview=marked;
             }
             var copy = new Button { Tag = "clip-row", Content = preview, Template = PreviewTemplate, HorizontalContentAlignment = HorizontalAlignment.Stretch,
                 Padding = new(5,2,3,2), ToolTip = Ui.Pick("Копировать", "Copy") };

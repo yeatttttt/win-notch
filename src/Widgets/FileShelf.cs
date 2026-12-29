@@ -134,7 +134,7 @@ internal sealed class FileShelf : DockPanel
         var actions=new WrapPanel { HorizontalAlignment=HorizontalAlignment.Center };
         cancelDelete.Margin=new(0,0,5,4);
         confirmDelete.Margin=new(0,0,0,4);
-        confirmDelete.Foreground=Oled.BrushFrom("#FF8994");
+        confirmDelete.SetResourceReference(Control.ForegroundProperty,"LinearError");
         actions.Children.Add(cancelDelete);actions.Children.Add(confirmDelete);
         dialog.Children.Add(actions);
         confirmation.Child=Oled.Scroll(dialog);
@@ -196,7 +196,7 @@ internal sealed class FileShelf : DockPanel
         owner=null;
     }
 
-    internal void SetCompactList(bool value)
+    internal void SetCompactList(bool value,bool impulse=false)
     {
         compactList = value;
         Margin = value ? new(0) : new(12,5,12,12);
@@ -216,7 +216,7 @@ internal sealed class FileShelf : DockPanel
         row.SetValue(MinWidthProperty,80d);
         var glyph = new FrameworkElementFactory(typeof(TextBlock));
         glyph.SetBinding(TextBlock.TextProperty,new System.Windows.Data.Binding(nameof(Tile.Glyph)));
-        glyph.SetBinding(TextBlock.ForegroundProperty,new System.Windows.Data.Binding(nameof(Tile.Color)));
+        glyph.SetBinding(TextBlock.ForegroundProperty,new System.Windows.Data.Binding(impulse?nameof(Tile.ImpulseColor):nameof(Tile.Color)));
         glyph.SetValue(TextBlock.FontFamilyProperty,new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"));
         glyph.SetValue(TextBlock.FontSizeProperty,17d);
         glyph.SetValue(WidthProperty,26d);
@@ -397,6 +397,16 @@ internal sealed class FileShelf : DockPanel
 
     internal sealed record Tile(string FullName, string Name, string Glyph, string Color, string Kind)
     {
+        // Read-only UI mapping. Stored file metadata and the previous icon color remain intact.
+        public string ImpulseColor=>Kind switch
+        {
+            "PDF"=>"#FF63B0","PNG" or "JPG" or "JPEG" or "WEBP" or "GIF" or "SVG" or "BMP"=>"#AC60FF",
+            "XLS" or "XLSX" or "CSV" or "ODS"=>"#3BDF72","DOC" or "DOCX" or "RTF" or "ODT"=>"#189FFF",
+            "PPT" or "PPTX" or "ZIP" or "RAR" or "7Z" or "GZ" or "TAR"=>"#FFB32A",
+            "CS" or "JS" or "TS" or "PY" or "JSON" or "XML" or "HTML" or "CSS" or "CPP"=>"#19D8DE",
+            "MP3" or "FLAC" or "WAV" or "OGG" or "M4A"=>"#FF63B0",
+            "MP4" or "WEBM" or "MKV" or "AVI" or "MOV"=>"#189FFF",_=>"#B9BEC8"
+        };
         public string Size { get; init; } = "";
         public DateTime? CreatedAt { get; init; }
         public string Metadata => CreatedAt is { } time
