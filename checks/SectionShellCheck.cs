@@ -1792,6 +1792,10 @@ internal static class SectionShellCheck
         {
             Inside(shell,time.Hours,"actual hour selection lane");Inside(shell,time.Minutes,"actual minute selection lane");Inside(shell,time.Done,"actual confirm time hit target");
             Check(time.Hours.Items.Count==24&&time.Minutes.Items.Count==60,"actual complete hour/minute choices");
+            foreach(var lane in new[]{time.Hours,time.Minutes})
+            {var row=(ListBoxItem)lane.ItemContainerGenerator.ContainerFromIndex(lane.SelectedIndex);var scroll=Find<ScrollViewer>(lane).First();
+                var bounds=row.TransformToAncestor(scroll).TransformBounds(new Rect(0,0,row.ActualWidth,row.ActualHeight));
+                Check(bounds.Top>=-.5&&bounds.Bottom<=scroll.ViewportHeight+.5,"actual initial selected time row visible after deferred native reveal");}
         });
         time.Hours.SelectedIndex=23;time.Minutes.SelectedIndex=55;time.Done.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Check(start.Value==nextDay.AddHours(23).AddMinutes(55)&&end.Value==nextDay.AddDays(1).AddMinutes(55),"actual time selection preserves duration across midnight");
@@ -2348,6 +2352,7 @@ internal static class SectionShellCheck
             root.Measure(size);root.Arrange(new Rect(new Point(),size));root.UpdateLayout();
             shell.Body.Measure(new Size(952,Math.Max(376,depth+4)));shell.Body.Arrange(new Rect(0,0,952,Math.Max(376,depth+4)));shell.Body.UpdateLayout();
         }
+        if(name.Contains("parallel-calendar-picker-time",StringComparison.Ordinal)){shell.Dispatcher.Invoke(()=>{},System.Windows.Threading.DispatcherPriority.ApplicationIdle);root.UpdateLayout();shell.Body.UpdateLayout();}
         var bmp=new RenderTargetBitmap((int)Math.Ceiling(root.ActualWidth*zoom),(int)Math.Ceiling(root.ActualHeight*zoom),96*zoom,96*zoom,PixelFormats.Pbgra32);
         bmp.Render(root);
         var bounds=shell.Body.TransformToAncestor(root).TransformBounds(shell.Body.Clip.Bounds);
