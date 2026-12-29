@@ -150,6 +150,13 @@ internal sealed record Preferences(bool Fullscreen = true, bool Visualizer = tru
         QueueUpdate(current=>MergeOptions(current,baseline,this,rejectConflicts:true),startup);
 
     internal sealed class SettingsConflictException(string message):IOException(message);
+    internal static void VerifyCommittedOptionsStillCurrent(Preferences latest,Preferences before,Preferences desired)
+    {
+        // Retry applies a previously durable delta only if every edited field
+        // still equals that durable desired value. Runtime-only/new unrelated
+        // fields are preserved and do not manufacture a conflict.
+        if(MergeOptions(latest,before,desired)!=latest)throw new SettingsConflictException("Saved settings changed before application retry.");
+    }
     // Ordinary settings may be saved immediately after a deliberate edit.
     // Registry startup, history capture and global game hooks remain explicit;
     // the old layout rollback and dock lock also retain the explicit commit.

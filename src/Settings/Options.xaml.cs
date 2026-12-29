@@ -48,7 +48,7 @@ public partial class Options : System.Windows.Controls.UserControl
     internal void ShowCodexOptions(bool? installed) => RefreshCodexChoices(installed);
 
     internal Options(Preferences current, Integration.LiveData? feeds = null,Func<Task<bool>>? startupReader=null,Func<Preferences,Preferences,bool?,Task>? persist=null,
-        bool autoApply=false,Func<Preferences,Preferences,Task<Preferences>>? checkedPersist=null,Func<bool,bool,Task<bool>>? startupPersist=null,
+        bool autoApply=false,Func<Preferences,Preferences,Task<Preferences>>? checkedPersist=null,Func<bool,bool,Task<bool>>? startupPersist=null,Func<Task<Preferences>>? checkedRead=null,
         Func<Task<Voice.ObsidianNotes.VaultSettingSnapshot>>? vaultReader=null,Func<Voice.ObsidianNotes.VaultSettingSnapshot,string,Task<Voice.ObsidianNotes.VaultSettingSnapshot>>? vaultPersist=null,
         Func<Task<string>>? cityReader=null,Func<string,string,Task<string>>? cityPersist=null)
     {
@@ -56,6 +56,7 @@ public partial class Options : System.Windows.Controls.UserControl
         previous = current;durableBaseline=current;this.autoApply=autoApply;
         this.checkedPersist=checkedPersist??((next,baseline)=>next.SaveCheckedOptionsAsync(baseline));
         this.startupPersist=startupPersist??Preferences.SaveStartupIfUnchangedAsync;
+        this.checkedRead=checkedRead??Preferences.ReadCurrentStrictAsync;
         this.vaultReader=vaultReader??(()=>Task.Run(()=>Voice.ObsidianNotes.ReadVaultSetting()));
         this.vaultPersist=vaultPersist??((expected,path)=>Task.Run(()=>Voice.ObsidianNotes.SaveVaultIfUnchanged(expected,path)));
         this.cityReader=cityReader??(async()=> (await Preferences.ReadCurrentStrictAsync()).City);

@@ -9,12 +9,14 @@ public partial class Options
     readonly bool autoApply;
     readonly Func<Preferences,Preferences,Task<Preferences>> checkedPersist;
     readonly Func<bool,bool,Task<bool>> startupPersist;
+    readonly Func<Task<Preferences>> checkedRead;
     Preferences durableBaseline;
     DispatcherTimer? autoTimer;
     Task<bool>? activeSave;
     bool ordinaryFailed,explicitFailed,discarding,restoring,applyingCommitted,shutdownEditingBlocked;
     bool? restoreStartup;
     (Preferences Before,Preferences Desired)? runtimePending;
+    bool runtimeConflict;
     internal bool AutoApplyEnabled=>autoApply&&ParallelPresentation;
     internal bool HasOrdinaryChanges=>AutoApplyEnabled&&initialDraft!=null&&Preferences.OrdinaryOptionsDraft(initialDraft,CapturePreferences())!=initialDraft;
     internal bool HasExplicitChanges=>initialDraft!=null&&(CapturePreferences()!=Preferences.OrdinaryOptionsDraft(initialDraft,CapturePreferences())||
@@ -97,7 +99,7 @@ public partial class Options
         bool explicitActions=HasExplicitChanges||ordinaryFailed||explicitFailed||runtimePending!=null;
         Save.Visibility=CancelChanges.Visibility=explicitActions?Visibility.Visible:Visibility.Collapsed;
         Save.Content=runtimePending!=null?Ui.Pick("Повторить применение","Retry apply"):ordinaryFailed||explicitFailed?Ui.Pick("Повторить","Retry"):Ui.Pick("Применить","Apply");
-        CancelChanges.Content=runtimePending!=null&&!HasChanges&&!HasDestinationDraft?Ui.Pick("Закрыть","Close"):Ui.Pick("Отменить","Discard");
+        CancelChanges.Content=runtimeConflict?Ui.Pick("Перечитать","Reload"):runtimePending!=null&&!HasChanges&&!HasDestinationDraft?Ui.Pick("Закрыть","Close"):Ui.Pick("Отменить","Discard");
         Save.IsEnabled=!shutdownEditingBlocked&&!IsSaving&&(runtimePending!=null||ordinaryFailed||explicitFailed||HasExplicitChanges&&!HasOrdinaryChanges);
         CancelChanges.IsEnabled=!shutdownEditingBlocked&&!IsSaving;
     }
@@ -142,7 +144,7 @@ public partial class Options
     bool NotifyApplied(Preferences before,Preferences desired)
     {
         applyingCommitted=true;
-        try{runtimePending=null;Error.Text="";Applied?.Invoke(before,desired);return true;}
+        try{runtimePending=null;runtimeConflict=false;Error.Text="";Applied?.Invoke(before,desired);return true;}
         catch(Exception ex)
         {
             runtimePending=(before,desired);Trace.TraceWarning(ex.Message);Error.Text=Ui.Pick("Настройки сохранены. Повторите применение без повторной записи.","Settings saved. Retry application without writing again.");Error.ToolTip=ex.Message;RefreshDirty();return false;
@@ -159,7 +161,21 @@ public partial class Options
     async Task<bool> ApplyLiveExplicitAsync()
     {
         if(IsSaving||shutdownEditingBlocked)return false;
-        if(runtimePending is {} saved){bool ok=NotifyApplied(saved.Before,saved.Desired);RefreshDirty();return ok;}
+        if(runtimePending is {} saved)
+        {
+            // No write on runtime retry. Check the last durable edited fields
+            // again, particularly revoked history capture or global hotkeys.
+            IsSaving=true;IsEnabled=false;RefreshDirty();
+            try{Preferences.VerifyCommittedOptionsStillCurrent(await checkedRead(),saved.Before,saved.Desired);}
+            catch(Exception ex)
+            {
+                runtimeConflict=ex is Preferences.SettingsConflictException;Error.Text=runtimeConflict?
+                    Ui.Pick("Сохранённые настройки изменились. Перечитайте перед применением.","Saved settings changed. Reload before applying."):
+                    Ui.Pick("Не удалось проверить сохранённые настройки. Повторите.","Could not verify saved settings. Retry.");
+                Error.ToolTip=ex.Message;IsSaving=false;IsEnabled=true;RefreshDirty();return false;
+            }
+            IsSaving=false;IsEnabled=true;bool ok=NotifyApplied(saved.Before,saved.Desired);RefreshDirty();return ok;
+        }
         if(HasOrdinaryChanges)return await FlushAutosaveAsync();
         if(initialDraft==null||!HasExplicitChanges)return false;
         var editorBefore=initialDraft;var editorAfter=CapturePreferences();
@@ -192,7 +208,7 @@ public partial class Options
     {
         if(IsSaving||shutdownEditingBlocked)return;
         discarding=true;autoTimer?.Stop();
-        if(runtimePending!=null&&!HasChanges&&!HasDestinationDraft){Cancelled?.Invoke();return;}
+        if(runtimePending!=null&&!runtimeConflict&&!HasChanges&&!HasDestinationDraft){Cancelled?.Invoke();return;}
         var state=CaptureReopenState(false);
         if(ReloadRequested!=null)ReloadRequested(state);else Cancelled?.Invoke();
     }

@@ -152,7 +152,7 @@ internal static class SectionShellCheck
         void Open(Options.ReopenState? state=null)
         {
             var options=new Options(memory,shell.Feeds,startupReader:()=>Task.FromResult(registered),autoApply:true,
-                checkedPersist:Persist,startupPersist:(old,value)=>{startupWrites++;registered=value;return Task.FromResult(value);});
+                checkedPersist:Persist,startupPersist:(old,value)=>{startupWrites++;registered=value;return Task.FromResult(value);},checkedRead:()=>Task.Run(()=>Preferences.LoadFile(file)));
             view=options;
             options.Applied+=(before,desired)=>
             {
@@ -235,6 +235,15 @@ internal static class SectionShellCheck
                 "durable success plus runtime failure reports saved-not-applied separately and offers retry");
             failRuntime=false;var retryApply=view.SaveDraftAsync();AwaitFixture(retryApply);
             Check(retryApply.Result&&memory.Accent==4&&writes==beforeRuntime+1&&view.Error.Text.Length==0,"retry application only, no second file write");
+            view.SelectCategory(Options.Category.Language);view.AutoClipboard.IsChecked=true;failRuntime=true;
+            var explicitFailure=view.SaveDraftAsync();AwaitFixture(explicitFailure);
+            Check(!explicitFailure.Result&&Preferences.LoadFile(file).AutoClipboard&&!memory.AutoClipboard&&view.Save.IsEnabled,"durable explicit opt-in runtime failure remains separately retryable");
+            AwaitFixture(Preferences.QueueFileUpdate(file,p=>p with{AutoClipboard=false}));var revoked=File.ReadAllBytes(file);int written=writes,appliedBefore=applied;failRuntime=false;
+            var rejectedRetry=view.SaveDraftAsync();AwaitFixture(rejectedRetry);
+            Check(!rejectedRetry.Result&&writes==written&&applied==appliedBefore&&!memory.AutoClipboard&&File.ReadAllBytes(file).SequenceEqual(revoked),
+                "runtime retry never re-enables externally revoked durable history capture or rewrites settings");
+            view.CancelChanges.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(view.AutoClipboard.IsChecked==false&&!memory.AutoClipboard,"explicit Reload restores current revoked setting");
             view.SelectCategory(Options.Category.Behavior);view.Startup.IsChecked=true;int beforeWrites=writes;bytes=File.ReadAllBytes(file);
             Check(!view.HasOrdinaryChanges&&view.HasExplicitChanges&&startupWrites==0,"startup remains explicit opt-in");
             var startup=view.SaveDraftAsync();AwaitFixture(startup);

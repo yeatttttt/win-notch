@@ -67,7 +67,8 @@ internal sealed partial class Core : IDisposable
             catch(Exception ex){warning=ex;Trace.TraceWarning(ex.Message);}
             finally{options.EndReload();}
             if(!ReferenceEquals(window.PageScroll.Content,options))return;
-            window.ClosePage();Apply();if(!quitting&&window.Expanded)OpenSettings(state,warning);
+            window.ClosePage();try{Apply();}catch(Exception ex){warning=ex;Trace.TraceWarning(ex.Message);}
+            if(!quitting&&window.Expanded)OpenSettings(state,warning);
         };
         if(reopen!=null)options.RestoreReopenState(reopen);
         if(reloadWarning!=null)options.ShowReloadWarning(reloadWarning);
