@@ -229,5 +229,6 @@ internal static class ParallelNotesCheck
             foreach(var file in folder.GetFiles())file.Delete();
             folder.Delete();
         }
+        ParallelPinnedNotesCheck.Run();
     }
 }

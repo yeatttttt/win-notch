@@ -12,7 +12,7 @@ internal sealed partial class NoteBook
     NoteVisualState visualState;
     Grid? parallelList, parallelEditor, parallelTextHost;
     Border? parallelDivider;
-    TextBlock? noteTitle, placeholder, emptyList;
+    TextBlock? noteTitle, emptyList;
     Button? retry, cancelDelete, confirmDelete;
     StackPanel? deletePrompt, parallelFooter;
     int? deleteIndex;
@@ -133,6 +133,17 @@ internal sealed partial class NoteBook
         ScrollViewer.SetVerticalScrollBarVisibility(index,ScrollBarVisibility.Auto);
         ScrollViewer.SetHorizontalScrollBarVisibility(index,ScrollBarVisibility.Disabled);
         AutomationProperties.SetName(index,Ui.Pick("Список заметок","Notes list"));
+        // A visible row click must change selection even when the host has
+        // not yet obtained native keyboard focus. WPF's default ListBoxItem
+        // mouse selection can depend on Focus() succeeding. Leave the event
+        // unhandled so normal keyboard/focus behavior still works.
+        index.PreviewMouseDown+=(_,e)=>
+        {
+            if(e.ChangedButton!=MouseButton.Left||disposed||document==null||e.OriginalSource is not DependencyObject source)return;
+            if(ItemsControl.ContainerFromElement(index,source) is not ListBoxItem row)return;
+            int target=index.ItemContainerGenerator.IndexFromContainer(row);
+            if(target>=0&&target<notes.Count&&target!=index.SelectedIndex)index.SelectedIndex=target;
+        };
         listBody.Children.Add(index);
         emptyList=NoteLabel("",11.5,Parallel.Muted);emptyList.TextWrapping=TextWrapping.Wrap;
         emptyList.TextTrimming=TextTrimming.None;emptyList.Margin=new(8,0,8,0);
@@ -157,10 +168,9 @@ internal sealed partial class NoteBook
         editor.Resources["LinearBorder"]=Brushes.Transparent;
         editor.HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled;
         textHost.Children.Add(editor);
-        placeholder=NoteLabel("",12,Parallel.Muted);
-        placeholder.TextWrapping=TextWrapping.Wrap;placeholder.TextTrimming=TextTrimming.None;
-        placeholder.Margin=new(3,5,3,0);placeholder.VerticalAlignment=VerticalAlignment.Top;
-        placeholder.IsHitTestVisible=false;textHost.Children.Add(placeholder);parallelEditor.Children.Add(textHost);
+        // The shared TextBox template aligns the note placeholder with the
+        // actual content host and caret instead of an independent overlay.
+        parallelEditor.Children.Add(textHost);
 
         var footer=parallelFooter=new StackPanel{Margin=new(0,6,0,0)};SetRow(footer,2);
         var statusLine=new DockPanel();
@@ -273,7 +283,7 @@ internal sealed partial class NoteBook
 
     void RefreshParallelSelection()
     {
-        if(!parallel||disposed||noteTitle==null||placeholder==null||emptyList==null)return;
+        if(!parallel||disposed||noteTitle==null||emptyList==null)return;
         int selected=index.SelectedIndex;
         bool hasNote=selected>=0&&selected<notes.Count&&document!=null;
         bool blocked=Voice.ManualNoteDrafts.InputBlocked;
@@ -288,8 +298,8 @@ internal sealed partial class NoteBook
         remove.Visibility=hasNote?Visibility.Visible:Visibility.Collapsed;
         emptyList.Visibility=notes.Count==0&&document!=null?Visibility.Visible:Visibility.Collapsed;
         emptyList.Text=Ui.Pick("Нет заметок","No notes");
-        placeholder.Text=hasNote?Ui.Pick("Напишите заметку…","Write a note…"):Ui.Pick("Создайте заметку, чтобы начать.","Create a note to start.");
-        placeholder.Visibility=document!=null&&(!hasNote||string.IsNullOrEmpty(editor.Text))?Visibility.Visible:Visibility.Collapsed;
+        InputField.SetPlaceholder(editor,document==null?"":hasNote?Ui.Pick("Напишите заметку…","Write a note…"):
+            Ui.Pick("Создайте заметку, чтобы начать.","Create a note to start."));
         if(retry!=null)retry.IsEnabled=!blocked&&(visualState is NoteVisualState.SaveFailed or NoteVisualState.OpenFailed);
         bool unresolved=visualState is NoteVisualState.Loading or NoteVisualState.OpenFailed;
         if(parallelFooter!=null&&parallelTextHost!=null)
