@@ -2,7 +2,8 @@ param(
     [string]$Candidate = (Join-Path $PSScriptRoot '../artifacts'),
     [string]$Baseline = (Join-Path $PSScriptRoot '../docs/visual-baselines'),
     [string]$Output = (Join-Path $PSScriptRoot '../artifacts/visual-review/index.html'),
-    [switch]$RequireInteractionEvidence
+    [switch]$RequireInteractionEvidence,
+    [switch]$RequireSectionEvidence
 )
 $ErrorActionPreference = 'Stop'
 $Candidate = (Resolve-Path -LiteralPath $Candidate).Path
@@ -13,6 +14,9 @@ $localeSnapshots = @(foreach ($scale in 100,125,150) { "locale-popup-$scale.png"
 $sonySnapshots = @('sony-home-polish.png','sony-player-polish.png','sony-page-test-0.png','sony-page-test-1.png','sony-page-test-2.png','sony-page-wide.png')
 function Get-Snapshots([string]$root) {
     $files = @(Get-ChildItem -LiteralPath $root -File -Filter 'oled-*.png') + @(Get-ChildItem -LiteralPath $root -File -Filter 'notch-*.png')
+    foreach ($pattern in 'section-shell-*.png','section-settings-*.png','section-player-*.png') {
+        $files += @(Get-ChildItem -LiteralPath $root -File -Filter $pattern)
+    }
     foreach ($name in ($localeSnapshots + $sonySnapshots)) {
         $path = Join-Path $root $name
         if (Test-Path -LiteralPath $path -PathType Leaf) { $files += Get-Item -LiteralPath $path }
@@ -62,8 +66,33 @@ function Get-InteractionEvidence {
     }
 }
 
+function Get-SectionEvidence {
+    # Detached actual WPF fixtures from --section-ui; no approved images invented.
+    foreach ($locale in 'en','ru') {
+        foreach ($scale in 100,125,150) {
+            foreach ($density in 'compact','standard','detailed') {
+                "section-shell-$locale-collapsed-$density-$scale.png"
+            }
+            foreach ($layout in 'wide','portrait') {
+                foreach ($phase in 'codex','player-idle','player-active','weather-explicit','system-fallback') {
+                    "section-shell-$locale-$layout-$phase-$scale.png"
+                }
+                foreach ($phase in 'size','details','expanded') {
+                    "section-settings-$locale-$layout-$phase-$scale.png"
+                }
+                foreach ($phase in 'active','idle') {
+                    "section-player-$locale-$layout-$phase-$scale.png"
+                }
+            }
+        }
+    }
+}
+
 function Get-ReviewHint([string]$key) {
     switch -Regex ($key) {
+        '^section-shell-' { return 'Actual section-first shell: all enabled navigation stays reachable on the display, real direct routes do not show Home, and the media state adjusts the capsule height. Synthetic data only.' }
+        '^section-settings-' { return 'Independent capsule size, details, widget visibility, expanded tabs and startup preference. Inspect wrapped labels and fixed footer.' }
+        '^section-player-' { return 'Actual media controls and concise idle state. No duplicate system volume or headphone settings.' }
         '^oled-hover-' { return 'Hover after transition: tint only the fact label/icon (Codex lavender, timer orange, weather blue). Reading and reset stay neutral; no background flash. Motion is checked by WPF tests, not certified by this still.' }
         '^oled-facts-' { return 'Resting facts or narrow/long text: equal spacing, centered timer, readable reset time and no clipped readings.' }
         '^locale-popup-' { return 'Selected locale shows one check; hovered alternative shows one subtle fill. Synthetic item-template state, not a native popup window.' }
@@ -86,6 +115,14 @@ if ($RequireInteractionEvidence) {
         throw ("Missing required interaction evidence ($($missing.Count)): " + ($missing -join ', '))
     }
     $gateSummary = "<p>Required interaction evidence: $($required.Count)/$($required.Count) candidate frames present. Presence is not visual approval.</p>"
+}
+if ($RequireSectionEvidence) {
+    $requiredSection = @(Get-SectionEvidence | Sort-Object -Unique)
+    $missingSection = @($requiredSection | Where-Object { !$c.ContainsKey($_) })
+    if ($missingSection.Count) {
+        throw ("Missing required section evidence ($($missingSection.Count)): " + ($missingSection -join ', '))
+    }
+    $gateSummary += "<p>Required section evidence: $($requiredSection.Count)/$($requiredSection.Count) candidate frames present. Presence is not visual approval.</p>"
 }
 $keys = @(@($c.Keys) + @($b.Keys) | Sort-Object -Unique)
 $rows = foreach ($key in $keys) {
