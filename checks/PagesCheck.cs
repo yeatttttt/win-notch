@@ -104,13 +104,18 @@ internal static class PagesCheck
                 {
                 Ui.Apply(app.Resources,english);
                 using var source=new LiveData();
-                var weather=new WeatherPage(source,()=>{});
+                int cityRequests=0;
+                var weather=new WeatherPage(source,()=>cityRequests++);
                 weather.Render(new Forecast(Ui.Pick("Казань · Россия", "Kazan · Russia"), -7, 3, 12, 72,Enumerable.Range(0,5)
                     .Select(i=>new Forecast.Day(DateTime.Today.AddDays(i),new[]{3,0,45,71,3}[i],-11+i,-6+i)).ToArray()));
                 Capture(english?"weather":"weather-ru",weather,root=>
                 {
                     Check(Find<Image>(root).Count()==5,"current and four daily condition illustrations");
                     var hero=Find<Border>(root).Single(b=>b.Name=="WeatherToday");
+                    var cityAction=Find<Button>(hero).Single(b=>b.Name=="WeatherChangeCity");
+                    Check(cityAction.ActualHeight<=24&&cityAction.ActualWidth<110&&cityAction.Focusable,"compact accessible city action belongs to current weather heading");
+                    cityAction.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                    Check(cityRequests==1,"city heading action opens the city chooser once");
                     var heroText=Find<TextBlock>(hero).Select(t=>t.Text).ToArray();
                     Check(heroText.Contains(Ui.Pick("Влажность","Humidity")) && heroText.Contains("72%") && heroText.Contains(Ui.Pick("Ветер","Wind")) && heroText.Contains(Ui.Pick("12 км/ч","12 km/h")) &&
                         heroText.Any(t=>t.Contains(Ui.Pick("Мин. -11","Low -11"))) && heroText.Any(t=>t.Contains("-7")),

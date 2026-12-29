@@ -10,18 +10,16 @@ internal sealed class WeatherPage : DockPanel
     readonly StackPanel body = new();
     readonly TextBlock status = Oled.Label("", "LinearCaption");
     readonly LiveData source;
+    readonly Action enterCity;
 
     internal WeatherPage(LiveData data, Action enterCity)
     {
         source = data;
+        this.enterCity=enterCity;
         Margin = new(8);
         var footer = new DockPanel();
         SetDock(footer, Dock.Bottom);
         Children.Add(footer);
-        var change = new Button { Content = Ui.Pick("Изменить город", "Change city") };
-        change.Click += (_,_) => enterCity();
-        SetDock(change, Dock.Right);
-        footer.Children.Add(change);
         status.VerticalAlignment = VerticalAlignment.Center;
         footer.Margin = new(0,8,0,0);
         footer.Children.Add(status);
@@ -31,7 +29,6 @@ internal sealed class WeatherPage : DockPanel
         void Update()
         {
             body.Children.Clear();
-            change.Visibility = source.City.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
             if (source.Weather is { } forecast) Render(forecast);
             else if (source.City.Length == 0)
             {
@@ -43,7 +40,7 @@ internal sealed class WeatherPage : DockPanel
                 body.Children.Add(choose);
                 status.Text = "Open-Meteo · GeoNames";
             }
-            else body.Children.Add(Oled.Label(source.City, "LinearTitle"));
+            else body.Children.Add(CityHeader(source.City));
             if (source.WeatherFailed) status.Text = Ui.Pick("Проверьте город и сеть.", "Check city and connection.");
             else if (source.City.Length > 0 && source.Weather == null) status.Text = Ui.Pick("Загружаем прогноз…", "Loading forecast…");
         }
@@ -74,11 +71,7 @@ internal sealed class WeatherPage : DockPanel
         status.Text = "Open-Meteo · GeoNames  " + source.ForecastTime.ToString("HH:mm");
         body.Children.Clear();
         var todayCard = new StackPanel { Margin = new(12,7,12,7) };
-        var place = Oled.Label(weather.Place, "LinearTitle");
-        place.TextWrapping = TextWrapping.NoWrap;
-        place.TextTrimming = TextTrimming.CharacterEllipsis;
-        place.ToolTip = weather.Place;
-        todayCard.Children.Add(place);
+        todayCard.Children.Add(CityHeader(weather.Place));
 
         // One weather observation: large temperature, compact condition art and related text.
         var head = new Grid { Margin = new(0,3,0,3) };
@@ -152,6 +145,24 @@ internal sealed class WeatherPage : DockPanel
         }
         body.Children.Add(days);
     }
+    FrameworkElement CityHeader(string city)
+    {
+        var line=new DockPanel();
+        var change=new Button { Name="WeatherChangeCity",Content=Ui.Pick("Сменить ›","Change ›"),
+            ToolTip=Ui.Pick("Изменить город","Change city"),FontSize=11,Height=24,MinHeight=0,
+            Padding=new(6,0,6,0),Margin=new(6,0,0,0),VerticalAlignment=VerticalAlignment.Center };
+        change.SetResourceReference(Control.StyleProperty,"LinearNav");
+        change.SetResourceReference(Control.ForegroundProperty,"LinearMuted");
+        change.Width=double.NaN;
+        System.Windows.Automation.AutomationProperties.SetName(change,(string)change.ToolTip);
+        change.Click+=(_,_)=>enterCity();
+        SetDock(change,Dock.Right);line.Children.Add(change);
+        var place=Oled.Label(city,"LinearTitle");
+        place.TextWrapping=TextWrapping.NoWrap;place.TextTrimming=TextTrimming.CharacterEllipsis;
+        place.ToolTip=city;place.VerticalAlignment=VerticalAlignment.Center;
+        line.Children.Add(place);return line;
+    }
+
     static Grid Metric(string name, string label, string value)
     {
         var cell = new Grid { Name = name, HorizontalAlignment = HorizontalAlignment.Center };
