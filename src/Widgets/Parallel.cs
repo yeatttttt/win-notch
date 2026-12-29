@@ -11,7 +11,7 @@ internal static class Parallel
     internal static readonly Brush Ink=Oled.BrushFrom("#F5F5F7"), Muted=Oled.BrushFrom("#929298"), Subtle=Oled.BrushFrom("#818186"),
         Hairline=Oled.BrushFrom("#171717"), Track=Oled.BrushFrom("#323232"), Fill=Oled.BrushFrom("#121212"), Selected=Oled.BrushFrom("#242424"),
         Cpu=Oled.BrushFrom("#0A84FF"), Ram=Oled.BrushFrom("#5BE0E2"), Gpu=Oled.BrushFrom("#FF8FB6"),
-        Codex=Oled.BrushFrom("#98DBB0"), Claude=Oled.BrushFrom("#E5A385"), Antigravity=Oled.BrushFrom("#9CB9FF"), Cursor=Oled.BrushFrom("#D4D5DF"),
+        Codex=Oled.BrushFrom("#78A8FF"), Claude=Oled.BrushFrom("#E5A385"), Antigravity=Oled.BrushFrom("#9CB9FF"), Cursor=Oled.BrushFrom("#D4D5DF"),
         Positive=Oled.BrushFrom("#6CC892"), Warning=Oled.BrushFrom("#E5C890"), Danger=Oled.BrushFrom("#E78284"), Media=Oled.BrushFrom("#C07BC1");
     internal static Brush Provider(string id)=>id switch
     {

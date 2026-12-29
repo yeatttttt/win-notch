@@ -16,8 +16,34 @@ internal sealed class UsagePage : DockPanel
     readonly StackPanel providerHeader=new();
     readonly Grid providerCards=new();
     int providerColumns;
+    ScrollViewer? providerScroll;
     readonly Dictionary<string,AiUsageProviderState> states=new(StringComparer.Ordinal);
-    internal event Action? SectionHeightChanged;
+    internal event Action? SectionHeightChanged,AmbientGeometryChanged;
+    internal bool FourColumns=>providerColumns==4;
+
+    // Real visible quota groups only. A stale/failed/unknown snapshot keeps
+    // its honest labels, but cannot leave a colored light under that column.
+    internal (string Id,Rect Bounds)[] AmbientGroups(Visual ancestor)
+    {
+        if(!sectionFirst||providerScroll==null||providerScroll.ActualHeight<=0)return [];
+        Rect viewport;
+        try{viewport=providerScroll.TransformToAncestor(ancestor).TransformBounds(new Rect(new Point(),providerScroll.RenderSize));}
+        catch(InvalidOperationException){return [];}
+        var result=new List<(string,Rect)>();
+        foreach(var card in providerCards.Children.OfType<Border>())
+        {
+            if(card.Tag is not string id||!states.TryGetValue(id,out var state)||state.Status!=AiUsageStatus.Ready||
+                state.Updated==null||!state.Provider.Capabilities.HasFlag(AiUsageCapability.QuotaWindows)||
+                !state.Windows.Any(window=>window.RemainingPercent is >=0 and <=100)||card.ActualWidth<=0||card.ActualHeight<=0)continue;
+            try
+            {
+                var bounds=card.TransformToAncestor(ancestor).TransformBounds(new Rect(new Point(),card.RenderSize));
+                if(bounds.IntersectsWith(viewport))result.Add((id,bounds));
+            }
+            catch(InvalidOperationException){}
+        }
+        return result.ToArray();
+    }
 
     internal UsagePage(LiveData data,bool sectionFirst=false)
     {
@@ -81,7 +107,9 @@ internal sealed class UsagePage : DockPanel
         SetDock(reset,Dock.Right);heading.Children.Add(reset);
         heading.Children.Add(Parallel.Text(Ui.Pick("Остаток лимитов","Remaining allowance"),10.5,Parallel.Muted));
         providerHeader.Children.Add(heading);SetDock(providerHeader,Dock.Top);Children.Add(providerHeader);
-        rows.Children.Add(providerCards);Children.Add(Oled.Scroll(rows));
+        rows.Children.Add(providerCards);providerScroll=Oled.Scroll(rows);Children.Add(providerScroll);
+        providerCards.SizeChanged+=(_,_)=>AmbientGeometryChanged?.Invoke();
+        providerScroll.ScrollChanged+=(_,e)=>{if(e.VerticalChange!=0||e.ViewportHeightChange!=0)AmbientGeometryChanged?.Invoke();};
         SizeChanged+=(_,e)=>{if(e.WidthChanged)FitProviderColumns(e.NewSize.Width);};
         IsVisibleChanged+=(_,_)=>{if(IsLoaded)source.SetAiUsageVisible(AiUsageProviders.Codex,IsVisible);};
         Loaded+=(_,_)=>{source.AiUsageChanged-=RefreshProvider;source.AiUsageChanged+=RefreshProvider;source.SetAiUsageVisible(AiUsageProviders.Codex,IsVisible);RefreshProvider();};
@@ -125,10 +153,14 @@ internal sealed class UsagePage : DockPanel
     void RebuildProviders()
     {
         providerCards.Children.Clear();
-        foreach(var value in states.Values)providerCards.Children.Add(ProviderColumn(value));
+        foreach(var value in states.Values)
+        {
+            var card=ProviderColumn(value);card.SizeChanged+=(_,_)=>AmbientGeometryChanged?.Invoke();
+            providerCards.Children.Add(card);
+        }
         providerColumns=0;
         FitProviderColumns(ActualWidth);
-        SectionHeightChanged?.Invoke();
+        SectionHeightChanged?.Invoke();AmbientGeometryChanged?.Invoke();
     }
     FrameworkElement ProviderColumn(AiUsageProviderState value)
     {

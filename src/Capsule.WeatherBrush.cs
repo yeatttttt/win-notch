@@ -2,6 +2,11 @@ namespace WinNotch;
 
 public partial class Capsule
 {
+    void UpdateParallelAmbientInk()
+    {
+        if(!TryUpdateParallelUsageInk())UpdateParallelWeatherInk();
+    }
+
     // Rev2.2 distant-light is a brush on the actual outer capsule geometry.
     // It is not a nested page/card or overlay. Absolute mapping is important:
     // Body is the transparent 952-DIP virtual canvas, not the visible capsule.

@@ -587,13 +587,14 @@ public partial class Capsule
     {
         var page=new WeatherPage(data,EditCity,sectionFirst);
         page.SectionHeightChanged+=()=>{if(Expanded&&!PageOpen&&SelectedTab==CompactTab.Weather)UpdateShape();};
-        page.AmbientGeometryChanged+=UpdateParallelWeatherInk;
+        page.AmbientGeometryChanged+=UpdateParallelAmbientInk;
         return page;
     }
     UsagePage CreateUsagePage()
     {
         var page=new UsagePage(data,sectionFirst);
         page.SectionHeightChanged+=()=>{if(Expanded&&!PageOpen&&SelectedTab==CompactTab.Codex)UpdateShape();};
+        page.AmbientGeometryChanged+=UpdateParallelAmbientInk;
         return page;
     }
     void ConfigureToolsSection()

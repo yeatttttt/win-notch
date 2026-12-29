@@ -126,10 +126,15 @@ function Get-SectionEvidence {
                 "section-shell-$locale-collapsed-$density-$scale.png"
                 foreach ($edge in 'left','right') { "section-shell-$locale-$edge-collapsed-$density-$scale.png" }
             }
+            if ($scale -eq 100) {
+                "section-shell-$locale-wide-usage-unknown-freshness-100.png"
+                foreach ($edge in 'top','left','right') { "section-shell-$locale-wide-$edge-usage-fixture-all-four-100.png" }
+            }
             if ($scale -eq 100) { foreach ($edge in 'top','left','right') { foreach ($state in 'clear','rain','snow') { "section-shell-$locale-$edge-parallel-weather-$state-$scale.png" } } }
             if ($scale -eq 150) {
+                foreach ($state in 'critical','partial') { "section-shell-$locale-collapsed-$state-$scale.png" }
                 foreach ($state in 'refreshing','retrying') { "section-shell-$locale-portrait-parallel-weather-$state-$scale.png" }
-                foreach ($state in 'critical','partial-stale','primary-only','absent') {
+                foreach ($state in 'critical','partial-stale','primary-only','absent','loading') {
                     "section-shell-$locale-portrait-usage-$state-$scale.png"
                 }
             }

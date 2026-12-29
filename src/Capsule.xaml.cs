@@ -870,7 +870,7 @@ public partial class Capsule : Window
         reveal.Target = Expanded ? 1 : 0;
         compact.Target = details ? 1 : 0;
         UpdateReveal();
-        UpdateParallelWeatherInk();
+        UpdateParallelAmbientInk();
         SyncCompactClock();
         ModeChanged?.Invoke();
         if (animating || !IsVisible) return;
@@ -926,7 +926,7 @@ public partial class Capsule : Window
             Mask.Rect = new(x, 8, w, h);
             Mask.RadiusX = Mask.RadiusY = r;
             Body.Clip = Mask;
-            UpdateParallelWeatherInk();
+            UpdateParallelAmbientInk();
             return;
         }
         Mask.Rect = new(x,0,w,h);
@@ -934,6 +934,7 @@ public partial class Capsule : Window
         if (attachment.Value <= .001)
         {
             Body.Clip = Mask;
+            UpdateParallelAmbientInk();
             return;
         }
         // The signed upper edge offset interpolates from a concave shoulder to
@@ -947,7 +948,7 @@ public partial class Capsule : Window
             edge.Freeze();Body.Clip=edge;
         }
         else Body.Clip = AttachedNotch(x, w, h, r, reveal.Value, attachment.Value);
-        UpdateParallelWeatherInk();
+        UpdateParallelAmbientInk();
     }
 
     internal static Geometry AttachedNotch(double x, double w, double h, double r, double reveal, double attached = 1)

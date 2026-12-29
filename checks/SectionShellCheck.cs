@@ -16,6 +16,10 @@ using Button=System.Windows.Controls.Button;
 using MenuItem=System.Windows.Controls.MenuItem;
 using Size=System.Windows.Size;
 using Point=System.Windows.Point;
+using Brush=System.Windows.Media.Brush;
+using Color=System.Windows.Media.Color;
+using ColorConverter=System.Windows.Media.ColorConverter;
+using Parallel=WinNotch.Widgets.Parallel;
 
 internal static class SectionShellCheck
 {
@@ -59,6 +63,8 @@ internal static class SectionShellCheck
                     foreach(bool portrait in new[]{false,true}) foreach(double dpi in new[]{1d,1.25,1.5})
                     {
                         Capture(shell,$"{lang}-{Layout(portrait)}-codex-{dpi*100:0}",portrait,dpi);
+                        CheckUsageInk(shell,usage,[AiUsageProviders.Codex]);
+                        CheckCodexMeters(usage,3,0);
                         navReference[(portrait,dpi)]=CheckNav(shell,portrait,dpi,all:true);
                         Check(!Find<PetView>(usage).Any()&&Find<System.Windows.Controls.Border>(usage).Count(b=>Equals(b.Tag,"quota-window"))==2,
                             "expanded Usage has real quota cards and no mascot");
@@ -71,6 +77,7 @@ internal static class SectionShellCheck
                         {
                             Capture(shell,$"{lang}-{Layout(portrait)}-{edge.ToString().ToLowerInvariant()}-codex-{dpi*100:0}",portrait,dpi);
                             CheckNav(shell,portrait,dpi,all:true);
+                            CheckUsageInk(shell,usage,[AiUsageProviders.Codex]);CheckCodexMeters(usage,3,0);
                             Check(Find<Border>(usage).Count(b=>Equals(b.Tag,"quota-window"))==2,"side AI stays upright with two real horizons");
                             foreach(var quota in Find<Border>(usage).Where(b=>Equals(b.Tag,"quota-window")))Inside(shell,quota,"side quota card");
                         }
@@ -88,10 +95,12 @@ internal static class SectionShellCheck
                     var asymmetric=new CodexLimits.Window[]{new(0,300,DateTimeOffset.Now.AddMinutes(42)),new(12,10080,DateTimeOffset.Now.AddDays(1))};
                     usage.RenderLimits(asymmetric,DateTime.Now,false);
                     Capture(shell,$"{lang}-portrait-usage-critical-150",true,1.5);
+                    CheckUsageInk(shell,usage,[AiUsageProviders.Codex]);CheckCodexMeters(usage,1,1);
                     var codex=Find<System.Windows.Controls.Border>(usage).Single(b=>Equals(b.Tag,AiUsageProviders.Codex));
                     Check(Find<TextBlock>(codex).Any(t=>t.Text=="0%")&&Find<TextBlock>(codex).Any(t=>t.Text=="12%"),"true zero and independent weekly quota");
                     usage.RenderLimits([asymmetric[1]],DateTime.Now,true);
                     Capture(shell,$"{lang}-portrait-usage-partial-stale-150",true,1.5);
+                    CheckUsageInk(shell,usage,[]);CheckCodexMeters(usage,1,1);
                     codex=Find<System.Windows.Controls.Border>(usage).Single(b=>Equals(b.Tag,AiUsageProviders.Codex));
                     Check(Find<System.Windows.Controls.Border>(codex).Count(b=>Equals(b.Tag,"quota-window"))==1&&
                         Find<TextBlock>(codex).Any(t=>t.Text==Ui.Pick("Данные устарели","Data is stale")),"missing horizon stays absent; actual stale timestamp preserved");
@@ -102,6 +111,7 @@ internal static class SectionShellCheck
                         Find<TextBlock>(weekly).Any(t=>t.Text=="12%"),"missing 5-hour stays in left lane as unknown; actual weekly is always right, no fake percentage or reset");
                     usage.RenderLimits([asymmetric[0]],DateTime.Now,false);
                     Capture(shell,$"{lang}-portrait-usage-primary-only-150",true,1.5);
+                    CheckUsageInk(shell,usage,[AiUsageProviders.Codex]);CheckCodexMeters(usage,1,0);
                     codex=Find<Border>(usage).Single(b=>Equals(b.Tag,AiUsageProviders.Codex));
                     missing=Find<Border>(codex).Single(b=>Equals(b.Tag,"quota-missing-window"));
                     var primary=Find<Border>(codex).Single(b=>Equals(b.Tag,"quota-window"));
@@ -110,9 +120,27 @@ internal static class SectionShellCheck
                         "real zero stays in primary lane; missing weekly remains right and unknown");
                     usage.RenderProvider(AiUsageProviders.CodexSnapshot(false,[],null,false));
                     Capture(shell,$"{lang}-portrait-usage-absent-150",true,1.5);
+                    CheckUsageInk(shell,usage,[]);
                     Check(!Find<System.Windows.Controls.Border>(usage).Any(b=>Equals(b.Tag,"quota-window")),"disconnected provider clears previous actual quota cells");
+                    usage.RenderProvider(AiUsageProviders.CodexSnapshot(true,[],null,false));
+                    Capture(shell,$"{lang}-portrait-usage-loading-150",true,1.5);CheckUsageInk(shell,usage,[]);
+                    usage.RenderLimits(windows,null,false);
+                    Capture(shell,$"{lang}-wide-usage-unknown-freshness-100",false,1);CheckUsageInk(shell,usage,[]);
                     usage.RenderLimits(windows,DateTime.Now,false);
+                    // Separate, explicitly named multi-provider visual fixture: production only Codex has a source.
+                    var future=new[]{AiUsageProviders.ClaudeInfo,AiUsageProviders.AntigravityInfo,AiUsageProviders.CursorInfo};
+                    foreach(var descriptor in future)usage.RenderProvider(new(descriptor with{Capabilities=AiUsageCapability.QuotaWindows},AiUsageStatus.Ready,
+                        [new(67,300,DateTimeOffset.Now.AddHours(2)),new(41,10080,DateTimeOffset.Now.AddDays(3))],DateTime.Now));
+                    foreach(var edge in new[]{DockEdge.Top,DockEdge.Left,DockEdge.Right})
+                    {
+                        shell.SetDock(new DockPosition("Synthetic",edge,true));
+                        Capture(shell,$"{lang}-wide-{edge.ToString().ToLowerInvariant()}-usage-fixture-all-four-100",false,1);
+                        CheckUsageInk(shell,usage,[AiUsageProviders.Codex,AiUsageProviders.Claude,AiUsageProviders.Antigravity,AiUsageProviders.Cursor]);
+                    }
+                    foreach(var descriptor in future)usage.RenderProvider(new(descriptor,AiUsageStatus.NotConfigured,[],null));
+                    shell.SetDock(new DockPosition("Synthetic",DockEdge.Top,true));
                     shell.ShowCompactTab(CompactTab.Calendar,false);
+                    Check(shell.Body.Background is SolidColorBrush blackUsage&&blackUsage.Color==Colors.Black,"leaving AI immediately clears outer distant lights");
                     var calendar=(AgendaPage)shell.CurrentWidget!;
                     calendar.RenderEntries([new Agenda.Entry(Guid.NewGuid(),DateTime.Today.AddHours(9),"Fixture agenda")]);
                     foreach(bool portrait in new[]{false,true}) foreach(double dpi in new[]{1d,1.25,1.5})
@@ -358,6 +386,7 @@ internal static class SectionShellCheck
                             Check(Math.Abs(Target(shell,"height")-32)<.01,"Parallel top collapsed is exactly 32 DIP at every density");
                             Check(Field<QuotaPair>(readings,"pair").Visibility==Visibility.Visible&&
                                 ((TextBlock)Field<QuotaPair>(readings,"pair").Children[2]).Text=="54%","collapsed value is minimum known horizon, not arbitrary 5-hour");
+                            CheckCollapsedQuotaInk(shell,Field<QuotaPair>(readings,"pair"),2,0);
                             CheckAlerts(shell,Field<StackPanel>(readings,"batteries"));
 
                         }
@@ -376,11 +405,16 @@ internal static class SectionShellCheck
                                     Field<QuotaPair>(readings,"sidePair").Visibility==Visibility.Visible&&
                                     Field<TextBlock>(readings,"sideTimer").Visibility==Visibility.Visible&&readings.VisibleBatteryAlerts==2,
                                     $"actual {edge} {density} has exact thickness, upright quota/timer and alerts");
+                                CheckCollapsedQuotaInk(shell,Field<QuotaPair>(readings,"sidePair"),2,0);
                                 CheckAlerts(shell,Field<StackPanel>(readings,"sideBatteries"));
                             }
                         }
                     }
                     shell.SetDock(new DockPosition("Synthetic",DockEdge.Top,true));
+                    SetProperty(shell.Feeds,"Limits",asymmetric);readings.Update();
+                    Capture(shell,$"{lang}-collapsed-critical-150",false,1.5);CheckCollapsedQuotaInk(shell,Field<QuotaPair>(readings,"pair"),0,2);
+                    SetProperty(shell.Feeds,"Limits",new CodexLimits.Window[]{windows[1]});readings.Update();
+                    Capture(shell,$"{lang}-collapsed-partial-150",false,1.5);CheckCollapsedQuotaInk(shell,Field<QuotaPair>(readings,"pair"),1,0);
                     SetProperty(shell.Tools,"Active",false);
                 }
                 finally{shell.Tools.Dispose();shell.StopFeeds();shell.Close();}
@@ -754,6 +788,52 @@ internal static class SectionShellCheck
         Check(shell.Player.VolumeStrip.Visibility==Visibility.Collapsed&&shell.Player.SonyControl.Visibility==Visibility.Collapsed&&
             shell.Player.Toggle.IsEnabled==active&&shell.Player.Seek.IsEnabled==active&&shell.Player.Previous.IsEnabled==active&&shell.Player.Next.IsEnabled==active,
             "only actual media commands, idle controls visible but disabled");
+    }
+
+    static bool ExactBrush(Brush? brush,string hex)=>brush is SolidColorBrush solid&&solid.Color==(Color)ColorConverter.ConvertFromString(hex);
+    static void CheckCodexMeters(UsagePage usage,int blue,int amber)
+    {
+        var codex=Find<Border>(usage).Single(b=>Equals(b.Tag,AiUsageProviders.Codex));
+        Check(Find<Border>(codex).Count(b=>ExactBrush(b.Background,"#78A8FF"))==blue&&
+            Find<Border>(codex).Count(b=>ExactBrush(b.Background,"#E5C890"))==amber,"Codex identity rail and healthy quota bars blue; actual warning gauge keeps amber");
+        Check(ExactBrush(Parallel.Provider(AiUsageProviders.Claude),"#E5A385")&&ExactBrush(Parallel.Provider(AiUsageProviders.Antigravity),"#9CB9FF")&&
+            ExactBrush(Parallel.Provider(AiUsageProviders.Cursor),"#D4D5DF")&&ExactBrush(Parallel.Positive,"#6CC892")&&ExactBrush(Parallel.Danger,"#E78284"),
+            "other providers and green/red shared semantics unchanged");
+    }
+    static void CheckCollapsedQuotaInk(Capsule shell,QuotaPair pair,int blue,int amber)
+    {
+        var fills=Field<Border[]>(pair,"fill");
+        Check(fills.Count(b=>b.Height>0&&ExactBrush(b.Background,"#78A8FF"))==blue&&
+            fills.Count(b=>ExactBrush(b.Background,"#E5C890"))==amber,"actual collapsed dual bars use blue and existing amber thresholds, no phantom fill");
+        Check(shell.Body.Background is SolidColorBrush black&&black.Color==Colors.Black,"no provider glow in collapsed strip");
+    }
+    static void CheckUsageInk(Capsule shell,UsagePage usage,string[] active)
+    {
+        var bounds=shell.Body.Clip.Bounds;
+        if(active.Length==0){Check(shell.Body.Background is SolidColorBrush black&&black.Color==Colors.Black,"missing, loading, failed/stale or unknown provider has strictly black outer backdrop");return;}
+        var brush=shell.Body.Background as DrawingBrush;
+        Check(brush is {Drawing:DrawingGroup}&&brush.Viewbox==bounds&&brush.Viewport==bounds&&brush.ViewboxUnits==BrushMappingMode.Absolute&&brush.ViewportUnits==BrushMappingMode.Absolute,
+            "actual AI Rev2 light paints the outer existing geometry in absolute coordinates");
+        var drawing=(DrawingGroup)brush!.Drawing;
+        Check(drawing.Children.Count==active.Length+1&&drawing.Children[0] is GeometryDrawing floor&&ExactBrush(floor.Brush,"#000000"),
+            "only actual fresh providers have independent lights over a single black capsule");
+        var groups=usage.AmbientGroups(shell.Body);
+        Check(groups.Select(g=>g.Id).SequenceEqual(active),"ambient source groups follow real visible fresh quota lanes");
+        string[] inks=["#1C3154","#3B2618","#291C41","#303036"];
+        string[] ids=[AiUsageProviders.Codex,AiUsageProviders.Claude,AiUsageProviders.Antigravity,AiUsageProviders.Cursor];
+        for(int i=0;i<groups.Length;i++)
+        {
+            var lamp=(GeometryDrawing)drawing.Children[i+1];var ellipse=(EllipseGeometry)lamp.Geometry;var radial=(RadialGradientBrush)lamp.Brush;
+            var color=(Color)ColorConverter.ConvertFromString(inks[Array.IndexOf(ids,active[i])]);
+            var lane=groups[i].Bounds;bool wide=usage.FourColumns&&bounds.Width>=700;
+            Check(Math.Abs(ellipse.Center.X-(lane.Left+lane.Width/2))<.1&&
+                Math.Abs(ellipse.Center.Y-(wide?bounds.Top+125+(shell.Position.Edge==DockEdge.Top?0:12):lane.Top+lane.Height*.6))<.1&&
+                Math.Abs(ellipse.RadiusX-(wide?104:Math.Min(104,lane.Width*.58)))<.1&&Math.Abs(ellipse.RadiusY-(wide?98:Math.Min(98,lane.Height*.86)))<.1,
+                "approved wide light and measured reflowed portrait group remain upright");
+            Check(radial.GradientStops.Select(x=>x.Offset).SequenceEqual(new[]{0d,.18,.45,.72,1d})&&
+                radial.GradientStops.Select(x=>x.Color.A).SequenceEqual(new byte[]{173,158,83,21,0})&&
+                radial.GradientStops.All(x=>x.Color.R==color.R&&x.Color.G==color.G&&x.Color.B==color.B),"exact dim Rev2 alpha falloff and provider-specific peak");
+        }
     }
 
     static void CheckParallelWeather(Capsule shell,WeatherPage page,Forecast forecast,string lang)
