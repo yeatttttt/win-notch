@@ -28,6 +28,10 @@ public partial class Capsule
     ClipListener? clipboard;
     Home? home;
     internal bool HomeVisible => !PageOpen && !dragging && compactMode && compactTab == CompactTab.Home;
+    internal void RefreshHomeMedia()
+    {
+        if (home?.IsVisible == true) home.RenderMedia();
+    }
     internal ContentControl? HomeSignal => home?.Signal;
     Readings? readings;
     VolumeState volume;
@@ -110,7 +114,7 @@ public partial class Capsule
 
     Home CreateHome()
     {
-        var result = new Home(data, tools!, Player, Navigate, () => SettingsRequested?.Invoke(), level => SetMaster?.Invoke(level), Sony, OpenSony);
+        var result = new Home(data, tools!, Player, Navigate, level => SetMaster?.Invoke(level), Sony, OpenSony);
         result.UpdateVolume(volume);
         result.ShowSonyCodec(Sony.OutputCodec);
         return result;

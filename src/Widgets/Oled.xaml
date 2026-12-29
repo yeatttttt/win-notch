@@ -104,12 +104,12 @@
   <Setter Property="Height" Value="23"/><Setter Property="IsMoveToPointEnabled" Value="False"/><Setter Property="widgets:TrackDrag.Enabled" Value="True"/>
   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Slider">
    <Grid Background="Transparent">
-    <widgets:SliderRail x:Name="ValueRail" Minimum="{TemplateBinding Minimum}" Maximum="{TemplateBinding Maximum}" Value="{TemplateBinding Value}" ThumbSize="12" ThumbCenteredEnds="True" RailBrush="#363636" FillBrush="{DynamicResource Accent}" IsHitTestVisible="False"/>
+    <widgets:SliderRail x:Name="ValueRail" Minimum="{TemplateBinding Minimum}" Maximum="{TemplateBinding Maximum}" Value="{TemplateBinding Value}" ThumbSize="14" Thickness="5" ThumbCenteredEnds="True" RailBrush="#363636" FillBrush="{DynamicResource Accent}" IsHitTestVisible="False"/>
     <Track x:Name="PART_Track">
      <Track.DecreaseRepeatButton><RepeatButton Command="{x:Static Slider.DecreaseLarge}" Focusable="False"><RepeatButton.Template><ControlTemplate><Border Background="Transparent"/></ControlTemplate></RepeatButton.Template></RepeatButton></Track.DecreaseRepeatButton>
      <Track.IncreaseRepeatButton><RepeatButton Command="{x:Static Slider.IncreaseLarge}" Focusable="False"><RepeatButton.Template><ControlTemplate><Border Background="Transparent"/></ControlTemplate></RepeatButton.Template></RepeatButton></Track.IncreaseRepeatButton>
-     <Track.Thumb><Thumb Width="12" Height="12"><Thumb.Template><ControlTemplate TargetType="Thumb">
-      <Ellipse Fill="{DynamicResource Accent}" Stroke="#000000" StrokeThickness="1"/>
+     <Track.Thumb><Thumb Width="14" Height="14"><Thumb.Template><ControlTemplate TargetType="Thumb">
+      <Ellipse Fill="{DynamicResource Accent}" Stroke="#22FFFFFF" StrokeThickness="1"/>
      </ControlTemplate></Thumb.Template></Thumb></Track.Thumb>
     </Track>
    </Grid>

@@ -16,10 +16,13 @@ public partial class Home : UserControl
     bool reading, writing, adjusting, adjustingLight;
     LatestWriter<double>? lightWriter;
 
-    internal Home(LiveData source, ToolsPanel tools, Player player, Action<Capsule.CompactTab> go, Action settings, Action<float> volume, Headphones.SonyHeadphoneProvider? sony = null, Action? openSony = null)
+    internal Home(LiveData source, ToolsPanel tools, Player player, Action<Capsule.CompactTab> go, Action<float> volume, Headphones.SonyHeadphoneProvider? sony = null, Action? openSony = null)
     {
         InitializeComponent();
         data = source;
+        if (!SystemParameters.ClientAreaAnimation)
+            Quota.Style = Timer.Style = Forecast.Style = (Style)Resources["Bare"];
+        HomeGrid.SizeChanged += (_,_) => Fit();
         var pet = new PetView(data.Pets,28);
         if (sony != null && openSony != null)
         {
@@ -29,7 +32,7 @@ public partial class Home : UserControl
             void Space()
             {
                 bool show = quick.Visibility == Visibility.Visible;
-                bool side = show && HomeGrid.ActualWidth >= 522;
+                bool side = show && HomeGrid.ActualWidth >= 590;
                 if (previous == (show, side)) return;
                 previous = (show, side);
                 SonyBlock.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
@@ -37,13 +40,15 @@ public partial class Home : UserControl
                 Grid.SetRowSpan(SonyBlock, side ? 2 : 1);
                 Grid.SetColumn(SonyBlock, side ? 1 : 0);
                 Grid.SetColumnSpan(SonyBlock, side ? 1 : 2);
-                SonyBlock.Margin = side ? new(6,2,0,2) : new(0,20,0,4);
+                SonyBlock.Margin = side ? new(0,6,0,6) : new(0,20,0,4);
                 SonyBlock.BorderThickness = side ? new(1,0,0,0) : new(0);
-                HomeGrid.ColumnDefinitions[1].Width = new GridLength(side ? 350 : 0);
+                HomeGrid.ColumnDefinitions[1].Width = new GridLength(side ? 376 : 0);
+                SoundRow.Margin = LightRow.Margin = side ? new(0,0,20,0) : new(0);
+                Apps.Visibility = Displays.Visibility = VolumeLabel.Visibility = LightLabel.Visibility =
+                    side ? Visibility.Collapsed : Visibility.Visible;
                 VolumeCaption.Visibility = BrightnessCaption.Visibility = show && !side ? Visibility.Visible : Visibility.Collapsed;
             }
-            quick.IsVisibleChanged += (_,_) => Space();
-            quick.SizeChanged += (_,_) => Space();
+            quick.AvailabilityChanged += Space;
             HomeGrid.SizeChanged += (_,_) => Space();
             Space();
         }
@@ -54,7 +59,9 @@ public partial class Home : UserControl
         Elapsed.SetBinding(TextBlock.TextProperty, new Binding(nameof(TextBlock.Text)) { Source = player.Elapsed });
         Duration.SetBinding(TextBlock.TextProperty, new Binding(nameof(TextBlock.Text)) { Source = player.Duration });
         player.AttachSeek(Seek);
-        Settings.Click += (_,_) => settings();
+        Volume.SetBinding(ToolTipProperty, new Binding("Text") { Source = VolumeLabel });
+        Brightness.SetBinding(ToolTipProperty, new Binding("Text") { Source = LightLabel });
+
         void UpdateQuotaHint() => Quota.ToolTip = data.QuotaHint + (Quota.Content == pet ? Ui.Pick(" · Показать лимиты", " · Show usage") : Ui.Pick(" · Показать питомца", " · Show pet"));
         Quota.Click += (_,_) =>
         {
@@ -98,6 +105,31 @@ public partial class Home : UserControl
         };
     }
 
+    void FitStatus()
+    {
+        bool show = Quota.Visibility == Visibility.Visible;
+        StatusGrid.ColumnDefinitions[0].Width = show ? new(4, GridUnitType.Star) : new(0);
+        TimerBorder.BorderThickness = show ? new(1,0,0,0) : new(0);
+    }
+
+    void Fit()
+    {
+        FitStatus();
+        bool narrow = HomeGrid.ActualWidth < 590;
+        HomeGrid.RowDefinitions[2].Height = new(narrow ? 94 : 135);
+        HomePlayer.Margin = narrow ? new(0,4,0,4) : new(0,10,0,14);
+        HomePlayer.ColumnDefinitions[0].Width = new(narrow ? 86 : 126);
+        Album.Width = Album.Height = narrow ? 76 : 104;
+        Prev.Width = Next.Width = narrow ? 34 : 54;
+        Play.Width = narrow ? 40 : 56;
+        Track.FontSize = narrow ? 17 : player.NoSession ? 21 : 24;
+        Artist.FontSize = narrow ? 13 : 18;
+        Signal.Visibility = narrow ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    static readonly Geometry PlayShape = Geometry.Parse("M2,2 L22,14 L2,26 Z");
+    static readonly Geometry PauseShape = Geometry.Parse("M2,2 H8 V26 H2 Z M15,2 H21 V26 H15 Z");
+
     static void Click(Button button)
     {
         if (button.IsEnabled) button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -121,6 +153,7 @@ public partial class Home : UserControl
     internal void Render()
     {
         Quota.Visibility = data.CodexInstalled == true ? Visibility.Visible : Visibility.Collapsed;
+        FitStatus();
         var entry = data.DisplayLimit;
         Remaining.Text = entry == null ? "—" : $"{entry.Remaining}%";
         if (entry?.Reset is { } reset && reset > DateTimeOffset.Now)
@@ -134,10 +167,19 @@ public partial class Home : UserControl
         Timer.ToolTip = tools.Active && !tools.Running ? Ui.Pick("Таймер на паузе", "Timer paused") : Ui.Pick("Таймер", "Timer");
         Forecast.ToolTip = data.Weather?.Place ?? (data.City.Length == 0 ? Ui.Pick("Выбрать город", "Choose city") : data.City);
         Temperature.Text = data.Weather is { } w ? $"{w.Temperature:0}°" : data.City.Length == 0 ? "+" : "—";
+        RenderMedia();
+    }
+
+    internal void RenderMedia()
+    {
         Art.ImageSource = player.Cover.ImageSource;
         Track.Text = string.IsNullOrEmpty(player.Title.Text) ? Ui.Pick("Нет воспроизведения", "Nothing playing") : player.Title.Text;
         Artist.Text = !player.Toggle.IsEnabled && string.IsNullOrEmpty(player.Artist.Text) ? Ui.Pick("Включите музыку или видео", "Play music or a video") : player.Artist.Text;
-        Play.Content = player.Toggle.Content;
+        bool empty = player.NoSession;
+        Track.FontSize = HomeGrid.ActualWidth < 590 ? 17 : empty ? 21 : 24;
+        Track.ToolTip = Track.Text;
+        Artist.ToolTip = Artist.Text;
+        PlayGlyph.Data = player.Toggle.Content is "\uE769" ? PauseShape : PlayShape;
         Play.ToolTip = player.Toggle.ToolTip;
         Play.IsEnabled = player.Toggle.IsEnabled;
         Next.IsEnabled = player.Next.IsEnabled;

@@ -122,6 +122,7 @@ internal sealed partial class Core : IDisposable
         track=value;
         window.Playing=value.Playing||value.SessionId!=0&&value.Toggle;
         window.Player.Display(value);
+        window.RefreshHomeMedia();
         // Keep the normal collapsed width instead of expanding a title toast.
         window.UpdateShape();
     }

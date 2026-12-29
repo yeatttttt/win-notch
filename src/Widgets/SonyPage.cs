@@ -29,7 +29,7 @@ internal static class SonyUi
           </ControlTemplate.Triggers>
         </ControlTemplate>
         """);
-    static readonly ControlTemplate iconOnly = (ControlTemplate)System.Windows.Markup.XamlReader.Parse("""
+    internal static readonly ControlTemplate iconOnly = (ControlTemplate)System.Windows.Markup.XamlReader.Parse("""
         <ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" TargetType="Button">
           <Border x:Name="Face" Background="Transparent" Padding="2" CornerRadius="6" BorderThickness="1" BorderBrush="Transparent">
             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
@@ -131,6 +131,8 @@ internal sealed class SonyQuick : Border
 {
     readonly SonyHeadphoneProvider provider;
     readonly Button[] modeButtons;
+    readonly TextBlock?[] captions = new TextBlock?[3];
+    internal event Action? AvailabilityChanged;
     internal Button TransparencyButton => modeButtons[(int)NoiseMode.Ambient];
     readonly Slider ambient;
     readonly DockPanel ambientRow;
@@ -150,6 +152,12 @@ internal sealed class SonyQuick : Border
         var panel=new StackPanel();Child=panel;
         var bar=new Grid();
         bar.ColumnDefinitions.Add(new());bar.ColumnDefinitions.Add(new(){Width=GridLength.Auto});bar.ColumnDefinitions.Add(new());
+        if (separateSystem)
+        {
+            bar.HorizontalAlignment = HorizontalAlignment.Center;
+            bar.ColumnDefinitions[0].Width = new GridLength(10);
+            bar.ColumnDefinitions[2].Width = new GridLength(50);
+        }
         var modes=new StackPanel { Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Center };
         Grid.SetColumn(modes,1);bar.Children.Add(modes);
         modeButtons=new Button[3];
@@ -164,7 +172,8 @@ internal sealed class SonyQuick : Border
                 ambientWriter.CancelPending();
                 await provider.Noise(mode,Math.Max(1,n.Level),n.Focus);
             },36);
-            var column=new StackPanel{Width=modeColumn,HorizontalAlignment=HorizontalAlignment.Center};
+            double width = separateSystem ? mode switch { NoiseMode.Anc => 128, NoiseMode.Ambient => 108, _ => 76 } : modeColumn;
+            var column=new StackPanel{Width=width,HorizontalAlignment=HorizontalAlignment.Center};
             b.HorizontalAlignment=HorizontalAlignment.Center;b.Margin=new(0,0,0,1);
             column.Children.Add(b);
             var caption=SonyUi.Text(mode switch
@@ -175,11 +184,34 @@ internal sealed class SonyQuick : Border
             },11,"#D0D0D0");
             caption.Margin=new(0);caption.TextAlignment=TextAlignment.Center;
             caption.TextWrapping=TextWrapping.NoWrap;caption.IsHitTestVisible=false;
+            if (separateSystem)
+            {
+                b.Template = SonyUi.iconOnly;
+                b.Width = 52;
+                b.Height = 40;
+                if (b.Content is System.Windows.Shapes.Path glyph)
+                {
+                    glyph.Width = glyph.Height = mode == NoiseMode.Off ? 21 : 29;
+                    glyph.StrokeThickness = 2;
+                }
+                caption.FontSize = Ui.English ? 15 : 13;
+                if (Ui.English) caption.Text = mode switch { NoiseMode.Anc => "Noise cancel", NoiseMode.Ambient => "Ambient", _ => "Off" };
+                captions[(int)mode] = caption;
+            }
             column.Children.Add(caption);
             modeButtons[(int)mode]=b;modes.Children.Add(column);
         }
         var gear=SonyUi.Gear(Ui.Pick("Настройки наушников","Headphone settings"),open);
         gear.Width=gear.Height=27;gear.Margin=new(0,3,2,3);gear.HorizontalAlignment=HorizontalAlignment.Right;Grid.SetColumn(gear,2);bar.Children.Add(gear);
+        if (separateSystem)
+        {
+            gear.Width = gear.Height = 40;
+            if (gear.Content is TextBlock icon) icon.FontSize = 23;
+            var separator = new Border { Width = 1, HorizontalAlignment = HorizontalAlignment.Left };
+            separator.SetResourceReference(BackgroundProperty, "LinearBorder");
+            Grid.SetColumn(separator, 2);
+            bar.Children.Add(separator);
+        }
         panel.Children.Add(bar);
         status=SonyUi.Text("",12,"#D6B0A1");status.TextAlignment=TextAlignment.Center;
         status.Visibility=Visibility.Collapsed;panel.Children.Add(status);
@@ -191,7 +223,6 @@ internal sealed class SonyQuick : Border
         DockPanel.SetDock(level,Dock.Right);ambientRow.Children.Add(level);
         ambient=SonyUi.Slider(1,20,Ui.Pick("Уровень окружающего звука","Ambient Sound level"));ambient.Margin=new(3,0,4,0);
         ambientRow.Children.Add(ambient);panel.Children.Add(ambientRow);
-        if(separateSystem)panel.Children.Add(new Border{Height=1,Background=Oled.BrushFrom("#353535"),Margin=new(8,2,8,2)});
         ambientWriter.Settled+=()=>{if(subscribed)Render();};
         ambient.ValueChanged+=(_,_) =>
         {
@@ -208,7 +239,11 @@ internal sealed class SonyQuick : Border
     {
         var state=provider.State;
         bool show=state.Connected&&state.Ready&&state.Noise!=null;
-        Visibility=show?Visibility.Visible:Visibility.Collapsed;
+        if (show != (Visibility == Visibility.Visible))
+        {
+            Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+            AvailabilityChanged?.Invoke();
+        }
         if(!show){ambientWriter.CancelPending();return;}
         updating=true;
         try
@@ -217,7 +252,17 @@ internal sealed class SonyQuick : Border
             status.Text=state.Error=="confirm"?Ui.Pick("Изменение не подтверждено","Change not confirmed"):n.Mode==null?Ui.Pick("Режим неизвестен","Mode unknown"):"";
             status.Visibility=status.Text.Length>0?Visibility.Visible:Visibility.Collapsed;
             foreach(var mode in Enum.GetValues<NoiseMode>())
-            {var b=modeButtons[(int)mode];b.IsEnabled=!state.Busy&&!ambientWriter.Busy;SonyUi.Selected(b,n.Mode==mode);}
+            {
+                var b = modeButtons[(int)mode];
+                b.IsEnabled = !state.Busy && !ambientWriter.Busy;
+                bool selected = n.Mode == mode;
+                if (captions[(int)mode] is { } caption)
+                {
+                    b.SetResourceReference(Control.ForegroundProperty, selected ? "Accent" : "LinearMuted");
+                    caption.SetResourceReference(TextBlock.ForegroundProperty, selected ? "LinearText" : "LinearMuted");
+                }
+                else SonyUi.Selected(b, selected);
+            }
             bool expand=n.Mode==NoiseMode.Ambient;
             if(expand&&ambientRow.Visibility!=Visibility.Visible){ambientRow.Visibility=Visibility.Visible;Capsule.Transition(ambientRow,6);}
             else if(!expand){ambientRow.Visibility=Visibility.Collapsed;ambientWriter.CancelPending();}

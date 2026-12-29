@@ -309,13 +309,14 @@ internal static class SonyCheck
         var reopenedSystem=new PerformancePage(data);reopenedSystem.Measure(new System.Windows.Size(400,248));reopenedSystem.Arrange(new Rect(0,0,400,248));reopenedSystem.Render();
         Check(reopenedSystem.CpuLabel=="37%"&&reopenedSystem.CpuPointCount==60,"reopened system page renders retained history plus background reading");
         using var tools=new WinNotch.Widgets.ToolsPanel();
-        var home=new WinNotch.Widgets.Home(data,tools,player,_=>{},()=>{},_=>{},provider,()=>{});
+        var home=new WinNotch.Widgets.Home(data,tools,player,_=>{},_=>{},provider,()=>{});
         home.ShowSonyCodec("AAC");
         foreach(var slider in new[]{home.Volume,home.Brightness})
             Check(slider.Cursor==System.Windows.Input.Cursors.Hand&&slider.ForceCursor,"home slider uses hand cursor");
         foreach(var card in new[]{home.Quota,home.Timer,home.Forecast})
         {
             card.ApplyTemplate();
+            if (!SystemParameters.ClientAreaAnimation) continue;
             var pressed=card.Template.Triggers.OfType<Trigger>().Single(t=>t.Property==System.Windows.Controls.Primitives.ButtonBase.IsPressedProperty);
             Check(card.ClickMode==ClickMode.Release && pressed.EnterActions.Count==1 && pressed.ExitActions.Count==1,"home card press and release animate, action on release");
         }
@@ -341,7 +342,7 @@ internal static class SonyCheck
         }
         player.ShowVolume(new WinNotch.Audio.VolumeState(.55f,false,true));
         home.UpdateVolume(new WinNotch.Audio.VolumeState(.55f,false,true));
-        Check(player.Toggle.Foreground is System.Windows.Media.SolidColorBrush playAccent&&home.Play.Foreground is System.Windows.Media.SolidColorBrush homeAccent&&playAccent.Color==homeAccent.Color&&playAccent.Color==((System.Windows.Media.SolidColorBrush)app.FindResource("Accent")).Color,"both players use the selected accent on the play glyph");
+        Check(player.Toggle.Foreground is System.Windows.Media.SolidColorBrush playAccent&&home.PlayGlyph.Fill == System.Windows.Media.Brushes.White&&playAccent.Color==((System.Windows.Media.SolidColorBrush)app.FindResource("Accent")).Color,"Home has a white play glyph and Player retains the selected accent");
         foreach(var slider in new[]{player.Volume,home.Volume})
         {
             slider.ApplyTemplate();slider.UpdateLayout();

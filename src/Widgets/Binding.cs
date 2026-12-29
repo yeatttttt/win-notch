@@ -7,6 +7,7 @@ namespace WinNotch.Widgets;
 public partial class Player
 {
     Track track = new();
+    internal bool NoSession => track.SessionId == 0;
     readonly DispatcherTimer progress = new() { Interval = TimeSpan.FromMilliseconds(250) };
     Slider? scrubInput;
     LatestWriter<(int SessionId, double Value)>? seekWriter;
