@@ -73,28 +73,28 @@ internal sealed class WeatherPage : DockPanel
     {
         status.Text = "Open-Meteo · GeoNames  " + source.ForecastTime.ToString("HH:mm");
         body.Children.Clear();
-        var head = new Grid { Margin = new(12,9,12,9) };
+        var head = new Grid { Margin = new(12,5,12,5) };
         head.ColumnDefinitions.Add(new ColumnDefinition());
-        head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(130) });
+        head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(110) });
         var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         var place = Oled.Label(weather.Place, "LinearTitle");
         place.TextTrimming = TextTrimming.CharacterEllipsis;
         text.Children.Add(place);
-        var temp = Oled.Text($"{weather.Temperature:0}°C", 32);
+        var temp = Oled.Text($"{weather.Temperature:0}°C", 28);
         temp.FontWeight = FontWeights.SemiBold;
         temp.Foreground = Brushes.White;
         text.Children.Add(temp);
-        var condition = Oled.Text(Condition(weather.Code), 13);
+        var condition = Oled.Text(Condition(weather.Code), 12);
         condition.Foreground = Oled.BrushFrom("#CBE1FF");
         text.Children.Add(condition);
         if (weather.Days.FirstOrDefault() is { } today)
             text.Children.Add(Oled.Text(Ui.Pick("Мин. ", "Low ") + $"{today.Low:0}°  ·  " + Ui.Pick("Макс. ", "High ") + $"{today.High:0}°",12));
         head.Children.Add(text);
-        var scene = Illustration(weather.Code, 126, 112);
+        var scene = Illustration(weather.Code, 104, 82);
         Grid.SetColumn(scene,1);
         head.Children.Add(scene);
         var hero = new Border { Background = new LinearGradientBrush(Color.FromRgb(19,40,65), Color.FromRgb(12,18,32), 30),
-            CornerRadius = new(12), Margin = new(0,0,0,8), Child = head };
+            CornerRadius = new(12), Margin = new(0,0,0,5), Child = head };
         body.Children.Add(hero);
         var metrics = new UniformGrid { Rows = 1, Margin = new(0,0,0,5) };
         metrics.Children.Add(Oled.Text(Ui.Pick("Влажность ", "Humidity ") + $"{weather.Humidity}%", 12));
@@ -113,7 +113,7 @@ internal sealed class WeatherPage : DockPanel
             var dayName = Oled.Label(day.Date.ToString("ddd d", culture), "LinearCaption");
             dayName.HorizontalAlignment = HorizontalAlignment.Center;
             panel.Children.Add(dayName);
-            panel.Children.Add(Illustration(day.Code, 42, 34));
+            panel.Children.Add(Illustration(day.Code, 38, 29));
             panel.Children.Add(Oled.Text($"{day.Low:0}°  /  {day.High:0}°", 14));
             // Use one temperature domain for all days. Each bar shows the real
             // daily range, so position is comparable even when it stays below zero.
