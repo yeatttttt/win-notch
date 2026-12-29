@@ -1115,6 +1115,15 @@ internal static class SectionShellCheck
         finally {System.Threading.SynchronizationContext.SetSynchronizationContext(prior);}
     }
 
+    sealed class PinColorSession:IColorPickerSession
+    {
+        public event Action<BitmapSource,string>? Preview{add{}remove{}}
+        public event Action<string>? Picked; public event Action? Cancelled{add{}remove{}}
+        public Func<Point,bool>? Inside{set{}}
+        public bool Start()=>true;public void Stop(){}public void Dispose(){}
+        internal void Complete()=>Picked?.Invoke("#123456");
+    }
+
     internal static void RunToolsPin()
     {
         var folder=Directory.CreateTempSubdirectory("WinNotch-tools-pin-shell-");
@@ -1225,7 +1234,23 @@ internal static class SectionShellCheck
         var stop=Find<Button>(shell.ActiveUtilityView!).Single(b=>Equals(b.Tag,"pinned-recording-stop"));Inside(shell,stop,"actual pinned Stop action");stop.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Check(stops==1,"actual pinned Stop dispatches one explicit callback");
         recordingActive=false;shell.ShowRecording(false,false);shell.ShowCompactTab(CompactTab.Player,false);
         Check(tools.ActivePinnedView==null,"hidden recording setup is retired without source action");
-        shell.Configure(preferences);shell.PersistUtilityPin=null;shell.PinnedRecordingFactory=null;
+        shell.Configure(preferences);shell.PinnedRecordingFactory=null;
+        shell.ShowCompactTab(CompactTab.Tools,false);
+        var pickSession=new PinColorSession();var signal=new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var image=BitmapSource.Create(1,1,96,96,PixelFormats.Bgra32,null,new byte[]{0,0,0,255},4);
+        shell.Tools.PinnedViewFactory=pin=>pin==PinnedUtility.Color?new PickerPreview(true,pickSession,_=>Task.CompletedTask,autoBegin:false):new ParallelImageReader(new ParallelOcrOperations(()=>Task.FromResult<BitmapSource?>(image),()=>Task.FromResult<BitmapSource?>(image),_=>Task.FromResult(image),_=>signal.Task,_=>Task.CompletedTask));
+        AwaitFixture(tools.RequestPinAsync(PinnedUtility.Color));Capture(shell,$"{lang}-wide-top-parallel-tools-color-pin-100",false,1);
+        var color=(PickerPreview)shell.ActiveUtilityView!;Check(color.State==PickerPreview.Stage.Idle,"pinned color initially idle");
+        shell.CloseFromOutside();Check(!shell.Expanded,"idle pinned Color allows ordinary outside dismissal");
+        shell.OpenCollapsedSection(CompactTab.Tools);Capture(shell,$"{lang}-wide-top-parallel-tools-color-pin-reopen-100",false,1);
+        color=(PickerPreview)shell.ActiveUtilityView!;color.BeginSelection();shell.CloseFromOutside();Check(shell.Expanded&&color.State==PickerPreview.Stage.Picking,"actual ongoing sample protects outside click");
+        pickSession.Complete();Check(color.State==PickerPreview.Stage.Selected,"synthetic selected color");shell.CloseFromOutside();Check(!shell.Expanded,"selected pinned Color dismisses normally");
+        shell.OpenCollapsedSection(CompactTab.Tools);AwaitFixture(tools.RequestPinAsync(PinnedUtility.Ocr));Capture(shell,$"{lang}-wide-top-parallel-tools-ocr-pin-100",false,1);
+        var ocr=(ParallelImageReader)shell.ActiveUtilityView!;shell.CloseFromOutside();Check(!shell.Expanded,"idle pinned OCR dismisses normally");
+        shell.OpenCollapsedSection(CompactTab.Tools);Capture(shell,$"{lang}-wide-top-parallel-tools-ocr-pin-reopen-100",false,1);ocr=(ParallelImageReader)shell.ActiveUtilityView!;
+        var pending=ocr.ReadAsync(()=>Task.FromResult<BitmapSource?>(image));shell.CloseFromOutside();Check(shell.Expanded&&ocr.IsBusy,"actual pending OCR protects outside click");
+        signal.SetResult("Synthetic result");AwaitFixture(pending);Check(!ocr.IsBusy,"OCR result completes");shell.CloseFromOutside();Check(!shell.Expanded,"result pinned OCR dismisses normally");
+        shell.Configure(preferences);shell.PersistUtilityPin=null;shell.Tools.PinnedViewFactory=null;shell.OpenCollapsedSection(CompactTab.Tools);
         }
         finally{System.Threading.SynchronizationContext.SetSynchronizationContext(priorContext);}
     }

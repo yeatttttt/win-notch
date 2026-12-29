@@ -578,7 +578,8 @@ public partial class Capsule : Window
         if(ActiveUtilityView is Widgets.NoteBook{DeleteConfirmationOpen:true} noteBook){noteBook.CancelDeleteConfirmation();return;}
         if(ActiveDictationView is Voice.VoiceNote{CloseConfirmationOpen:true} activeDictation){activeDictation.CancelCloseConfirmation();return;}
         if(ActiveDictationView is Voice.VoiceNote{DiscardConfirmationOpen:true} dictation){dictation.CancelDiscardButton?.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));return;}
-        if (ActiveUtilityView is Widgets.ImageReader or Widgets.ParallelImageReader or Widgets.PickerPreview or Widgets.ParallelQrPage{IsBusy:true} || HasPopup(Panel)) return;
+        if (PageOpen&&PageScroll.Content is Widgets.ImageReader or Widgets.ParallelImageReader or Widgets.PickerPreview ||
+            ActiveUtilityView is Widgets.ParallelImageReader{IsBusy:true} or Widgets.PickerPreview{State:Widgets.PickerPreview.Stage.Picking} or Widgets.ParallelQrPage{IsBusy:true} || HasPopup(Panel)) return;
         if (Expanded && dockStart == null && !dragging && !preview && !HasPopup(Page)) Toggle();
     }
 
