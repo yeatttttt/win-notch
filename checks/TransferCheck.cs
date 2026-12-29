@@ -56,9 +56,194 @@ internal static class TransferCheck
             System.IO.File.Delete(target.FullName);
             Check(FileShelf.Tile.From(target) == null, "removed files do not break shelf enumeration");
             Console.WriteLine("OK file metadata, timestamp preservation, missing-file handling");
+            FileImportFeedback();
         }
         finally { source.Delete(true); }
     }
+    // Exercise the real asynchronous shelf import entry point against owned
+    // fixtures, without creating an HWND or using the user's shelf.
+    static void AwaitImport(Task task)
+    {
+        var bounded=task.WaitAsync(TimeSpan.FromSeconds(15));
+        var dispatcher=System.Windows.Threading.Dispatcher.CurrentDispatcher;
+        var frame=new System.Windows.Threading.DispatcherFrame();
+        _=bounded.ContinueWith(_=>dispatcher.BeginInvoke(new Action(()=>frame.Continue=false)),
+            TaskScheduler.Default);
+        if(!bounded.IsCompleted)System.Windows.Threading.Dispatcher.PushFrame(frame);
+        bounded.GetAwaiter().GetResult();
+    }
+
+    static void FileImportFeedback()
+    {
+        var fixture=System.IO.Directory.CreateTempSubdirectory("WinNotch-ImportFeedback-");
+        bool previousLanguage=WinNotch.Ui.English;
+        var previousContext=System.Threading.SynchronizationContext.Current;
+        try
+        {
+            System.Threading.SynchronizationContext.SetSynchronizationContext(
+                new System.Windows.Threading.DispatcherSynchronizationContext(System.Windows.Threading.Dispatcher.CurrentDispatcher));
+            string source=System.IO.Path.Combine(fixture.FullName,"source");
+            string target=System.IO.Path.Combine(fixture.FullName,"shelf");
+            System.IO.Directory.CreateDirectory(source);
+            string busy=System.IO.Path.Combine(source,"busy.txt"),good=System.IO.Path.Combine(source,"good.txt"),
+                missing=System.IO.Path.Combine(source,"missing.txt");
+            System.IO.File.WriteAllText(busy,"owned fixture busy");
+            System.IO.File.WriteAllText(good,"owned fixture good");
+            var shelf=new FileShelf(target);
+            var view=Root(shelf);
+            WinNotch.Ui.Apply(view.Resources,true);
+            shelf.SetCompactList(true,parallel:true);
+            Layout(view,280,210);
+            using(var locked=new System.IO.FileStream(busy,System.IO.FileMode.Open,
+                System.IO.FileAccess.ReadWrite,System.IO.FileShare.None))
+            {
+                AwaitImport(shelf.SaveFiles([busy,missing,good]));
+            }
+            Layout(view,280,210);
+            var feedback=shelf.Children.OfType<TextBlock>().First();
+            Check(feedback.Text.Contains("File in use",StringComparison.Ordinal)
+                &&feedback.Text.Contains("busy.txt",StringComparison.Ordinal)
+                &&feedback.Text.Contains("Not found",StringComparison.Ordinal)
+                &&feedback.Text.Contains("missing.txt",StringComparison.Ordinal)
+                &&!feedback.Text.Contains(source,StringComparison.OrdinalIgnoreCase)
+                &&feedback.ToolTip is string hint&&!hint.Contains(source,StringComparison.OrdinalIgnoreCase),
+                "file import feedback identifies actual sharing conflict and missing item without absolute paths");
+            Check(System.IO.File.ReadAllText(System.IO.Path.Combine(target,"good.txt"))=="owned fixture good"
+                &&!System.IO.File.Exists(System.IO.Path.Combine(target,"busy.txt"))
+                &&!System.IO.File.Exists(System.IO.Path.Combine(target,"missing.txt")),
+                "failed item does not prevent remaining selected file from copying");
+            Check(feedback.Text.StartsWith("Saved: 1 · Not imported: 2",StringComparison.Ordinal)
+                &&System.IO.File.ReadAllText(busy)=="owned fixture busy"
+                &&System.IO.File.ReadAllText(good)=="owned fixture good"
+                &&!System.IO.Directory.EnumerateFiles(System.IO.Path.Combine(target,".incoming")).Any(),
+                "partial import preserves both originals and clears only its owned staging files");
+            AwaitImport(shelf.SaveFiles([busy]));
+            Check(System.IO.File.ReadAllText(System.IO.Path.Combine(target,"busy.txt"))=="owned fixture busy"
+                &&!feedback.Text.Contains("File in use",StringComparison.Ordinal)
+                &&feedback.ToolTip==null,
+                "explicit repeat after release succeeds and clears stale failure feedback");
+
+            using(var locked=new System.IO.FileStream(busy,System.IO.FileMode.Open,
+                System.IO.FileAccess.ReadWrite,System.IO.FileShare.None))
+            {
+                var longMissing=System.IO.Path.Combine(source,"\u202E"+new string('x',100)+".txt");
+                var report=FileShelf.CopyFilesDetailed(target,[busy,missing,source,"relative.txt",
+                    System.IO.Path.Combine(target,"good.txt"),longMissing,good]);
+                Check(report.Items.Select(item=>item.Outcome).SequenceEqual(new[]{
+                    FileShelf.CopyOutcome.InUse,FileShelf.CopyOutcome.Missing,FileShelf.CopyOutcome.Unsupported,
+                    FileShelf.CopyOutcome.Unsupported,FileShelf.CopyOutcome.Unsupported,FileShelf.CopyOutcome.Missing,
+                    FileShelf.CopyOutcome.Saved})&&report.Saved==1&&report.Failed==6,
+                    "typed report preserves exact input order and separates real sharing/missing/unsupported failures");
+                Check(report.Items[5].Label.Length<=65&&!report.Items[5].Label.Contains('\u202E')
+                    &&!report.Items.Any(item=>item.Label.Contains(source,StringComparison.OrdinalIgnoreCase)),
+                    "selected file labels are bounded, basename-only and stripped of directional formatting controls");
+            }
+            Check(System.IO.File.ReadAllText(System.IO.Path.Combine(target,"good.txt"))=="owned fixture good"
+                &&System.IO.File.ReadAllText(System.IO.Path.Combine(target,"good (2).txt"))=="owned fixture good"
+                &&System.IO.File.ReadAllText(busy)=="owned fixture busy"
+                &&!System.IO.Directory.EnumerateFiles(System.IO.Path.Combine(target,".incoming")).Any(),
+                "partial retry and same-name collision keep prior copies, originals and staging cleanup");
+
+            var unowned=System.IO.Path.Combine(target,".incoming","fixture-unrelated.tmp");
+            System.IO.File.WriteAllText(unowned,"foreign fixture");
+            var unavailableTarget=System.IO.Path.Combine(fixture.FullName,"not-a-directory");
+            System.IO.File.WriteAllText(unavailableTarget,"preserve");
+            var unavailable=FileShelf.CopyFilesDetailed(unavailableTarget,[good,busy]);
+            Check(unavailable.Saved==0&&unavailable.Failed==2&&unavailable.Items.All(item=>
+                item.Outcome is FileShelf.CopyOutcome.Failed or FileShelf.CopyOutcome.AccessDenied)
+                &&System.IO.File.ReadAllText(unavailableTarget)=="preserve"
+                &&System.IO.File.ReadAllText(unowned)=="foreign fixture",
+                "staging failure reports every input without source diagnosis or touching unrelated files");
+            Check(FileShelf.ClassifyCopyFailure(new UnauthorizedAccessException("private fixture"))==FileShelf.CopyOutcome.AccessDenied
+                &&FileShelf.ClassifyCopyFailure(new System.IO.IOException("ignored localized message",unchecked((int)0x80070005)))==FileShelf.CopyOutcome.AccessDenied
+                &&FileShelf.ClassifyCopyFailure(new System.IO.IOException("ignored localized message",unchecked((int)0x80070020)))==FileShelf.CopyOutcome.InUse
+                &&FileShelf.ClassifyCopyFailure(new System.IO.IOException("ignored localized message",unchecked((int)0x80070021)))==FileShelf.CopyOutcome.InUse
+                &&FileShelf.ClassifyCopyFailure(new System.IO.IOException("file is busy",unchecked((int)0x80070070)))==FileShelf.CopyOutcome.Failed
+                &&FileShelf.ClassifyCopyFailure(new System.IO.FileNotFoundException(),true)==FileShelf.CopyOutcome.Missing
+                &&FileShelf.ClassifyCopyFailure(new System.IO.DirectoryNotFoundException())==FileShelf.CopyOutcome.Failed,
+                "failure classifier relies on Win32/type evidence, not wording or assumed source ownership");
+
+            var fake=new FileShelf.CopyReport([
+                new("held.txt",FileShelf.CopyOutcome.InUse),
+                new("denied.docx",FileShelf.CopyOutcome.AccessDenied),
+                new("broken"+new string('x',48)+".zip",FileShelf.CopyOutcome.Failed),
+                new("lost.txt",FileShelf.CopyOutcome.Missing),
+                new("good.txt",FileShelf.CopyOutcome.Saved)]);
+            foreach(bool english in new[]{false,true})
+            foreach(double scale in new[]{1d,1.25,1.5})
+            {
+                string syntheticTarget=System.IO.Path.Combine(fixture.FullName,"synthetic");
+                System.IO.Directory.CreateDirectory(syntheticTarget);
+                System.IO.File.WriteAllText(System.IO.Path.Combine(syntheticTarget,"good.txt"),"owned fixture copied");
+                var synthetic=new FileShelf(syntheticTarget,(_,_)=>fake);
+                var root=Root(synthetic,scale);
+                WinNotch.Ui.Apply(root.Resources,english);
+                synthetic.SetCompactList(true,parallel:true);
+                Layout(root,280,210);
+                AwaitImport(synthetic.SaveFiles([]));
+                Layout(root,280,210);
+                var status=synthetic.Children.OfType<TextBlock>().First();
+                var files=Find<System.Windows.Controls.ListBox>(synthetic).Single();
+                Check(status.Text.Contains(english?"File in use":"Файл занят",StringComparison.Ordinal)
+                    &&status.Text.Contains(english?"Access denied":"Нет доступа",StringComparison.Ordinal)
+                    &&status.Text.Contains(english?"Copy failed":"Ошибка копирования",StringComparison.Ordinal)
+                    &&status.Text.Contains(english?"+1 more":"ещё 1",StringComparison.Ordinal)
+                    &&status.Text.Split('\n').Length==4
+                    &&status.TextTrimming==TextTrimming.CharacterEllipsis
+                    &&status.ActualHeight<=85&&files.ActualHeight>=75&&files.Items.Count==1
+                    &&System.Windows.Automation.AutomationProperties.GetName(status).Contains("held.txt",StringComparison.Ordinal),
+                    $"bounded accessible shelf failure labels keep list reachable at {scale*100:0}% / {(english?"EN":"RU")}");
+                SaveImportFeedback(root,english,scale);
+                synthetic.ResetSelectionOnLeave();
+                Check(!status.Text.Contains("held.txt",StringComparison.Ordinal)&&status.ToolTip==null
+                    &&!System.Windows.Automation.AutomationProperties.GetName(status).Contains("held.txt",StringComparison.Ordinal),
+                    "leaving shelf clears all transient failure labels and accessible details");
+            }
+
+            using var entered=new System.Threading.ManualResetEventSlim();
+            using var release=new System.Threading.ManualResetEventSlim();
+            var heldShelf=new FileShelf(System.IO.Path.Combine(fixture.FullName,"held"),(_,_)=>{
+                entered.Set();
+                if(!release.Wait(TimeSpan.FromSeconds(10)))throw new TimeoutException("owned fixture worker was not released");
+                return fake;
+            });
+            var heldRoot=Root(heldShelf);Layout(heldRoot,280,210);
+            var heldTask=heldShelf.SaveFiles([]);
+            try
+            {
+                Check(entered.Wait(TimeSpan.FromSeconds(5)),"held synthetic import enters owned worker");
+                heldShelf.ResetSelectionOnLeave();
+            }
+            finally{release.Set();}
+            AwaitImport(heldTask);
+            var closedFeedback=heldShelf.Children.OfType<TextBlock>().First();
+            Check(!closedFeedback.Text.Contains("held.txt",StringComparison.Ordinal)&&closedFeedback.ToolTip==null
+                &&!heldShelf.DialogOpen,"late copy completion after leaving cannot republish failed-source labels");
+            Console.WriteLine("OK file import typed outcomes, sharing failure, partial retry and detached locale/DPI feedback");
+
+        }
+        finally
+        {
+            WinNotch.Ui.Apply(new ResourceDictionary(),previousLanguage);
+            System.Threading.SynchronizationContext.SetSynchronizationContext(previousContext);
+            fixture.Delete(true);
+        }
+    }
+
+
+    static void SaveImportFeedback(FrameworkElement root,bool english,double scale)
+    {
+        var bitmap=new System.Windows.Media.Imaging.RenderTargetBitmap(
+            (int)Math.Ceiling(280*scale),(int)Math.Ceiling(210*scale),96*scale,96*scale,PixelFormats.Pbgra32);
+        bitmap.Render(root);
+        var encoder=new System.Windows.Media.Imaging.PngBitmapEncoder();
+        encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bitmap));
+        using var output=System.IO.File.Create(System.IO.Path.Combine("artifacts",
+            $"oled-shelf-import-{(english?"en":"ru")}-{scale*100:0}.png"));
+        encoder.Save(output);
+    }
+
+
     internal static void ClipboardAndPreview()
     {
         var code = new ClipBoardPage.Snippet("const count = 42;",0,true);

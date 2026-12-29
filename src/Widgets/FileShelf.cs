@@ -9,11 +9,14 @@ namespace WinNotch.Widgets;
 internal sealed class FileShelf : DockPanel
 {
     readonly string directory;
+    readonly Func<string,string[],CopyReport> importFiles;
     readonly ListBox list = new() { SelectionMode = SelectionMode.Extended };
     readonly TextBlock shelfHeading = Parallel.Text("",14,Parallel.Ink,true);
     readonly TextBlock shelfEmpty = Parallel.Text("",11.5,Parallel.Muted);
     readonly TextBlock message = new() { TextWrapping = TextWrapping.Wrap, Foreground = Brushes.Silver, Margin = new(0,0,0,8) };
     bool busy, compactList,parallelList;
+    bool importFeedbackVisible;
+    long importFeedbackGeneration;
     Style? baseShelfItemStyle;
     bool parallelShelfStyleActive;
     static readonly Style ParallelShelfItemStyle=(Style)System.Windows.Markup.XamlReader.Parse("""
@@ -89,6 +92,7 @@ internal sealed class FileShelf : DockPanel
     {
         if (busy || pendingDelete is not { } paths) return;
         pendingDelete=null;
+        ClearImportFeedback();
         busy=true;
         cancelDelete.IsEnabled=confirmDelete.IsEnabled=false;
         try
@@ -110,9 +114,10 @@ internal sealed class FileShelf : DockPanel
         foreach(var path in copies) File.Delete(path);
     }
 
-    internal FileShelf(string? storage = null)
+    internal FileShelf(string? storage = null,Func<string,string[],CopyReport>? import=null)
     {
         directory = storage ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WinNotch", "Shelf");
+        importFiles=import??CopyFilesDetailed;
         Margin = new(12,5,12,12);
         DockPanel.SetDock(message, Dock.Top);
         Children.Add(message);
@@ -209,6 +214,7 @@ internal sealed class FileShelf : DockPanel
     // continues only on its captured paths. No deletion occurs when leaving.
     internal void ResetSelectionOnLeave()
     {
+        importFeedbackGeneration++;ClearImportFeedback();
         ResetGesture();CancelDeletion(restoreFocus:false);list.UnselectAll();anchor=-1;
         if(owner is { IsVisible:true, PageOpen:false }) Windowing.Host.Input(owner,false,this);
         owner=null;
@@ -521,77 +527,206 @@ internal sealed class FileShelf : DockPanel
                     : []);
             anchor = -1;
             list.ItemsSource = entries;
-            message.Text = entries.Length == 0 && parallelList?"" : entries.Length == 0 ? Ui.Pick("Полка пуста. Перетащите файлы на капсулу.", "Drop files on WinNotch to keep a copy here.") :
+            if(!importFeedbackVisible)message.Text = entries.Length == 0 && parallelList?"" : entries.Length == 0 ? Ui.Pick("Полка пуста. Перетащите файлы на капсулу.", "Drop files on WinNotch to keep a copy here.") :
                 compactList ? Ui.Pick($"Файлов: {entries.Length}", $"Files: {entries.Length}") :
                 Ui.Pick($"Файлов: {entries.Length} · Выделите рамкой или Ctrl+A и перетащите.", $"Files: {entries.Length} · Drag to select or use Ctrl+A, then drag out.");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            message.Text = Ui.Pick("Не удалось открыть полку файлов.", "Could not open files.");
+            if(!importFeedbackVisible)message.Text = Ui.Pick("Не удалось открыть полку файлов.", "Could not open files.");
         }
+    }
+
+    internal enum CopyOutcome { Saved, Missing, Unavailable, Unsupported, InUse, AccessDenied, Failed }
+    internal readonly record struct CopyItem(string Label, CopyOutcome Outcome);
+    internal sealed record CopyReport(IReadOnlyList<CopyItem> Items)
+    {
+        internal int Saved => Items.Count(item=>item.Outcome==CopyOutcome.Saved);
+        internal int Failed => Items.Count-Saved;
+    }
+
+    // Only the basename of an explicitly selected input is retained in the
+    // transient feedback. In particular, never put raw exceptions/paths in UI
+    // or copy diagnostics, and keep maliciously long/formatting labels bounded.
+    static string CopyLabel(string? path)
+    {
+        try
+        {
+            string label=new((Path.GetFileName(path)??"").Where(c=>!char.IsControl(c)&&
+                char.GetUnicodeCategory(c)!=System.Globalization.UnicodeCategory.Format).Take(65).ToArray());
+            if(label.Length<=64)return label;
+            int length=char.IsHighSurrogate(label[63])?63:64;
+            return label[..length]+"…";
+        }
+        catch(ArgumentException){return "";}
+    }
+
+    static bool CopyError(Exception ex) => ex is IOException or UnauthorizedAccessException
+        or ArgumentException or NotSupportedException or System.Security.SecurityException;
+
+    // Exact Win32 HRESULTs, not translated exception text. A sharing violation
+    // identifies the failed operation, not a particular locking process or
+    // whether the source or staging destination owns the conflicting handle.
+    internal static CopyOutcome ClassifyCopyFailure(Exception ex,bool checkingSource=false)
+    {
+        if(ex is UnauthorizedAccessException or System.Security.SecurityException||
+            ex.HResult==unchecked((int)0x80070005))return CopyOutcome.AccessDenied;
+        if(ex is IOException&&(ex.HResult==unchecked((int)0x80070020)||ex.HResult==unchecked((int)0x80070021)))
+            return CopyOutcome.InUse;
+        if(checkingSource&&ex is (FileNotFoundException or DirectoryNotFoundException))return CopyOutcome.Missing;
+        if(ex is ArgumentException or NotSupportedException)return CopyOutcome.Unsupported;
+        return CopyOutcome.Failed;
+    }
+
+    static string CopyReason(CopyOutcome outcome)=>outcome switch
+    {
+        CopyOutcome.InUse=>Ui.Pick("Файл занят","File in use"),
+        CopyOutcome.AccessDenied=>Ui.Pick("Нет доступа","Access denied"),
+        CopyOutcome.Missing=>Ui.Pick("Не найден","Not found"),
+        CopyOutcome.Unavailable=>Ui.Pick("Недоступен","Unavailable"),
+        CopyOutcome.Unsupported=>Ui.Pick("Неподходящий файл","Unsupported input"),
+        _=>Ui.Pick("Ошибка копирования","Copy failed")
+    };
+
+    // Keep only a handful of one-line details in the existing shelf status.
+    // The full count remains truthful, and a user can select the file again
+    // after resolving a sharing/access issue. No new dialog or persistent list.
+    const int ShownFailures=3;
+    void ShowImportFeedback(CopyReport report)
+    {
+        importFeedbackVisible=true;
+        var failures=report.Items.Where(item=>item.Outcome!=CopyOutcome.Saved).Take(ShownFailures);
+        string summary=Ui.Pick($"Сохранено: {report.Saved} · Не сохранено: {report.Failed}",
+            $"Saved: {report.Saved} · Not imported: {report.Failed}");
+        if(report.Failed>ShownFailures)summary+=Ui.Pick($" (ещё {report.Failed-ShownFailures})",$" (+{report.Failed-ShownFailures} more)");
+        string details=string.Join("\n",failures.Select(item=>CopyReason(item.Outcome)+": "+
+            (string.IsNullOrWhiteSpace(item.Label)?Ui.Pick("файл","file"):item.Label)));
+        message.Text=summary+"\n"+details;
+        message.TextWrapping=TextWrapping.NoWrap;message.TextTrimming=TextTrimming.CharacterEllipsis;
+        string hint=report.Items.Any(item=>item.Outcome==CopyOutcome.InUse)
+            ?Ui.Pick("Повторите после освобождения файла.","Try again when the file is released."): "";
+        message.ToolTip=message.Text+(hint.Length>0?"\n"+hint:"");
+        System.Windows.Automation.AutomationProperties.SetName(message,(string)message.ToolTip);
+    }
+    void ClearImportFeedback()
+    {
+        if(!importFeedbackVisible)return;
+        importFeedbackVisible=false;message.Text="";
+        message.TextWrapping=TextWrapping.Wrap;message.TextTrimming=TextTrimming.None;
+        message.ToolTip=null;
+        message.ClearValue(System.Windows.Automation.AutomationProperties.NameProperty);
     }
 
     internal async Task SaveFiles(string[] paths)
     {
         if (busy) { message.Text = Ui.Pick("Дождитесь окончания текущего копирования.", "Wait for copying to finish."); return; }
+        ClearImportFeedback();
+        long generation=importFeedbackGeneration;
         busy = true;
         message.Text = Ui.Pick("Копирование файлов…", "Copying files…");
         try
         {
-            var result = await Task.Run(() => CopyFiles(directory, paths));
+            var result = await Task.Run(() => importFiles(directory, paths));
             await Refresh();
-            if (result.Failed > 0)
-                message.Text = Ui.Pick($"Сохранено: {result.Saved}. Пропущено: {result.Failed}. Полка принимает файлы.", $"Saved: {result.Saved}. Skipped: {result.Failed}. Only files are supported.");
+            // The import owns only its originating visible shelf generation.
+            // Copying may finish safely after close, but failure labels cannot
+            // reappear on another route or a later shelf session.
+            if (result.Failed > 0&&generation==importFeedbackGeneration)
+                ShowImportFeedback(result);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (CopyError(ex))
         {
-            message.Text = Ui.Pick("Не удалось сохранить файлы.", "Could not save files.");
+            if(generation==importFeedbackGeneration)
+                message.Text = Ui.Pick("Не удалось сохранить файлы.", "Could not save files.");
         }
         finally { busy = false; }
     }
 
+    // Preserve the aggregate contract of existing callers/tests.
     internal static (int Saved, int Failed) CopyFiles(string directory, IEnumerable<string> paths)
     {
-        Directory.CreateDirectory(directory);
-        string incoming = Directory.CreateDirectory(Path.Combine(directory, ".incoming")).FullName;
-        int saved = 0, failed = 0;
+        var report=CopyFilesDetailed(directory,paths);
+        return (report.Saved,report.Failed);
+    }
+
+    internal static CopyReport CopyFilesDetailed(string directory, IEnumerable<string> paths)
+    {
+        string incoming;
+        try
+        {
+            Directory.CreateDirectory(directory);
+            incoming=Directory.CreateDirectory(Path.Combine(directory,".incoming")).FullName;
+        }
+        catch(Exception ex) when(CopyError(ex))
+        {
+            // If staging is unavailable, none of the captured inputs can be
+            // copied. Report the same operation failure, never invent a
+            // source-file diagnosis or inspect its contents.
+            var outcome=ClassifyCopyFailure(ex);
+            return new(paths.Select(path=>new CopyItem(CopyLabel(path),outcome)).ToArray());
+        }
+        List<CopyItem> items=[];
         foreach (var path in paths)
         {
-            if (!Path.IsPathFullyQualified(path) || !File.Exists(path) ||
-                string.Equals(Path.GetDirectoryName(Path.GetFullPath(path)), directory, StringComparison.OrdinalIgnoreCase))
-            {
-                failed++;
-                continue;
-            }
-
-            string name = Path.GetFileName(path);
-            string destination = Path.Combine(directory, name);
-            string temporary = Path.Combine(incoming, $"{Guid.NewGuid():N}.tmp");
+            string label=CopyLabel(path);
+            string? temporary=null;
+            bool checkingSource=true,copying=false;
+            CopyOutcome outcome;
             try
             {
-                File.Copy(path, temporary);
-                // Keep the original creation metadata on the shelf copy when both filesystems support it.
-                try
+                if(!Path.IsPathFullyQualified(path)||
+                    string.Equals(Path.GetDirectoryName(Path.GetFullPath(path)),directory,StringComparison.OrdinalIgnoreCase))
+                    outcome=CopyOutcome.Unsupported;
+                else if(!File.Exists(path))
                 {
-                    var created = File.GetCreationTimeUtc(path);
-                    if (created > DateTime.FromFileTimeUtc(0)) File.SetCreationTimeUtc(temporary, created);
+                    // File.Exists suppresses access/path errors. Look only at
+                    // metadata of this same selected input to distinguish a
+                    // known missing file or directory from unknown access.
+                    var attributes=File.GetAttributes(path);
+                    outcome=attributes.HasFlag(FileAttributes.Directory)?CopyOutcome.Unsupported:CopyOutcome.Unavailable;
                 }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
+                else
                 {
-                    Trace.TraceWarning(ex.Message);
+                    checkingSource=false;
+                    string name=Path.GetFileName(path);
+                    string destination=Path.Combine(directory,name);
+                    temporary=Path.Combine(incoming,$"{Guid.NewGuid():N}.tmp");
+                    copying=true;
+                    File.Copy(path,temporary);
+                    copying=false;
+                    // Keep original creation metadata when both filesystems support it.
+                    try
+                    {
+                        var created=File.GetCreationTimeUtc(path);
+                        if(created>DateTime.FromFileTimeUtc(0))File.SetCreationTimeUtc(temporary,created);
+                    }
+                    catch(Exception ex) when(ex is IOException or UnauthorizedAccessException or NotSupportedException)
+                    {Trace.TraceWarning("Shelf copy metadata: "+ex.GetType().Name);}
+                    for(int suffix=2;File.Exists(destination);suffix++)
+                        destination=Path.Combine(directory,$"{Path.GetFileNameWithoutExtension(name)} ({suffix}){Path.GetExtension(name)}");
+                    File.Move(temporary,destination);
+                    outcome=CopyOutcome.Saved;
                 }
-                for (int suffix = 2; File.Exists(destination); suffix++)
-                    destination = Path.Combine(directory, $"{Path.GetFileNameWithoutExtension(name)} ({suffix}){Path.GetExtension(name)}");
-                File.Move(temporary, destination);
-                saved++;
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { failed++; }
+            catch(Exception ex) when(CopyError(ex))
+            {
+                // A missing destination at the staging/commit phase is not
+                // evidence that the source disappeared. File.Copy documents
+                // FileNotFoundException for its missing source.
+                outcome=ClassifyCopyFailure(ex,checkingSource||copying&&ex is FileNotFoundException);
+            }
             finally
             {
-                try { File.Delete(temporary); }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Trace.TraceWarning(ex.Message); }
+                if(temporary!=null)
+                {
+                    try{File.Delete(temporary);}
+                    catch(Exception ex) when(ex is IOException or UnauthorizedAccessException)
+                    {Trace.TraceWarning("Shelf copy cleanup: "+ex.GetType().Name);}
+                }
             }
+            items.Add(new(label,outcome));
         }
-        return (saved, failed);
+        return new(items.ToArray());
     }
+
 }
