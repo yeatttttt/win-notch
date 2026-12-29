@@ -18,7 +18,8 @@ internal sealed class Toolbox : IDisposable
     internal event Action<string, FrameworkElement>? Opened;
     internal static string Note => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WinNotch", "note.txt");
 
-    internal sealed class QrContent : StackPanel { }
+    internal class QrContent : StackPanel { }
+    internal bool ParallelPresentation {get;set;}
 
     void Open(string title, Action<StackPanel, TextBlock> build, StackPanel? content=null)
     {
@@ -187,7 +188,16 @@ internal sealed class Toolbox : IDisposable
             image.PixelHeight, RGBLuminanceSource.BitmapFormat.BGRA32))?.Text;
     }
 
-    internal void ShowQr(Func<BitmapSource,Task>? copyImage=null) => Open(Ui.Pick("QR-код", "QR code"), (body, status) =>
+    internal void ShowQr(Func<BitmapSource,Task>? copyImage=null,ParallelQrOperations? operations=null)
+    {
+        if(ParallelPresentation&&(copyImage==null||operations!=null))
+        {
+            Opened?.Invoke(Ui.Pick("QR-код","QR code"),new ParallelQrPage(operations??ParallelQrOperations.Native(copyImage)));
+            return;
+        }
+        ShowLegacyQr(copyImage);
+    }
+    void ShowLegacyQr(Func<BitmapSource,Task>? copyImage) => Open(Ui.Pick("QR-код", "QR code"), (body, status) =>
     {
         body.Children.Add(Oled.Text(Ui.Pick("Ссылка для QR-кода","Link for QR code")));
         var editor = new TextBox { MaxLength = 1000, MinHeight=34, Margin = new(0,5,0,0), ToolTip = "https://…" };
