@@ -25,6 +25,29 @@ internal static class SettingsInputCheck
     sealed class SelectorPeer(ComboBox owner):ComboBoxAutomationPeer(owner)
     { internal ISelectionItemProvider Item(object item)=>(ISelectionItemProvider)CreateItemAutomationPeer(item).GetPattern(PatternInterface.SelectionItem); }
 
+    static void CheckLocalePaint(Capsule shell,ComboBox locale,string language)
+    {
+        foreach(double zoom in new[]{1d,1.25,1.5})
+        {
+            VisualTreeHelper.SetRootDpi((Visual)shell.Content,new DpiScale(zoom,zoom));
+            shell.Body.Measure(new Size(952,376));shell.Body.Arrange(new Rect(0,0,952,376));shell.Body.UpdateLayout();
+            int w=(int)Math.Ceiling(shell.Body.ActualWidth*zoom),h=(int)Math.Ceiling(shell.Body.ActualHeight*zoom);
+            var image=new System.Windows.Media.Imaging.RenderTargetBitmap(w,h,96*zoom,96*zoom,PixelFormats.Pbgra32);
+            image.Render(shell.Body);var pixels=new byte[w*h*4];image.CopyPixels(pixels,w*4,0);
+            var origin=locale.TranslatePoint(new Point(),shell.Body);
+            int bright=0;
+            for(int y=(int)((origin.Y+4)*zoom);y<(int)((origin.Y+locale.ActualHeight-4)*zoom);y++)
+            for(int x=(int)((origin.X+8)*zoom);x<(int)((origin.X+locale.ActualWidth-24)*zoom);x++)
+            {
+                if(x<0||x>=w||y<0||y>=h)continue;
+                int i=(y*w+x)*4;
+                if(pixels[i+3]>220 && Math.Min(pixels[i],Math.Min(pixels[i+1],pixels[i+2]))>150)bright++;
+            }
+            Check(bright>15,$"selected locale {language} paints readable light label at {zoom:P0}: {bright} pixels");
+        }
+        VisualTreeHelper.SetRootDpi((Visual)shell.Content,new DpiScale(1,1));
+    }
+
     internal static void Run(Capsule shell)
     {
         var oldExpanded=shell.Expanded;
@@ -58,18 +81,26 @@ internal static class SettingsInputCheck
             var locale=settings.Locale;
             locale.ApplyTemplate(); locale.UpdateLayout();
             var toggle=(ToggleButton)locale.Template.FindName("LocaleToggle",locale);
-            var hit=locale.InputHitTest(new Point(locale.ActualWidth/2,locale.ActualHeight/2)) as DependencyObject;
+            // A never-shown Window has IsVisible=false, so InputHitTest returns
+            // null by design. Traverse actual rendered visual geometry with the
+            // same visibility/hit-test filtering WPF uses for interactive input.
+            var point=new Point(locale.ActualWidth/2,locale.ActualHeight/2);
+            DependencyObject? hit=null;
+            VisualTreeHelper.HitTest(locale,
+                obj=>obj is UIElement e && (!e.IsHitTestVisible || e.Visibility!=Visibility.Visible)
+                    ? HitTestFilterBehavior.ContinueSkipSelfAndChildren : HitTestFilterBehavior.Continue,
+                result=>{hit=result.VisualHit;return HitTestResultBehavior.Stop;},new PointHitTestParameters(point));
             bool routed=false;
             for(var current=hit;current!=null;current=VisualTreeHelper.GetParent(current))if(ReferenceEquals(current,toggle)){routed=true;break;}
-            Check(routed && toggle.IsEnabled,"actual language field center hits its interactive toggle");
-            var peer=new ToggleButtonAutomationPeer(toggle);
+            Check(routed && toggle.IsEnabled,"actual language field center hits its interactive toggle");            var peer=new ToggleButtonAutomationPeer(toggle);
             var automation=(IToggleProvider)peer.GetPattern(PatternInterface.Toggle);
-            int checkedEvents=0;
-            toggle.Checked+=(_,_)=>checkedEvents++;
             automation.Toggle();
-            Check(checkedEvents==1 && toggle.GetBindingExpression(ToggleButton.IsCheckedProperty)!=null,
-                "actual UI Automation toggle requests language dropdown through bound control");
-            // A detached WPF root defers opening the Popup until native loading;
+            var binding=toggle.GetBindingExpression(ToggleButton.IsCheckedProperty);
+            bool requested=locale.IsLoaded?locale.IsDropDownOpen:
+                locale.ReadLocalValue(ComboBox.IsDropDownOpenProperty) is true &&
+                DependencyPropertyHelper.GetValueSource(locale,ComboBox.IsDropDownOpenProperty).IsCoerced;
+            Check(requested && binding?.Status==System.Windows.Data.BindingStatus.Active,
+                "actual UI Automation toggle sends open request through active binding (WPF coerces native popup until loaded)");            // A detached WPF root defers opening the Popup until native loading;
             // do not show or capture a mouse just to force it. Selection still
             // exercises the real item automation route and selector state.
             var english=(ComboBoxItem)locale.Items[1];
@@ -77,9 +108,11 @@ internal static class SettingsInputCheck
             var selection=selectorPeer.Item(english);
             selection.Select();
             Check(locale.SelectedIndex==1 && Equals(english.Content,"English"),"actual ComboBox item selects English");
+            CheckLocalePaint(shell,locale,"en");
             var russian=(ComboBoxItem)locale.Items[0];
             selectorPeer.Item(russian).Select();
             Check(locale.SelectedIndex==0,"actual ComboBox item selects Russian");
+            CheckLocalePaint(shell,locale,"ru");
             Check(shell.PageScroll.Content==settings,"selector action doesn't re-open Settings");
             if(locale.IsDropDownOpen)locale.IsDropDownOpen=false;
             shell.ClosePage();

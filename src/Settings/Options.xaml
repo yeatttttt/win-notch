@@ -8,7 +8,7 @@
    <Setter Property="ItemContainerStyle"><Setter.Value><Style TargetType="ComboBoxItem">
     <Setter Property="Foreground" Value="{DynamicResource LinearText}"/>
     <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ComboBoxItem">
-     <Border x:Name="Row" Background="Transparent" CornerRadius="5" Padding="8,5"><ContentPresenter/></Border>
+     <Border x:Name="Row" Background="Transparent" CornerRadius="5" Padding="8,5"><ContentPresenter TextElement.Foreground="{DynamicResource LinearText}"/></Border>
      <ControlTemplate.Triggers>
       <Trigger Property="IsSelected" Value="True"><Setter TargetName="Row" Property="Background" Value="{DynamicResource LinearPressed}"/></Trigger>
       <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="Row" Property="Background" Value="{DynamicResource LinearHover}"/></Trigger>
@@ -17,7 +17,7 @@
    </Style></Setter.Value></Setter>
    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ComboBox">
     <Grid>
-     <ToggleButton x:Name="LocaleToggle" ClickMode="Press" Focusable="False"
+     <ToggleButton x:Name="LocaleToggle" ClickMode="Press" Focusable="False" Foreground="{DynamicResource LinearText}"
        IsChecked="{Binding IsDropDownOpen, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}">
       <ToggleButton.Template><ControlTemplate TargetType="ToggleButton">
        <Border x:Name="Field" Background="{DynamicResource LinearSurface}" BorderBrush="{DynamicResource LinearBorder}" BorderThickness="1" CornerRadius="7" Padding="9,4">
@@ -28,9 +28,9 @@
         <Trigger Property="IsChecked" Value="True"><Setter TargetName="Field" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
        </ControlTemplate.Triggers>
       </ControlTemplate></ToggleButton.Template>
-      <DockPanel IsHitTestVisible="False">
+      <DockPanel IsHitTestVisible="False" TextElement.Foreground="{DynamicResource LinearText}">
        <TextBlock Text="&#xE70D;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="10" DockPanel.Dock="Right" VerticalAlignment="Center" Foreground="{DynamicResource LinearMuted}"/>
-       <ContentPresenter VerticalAlignment="Center" Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"/>
+       <ContentPresenter VerticalAlignment="Center" TextElement.Foreground="{DynamicResource LinearText}" Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"/>
       </DockPanel>
      </ToggleButton>
      <Border x:Name="KeyboardFocus" BorderBrush="Transparent" BorderThickness="1" CornerRadius="7" IsHitTestVisible="False"/>
