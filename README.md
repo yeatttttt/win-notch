@@ -8,13 +8,13 @@ WinNotch is a native **Windows 11 x64** utility: an interactive capsule at the e
 
 **[Download the MSI](https://github.com/yeatttttt/win-notch/releases/latest/download/WinNotch-x64.msi)** · **[Download the portable ZIP](https://github.com/yeatttttt/win-notch/releases/latest/download/WinNotch-x64.zip)** · [Latest release](https://github.com/yeatttttt/win-notch/releases/latest) · [SHA-256 checksums](https://github.com/yeatttttt/win-notch/releases/latest/download/SHA256SUMS.txt)
 
-## New in 0.7.0
+## New in 0.8.0
 
-- **Parallel workspace.** Direct section navigation instead of a mandatory Home dashboard, configurable collapsed modules and three information densities. Notch/Island transitions and side layouts use the same presentation system.
-- **Settings and controls.** Ordinary edits auto-save; changes that affect explicit permissions or system behavior have their own confirmation. Keyboard focus, hover feedback, and transitions have been made more consistent.
-- **Media and system.** More stable media/artwork updates and live process rows, resource history, sound and supported display controls.
-- **Tools.** Pin a supported utility, use the timer, edit calendar dates/times, duration and colors, manage notes, dictate locally or to a selected Obsidian vault, use OCR, and copy files to the shelf.
-- **Reliability and privacy.** Safer lifecycle/unsaved-data handling, bounded background presentation work, and preservation of Windows clipboard no-cloud restrictions when copying from history.
+- **Clipboard search.** Find text in the current group with instant, literal matching. Search does not index images, use OCR or save queries; it clears when leaving the Clipboard view or locking Windows. Bulk clear is unavailable during a search. Existing group and no-cloud copy rules remain unchanged.
+- **Optional introduction.** A short, skippable guide is offered on the first explicit capsule opening for genuinely new installations. Existing users can start, resume or replay it from Settings → Help. The guide does not change ordinary preferences or personal data.
+- **Named display profiles.** Save a currently connected monitor arrangement from the display layout page and preview a saved profile against the current topology. Applying a matching layout is a separate explicit action, followed by Keep/Revert and timed rollback. Nothing is applied automatically, and disconnected or incompatible targets are rejected.
+
+The Parallel workspace introduced in 0.7 remains the foundation: direct sections, configurable collapsed modules and densities, consistent controls, and local tools.
 
 The release does not claim support for every device or capture source. Sony vendor controls are specifically for **WH-1000XM6**, subject to actual reports and connection; other models are not claimed. [Technical details](docs/sony-xm6.md). Screenshots and instructions from the previous layout remain in the [0.6.0 documentation](https://github.com/yeatttttt/win-notch/blob/v0.6.0/README.md).
 
