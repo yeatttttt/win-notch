@@ -127,7 +127,7 @@ internal sealed class PhoneReceiveProtocol
         }
         if(request.ContentLength.HasValue&&request.ContentLength.Value!=length)throw new Malformed();
         (string alias,List<PhoneReceiveStage.Metadata> files) parsed;
-        try{parsed=Parse(bytes.AsMemory(0,length));}
+        try{parsed=Parse(bytes.AsMemory(0,length),fingerprint);}
         catch(InvalidOperationException){throw new Malformed();}
         var (alias,files)=parsed;
         cancel.ThrowIfCancellationRequested();
@@ -213,12 +213,17 @@ internal sealed class PhoneReceiveProtocol
         return result;
     }
 
-    static (string,List<PhoneReceiveStage.Metadata>) Parse(ReadOnlyMemory<byte> bytes)
+    static (string,List<PhoneReceiveStage.Metadata>) Parse(ReadOnlyMemory<byte> bytes,string actualFingerprint)
     {
         using var doc=JsonDocument.Parse(bytes,new JsonDocumentOptions{MaxDepth=8});
         UniqueObjects(doc.RootElement);
         var info=Required(doc.RootElement,"info");
         var alias=String(info,"alias");
+        // Current native LocalSend rejects a claimed fingerprint that differs from the TLS
+        // client certificate. It never uses the claim as identity; the actual certificate wins.
+        var claimed=String(info,"fingerprint");
+        if(!Digest(claimed)||!string.Equals(claimed,actualFingerprint,StringComparison.OrdinalIgnoreCase))
+            throw new PhoneReceiveStage.Refusal(PhoneReceiveStage.Code.Forbidden);
         if(String(info,"protocol")!="https"||String(info,"version") is not ("2.0" or "2.1" or "2.2"))
             throw new Malformed();
         var map=Required(doc.RootElement,"files");

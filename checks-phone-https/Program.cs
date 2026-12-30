@@ -272,9 +272,10 @@ internal static class Program
             DefaultRequestVersion=HttpVersion.Version11,DefaultVersionPolicy=HttpVersionPolicy.RequestVersionExact};
     }
 
-    static StringContent Metadata(string name="test.png",string fingerprint="untrusted")
+    static string claimedFingerprint="";
+    static StringContent Metadata(string name="test.png",string? fingerprint=null)
     {
-        string json=JsonSerializer.Serialize(new{info=new{alias="Synthetic phone",version="2.2",protocol="https",fingerprint},
+        string json=JsonSerializer.Serialize(new{info=new{alias="Synthetic phone",version="2.2",protocol="https",fingerprint=fingerprint??claimedFingerprint},
             files=new Dictionary<string,object>{{"a",new{id="a",fileName=name,size=Bytes.Length,fileType="image/png",
                 sha256=Convert.ToHexString(SHA256.HashData(Bytes))}}}});
         return new(json,Encoding.UTF8,"application/json");
@@ -370,6 +371,7 @@ internal static class Program
             using var unknownLease=Certificate(false,root,namedCng); var unknown=unknownLease.Cert;
             var serverPin=SHA256.HashData(receiver.RawData);
             var senderPin=SHA256.HashData(sender.RawData);
+            claimedFingerprint=Convert.ToHexString(senderPin);
             var otherPin=SHA256.HashData(other.RawData);
             Check(PhoneHttpsProof.Pinned(sender,SslPolicyErrors.RemoteCertificateChainErrors,[senderPin]),"memory-only known pin policy");
             Check(!PhoneHttpsProof.Pinned(sender,SslPolicyErrors.None,[otherPin]),"memory-only wrong pin policy");
@@ -420,12 +422,13 @@ internal static class Program
             using(var get=await client.GetAsync(Proto.PreparePath))
                 Check(get.StatusCode==HttpStatusCode.MethodNotAllowed,"GET refused");
             Check(host.Prompts==0,"invalid wire requests never enter consent");
-            // Claimed fingerprint and proxy identity intentionally disagree with actual TLS facts.
+            await Expect(client,Proto.PreparePath,Metadata(fingerprint:"untrusted"),403,"claimed fingerprint mismatch rejected");
+            // Spoofed proxy identity intentionally disagrees with actual TLS facts.
             client.DefaultRequestHeaders.TryAddWithoutValidation("X-Forwarded-For","192.0.2.77");
             client.DefaultRequestHeaders.TryAddWithoutValidation("X-Forwarded-Proto","http");
             var admission=await Prepare(client);
             Check(host.LastOffer?.CertificateSha256==Convert.ToHexString(senderPin)&&
-                IPAddress.Loopback.Equals(host.LastOffer?.ActualPeer),"actual TLS fingerprint/socket, not headers/claim");
+                IPAddress.Loopback.Equals(host.LastOffer?.ActualPeer),"actual TLS fingerprint/socket, not headers");
             await Expect(wrong,Upload(admission),new ByteArrayContent(Bytes),403,"different valid pinned cert cannot use admission");
             await Expect(client,Upload(admission),new ByteArrayContent(Bytes),200,"wire file uploaded");
             await Expect(client,Upload(admission),new ByteArrayContent(Bytes),403,"wire upload replay rejected");
@@ -448,6 +451,7 @@ internal static class Program
             using var receiverLease=Certificate(true,second,namedCng); var receiver=receiverLease.Cert;
             using var senderLease=Certificate(false,second,namedCng); var sender=senderLease.Cert;
             var pin=SHA256.HashData(receiver.RawData);
+            claimedFingerprint=Convert.ToHexString(SHA256.HashData(sender.RawData));
             await using var host=new PhoneHttpsProof(second,receiver,[SHA256.HashData(sender.RawData)]);
             await host.StartAsync();
             using var client=Client(host.Address,sender,pin);

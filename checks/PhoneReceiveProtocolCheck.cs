@@ -14,10 +14,10 @@ internal static class PhoneReceiveProtocolCheck
     static readonly string cert=new('A',64), otherCert=new('B',64);
     static readonly Proto.Peer peer=new(true,IPAddress.Parse("192.0.2.10"),cert);
     static readonly string good="""
-        {"info":{"alias":"Test Phone","version":"2.2","protocol":"https","fingerprint":"untrusted"},
+        {"info":{"alias":"Test Phone","version":"2.2","protocol":"https","fingerprint":"CERT"},
           "files":{"a":{"id":"a","fileName":"one.png","size":4,"fileType":"image/png","sha256":"HASH","preview":null},
                    "b":{"id":"b","fileName":"two.png","size":0,"fileType":"image/png","metadata":{"modified":"ignored"}}}}
-        """.Replace("HASH",hash);
+        """.Replace("HASH",hash).Replace("CERT",cert);
     static KeyValuePair<string,string>[] Q(params string[] values)=>Enumerable.Range(0,values.Length/2)
         .Select(i=>new KeyValuePair<string,string>(values[2*i],values[2*i+1])).ToArray();
     static void Check(bool success,string label)
@@ -82,12 +82,13 @@ internal static class PhoneReceiveProtocolCheck
             await Expect(proto,400,Request(Proto.PreparePath,good.Replace("2.2","3.0")),"unsupported version");
             await Expect(proto,400,Request(Proto.PreparePath,good.Replace("https","http")),"non TLS claim rejected");
             await Expect(proto,400,Request(Proto.PreparePath,good.Replace("one.png","../one.png")),"core filename validation");
+            await Expect(proto,403,Request(Proto.PreparePath,good.Replace(cert,otherCert)),"claimed fingerprint mismatch rejected");
             Check(prompts==0,"invalid requests never surface local prompts");
             var result=await Call(proto,Request(Proto.PreparePath,good));
             Check(result.Status==200&&result.Body!=null&&result.Body.Files.Count==1&&result.Body.Files.ContainsKey("a"),"local partial consent only");
             var admission=result.Body!;
             Check(seen!=null&&seen.Offer.Files.Count==2&&seen.CertificateSha256==cert&&seen.ActualPeer.Equals(peer.RemoteAddress),
-                "actual certificate/address shown, claim ignored");
+                "actual certificate/address shown, matching claim not authority");
             using(var doc=JsonDocument.Parse(JsonSerializer.Serialize(result.Body)))
                 Check(doc.RootElement.GetProperty("sessionId").GetString()==admission.SessionId&&
                     doc.RootElement.GetProperty("files").GetProperty("a").GetString()==admission.Files["a"],"wire response names");
