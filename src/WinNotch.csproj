@@ -11,6 +11,17 @@
   </PropertyGroup>
   <PropertyGroup Condition="'$(ConnectLocalCandidate)' == 'true'"><DefineConstants>$(DefineConstants);CONNECT_LOCAL_CANDIDATE</DefineConstants></PropertyGroup>
   <PropertyGroup Condition="'$(ConnectLocalCandidate)' == 'true' and '$(ConnectLanCandidate)' == 'true'"><DefineConstants>$(DefineConstants);CONNECT_LAN_CANDIDATE</DefineConstants></PropertyGroup>
+  <!-- Deliberately isolated local smoke entry point. Never uses the normal WinNotch Core,
+       singleton, preferences, clipboard capture or updates. Ordinary packages omit it. -->
+  <PropertyGroup Condition="'$(ConnectSmokeOnly)' == 'true' and '$(ConnectLocalCandidate)' == 'true'">
+    <StartupObject>WinNotch.Integration.Connect.ConnectSmokeShell</StartupObject>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(ConnectSmokeOnly)' != 'true' or '$(ConnectLocalCandidate)' != 'true'">
+    <Compile Remove="Integration/Connect/ConnectSmokeShell.cs" />
+  </ItemGroup>
+  <Target Name="RequireGatedConnectSmoke" BeforeTargets="PrepareForBuild" Condition="'$(ConnectSmokeOnly)' == 'true' and '$(ConnectLocalCandidate)' != 'true'">
+    <Error Text="ConnectSmokeOnly requires ConnectLocalCandidate." />
+  </Target>
   <ItemGroup Condition="'$(ConnectLocalCandidate)' != 'true'"><Compile Remove="Integration/Connect/ConnectReceiveController.cs" /></ItemGroup>
   <ItemGroup Condition="'$(ConnectLocalCandidate)' == 'true'">
     <Compile Include="../connect-helper/ParentOwnedPipe.cs" Link="Integration/Connect/ParentOwnedPipe.cs" />
