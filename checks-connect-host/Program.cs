@@ -93,8 +93,32 @@ internal static class Program
         req.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension(new OidCollection{new Oid("1.3.6.1.5.5.7.3.2")},true));
         return req.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-2),expires??DateTimeOffset.UtcNow.AddHours(1));
     }
+    // Native LocalSend v1.19.x creates a self-signed RSA2048 certificate without
+    // explicit EKU, KeyUsage or SAN. This is an independently generated fixture.
+    static X509Certificate2 NativeShapeClientCert(RSA rsa,DateTimeOffset? notBefore=null,DateTimeOffset? notAfter=null)
+    {
+        var req=new CertificateRequest("CN=LocalSend User",rsa,HashAlgorithmName.SHA256,RSASignaturePadding.Pkcs1);
+        var now=DateTimeOffset.UtcNow;
+        return req.CreateSelfSigned(notBefore??now.AddDays(-2),notAfter??now.AddHours(1));
+    }
+    static bool TimeValidAt(X509Certificate2 cert,DateTimeOffset time)=>
+        time>=cert.NotBefore.ToUniversalTime()&&time<=cert.NotAfter.ToUniversalTime();
+    static void CheckReceiverIssuance(RSA rsa)
+    {
+        var issued=DateTimeOffset.FromUnixTimeSeconds(1798675200);
+        using var cert=LoopbackReceiveHost.CreateReceiverCertificate(rsa,IPAddress.Loopback,true,issued);
+        Check(cert.NotBefore.ToUniversalTime()==issued.AddMinutes(-5)&&cert.NotAfter.ToUniversalTime()==issued.AddHours(1),"deterministic receiver issuance window only backdated five minutes");
+        Check(TimeValidAt(cert,issued.AddSeconds(-112)),"receiver certificate valid with observed 112-second peer clock lag");
+        Check(TimeValidAt(cert,issued.AddMinutes(-5))&&!TimeValidAt(cert,issued.AddMinutes(-5).AddSeconds(-1))&&
+            !TimeValidAt(cert,issued.AddHours(1).AddSeconds(1)),"strict validity boundaries remain bounded");
+        var san=cert.Extensions.Cast<X509Extension>().Single(e=>e.Oid?.Value=="2.5.29.17");
+        var usages=cert.Extensions.OfType<X509EnhancedKeyUsageExtension>().Single();
+        Check(new X509SubjectAlternativeNameExtension(san.RawData,san.Critical).EnumerateIPAddresses().Single().Equals(IPAddress.Loopback)&&
+            usages.EnhancedKeyUsages.Cast<Oid>().Single().Value=="1.3.6.1.5.5.7.3.1"&&cert.HasPrivateKey,
+            "receiver SAN server EKU and signing key preserved");
+    }
     static string Pin(X509Certificate2 cert)=>Convert.ToHexString(SHA256.HashData(cert.RawData));
-    static HttpClient Client(ProofFrame ready,X509Certificate2? sender,string? pin=null)
+    static HttpClient Client(ProofFrame ready,X509Certificate2? sender,string? pin=null,TimeSpan? peerClockOffset=null)
     {
         var expected=Convert.FromHexString(pin??ready.Fingerprint!);
         var handler=new SocketsHttpHandler{UseProxy=false,AllowAutoRedirect=false,ConnectTimeout=TimeSpan.FromSeconds(5),
@@ -104,11 +128,14 @@ internal static class Program
                 LocalCertificateSelectionCallback=(_,_,_,_,_)=>sender!,
                 CertificateChainPolicy=new X509ChainPolicy{DisableCertificateDownloads=true,RevocationMode=X509RevocationMode.NoCheck},
                 RemoteCertificateValidationCallback=(_,cert,_,errors)=>cert!=null&&(errors&~SslPolicyErrors.RemoteCertificateChainErrors)==0&&
-                    CryptographicOperations.FixedTimeEquals(SHA256.HashData(cert.GetRawCertData()),expected)
+                    CryptographicOperations.FixedTimeEquals(SHA256.HashData(cert.GetRawCertData()),expected)&&
+                    ReceiverTimeValid(cert,DateTimeOffset.UtcNow+(peerClockOffset??TimeSpan.Zero))
             }};
         return new(handler){BaseAddress=new Uri(ready.Endpoint!),Timeout=TimeSpan.FromSeconds(12),
             DefaultRequestVersion=HttpVersion.Version11,DefaultVersionPolicy=HttpVersionPolicy.RequestVersionExact};
     }
+    static bool ReceiverTimeValid(X509Certificate cert,DateTimeOffset now)
+    {using var leaf=X509CertificateLoader.LoadCertificate(cert.GetRawCertData());return TimeValidAt(leaf,now);}
     static StringContent Metadata(string claim)=>new(JsonSerializer.Serialize(new{info=new{alias="Synthetic untrusted peer",
         version="2.2",protocol="https",fingerprint=claim},files=new Dictionary<string,object>{{"a",new{
         id="a",fileName="test.png",size=Bytes.Length,fileType="image/png",sha256=Convert.ToHexString(SHA256.HashData(Bytes))}}}}),Encoding.UTF8,"application/json");
@@ -238,18 +265,22 @@ internal static class Program
                 sender.BeginStageLocally();
                 using var a=sender.CreateKeyLocally();using var b=sender.CreateKeyLocally();
                 using var aRsa=a.OpenSigningKey();using var bRsa=b.OpenSigningKey();
-                using var certA=ClientCert(aRsa);using var certB=ClientCert(bRsa);
+                using var certA=NativeShapeClientCert(aRsa);using var certB=ClientCert(bRsa);
+                CheckReceiverIssuance(aRsa);
+                using(var future=NativeShapeClientCert(aRsa,DateTimeOffset.UtcNow.AddMinutes(2)))
+                    Check(!LoopbackReceiveHost.ValidClient(future,null,SslPolicyErrors.None,null),"future native client remains rejected");
                 await DeadlineDuringSave(certA);
                 using(var weak=RSA.Create(1024))
                 using(var weakCert=ClientCert(weak))
                     Check(!LoopbackReceiveHost.ValidClient(weakCert,null,SslPolicyErrors.None,null),"weak RSA client policy rejected");
                 using(var expired=ClientCert(aRsa,DateTimeOffset.UtcNow.AddDays(-1)))
                     Check(!LoopbackReceiveHost.ValidClient(expired,null,SslPolicyErrors.None,null),"expired client policy rejected");
-                string root;
+                string root,previousReceiverPin;
                 await using(var session=await ProofSession.Start(helper,parent))
                 {
                     root=session.Ready.Root!;
-                    using var client=Client(session.Ready,certA);
+                    previousReceiverPin=session.Ready.Fingerprint!;
+                    using var client=Client(session.Ready,certA,peerClockOffset:TimeSpan.FromSeconds(-112));
                     using var wrong=Client(session.Ready,certB);
                     using var missing=Client(session.Ready,null);
                     using var wrongReceiver=Client(session.Ready,certA,new string('0',64));
@@ -313,6 +344,9 @@ internal static class Program
                 {
                     root=session.Ready.Root!;
                     using var known=Client(session.Ready,certA);using var wrong=Client(session.Ready,certB);
+                    Check(session.Ready.Fingerprint!=previousReceiverPin,"new receive lease has a fresh identity");
+                    using(var stale=Client(session.Ready,certA,previousReceiverPin))
+                        await FailedTls(stale,"stale discovery pin fails closed; only fresh selection works");
                     using(var valid=await known.GetAsync(Proto.PreparePath))Check(valid.StatusCode==HttpStatusCode.MethodNotAllowed,"known expected pin positive TLS");
                     await FailedTls(wrong,"known expected pin mismatch rejected at TLS");
                     await session.Stop();

@@ -159,14 +159,7 @@ internal sealed class LoopbackReceiveHost : IAsyncDisposable
             key=workspace.CreateKeyLocally();
             using(var rsa=key.OpenSigningKey())
             {
-                var request=new CertificateRequest("CN=localhost",rsa,HashAlgorithmName.SHA256,RSASignaturePadding.Pkcs1);
-                request.CertificateExtensions.Add(new X509BasicConstraintsExtension(false,false,0,true));
-                request.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature|X509KeyUsageFlags.KeyEncipherment,true));
-                request.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension(new OidCollection{new Oid("1.3.6.1.5.5.7.3.1")},true));
-                var san=new SubjectAlternativeNameBuilder();san.AddIpAddress(privateBinding?.Address??IPAddress.Loopback);
-                if(privateBinding==null)san.AddDnsName("localhost");
-                request.CertificateExtensions.Add(san.Build());
-                cert=request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-1),DateTimeOffset.UtcNow.AddHours(1));
+                cert=CreateReceiverCertificate(rsa,privateBinding?.Address??IPAddress.Loopback,privateBinding==null,DateTimeOffset.UtcNow);
             }
             using(var actualKey=cert.GetRSAPrivateKey())
                 if(actualKey is not RSACng named||named.Key.KeyName!=key.Name||named.Key.ExportPolicy!=CngExportPolicies.None)
@@ -205,6 +198,20 @@ internal sealed class LoopbackReceiveHost : IAsyncDisposable
         }
     }
 
+    // A just-created self-signed receiver identity must already be valid on a nearby
+    // peer with a slightly slower clock. Backdate issuance by a fixed five minutes,
+    // not peer validation: expiration, key ownership, pinning and lease stay unchanged.
+    internal static X509Certificate2 CreateReceiverCertificate(RSA rsa,IPAddress address,bool loopback,DateTimeOffset issuedAt)
+    {
+        var request=new CertificateRequest("CN=localhost",rsa,HashAlgorithmName.SHA256,RSASignaturePadding.Pkcs1);
+        request.CertificateExtensions.Add(new X509BasicConstraintsExtension(false,false,0,true));
+        request.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature|X509KeyUsageFlags.KeyEncipherment,true));
+        request.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension(new OidCollection{new Oid("1.3.6.1.5.5.7.3.1")},true));
+        var san=new SubjectAlternativeNameBuilder();san.AddIpAddress(address);
+        if(loopback)san.AddDnsName("localhost");
+        request.CertificateExtensions.Add(san.Build());
+        return request.CreateSelfSigned(issuedAt.AddMinutes(-5),issuedAt.AddHours(1));
+    }
     // Native LocalSend manual IP and subnet scan use the configured/default TCP port.
     // Only the explicit private selected address binds that port; loopback proofs stay
     // ephemeral. An occupied private port is a refusal, never another-port fallback.
