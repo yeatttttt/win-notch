@@ -10,6 +10,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
+  <ItemGroup><Compile Include="../src/Integration/PhoneReceiveStage.cs" Link="PhoneReceiveStage.cs" /></ItemGroup>
   <!-- Core-only switch is solely an offline packaging comparison; no deployment route uses it. -->
   <ItemGroup Condition="'$(MeasureCoreOnly)' != 'true'">
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
