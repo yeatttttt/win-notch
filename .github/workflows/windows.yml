@@ -19,6 +19,29 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
+      - name: Confirm exact source and stable tag ancestry
+        shell: pwsh
+        run: |
+          function Resolve-Commit([string]$ref) {
+            $result = & git rev-parse --verify --end-of-options "$ref^{commit}"
+            if ($LASTEXITCODE -ne 0 -or @($result).Count -ne 1 -or $result -cnotmatch '^[0-9a-f]{40}$') {
+              throw "Cannot resolve required commit: $ref"
+            }
+            return $result
+          }
+          if ($env:GITHUB_SHA -cnotmatch '^[0-9a-f]{40}$') { throw 'Invalid event SHA' }
+          $source = Resolve-Commit 'HEAD'
+          if ($source -cne (Resolve-Commit $env:GITHUB_SHA)) { throw 'Checkout does not match the event commit' }
+          if ($env:GITHUB_REF_TYPE -ceq 'tag') {
+            if ($env:GITHUB_REF_NAME -cnotmatch '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' -or
+                $env:GITHUB_REF -cne "refs/tags/$($env:GITHUB_REF_NAME)") { throw 'Expected an exact stable release tag vMAJOR.MINOR.PATCH' }
+            if ($source -cne (Resolve-Commit $env:GITHUB_REF)) { throw 'Tag does not match the checked-out event commit' }
+            $main = Resolve-Commit 'refs/remotes/origin/main'
+            & git merge-base --is-ancestor $source $main
+            if ($LASTEXITCODE -ne 0) { throw 'Stable release tag must point to a commit on origin/main' }
+          }
+          "WINNOTCH_SOURCE_SHA=$source" >> $env:GITHUB_ENV
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: '10.0.x'
@@ -45,7 +68,7 @@ jobs:
       - name: Verify exact synthetic acceptance receipt
         shell: pwsh
         run: |
-          ./scripts/AcceptanceGate.ps1 -Mode Verify -ExpectedSha $env:GITHUB_SHA -RunId $env:WINNOTCH_ACCEPTANCE_RUN_ID -ChecksPath './checks/bin/Release/net10.0-windows10.0.22621.0/win-x64/Checks.exe'
+          ./scripts/AcceptanceGate.ps1 -Mode Verify -ExpectedSha $env:WINNOTCH_SOURCE_SHA -RunId $env:WINNOTCH_ACCEPTANCE_RUN_ID -ChecksPath './checks/bin/Release/net10.0-windows10.0.22621.0/win-x64/Checks.exe'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: WinNotch-synthetic-ui-evidence
@@ -99,12 +122,40 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          sha256sum --check SHA256SUMS.txt
+          set -euo pipefail
+          # Each file sent to Release must have exactly one expected SHA-256 entry.
+          awk '
+            BEGIN { expected["WinNotch-x64.msi"]=1; expected["WinNotch-x64.zip"]=1; expected["WinNotch-Voice-Source.zip"]=1 }
+            {
+              sub(/\r$/, "", $0); hash=substr($0,1,64); name=substr($0,67)
+              if (length(hash)!=64 || hash !~ /^[0-9a-f]+$/ || substr($0,65,2)!="  " || !(name in expected) || seen[name]++) exit 1
+            }
+            END { if (NR!=3) exit 1 }
+          ' SHA256SUMS.txt
+          sha256sum --strict --check SHA256SUMS.txt
           images="https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/docs/screenshots"
           cat > notes.md <<EOF
           **Windows 11 x64** · Отдельная установка .NET больше не нужна. В оба пакета встроены .NET 10 и WPF.
 
           EOF
+          if [ "$GITHUB_REF_NAME" = v0.7.0 ]; then
+            cat >> notes.md <<EOF
+          ### Новое в 0.7.0
+
+          * **Интерфейс Parallel:** прямой переход между разделами без обязательной главной, настраиваемые виджеты и три уровня детальности свёрнутой капсулы, улучшенная компоновка на боковом экране и плавный переход между чёлкой и плавающей капсулой с учётом отключённых эффектов Windows.
+          * **Настройки и ввод:** обычные изменения сохраняются автоматически; действия с разрешениями и системными настройками требуют явного подтверждения. Исправлены маршруты клавиатурного ввода, визуальный отклик и устойчивость элементов при переходах.
+          * **Медиа, система и устройства:** устойчивое обновление обложки и состояния плеера, история метрик, улучшены выбор процессов, звуковые элементы и управление совместимыми мониторами. Доступность поворота, яркости, метрик и управления зависит от оборудования.
+          * **Инструменты:** можно закрепить поддерживаемую утилиту в панели. Улучшены таймер, календарь с датой, временем, длительностью и цветом события, заметки и локальная диктовка, OCR, полка файлов и история буфера. Диктовка без vault сохраняется в локальные заметки; для внешней папки остаётся явный выбор.
+          * **Стабильность и приватность:** дополнительные проверки безопасного завершения работы, сохранения данных, переходов и фоновых задач. История буфера учитывает отказ источника от локального хранения и сохраняет запрет облачной синхронизации при повторном копировании.
+
+          Системный звук записи экрана по умолчанию включает все приложения на выбранном системой выходе; микрофон выключен. Реальные возможности записи, уведомлений Windows и устройств зависят от разрешений, драйверов и оборудования. Управление Sony заявлено только для WH-1000XM6; поддержка других моделей не обещана. AI Usage получает данные Codex через установленный локальный CLI; отсутствующие данные не подменяются вымышленными.
+
+          **История буфера включена по умолчанию:** текст и изображения хранятся в памяти до выхода. Немаркированные чувствительные данные, включая пароли, могут попасть в историю; отключить автоматический сбор можно в настройках. Прогноз использует Open-Meteo для некоммерческого использования.
+
+          Синтетическая приёмка и проверка состава пакетов не заменяют проверку на реальных устройствах. Исходники GPL-помощника TinyASR включены в отдельный архив с лицензией; это не подтверждение готовности к коммерческому закрытому распространению.
+
+          EOF
+          fi
           if [ "$GITHUB_REF_NAME" = v0.6.0 ]; then
             cat >> notes.md <<EOF
           ### Новое в 0.6.0
@@ -264,7 +315,7 @@ jobs:
           <img src="$images/forecast.png" width="720" alt="Прогноз погоды в теме Океан">
 
           EOF
-          elif [ "$GITHUB_REF_NAME" != v0.6.0 ] && [ "$GITHUB_REF_NAME" != v0.5.2 ] && [ "$GITHUB_REF_NAME" != v0.5.1 ] && [ "$GITHUB_REF_NAME" != v0.5.0 ] && [ "$GITHUB_REF_NAME" != v0.3.0 ] && [ "$GITHUB_REF_NAME" != v0.4.0 ]; then
+          elif [[ "$GITHUB_REF_NAME" =~ ^v0\.1\.[0-7]$ ]]; then
             cat >> notes.md <<EOF
           ### Интерфейс
 
