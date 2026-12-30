@@ -31,6 +31,7 @@ internal sealed class LoopbackReceiveHost : IAsyncDisposable
     readonly OwnedReceiveWorkspace.KeyLease key;
     readonly X509Certificate2 certificate;
     readonly Proto protocol;
+    LocalSendDiscovery? discovery;
     readonly WebApplication app;
     readonly CancellationTokenSource lifetime;
     readonly SemaphoreSlim dataSlots=new(Stage.MaximumFiles),cancelSlot=new(1);
@@ -128,6 +129,7 @@ internal sealed class LoopbackReceiveHost : IAsyncDisposable
             host.Address=new Uri(addresses.Single());
             if(host.Address.Scheme!="https"||host.Address.Host!="127.0.0.1"||host.Address.Port<=0)
                 throw new InvalidOperationException("unexpected host endpoint");
+            Volatile.Write(ref host.discovery,LocalSendDiscovery.ForLoopbackProof(new IPEndPoint(IPAddress.Loopback,host.Address.Port),cert,"WinNotch"));
             return host;
         }
         catch
@@ -184,7 +186,7 @@ internal sealed class LoopbackReceiveHost : IAsyncDisposable
         int split=raw.IndexOf('?');
         path=split<0?raw:raw[..split];
         string query=split<0?"":raw[split..];
-        if(path is not(Proto.PreparePath or Proto.UploadPath or Proto.CancelPath))return 404;
+        if(path is not(Proto.PreparePath or Proto.UploadPath or Proto.CancelPath or LocalSendDiscovery.RegisterPath))return 404;
         if(query.Length>0&&(query.Length==1||query.Contains('%')||query.Contains('+')||query.LastIndexOf('?')!=0||
             query.EndsWith('&')||query.Contains("&&")||query.StartsWith("?&")))return 400;
         var list=new List<KeyValuePair<string,string>>();
@@ -206,7 +208,8 @@ internal sealed class LoopbackReceiveHost : IAsyncDisposable
         int target=ParseTarget(context.Features.Get<IHttpRequestFeature>()?.RawTarget,out string path,out var query);
         if(target!=0){context.Response.StatusCode=target;return;}
         if(context.Request.Method!="POST"){context.Response.StatusCode=405;return;}
-        long maximum=path==Proto.PreparePath?Proto.MaximumMetadataBytes:path==Proto.CancelPath?0:Stage.MaximumFileBytes;
+        long maximum=path==LocalSendDiscovery.RegisterPath?LocalSendDiscovery.MaximumRegisterBytes:
+            path==Proto.PreparePath?Proto.MaximumMetadataBytes:path==Proto.CancelPath?0:Stage.MaximumFileBytes;
         if(context.Request.ContentLength>maximum){context.Response.StatusCode=413;return;}
         if(context.Features.Get<IHttpMaxRequestBodySizeFeature>() is not{IsReadOnly:false} size)
         {context.Response.StatusCode=500;return;}
@@ -216,11 +219,26 @@ internal sealed class LoopbackReceiveHost : IAsyncDisposable
         try
         {
             using var deadline=CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted,lifetime.Token);
-            deadline.CancelAfter(path==Proto.CancelPath?TimeSpan.FromSeconds(5):path==Proto.PreparePath?
+            deadline.CancelAfter(path is Proto.CancelPath or LocalSendDiscovery.RegisterPath?TimeSpan.FromSeconds(5):path==Proto.PreparePath?
                 TimeSpan.FromSeconds(135):Stage.SessionLifetime);
             var cert=await context.Connection.GetClientCertificateAsync(deadline.Token);
             if(cert==null){context.Response.StatusCode=403;return;}
             string fingerprint=Convert.ToHexString(SHA256.HashData(cert.RawData));
+            if(path==LocalSendDiscovery.RegisterPath)
+            {
+                var registration=Volatile.Read(ref discovery);
+                if(registration==null){context.Response.StatusCode=503;return;}
+                var registered=await registration.RegisterAsync(new(context.Request.Method,path,new(true,
+                    context.Connection.RemoteIpAddress,fingerprint),query,context.Request.ContentLength,context.Request.Body),deadline.Token);
+                if(deadline.IsCancellationRequested){context.Abort();return;}
+                context.Response.StatusCode=registered.Status;
+                if(registered.Body!=null)
+                {
+                    context.Response.ContentType="application/json";
+                    await JsonSerializer.SerializeAsync(context.Response.Body,registered.Body,cancellationToken:deadline.Token);
+                }
+                return; // discard untrusted peer notice; no pairing/cache/outgoing connection
+            }
             var response=await protocol.HandleAsync(new(context.Request.Method,path,new(true,
                 context.Connection.RemoteIpAddress,fingerprint),query,context.Request.ContentLength,context.Request.Body),deadline.Token);
             if(deadline.IsCancellationRequested){context.Abort();return;}

@@ -112,6 +112,8 @@ internal static class Program
     static StringContent Metadata(string claim)=>new(JsonSerializer.Serialize(new{info=new{alias="Synthetic untrusted peer",
         version="2.2",protocol="https",fingerprint=claim},files=new Dictionary<string,object>{{"a",new{
         id="a",fileName="test.png",size=Bytes.Length,fileType="image/png",sha256=Convert.ToHexString(SHA256.HashData(Bytes))}}}}),Encoding.UTF8,"application/json");
+    static StringContent Registration(string claim)=>new(JsonSerializer.Serialize(new{alias="Synthetic untrusted registration",version="2.2",
+        deviceModel="Synthetic",deviceType="mobile",fingerprint=claim,port=53317,protocol="https",download=true}),Encoding.UTF8,"application/json");
     static async Task FailedTls(HttpClient client,string label)
     {
         try{using var response=await client.GetAsync(Proto.PreparePath);Check(false,label);}
@@ -156,6 +158,7 @@ internal static class Program
 
     static async Task Run(string helper,string defaultHelper)
     {
+        await DiscoveryChecks.Run(Check);
         var parent=Path.Combine(Path.GetTempPath(),"wnc-host-proof-"+Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(parent);
         try
@@ -222,6 +225,18 @@ internal static class Program
                         Check(mismatch.StatusCode==HttpStatusCode.Forbidden,"native claim mismatch rejected");
                     client.DefaultRequestHeaders.TryAddWithoutValidation("X-Forwarded-For","192.0.2.77");
                     client.DefaultRequestHeaders.TryAddWithoutValidation("X-Forwarded-Proto","http");
+                    using(var registration=await client.PostAsync(LocalSendDiscovery.RegisterPath,Registration(Pin(certA))))
+                    {
+                        var actual=JsonSerializer.Deserialize<LocalSendDiscovery.ReceiverInfo>(await registration.Content.ReadAsStringAsync());
+                        Check(registration.StatusCode==HttpStatusCode.OK&&actual!=null&&actual.Fingerprint==session.Ready.Fingerprint&&
+                            actual.Port==new Uri(session.Ready.Endpoint!).Port&&actual.Protocol=="https"&&!actual.Download,
+                            "wire register actual receiver cert/live loopback port, no download");
+                    }
+                    using(var mismatch=await wrong.PostAsync(LocalSendDiscovery.RegisterPath,Registration(Pin(certA))))
+                        Check(mismatch.StatusCode==HttpStatusCode.Forbidden,"wire register claimed fingerprint mismatch refused");
+                    using(var validOther=await wrong.PostAsync(LocalSendDiscovery.RegisterPath,Registration(Pin(certB))))
+                        Check(validOther.StatusCode==HttpStatusCode.OK,"wire register unknown alternate cert remains unpaired");
+                    Check(!Directory.EnumerateFileSystemEntries(Path.Combine(root,"stage")).Any(),"register creates no transfer or staging");
                     var rejected=client.PostAsync(Proto.PreparePath,Metadata(Pin(certA)));
                     var offer=await session.Offer();
                     Check(offer.Fingerprint==Pin(certA)&&offer.Peer=="127.0.0.1"&&offer.Files?.Length==1&&offer.Files[0].Name=="test.png",

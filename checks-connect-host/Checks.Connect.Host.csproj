@@ -9,6 +9,7 @@
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <Compile Include="../connect-helper/ParentOwnedPipe.cs" Link="ParentOwnedPipe.cs" />
     <Compile Include="../connect-helper/LoopbackProofWire.cs" Link="LoopbackProofWire.cs" />
+    <Compile Include="../connect-helper/LocalSendDiscovery.cs" Link="LocalSendDiscovery.cs" />
     <Compile Include="../connect-helper/LoopbackReceiveHost.cs" Link="LoopbackReceiveHost.cs" />
     <Compile Include="../connect-helper/OwnedReceiveWorkspace.cs" Link="OwnedReceiveWorkspace.cs" />
     <Compile Include="../src/Integration/PhoneReceiveStage.cs" Link="PhoneReceiveStage.cs" />
