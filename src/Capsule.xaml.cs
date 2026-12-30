@@ -569,6 +569,7 @@ public partial class Capsule : Window
         if(settings)RefreshCompactNavigation();
         QueueDeferredDictationTransitions();
         Panel.Visibility = Visibility.Visible;
+        if(CurrentWidget is Widgets.TransferPage clipboardPage)clipboardPage.RestoreSearchAfterPage();
         if (!inline) Transition(workspace!, -18);
         ReleaseAllKeyboardInput(restorePrevious:true);
         UpdateShape();

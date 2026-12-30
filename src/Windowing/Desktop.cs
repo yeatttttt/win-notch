@@ -12,6 +12,7 @@ internal sealed class Desktop : IDisposable
 {
     readonly Capsule window;
     readonly WinEvent callback;
+    readonly SessionPrivacySubscription sessionPrivacy;
     readonly nint foregroundHook, boundsHook;
     readonly DispatcherTimer debounce = new() { Interval = TimeSpan.FromMilliseconds(95) };
     static readonly HashSet<string> VideoHosts = new(StringComparer.OrdinalIgnoreCase)
@@ -40,6 +41,8 @@ internal sealed class Desktop : IDisposable
         boundsHook = Hook(0x800B); // EVENT_OBJECT_LOCATIONCHANGE
         SystemEvents.DisplaySettingsChanged += ScreensChanged;
         SystemEvents.PowerModeChanged += Power;
+        sessionPrivacy=new(handler=>SystemEvents.SessionSwitch+=handler,handler=>SystemEvents.SessionSwitch-=handler,
+            action=>window.Dispatcher.InvokeAsync(action,DispatcherPriority.Send),window.SetClipboardSessionLocked);
         window.DpiChanged += Dpi;
         debounce.Tick += (_,_) => { debounce.Stop(); Refresh(); };
     }
@@ -203,6 +206,7 @@ internal sealed class Desktop : IDisposable
         window.DpiChanged -= Dpi;
         SystemEvents.DisplaySettingsChanged -= ScreensChanged;
         SystemEvents.PowerModeChanged -= Power;
+        sessionPrivacy.Dispose();
         if (boundsHook != 0) UnhookWinEvent(boundsHook);
         if (foregroundHook != 0) UnhookWinEvent(foregroundHook);
     }

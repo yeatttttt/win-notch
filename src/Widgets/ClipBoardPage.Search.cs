@@ -23,7 +23,7 @@ internal sealed partial class ClipBoardPage
     internal Task LastCopyCompletion{get;private set;}=Task.CompletedTask;
 
     bool SearchRouteCurrent=>!detached&&!searchRetired&&
-        (Window.GetWindow(this) is not Capsule owner||owner.Expanded&&!owner.PageOpen&&owner.CurrentWidget is TransferPage page&&ReferenceEquals(page.Clipboard,this));
+        (Window.GetWindow(this) is not Capsule owner||owner.Expanded&&!owner.PageOpen&&!owner.ClipboardSessionLocked&&owner.CurrentWidget is TransferPage page&&ReferenceEquals(page.Clipboard,this));
     bool CurrentSearchMenu(long epoch)=>!parallel||epoch==searchMenuEpoch&&SearchRouteCurrent;
     bool CurrentSearchRow(Snippet clip,long epoch,long captureRevision)=>!parallel||
         SearchRouteCurrent&&epoch==searchRowEpoch&&clip.CaptureRevision==captureRevision&&clips.Any(c=>ReferenceEquals(c,clip));
@@ -127,7 +127,7 @@ internal sealed partial class ClipBoardPage
     internal void EnterSearchSurface()
     {
         if(!parallel||!searchRetired||detached)return;
-        if(Window.GetWindow(this) is Capsule owner&&(!owner.Expanded||owner.PageOpen))return;
+        if(Window.GetWindow(this) is Capsule owner&&(!owner.Expanded||owner.PageOpen||owner.ClipboardSessionLocked))return;
         searchRetired=false;InvalidateSearchMenus();Render();
     }
     void InvalidateSearchMenus(bool rebuild=true)

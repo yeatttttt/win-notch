@@ -67,6 +67,8 @@ internal sealed class TransferPage : DockPanel
         LayoutPanes();
     }
 
+    internal void RestoreSearchAfterPage(){if(clipboardPane.Visibility==Visibility.Visible)Clipboard.EnterSearchSurface();}
+
     internal void DetachShelf()
     {
         Clipboard.CancelClear();Clipboard.RetireSearchSurface();Files.ResetSelectionOnLeave();

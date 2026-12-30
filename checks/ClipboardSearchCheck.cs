@@ -152,6 +152,44 @@ internal static class ClipboardSearchCheck
             shell.ShowCompactTab(Capsule.CompactTab.System,false,remember:false);
             Check(!page.SearchOpen&&input.Text.Length==0&&Rows().Length==0&&lease.Owner==null,"switching sections retires search refs and input");
             shell.ShowCompactTab(Capsule.CompactTab.Clipboard,false,explicitRoute:true);Layout("browse-return");
+            Click(B("clip-search-open"));Query("needle");
+            var options=new Options(new Preferences(SectionFirst:true,AutoClipboard:false,English:en),shell.Feeds,startupReader:()=>Task.FromResult(false),
+                persist:(_,_,_)=>throw new InvalidOperationException("fixture must not save"),
+                vaultReader:()=>Task.FromResult(WinNotch.Voice.ObsidianNotes.ReadVaultSetting(Path.Combine(folder,"fixture-vault.txt"))),cityReader:()=>Task.FromResult(""));
+            shell.OpenPage("Settings",options);
+            // Detached roots do not receive real visibility changes. Exercise
+            // the same retirement callback which the actual hidden pane sees.
+            page.RetireSearchSurface();
+            Check(!page.SearchOpen&&input.Text.Length==0&&Rows().Length==0,"opening Settings scrubs hidden Clipboard search surface");
+            shell.ClosePage();
+            Check(Rows().Length==3&&!page.SearchOpen,"contextual Back restores ordinary Clipboard synchronously, without old query");
+            Click(B("clip-search-open"));Query("needle");
+            var lastRow=Rows()[0];var sessionQueue=new Queue<Action>();Microsoft.Win32.SessionSwitchEventHandler? notify=null;
+            int subscribes=0,unsubscribes=0;
+            using(var notification=new SessionPrivacySubscription(handler=>{subscribes++;notify=handler;},
+                handler=>{if(notify==handler){unsubscribes++;notify=null;}},sessionQueue.Enqueue,shell.SetClipboardSessionLocked))
+            {
+                var oldNotify=notify!;int beforeCalls=fake.Calls;
+                oldNotify(null!,new Microsoft.Win32.SessionSwitchEventArgs(Microsoft.Win32.SessionSwitchReason.SessionLock));
+                Check(sessionQueue.Count==1&&page.SearchOpen,"fake Windows SessionLock schedules actual privacy route on its owner dispatcher");
+                sessionQueue.Dequeue()();
+                Check(shell.ClipboardSessionLocked&&!page.SearchOpen&&input.Text.Length==0&&Rows().Length==0&&source.Count==5&&
+                    lease.Owner==null&&fake.Calls==beforeCalls,"session lock clears search/query/undo/row references without history loss or foreground activation");
+                Click(B("clip-search-open"));view.SelectFiles(true);view.SelectFiles(false);Click(lastRow);
+                Check(!page.SearchOpen&&Rows().Length==0&&writes==1,"locked route cannot remount search or issue stale result copy");
+                oldNotify(null!,new Microsoft.Win32.SessionSwitchEventArgs(Microsoft.Win32.SessionSwitchReason.SessionUnlock));sessionQueue.Dequeue()();
+                Check(!shell.ClipboardSessionLocked&&!page.SearchOpen&&Rows().Length==3&&fake.Calls==beforeCalls,"session unlock restores only ordinary browse on current route, without focus activation");
+                shell.ShowCompactTab(Capsule.CompactTab.System,false,remember:false);
+                oldNotify(null!,new Microsoft.Win32.SessionSwitchEventArgs(Microsoft.Win32.SessionSwitchReason.SessionLock));sessionQueue.Dequeue()();
+                oldNotify(null!,new Microsoft.Win32.SessionSwitchEventArgs(Microsoft.Win32.SessionSwitchReason.SessionUnlock));sessionQueue.Dequeue()();
+                Check(Rows().Length==0&&!page.SearchOpen,"unlock on another section never remounts hidden Clipboard rows");
+                shell.ShowCompactTab(Capsule.CompactTab.Clipboard,false,explicitRoute:true);Layout("unlock-return");
+                oldNotify(null!,new Microsoft.Win32.SessionSwitchEventArgs(Microsoft.Win32.SessionSwitchReason.SessionLock));
+                notification.Dispose();sessionQueue.Dequeue()();
+                oldNotify(null!,new Microsoft.Win32.SessionSwitchEventArgs(Microsoft.Win32.SessionSwitchReason.SessionLock));
+                Check(!shell.ClipboardSessionLocked&&sessionQueue.Count==0&&subscribes==1&&unsubscribes==1&&notify==null,
+                    "session privacy subscription unhooks once and rejects queued or late disposed events");
+            }
             Click(B("clip-search-open"));Query("needle");fake.Foreground=202;var calls=fake.Calls;
             typeof(Window).GetMethod("OnDeactivated",Hidden)!.Invoke(shell,[EventArgs.Empty]);
             Check(!page.SearchOpen&&input.Text.Length==0&&fake.Foreground==202&&fake.Calls==calls&&lease.Owner==null,
