@@ -86,14 +86,25 @@ internal sealed class ConnectReceiveController : IConnectReceiveController,IAsyn
                     return (Options:(IReadOnlyList<ConnectNicOption>)list,Refusal:list.Count==0?LocalSendDiscovery.RefusalCode(facts)??"interfaces-unavailable":null);
                 });
                 try{var result=await native.WaitAsync(TimeSpan.FromSeconds(2),cancel);options=result.Options;refusal=result.Refusal;}
-                catch{nativeFactsBlocked=true;_ = native.ContinueWith(t=>{_ = t.Exception;},TaskContinuationOptions.OnlyOnFaulted);throw;}
+                                catch
+                {
+                    if(!native.IsCompleted)
+                    {
+                        // Never start repeated native workers while an earlier COM/WMI call
+                        // remains uncompleted. A finished normal refusal can be refreshed.
+                        nativeFactsBlocked=true;
+                        _ = native.ContinueWith(t=>{_ = t.Exception;},TaskContinuationOptions.OnlyOnFaulted);
+                    }
+                    else _=native.Exception;
+                    throw;
+                }
 #else
                 options=[];refusal="interfaces-unavailable";
 #endif
             }
             Publish(s=>s with{Interfaces=options,Error=refusal});
         }
-        catch(Exception e) when(e is not OutOfMemoryException){Error("interfaces-unavailable");}
+        catch(Exception e) when(e is not OutOfMemoryException){Publish(s=>s with{Interfaces=[],Error=nativeFactsBlocked?"interfaces-restart-required":"interfaces-unavailable"});}
         finally{operations.Release();}
     }
 
