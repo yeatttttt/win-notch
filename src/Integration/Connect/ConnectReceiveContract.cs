@@ -36,6 +36,11 @@ internal sealed record ConnectSetupSnapshot(long Revision,ConnectAddonState Addo
     bool CanInstall=false,bool CanRequestPermission=false,bool CanRevokePermission=false,string? StatusCode=null);
 internal interface IConnectSetupController:IConnectReceiveController
 {
+    // These are the only positive admission commands for a setup-capable owner.
+    // The owner must atomically revalidate the displayed revision, exact grant,
+    // verified package and active rule; acceptance also validates the current lease and offer.
+    Task StartVerifiedAsync(long expectedRevision,ConnectPermissionScope expectedGrant,CancellationToken cancel=default);
+    Task DecideVerifiedAsync(long expectedRevision,ConnectPermissionScope expectedGrant,DateTimeOffset expectedLeaseExpiresAt,string offerId,IReadOnlyList<string> selectedIds,CancellationToken cancel=default);
     Task RefreshSetupAsync(long expectedRevision,CancellationToken cancel=default);
     Task InstallAddonAsync(long expectedRevision,CancellationToken cancel=default);
     Task RequestPrivatePermissionAsync(long expectedRevision,ConnectNicOption selected,CancellationToken cancel=default);

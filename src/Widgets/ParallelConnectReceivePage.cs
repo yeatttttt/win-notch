@@ -551,20 +551,36 @@ internal sealed class ParallelConnectReceivePage : StackPanel, IDisposable
         message.Visibility=message.Text.Length>0?Visibility.Visible:Visibility.Collapsed;
     }
 
+    bool SameDisplayedGrant(ConnectSnapshot live,out long revision,out ConnectPermissionScope grant)
+    {
+        revision=0;grant=null!;
+        if(view?.Setup is not {Permission:ConnectPermissionState.Granted,GrantedScope:{} shownGrant} shown||
+            live.Setup is not {Permission:ConnectPermissionState.Granted} current||
+            shown.Revision!=current.Revision||shownGrant!=current.GrantedScope||
+            !VerifiedGrant(view)||!VerifiedGrant(live))return false;
+        revision=shown.Revision;grant=shownGrant;return true;
+    }
     internal Task<bool> StartAsync()
     {
+        var live=controller.Snapshot;
         if(!start.IsEnabled||networks.SelectedItem is not ComboBoxItem{Tag:ConnectNicOption selected}||
-            !controller.Snapshot.Interfaces.Contains(selected)||!SetupAllowsStart(controller.Snapshot,selected)||
-            setupOwner!=null&&controller.Snapshot.Setup?.Revision!=view?.Setup?.Revision)return Task.FromResult(false);
-        return RunAsync(()=>controller.StartAsync(selected));
+            !live.Interfaces.Contains(selected)||!SetupAllowsStart(live,selected))return Task.FromResult(false);
+        if(setupOwner==null)return RunAsync(()=>controller.StartAsync(selected));
+        if(!SameDisplayedGrant(live,out long revision,out var grant)||grant.Interface!=selected)return Task.FromResult(false);
+        return RunAsync(()=>setupOwner.StartVerifiedAsync(revision,grant));
     }
     internal Task<bool> DecideAsync(bool reject)
     {
-        if(LeaseExpired||!reject&&!VerifiedGrant(controller.Snapshot)||!(reject?decline:accept).IsEnabled||shownOffer is not {} exact||
-            !SameOffer(exact,controller.Snapshot.Offer))return Task.FromResult(false);
+        var live=controller.Snapshot;
+        if(LeaseExpired||live.LeaseExpiresAt is {} expires&&expires<=DateTimeOffset.UtcNow||
+            !(reject?decline:accept).IsEnabled||shownOffer is not {} exact||
+            live.State!=ConnectReceiveState.Receiving||!SameOffer(exact,live.Offer))return Task.FromResult(false);
         var ids=reject?Array.Empty<string>():exact.Files.Where(f=>selections[f.Id].IsChecked==true).Select(f=>f.Id).ToArray();
         if(!reject&&ids.Length==0)return Task.FromResult(false);
-        return RunAsync(()=>controller.DecideAsync(exact.OfferId,ids));
+        if(reject||setupOwner==null)return RunAsync(()=>controller.DecideAsync(exact.OfferId,ids));
+        if(!SameDisplayedGrant(live,out long revision,out var grant)||live.LeaseExpiresAt is not {} lease||view?.LeaseExpiresAt!=lease)
+            return Task.FromResult(false);
+        return RunAsync(()=>setupOwner.DecideVerifiedAsync(revision,grant,lease,exact.OfferId,ids));
     }
     static bool ValidBasename(string name)
     {

@@ -65,7 +65,24 @@ internal static class ParallelConnectReceiveCheck
     sealed class SetupFake:Fake,IConnectSetupController
     {
         internal readonly List<(string Command,long Revision,ConnectNicOption? Nic)> SetupCalls=[];
+        internal readonly List<(long Revision,ConnectPermissionScope Grant)> VerifiedStarts=[];
+        internal readonly List<(long Revision,ConnectPermissionScope Grant,DateTimeOffset Lease,string Offer,string[] Ids)> VerifiedDecisions=[];
         internal void SetSetup(ConnectSetupSnapshot setup)=>Publish(Snapshot with{Setup=setup});
+        bool ExactGrant(long revision,ConnectPermissionScope grant)=>Snapshot.Setup is {Permission:ConnectPermissionState.Granted} current&&
+            current.Revision==revision&&current.GrantedScope==grant;
+        public Task StartVerifiedAsync(long expectedRevision,ConnectPermissionScope expectedGrant,CancellationToken cancel=default)
+        {
+            if(!ExactGrant(expectedRevision,expectedGrant))throw new InvalidOperationException("stale synthetic grant");
+            VerifiedStarts.Add((expectedRevision,expectedGrant));return StartAsync(expectedGrant.Interface,cancel);
+        }
+        public Task DecideVerifiedAsync(long expectedRevision,ConnectPermissionScope expectedGrant,DateTimeOffset expectedLeaseExpiresAt,string offerId,IReadOnlyList<string> selectedIds,CancellationToken cancel=default)
+        {
+            if(!ExactGrant(expectedRevision,expectedGrant)||Snapshot.State!=ConnectReceiveState.Receiving||
+                Snapshot.Offer?.OfferId!=offerId||Snapshot.LeaseExpiresAt is not {} lease||lease!=expectedLeaseExpiresAt||lease<=DateTimeOffset.UtcNow||selectedIds.Count==0)
+                throw new InvalidOperationException("stale synthetic admission");
+            VerifiedDecisions.Add((expectedRevision,expectedGrant,expectedLeaseExpiresAt,offerId,selectedIds.ToArray()));
+            return DecideAsync(offerId,selectedIds,cancel);
+        }
         public Task RefreshSetupAsync(long expectedRevision,CancellationToken cancel=default)
         {SetupCalls.Add(("refresh-setup",expectedRevision,null));return Task.CompletedTask;}
         public Task InstallAddonAsync(long expectedRevision,CancellationToken cancel=default)
@@ -266,26 +283,43 @@ internal static class ParallelConnectReceiveCheck
         fake.Publish(fake.Snapshot with{Interfaces=Nics});Pump();page.Networks.SelectedIndex=0;
         page.Networks.SelectedIndex=1;Check(!page.StartButton.IsEnabled&&page.PermissionStatusText.Text.Contains("another network"),"exact grant cannot authorize a different NIC");
         page.StartButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent,page.StartButton));Pump();Check(!fake.Calls.Contains("start"),"stale disabled Start cannot bind alternate interface");
-        page.Networks.SelectedIndex=0;Click(page.StartButton);Check(fake.Calls.Count(c=>c=="start")==1,"third separate explicit action starts exactly selected verified receiver");
-        fake.Publish(fake.Snapshot with{Ready=Files,Offer=Offer()});Pump();page.Selections["f1"].IsChecked=true;Check(page.AcceptButton.IsEnabled,"verified active grant permits explicit selected offer");
+        page.Networks.SelectedIndex=0;
+        var exactGrant=fake.Snapshot.Setup!;
+        fake.SetSetup(exactGrant with{GrantedScope=exactScope with{RemoteScope="192.0.2.0/25"}});
+        Check(!page.StartAsync().GetAwaiter().GetResult()&&fake.VerifiedStarts.Count==0&&fake.Calls.Count(c=>c=="start")==0,"changed grant cannot start even with a stale equal revision");
+        fake.SetSetup(exactGrant with{Revision=11});
+        Check(!page.StartAsync().GetAwaiter().GetResult()&&fake.VerifiedStarts.Count==0,"stale displayed revision cannot start");Pump();
+        Click(page.StartButton);Check(fake.Calls.Count(c=>c=="start")==1&&fake.VerifiedStarts.Single()==(11,exactScope),"third explicit action submits exact displayed revision and grant to verified owner");
+        fake.Publish(fake.Snapshot with{Offer=Offer()});Pump();page.Selections["f1"].IsChecked=true;
+        Check(page.AcceptButton.IsEnabled,"verified active grant permits explicit selected offer");
+        fake.SetSetup(fake.Snapshot.Setup! with{Revision=12});
+        Check(!page.DecideAsync(false).GetAwaiter().GetResult()&&fake.VerifiedDecisions.Count==0,"stale displayed setup revision cannot accept offer");Pump();
+        var current=fake.Snapshot.Setup!;fake.SetSetup(current with{GrantedScope=exactScope with{RemoteScope="192.0.2.0/25"}});
+        Check(!page.DecideAsync(false).GetAwaiter().GetResult()&&fake.VerifiedDecisions.Count==0,"changed exact grant cannot accept even at same revision");
+        fake.SetSetup(current);Pump();
+        var lease=fake.Snapshot.LeaseExpiresAt;fake.Publish(fake.Snapshot with{LeaseExpiresAt=lease!.Value.AddSeconds(1)});
+        Check(!page.DecideAsync(false).GetAwaiter().GetResult()&&fake.VerifiedDecisions.Count==0,"changed authoritative lease cannot use stale displayed offer selection");Pump();
+        page.Selections["f1"].IsChecked=true;Click(page.AcceptButton);
+        var decision=fake.VerifiedDecisions.Single();Check(decision.Revision==12&&decision.Grant==exactScope&&decision.Lease==fake.Snapshot.LeaseExpiresAt&&decision.Offer=="o1"&&decision.Ids.SequenceEqual(new[]{"f1"}),"accept submits exact verified revision, grant, offer and selected files");
+        fake.Publish(fake.Snapshot with{Ready=Files,Offer=Offer("o2")});Pump();page.Selections["f1"].IsChecked=true;
         Click(page.RevokePermissionButton);Check(!page.AcceptButton.IsEnabled,"armed revoke confirmation blocks competing offer acceptance");Draw("revoke-confirm");
         Check(page.ConfirmRevokeButton.IsEnabled&&fake.SetupCalls.All(c=>c.Command!="revoke")&&page.SaveButtons.Count==2,"revoke confirmation retains ready files and issues no early command");
         Click(page.CancelRevokeButton);Check(fake.SetupCalls.All(c=>c.Command!="revoke"),"cancel revoke changes no owner permission");
         Click(page.RevokePermissionButton);
-        fake.SetSetup(fake.Snapshot.Setup! with{Revision=11});Pump();
+        fake.SetSetup(fake.Snapshot.Setup! with{Revision=13});Pump();
         Check(!page.ConfirmRevokeButton.IsEnabled,"new owner revision retires stale revoke confirmation");
         Click(page.RevokePermissionButton);Click(page.ConfirmRevokeButton);
-        Check(fake.SetupCalls.Last()==("revoke",11,null)&&page.PermissionStatusText.Text.Contains("allowed")&&page.SaveButtons.Count==2,
+        Check(fake.SetupCalls.Last()==("revoke",13,null)&&page.PermissionStatusText.Text.Contains("allowed")&&page.SaveButtons.Count==2,
             "explicit revoke command is not yet a claimed system result");
-        fake.Publish(fake.Snapshot with{State=ConnectReceiveState.Stopping,Offer=null,Setup=fake.Snapshot.Setup! with{Revision=12,Permission=ConnectPermissionState.Revoking}});
+        fake.Publish(fake.Snapshot with{State=ConnectReceiveState.Stopping,Offer=null,Setup=fake.Snapshot.Setup! with{Revision=14,Permission=ConnectPermissionState.Revoking}});
         Pump();Draw("revoking");
         Check(!page.StartButton.IsEnabled&&page.PermissionStatusText.Text.Contains("revocation confirmation")&&page.SaveButtons.Count==2,
             "revoking stops new admission and keeps staged metadata pending");
-        fake.Publish(fake.Snapshot with{State=ConnectReceiveState.StoppedWithFiles,Setup=fake.Snapshot.Setup! with{Revision=13,Permission=ConnectPermissionState.Revoked,GrantedScope=null,CanRevokePermission=false}});
+        fake.Publish(fake.Snapshot with{State=ConnectReceiveState.StoppedWithFiles,Setup=fake.Snapshot.Setup! with{Revision=15,Permission=ConnectPermissionState.Revoked,GrantedScope=null,CanRevokePermission=false}});
         Pump();Draw("revoked");
         Check(page.PermissionStatusText.Text.Contains("Access revoked")&&page.PermissionScopeText.Visibility==Visibility.Collapsed&&page.SaveButtons.Count==2&&page.SaveButtons.Values.All(b=>b.IsEnabled)&&!page.StartButton.IsEnabled,
             "authoritative revoked state retains inline save/discard with no receiving");
-        fake.SetSetup(verified with{Revision=14,Permission=ConnectPermissionState.Failed,CanRevokePermission=true,StatusCode="PRIVATE_RAW_RULE_INFO"});Pump();
+        fake.SetSetup(verified with{Revision=16,Permission=ConnectPermissionState.Failed,CanRevokePermission=true,StatusCode="PRIVATE_RAW_RULE_INFO"});Pump();
         Check(page.PermissionStatusText.Text.Contains("not verified")&&!page.PermissionStatusText.Text.Contains("PRIVATE_RAW_RULE_INFO")&&!page.StartButton.IsEnabled,
             "failed permission outcome stays blocked and does not expose raw status");
         var ruRoot=Host(false,1.25);var ru=new SetupFake();
