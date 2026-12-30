@@ -8,7 +8,7 @@ using ItemState=WinNotch.Integration.Connect.PhoneSendProtocol.ItemState;
 static class Program
 {
     static int checks;
-    static readonly Send.PeerScope Peer=new(new string('C',64),"2e690ac9-dbd4-43fd-ab91-c4622941e20f","192.168.10.2",24,"192.168.10.3",new string('A',64),"Untrusted phone",new string('B',64),53317);
+    static readonly Send.PeerScope Peer=new(new string('C',64),"2e690ac9-dbd4-43fd-ab91-c4622941e20f","192.168.10.2",24,"192.168.10.3",53317,new string('A',64),"Untrusted phone",new string('B',64),53317);
     static readonly Send.FileMetadata A=new("a","file.txt",4,"text/plain",new string('1',64));
     static readonly Send.FileMetadata B=new("b","photo.jpg",7,"image/jpeg",new string('2',64));
     static readonly Send.FileMetadata C=new("c","other.png",0,"image/png",new string('3',64));
@@ -42,7 +42,7 @@ static class Program
             Peer with{LocalAddress="127.0.0.1"},Peer with{RemoteAddress="8.8.8.8"},Peer with{RemoteAddress="192.168.11.3"},
             Peer with{RemoteAddress=Peer.LocalAddress},Peer with{RemoteAddress="192.168.10.0"},Peer with{RemoteAddress="192.168.10.255"},
             Peer with{RemoteAddress="192.168.010.3"},Peer with{RemoteAddress="::1"},Peer with{PrefixLength=31},Peer with{PrefixLength=7},
-            Peer with{SenderPort=0},Peer with{SenderPort=443},Peer with{RemoteFingerprint="x"},Peer with{SenderFingerprint=Peer.RemoteFingerprint},
+            Peer with{RemotePort=0},Peer with{RemotePort=443},Peer with{SenderPort=0},Peer with{SenderPort=443},Peer with{RemoteFingerprint="x"},Peer with{SenderFingerprint=Peer.RemoteFingerprint},
             Peer with{RemoteAlias="bad\nname"},Peer with{RemoteAlias="name\u202e"},Peer with{LocalAddress="172.20.1.1",RemoteAddress="172.20.1.2",PrefixLength=8}})
             Check(Refused(()=>Create(peer:peer)),"invalid peer scope rejected");
         foreach(var file in new[]{A with{Id="bad&query"},A with{Id=""},A with{Id="a?b"},A with{Name="../secret"},A with{Name="C:\\secret"},
@@ -113,9 +113,11 @@ static class Program
         {
             var gate=Create();Admit(gate,("a","t1"),("b","t2"));var u=gate.BeginUpload("a",Peer)!;
             Check(!gate.CompleteUpload(u,Peer,status,size,hash)&&gate.State.State==Phase.Failed&&gate.BeginUpload("b",Peer)==null&&gate.BeginUpload("a",Peer)==null,"ambiguous/failed upload never retried");
-            Check(State(gate,"a")== (status==200||status==0?ItemState.Uncertain:ItemState.Failed)&&State(gate,"b")==ItemState.Cancelled,"uncertain in-flight vs unattempted distinguished");
+            Check(State(gate,"a")==ItemState.Uncertain&&State(gate,"b")==ItemState.Cancelled,"uncertain in-flight vs unattempted distinguished");
             var cancel=gate.Cancel(Peer);Check(cancel?.PathAndQuery==Send.CancelPath+"?sessionId=session-1"&&gate.Cancel(Peer)==null,"single advisory remote cancel to same known peer");
         }
+        var zero=Create(files:[A with{Bytes=0}]);var zp=Prepare(zero,"a");Check(zero.ApplyPrepareResponse(zp,Peer,200,Admission(("a","t"))),"zero-byte admission");
+        var zu=zero.BeginUpload("a",Peer)!;Check(!zero.CompleteUpload(zu,Peer,500,0,A.Sha256)&&State(zero,"a")==ItemState.Uncertain,"zero-byte remote error remains uncertain");
         var success=Create();Admit(success,("a","t1"),("b","t2"));var first=success.BeginUpload("a",Peer)!;
         Check(success.BeginUpload("b",Peer)==null,"bounded sequential upload");
         Check(success.CompleteUpload(first,Peer,200,A.Bytes,A.Sha256),"first ack");var second=success.BeginUpload("b",Peer)!;
@@ -131,7 +133,7 @@ static class Program
     }
     static void ScopeAndConcurrency()
     {
-        foreach(var changed in new[]{Peer with{RemoteFingerprint=new string('D',64)},Peer with{RemoteAddress="192.168.10.4"},
+        foreach(var changed in new[]{Peer with{RemoteFingerprint=new string('D',64)},Peer with{RemoteAddress="192.168.10.4"},Peer with{RemotePort=53318},
             Peer with{InterfaceId=Guid.NewGuid().ToString()},Peer with{LocalAddress="192.168.10.5"},Peer with{PrefixLength=25},
             Peer with{LeaseId=new string('E',64)},Peer with{SenderFingerprint=new string('F',64)}})
         {

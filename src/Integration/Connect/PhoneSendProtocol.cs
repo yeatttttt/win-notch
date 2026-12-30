@@ -25,7 +25,7 @@ internal sealed class PhoneSendProtocol
     // Alias is untrusted display text. Scope equality is not a trusted device assertion;
     // session + actual local/remote socket addresses + actual DER pin bind this one offer.
     internal sealed record PeerScope(string LeaseId,string InterfaceId,string LocalAddress,int PrefixLength,
-        string RemoteAddress,string RemoteFingerprint,string RemoteAlias,string SenderFingerprint,int SenderPort);
+        string RemoteAddress,int RemotePort,string RemoteFingerprint,string RemoteAlias,string SenderFingerprint,int SenderPort);
     internal sealed record ItemResult(FileMetadata File,ItemState State);
     internal sealed record Snapshot(Phase State,IReadOnlyList<ItemResult> Items);
     internal sealed class Offer
@@ -168,7 +168,8 @@ internal sealed class PhoneSendProtocol
         }
     }
     // Acknowledged means only peer HTTP 200 after exact transport evidence, never that the
-    // phone saved/displayed the file. No retries after any failed, uncertain or stale result.
+    // phone saved/displayed the file. Even a non-200 or zero-byte upload may have reached
+    // the peer once a permit was issued; report uncertainty, never automatic retry.
     internal bool CompleteUpload(UploadPermit exact,PeerScope current,int status,long actualBytes,string actualSha256)
     {
         lock(gate)
@@ -176,7 +177,7 @@ internal sealed class PhoneSendProtocol
             if(phase!=Phase.Uploading||!ReferenceEquals(exact,upload)||!Current(current))return false;
             upload=null;
             if(status!=200||actualBytes!=exact.File.Bytes||!Digest(actualSha256)||!string.Equals(actualSha256,exact.File.Sha256,StringComparison.OrdinalIgnoreCase))
-            {states[exact.File.Id]=status==200||status is <100 or >599?ItemState.Uncertain:ItemState.Failed;Abort(Phase.Failed);return false;}
+            {states[exact.File.Id]=ItemState.Uncertain;Abort(Phase.Failed);return false;}
             states[exact.File.Id]=ItemState.Acknowledged;
             phase=tokens.Count>0?Phase.Admitted:states.Values.Contains(ItemState.Declined)?Phase.PartialAcknowledgement:Phase.Acknowledged;
             if(phase is Phase.Acknowledged or Phase.PartialAcknowledgement)session=null;
@@ -253,7 +254,7 @@ internal sealed class PhoneSendProtocol
     static bool ValidPeer(PeerScope? peer)
     {
         if(peer==null||!Digest(peer.LeaseId)||(!Guid.TryParse(peer.InterfaceId,out var nic)||nic==Guid.Empty)||!Digest(peer.RemoteFingerprint)||!Digest(peer.SenderFingerprint)||
-           !SafeText(peer.RemoteAlias,128)||peer.SenderPort!=53317||peer.PrefixLength is <8 or >30||
+           !SafeText(peer.RemoteAlias,128)||peer.RemotePort!=53317||peer.SenderPort!=53317||peer.PrefixLength is <8 or >30||
            string.Equals(peer.SenderFingerprint,peer.RemoteFingerprint,StringComparison.OrdinalIgnoreCase)||
            !IPAddress.TryParse(peer.LocalAddress,out var local)||!IPAddress.TryParse(peer.RemoteAddress,out var remote)||
            local.ToString()!=peer.LocalAddress||remote.ToString()!=peer.RemoteAddress||!Private(local)||!Private(remote))return false;
