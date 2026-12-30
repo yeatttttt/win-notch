@@ -274,27 +274,56 @@ internal sealed class WindowsConnectNicFacts : IConnectNicFacts,IConnectNetworkC
         {
             locator=Activator.CreateInstance(Type.GetTypeFromProgID("WbemScripting.SWbemLocator",true)!);
             services=((dynamic)locator!).ConnectServer(".",@"root\StandardCimv2");
-            rows=((dynamic)services).ExecQuery("SELECT InterfaceGuid,InterfaceIndex,HardwareInterface,Virtual,EndPointInterface,InterfaceType FROM MSFT_NetAdapter","WQL",48);
+            // SWbemObjectSet's forward-only flag (0x20) is incompatible with the
+            // .NET COM IEnumerable adapter: actual Windows GetEnumerator returned
+            // DISP_E_EXCEPTION (0x80020009). Use semisynchronous 0x10 without
+            // forward-only, still project only the six required properties and cap
+            // enumeration. Caller's read deadline continues to bound the wait.
+            // https://learn.microsoft.com/windows/win32/wmisdk/swbemservices-execquery
+            rows=((dynamic)services).ExecQuery("SELECT InterfaceGuid,InterfaceIndex,HardwareInterface,Virtual,EndPointInterface,InterfaceType FROM MSFT_NetAdapter","WQL",16);
             int seen=0;
             foreach(object row in (System.Collections.IEnumerable)rows)
             {
+                object? properties=null;
                 try
                 {
                     if(++seen>128)throw new InvalidDataException();
-                    dynamic adapter=row;
-                    if(!Guid.TryParse(adapter.InterfaceGuid as string,out Guid guid)||guid==Guid.Empty)continue;
-                    object? hardware=adapter.HardwareInterface,virt=adapter.Virtual,endpoint=adapter.EndPointInterface;
-                    if(hardware is not bool hw||virt is not bool v||endpoint is not bool ep)continue;
-                    result.Add(new(guid,Convert.ToUInt32((object)adapter.InterfaceIndex),hw,v,ep,
-                        Convert.ToUInt32((object)adapter.InterfaceType)));
+                    // Use the documented WMI property collection instead of late-bound
+                    // dynamic instance properties (which are provider/interop dependent).
+                    properties=((dynamic)row).Properties_;
+                    if(properties==null)throw new InvalidDataException();
+                    if(!Guid.TryParse(WmiValue(properties,"InterfaceGuid") as string,out Guid guid)||guid==Guid.Empty)continue;
+                    object? hardware=WmiValue(properties,"HardwareInterface"),virt=WmiValue(properties,"Virtual"),
+                        endpoint=WmiValue(properties,"EndPointInterface");
+                    if(hardware is not bool hw||virt is not bool v||endpoint is not bool ep||
+                       !WmiPositiveUInt(WmiValue(properties,"InterfaceIndex"),out uint index)||
+                       !WmiPositiveUInt(WmiValue(properties,"InterfaceType"),out uint type))continue;
+                    result.Add(new(guid,index,hw,v,ep,type));
                 }
-                finally{Release(row);}
+                finally{Release(properties);Release(row);}
             }
             return result;
         }
         finally{Release(rows);Release(services);Release(locator);}
     }
 
+    // https://learn.microsoft.com/windows/win32/wmisdk/swbemobject-properties-
+    // https://learn.microsoft.com/windows/win32/wmisdk/swbemproperty-value
+    static object? WmiValue(object properties,string name)
+    {
+        object? property=null;
+        try
+        {
+            property=((dynamic)properties).Item(name);
+            return property==null?null:((dynamic)property).Value;
+        }
+        finally{Release(property);}
+    }
+    static bool WmiPositiveUInt(object? value,out uint number)
+    {
+        number=value switch{uint u=>u,int i when i>0=>(uint)i,_=>0};
+        return number>0;
+    }
     static void Release(object? obj)
     {
         if(obj!=null&&Marshal.IsComObject(obj))Marshal.ReleaseComObject(obj);
