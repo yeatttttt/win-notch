@@ -64,8 +64,66 @@ static class Program
         catch(JsonException){Console.WriteLine("Cmdlets comparison: invalid JSON");return null;}
     }
 
+    // Narrow follow-up after the multihomed route change. Keep raw IPv4 interface
+    // indices and flags in memory, compare the exact active-store rows both ways,
+    // and report aggregate eligibility only. No actual VPN changes or packet tests.
+    static async Task<int> StrongHostOnly()
+    {
+        var facts=new WindowsConnectNicFacts();
+        var first=facts.Read();var second=facts.Read();
+        var adapters=Native<List<Policy.AdapterFact>>("ReadAdapters");
+        var routes=Native<List<Policy.RouteFact>>("ReadRoutes");
+        var modes=Native<List<Policy.HostModeFact>>("ReadHostModes");
+        var repeat=Native<List<Policy.HostModeFact>>("ReadHostModes");
+        const string script="""
+            $ErrorActionPreference='Stop'
+            $rows=@(Get-NetIPInterface -AddressFamily IPv4 -PolicyStore ActiveStore | ForEach-Object {
+                [pscustomobject]@{Index=[uint32]$_.InterfaceIndex;Send=[uint32]$_.WeakHostSend;Receive=[uint32]$_.WeakHostReceive}
+            })
+            ConvertTo-Json -InputObject $rows -Compress -Depth 3
+            """;
+        var psi=new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System),"WindowsPowerShell","v1.0","powershell.exe"))
+            {UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true};
+        foreach(string arg in new[]{"-NoLogo","-NoProfile","-NonInteractive","-Command",script})psi.ArgumentList.Add(arg);
+        using var child=Process.Start(psi)??throw new InvalidOperationException("read-only cmdlet unavailable");
+        var output=child.StandardOutput.ReadToEndAsync();var error=child.StandardError.ReadToEndAsync();
+        using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        try{await child.WaitForExitAsync(timeout.Token);}
+        catch(OperationCanceledException){try{child.Kill();}catch{}Console.WriteLine("Strong-host cmdlet: timeout");return 1;}
+        string json=await output;_=await error; // may contain private details; do not emit
+        if(child.ExitCode!=0||json.Length>128_000){Console.WriteLine("Strong-host cmdlet: unavailable");return 1;}
+        try
+        {
+            using var doc=JsonDocument.Parse(json);
+            var cmd=doc.RootElement.EnumerateArray().ToArray();
+            if(adapters==null||routes==null||modes==null||repeat==null){Console.WriteLine("Strong-host ABI: unavailable");return 1;}
+            var loopback=adapters.Where(a=>a.Type==System.Net.NetworkInformation.NetworkInterfaceType.Loopback).Select(a=>a.Index).ToHashSet();
+            var active=adapters.Where(a=>a.Up&&a.Type!=System.Net.NetworkInformation.NetworkInterfaceType.Loopback&&a.Addresses.Count>0).ToArray();
+            var relevant=routes.Where(r=>r.Type!=2&&!loopback.Contains(r.Index)).Select(r=>r.Index).Concat(active.Select(a=>a.Index)).ToHashSet();
+            bool modesStable=modes.Count>0&&modes.Count==repeat.Count&&modes.All(m=>repeat.Count(n=>n==m)==1);
+            // Exact relevant index correspondence in both directions. Unrecognized or
+            // duplicate rows are deliberately not counted as agreement.
+            bool agreement=relevant.Count>0&&relevant.All(index=>
+            {
+                var native=modes.Where(m=>m.Index==index).ToArray();
+                var independent=cmd.Where(c=>UInt(c,"Index")==index).ToArray();
+                return native.Length==1&&native[0].Known&&independent.Length==1&&
+                    independent[0].TryGetProperty("Send",out var send)&&send.TryGetUInt32(out uint s)&&s<=1&&
+                    independent[0].TryGetProperty("Receive",out var receive)&&receive.TryGetUInt32(out uint r)&&r<=1&&
+                    native[0].WeakSend==(s==1)&&native[0].WeakReceive==(r==1);
+            });
+            bool strong=agreement&&relevant.All(index=>modes.Any(m=>m.Index==index&&m.Known&&!m.WeakSend&&!m.WeakReceive));
+            bool stable=Same(first,second),eligible=second.Any(row=>Eligible(second,row));
+            Console.WriteLine($"Strong-host IPv4 ActiveStore ABI: native repeated stable={modesStable}; relevant flags/index corroborated={agreement}; all relevant interfaces strong={strong}");
+            Console.WriteLine($"Current policy: stable={stable}; eligible={eligible}; multi-interface present={relevant.Count>1}; VPN-on acceptance={(relevant.Count>1?"requires real user-authorized smoke":"not exercised")}");
+            Console.WriteLine($"READ-ONLY STRONG-HOST RESULT: {(modesStable&&agreement&&stable?"consistent":"incomplete or inconsistent")}; discovery policy={(eligible?"eligible":"REFUSED")}; no actual LAN traffic or configuration changes.");
+            return modesStable&&agreement&&stable?0:1;
+        }
+        catch(JsonException){Console.WriteLine("Strong-host cmdlet: invalid JSON");return 1;}
+    }
     static async Task<int> Main(string[] args)
     {
+        if(args.Length==1&&args[0]=="--read-only-strong-host-abi")return await StrongHostOnly();
         if(args.Length!=1||args[0]!="--read-only-local-abi"){Console.WriteLine("Explicit read-only local ABI flag required.");return 2;}
         var facts=new WindowsConnectNicFacts();
         var timer=Stopwatch.StartNew();
