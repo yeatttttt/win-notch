@@ -84,7 +84,7 @@ public partial class Capsule
         if(root is ParallelConnectReceivePage)
         {
             for(var node=source;node!=null&&!ReferenceEquals(node,root);node=InputTree.Parent(node))
-                if(node is ButtonBase{IsEnabled:true} or ComboBox{IsEnabled:true})return new(root,null);
+                if(node is ButtonBase{IsEnabled:true} or ComboBox{IsEnabled:true} or TextBoxBase{IsEnabled:true})return new(root,null);
             return null;
         }
         if(root is AgendaPage{IsDialogOpen:true} calendar&&calendar.IsDialogSource(source))return new(calendar,null);

@@ -43,7 +43,7 @@ internal static class ParallelConnectReceiveCheck
             Calls.Add("start");Selected=selected.Id;Publish(Snapshot with{State=ConnectReceiveState.Starting});
             if(PauseStart!=null)await PauseStart.Task;
             Publish(Snapshot with{State=ConnectReceiveState.Receiving,LeaseExpiresAt=DateTimeOffset.UtcNow.AddMinutes(2),
-                ReceiveEndpoint="https://192.0.2.10:12345/",ReceiverFingerprint=new string('B',64)});
+                ReceiveEndpoint="https://192.0.2.10:12345/",ReceiverFingerprint=new string('B',64),ExportFolder=@"C:\fixture-only"});
         }
         public Task StopAsync(CancellationToken cancel=default)
         {Calls.Add("stop");Publish(Snapshot with{State=Snapshot.Ready.Count>0?ConnectReceiveState.StoppedWithFiles:ConnectReceiveState.Off,
@@ -118,7 +118,9 @@ internal static class ParallelConnectReceiveCheck
             f.Publish(f.Snapshot with{Offer=Offer("o2")});Pump();Check(!page.AcceptButton.IsEnabled&&page.Selections.Values.All(b=>b.IsChecked==false),tag+" changed offer clears selection");
             page.Selections["f2"].IsChecked=true;Click(page.AcceptButton);Draw("ready");
             Check(f.OfferId=="o2"&&f.SelectedFiles.SequenceEqual(new[]{"f2"})&&page.SaveButtons.Count==1,tag+" exact offer and selected file only");
-            var save=page.SaveButtons["f2"];Click(save);Check(pickerCalls==1&&!f.Calls.Contains("save"),tag+" cancelled local picker no save");
+            Check(page.SaveNames["f2"].Text==Files[1].Name&&page.DestinationText.Text.Contains(@"C:\fixture-only")&&Within(page.SaveNames["f2"],root)&&Within(page.SaveButtons["f2"],root),tag+" inline destination and filename visible, no picker needed");
+            var save=page.SaveAsButtons["f2"];Click(save);Check(pickerCalls==1&&!f.Calls.Contains("save"),tag+" cancelled optional local picker no save");
+            selectedPath=@"C:\outside-fixture\chosen.txt";Click(save);Check(pickerCalls==2&&!f.Calls.Contains("save"),tag+" optional picker cannot save outside protected folder");
             selectedPath=@"C:\fixture-only\chosen.txt";f.FailSave=true;Click(save);Draw("save-error");
             Check(f.SaveId=="f2"&&f.Path==selectedPath&&page.SaveButtons.Count==1&&!page.MessageText.Text.Contains("PRIVATE_FIXTURE_PATH"),tag+" failed no-overwrite save keeps staged row and hides error path");
             Click(page.StopButton);Draw("stopped");
@@ -126,8 +128,9 @@ internal static class ParallelConnectReceiveCheck
             Click(page.DiscardButton);Draw("discard-confirm");
             Check(!f.Calls.Contains("discard")&&Within(page.ConfirmDiscardButton,root)&&page.CancelDiscardButton.IsEnabled,tag+" explicit discard confirmation");
             Click(page.CancelDiscardButton);Check(!f.Calls.Contains("discard")&&page.SaveButtons["f2"].IsEnabled,tag+" cancellation retains staged row");
-            f.FailSave=false;Click(page.SaveButtons["f2"]);Draw("saved");
-            Check(f.Calls.Count(c=>c=="save")==2&&page.SaveButtons.Count==0,tag+" successful explicit Save As clears only saved entry");
+            f.FailSave=false;page.SaveNames["f2"].Text="chosen-inline.txt";int pickerBefore=pickerCalls;
+            Click(page.SaveButtons["f2"]);Draw("saved");
+            Check(f.Calls.Count(c=>c=="save")==2&&page.SaveButtons.Count==0&&f.Path==@"C:\fixture-only\chosen-inline.txt"&&pickerCalls==pickerBefore,tag+" primary explicit inline Save uses confirmed local basename without picker");
             page.Dispose();Check(!f.Calls.Contains("discard"),tag+" disposal never silently discards");
         }
     }
@@ -147,8 +150,24 @@ internal static class ParallelConnectReceiveCheck
         f.Publish(f.Snapshot with{Error="recovery-blocked"});Pump();Check(page.MessageText.Text.Contains("Recovery blocked")&&page.MessageText.Text.Contains("not automatically deleted"),"recovery blocked preserves accepted data");
         f.Publish(f.Snapshot with{Error=null});Pump();
         f.Publish(f.Snapshot with{Ready=Files});Pump();
+        foreach(string invalid in new[]{"..","../outside.txt",@"C:\absolute.txt","file:ads","CON.txt","LPT1.txt","trailing.","trailing ","bad\u202Ename.txt"})
+        {page.SaveNames["f1"].Text=invalid;Check(!page.SaveButtons["f1"].IsEnabled,"invalid inline basename cannot authorize save: "+invalid);}
+        var oldSave=page.SaveButtons["f1"];page.SaveNames["f1"].Text="safe.txt";
+        f.Publish(f.Snapshot with{ExportFolder=@"C:\fixture-only-2"});Pump();
+        oldSave.RaiseEvent(new RoutedEventArgs(Button.ClickEvent,oldSave));Pump();
+        Check(!f.Calls.Contains("save")&&page.DestinationText.Text.Contains(@"C:\fixture-only-2"),"retired destination bound row cannot save into replacement folder");
         Click(page.DiscardButton);Click(page.ConfirmDiscardButton);Check(f.Calls.Contains("discard")&&page.SaveButtons.Count==0,"second explicit confirmation discards batch");
         page.Dispose();Pump();Check(f.Calls.Contains("stop")&&f.Snapshot.State==ConnectReceiveState.Off,"leaving active page stops receiver");
+        var diagnostic=new Fake();using var diagnosticPage=new ParallelConnectReceivePage(diagnostic,_=>null);
+        foreach(var (code,phrase) in new[]{("interfaces-unavailable","Windows permissions"),("nic-not-private","private network"),("nic-not-physical","physical Wi-Fi"),
+            ("nic-address-ambiguous","ambiguous"),("nic-peer-route-conflict","VPN routing"),("nic-multicast-route-conflict","VPN routing"),
+            ("nic-route-unavailable","route"),("port-in-use","53317"),("start-refused","firewall"),("stale-offer","changed or expired"),
+            ("save-refused","unused filename"),("discard-refused","Discard was not confirmed"),("command-refused","action was not confirmed"),
+            ("package-cleanup-locked","locked"),("package-cleanup-blocked","safely cleaned"),("recovery-blocked","Recovery blocked")})
+        {diagnostic.Publish(diagnostic.Snapshot with{State=ConnectReceiveState.Error,Error=code,Interfaces=Nics});Pump();
+            Check(diagnosticPage.MessageText.Text.Contains(phrase,StringComparison.OrdinalIgnoreCase),"typed diagnostic "+code);
+            if(code is "package-cleanup-locked" or "package-cleanup-blocked" or "recovery-blocked")
+                Check(!diagnosticPage.RefreshButton.IsEnabled&&!diagnosticPage.StartButton.IsEnabled,"typed cleanup prevents restart "+code);}
         var delayed=new Fake{PauseStart=new()};using var delayedPage=new ParallelConnectReceivePage(delayed,_=>null);
         Click(delayedPage.RefreshButton);delayedPage.Networks.SelectedIndex=0;Click(delayedPage.StartButton);
         Check(delayedPage.Pending&&!delayedPage.StartButton.IsEnabled,"busy start rejects duplicate admission");

@@ -46,7 +46,7 @@ internal static class ConnectCapsuleRouteCheck
         {
             if(selected!=Nic)throw new InvalidOperationException("Unexpected synthetic NIC");
             Starts++;Publish(Snapshot with{State=ConnectReceiveState.Receiving,LeaseExpiresAt=DateTimeOffset.UtcNow.AddMinutes(2),
-                ReceiveEndpoint="https://192.0.2.10:12345/",ReceiverFingerprint=new string('B',64)});
+                ReceiveEndpoint="https://192.0.2.10:12345/",ReceiverFingerprint=new string('B',64),ExportFolder=@"C:\fixture-only"});
             return Task.CompletedTask;
         }
         public Task StopAsync(CancellationToken cancel=default)
@@ -161,9 +161,11 @@ internal static class ConnectCapsuleRouteCheck
             Check(pointer?.Owner==page&&shell.PlanKeyboardPointer(page.StatusText)==null,key+" actual routed checkbox admits explicit keyboard owner, blank/status does not");
             Check(shell.RequestKeyboardInput(pointer!.Value.Owner)&&lease.Owns(page)&&focus.Calls==activations+1,key+" explicit control route may reacquire owner");
             controller.Publish(controller.Snapshot with{Offer=null,Ready=Ready});Pump();Layout("ready");
-            Click(page.SaveButtons["first"]);Check(picks==1&&controller.Saves==0&&page.SaveButtons.Count==2&&shell.PageOpen,key+" repeated ID after nested picker retirement cannot authorize stale save");
+            var staleSaveAs=page.SaveAsButtons["first"];Click(staleSaveAs);Check(picks==1&&controller.Saves==0&&page.SaveButtons.Count==2&&shell.PageOpen,key+" repeated ID after nested picker retirement cannot authorize stale save");
             Check(focus.Foreground==202&&lease.Owner==null,key+" nested picker return does not reactivate foreign foreground");
-            stalePicker=false;Click(page.SaveButtons["first"]);
+            staleSaveAs.RaiseEvent(new RoutedEventArgs(Button.ClickEvent,staleSaveAs));Pump();Check(picks==1&&controller.Saves==0,key+" retired optional Save As event cannot target a replacement row");
+            Check(shell.PlanKeyboardPointer(page.SaveNames["second"])?.Owner==page,key+" inline filename editor uses actual capsule keyboard route");
+            stalePicker=false;Click(page.SaveAsButtons["first"]);
             Check(picks==2&&controller.Saves==1&&controller.SavedId=="first"&&controller.SavedPath==chosen&&page.SaveButtons.Keys.SequenceEqual(new[]{"second"}),
                 key+" fresh explicit Save uses exact current file and synthetic path");
 
@@ -180,6 +182,12 @@ internal static class ConnectCapsuleRouteCheck
             Check(!shell.PageOpen&&focus.Calls==beforeFocus,key+" terminal event never auto reopens or activates");
             Click(route);var reopened=Page(shell);Layout("reopened-ready");
             Check(!ReferenceEquals(reopened,page)&&reopened.SaveButtons.Keys.SequenceEqual(new[]{"second"})&&controller.Saves==1,key+" staged unsaved data survives stop and actual page reopen");
+            var third=new ConnectFile("third","fixture-third.txt",321,null);
+            controller.Publish(controller.Snapshot with{Ready=[Second,third]});Pump();Layout("inline-save");
+            reopened.SaveNames["third"].Text="chosen-inline.txt";int pickerCount=picks;
+            Click(reopened.SaveButtons["third"]);
+            Check(picks==pickerCount&&controller.Saves==2&&controller.SavedId=="third"&&controller.SavedPath==@"C:\fixture-only\chosen-inline.txt"&&reopened.SaveButtons.Keys.SequenceEqual(new[]{"second"}),
+                key+" actual capsule primary Save confirms inline name without opening picker or replacing other staged data");
 
             // Existing externally initiated stop is not duplicated on leaving.
             controller.Publish(controller.Snapshot with{State=ConnectReceiveState.Stopping});Pump();int stoppingCalls=controller.Stops;

@@ -1,5 +1,7 @@
 using System.Collections.Generic;
 using System.IO;
+using System.Globalization;
+using System.Text;
 using System.Linq;
 using System.Threading;
 using System.Windows.Automation;
@@ -22,13 +24,17 @@ internal sealed class ParallelConnectReceivePage : StackPanel, IDisposable
     readonly Button refresh,start,stop,accept,decline,discard,confirmDiscard,cancelDiscard;
     readonly TextBlock status=Wrap("",13,true),detail=Wrap("",11),message=Wrap("",11),
         offerSender=Wrap("",12,true),offerIdentity=Wrap("",11),selection=Wrap("",11),
-        readyHint=Wrap("",11);
+        readyHint=Wrap("",11),destination=Wrap("",11,false,Parallel.Ink);
     readonly StackPanel offerPanel=new(),offerFiles=new(),readyPanel=new(),readyFiles=new(),discardConfirm=new();
     readonly Dictionary<string,CheckBox> selections=new(StringComparer.Ordinal);
-    readonly Dictionary<string,Button> saves=new(StringComparer.Ordinal);
+    readonly Dictionary<string,Button> saves=new(StringComparer.Ordinal),saveAs=new(StringComparer.Ordinal);
+    readonly Dictionary<string,TextBox> names=new(StringComparer.Ordinal);
+    readonly Dictionary<string,ReadyRow> rows=new(StringComparer.Ordinal);
+    sealed record ReadyRow(ConnectFile File,TextBox Name,Button Save,Button SaveAs,TextBlock Hint,long Revision,string? Folder);
     readonly object readyGate=new();
     ConnectFile[] observedReady=[];
-    long readyRevision;
+    string? observedFolder;
+    long readyRevision,shownReadyRevision=-1;
     readonly DispatcherTimer countdown=new(){Interval=TimeSpan.FromSeconds(1)};
     ConnectSnapshot? view;
     ConnectOffer? shownOffer;
@@ -51,6 +57,9 @@ internal sealed class ParallelConnectReceivePage : StackPanel, IDisposable
     internal Button CancelDiscardButton=>cancelDiscard;
     internal IReadOnlyDictionary<string,CheckBox> Selections=>selections;
     internal IReadOnlyDictionary<string,Button> SaveButtons=>saves;
+    internal IReadOnlyDictionary<string,Button> SaveAsButtons=>saveAs;
+    internal IReadOnlyDictionary<string,TextBox> SaveNames=>names;
+    internal TextBlock DestinationText=>destination;
     internal TextBlock StatusText=>status;
     internal TextBlock DetailText=>detail;
     internal TextBlock MessageText=>message;
@@ -122,7 +131,8 @@ internal sealed class ParallelConnectReceivePage : StackPanel, IDisposable
         offerPanel.Children.Add(Actions(accept,decline));Children.Add(Card(offerPanel));
 
         readyPanel.Children.Add(Heading(T("Полученные файлы","Received files")));
-        readyHint.Margin=new(0,3,0,8);readyPanel.Children.Add(readyHint);readyPanel.Children.Add(readyFiles);
+        readyHint.Margin=new(0,3,0,5);readyPanel.Children.Add(readyHint);
+        destination.Margin=new(0,0,0,8);readyPanel.Children.Add(destination);readyPanel.Children.Add(readyFiles);
         discard=ActionButton(T("Удалить несохранённые","Discard unsaved"),()=>{discardArmed=true;SyncActions();SectionHeightChanged?.Invoke();},danger:true);
         readyPanel.Children.Add(Actions(discard));
         discardConfirm.Children.Add(Wrap(T("Удалить все несохранённые файлы? Это нельзя отменить.",
@@ -157,8 +167,8 @@ internal sealed class ParallelConnectReceivePage : StackPanel, IDisposable
     {
         lock(readyGate)
         {
-            if(observedReady.SequenceEqual(snapshot.Ready))return;
-            observedReady=snapshot.Ready.ToArray();readyRevision++;
+            if(observedReady.SequenceEqual(snapshot.Ready)&&string.Equals(observedFolder,snapshot.ExportFolder,StringComparison.Ordinal))return;
+            observedReady=snapshot.Ready.ToArray();observedFolder=snapshot.ExportFolder;readyRevision++;
         }
     }
     long ReadyRevision{get{lock(readyGate)return readyRevision;}}
@@ -210,23 +220,36 @@ internal sealed class ParallelConnectReceivePage : StackPanel, IDisposable
                     }
                 }
             }
-            if(!shownReady.SequenceEqual(snapshot.Ready))
+            if(shownReadyRevision!=ReadyRevision||!shownReady.SequenceEqual(snapshot.Ready))
             {
-                shownReady=snapshot.Ready.ToArray();readyFiles.Children.Clear();saves.Clear();discardArmed=false;
-                foreach(var f in shownReady)
-                {
-                    var row=new DockPanel{Margin=new(0,4,0,5),LastChildFill=true};
-                    var save=ActionButton(T("Сохранить как","Save as"),()=>_=SaveAsync(f));
-                    save.Margin=new(8,0,0,0);AutomationProperties.SetName(save,T("Сохранить как: ","Save as: ")+f.Name);
-                    saves.Add(f.Id,save);DockPanel.SetDock(save,Dock.Right);row.Children.Add(save);
-                    var data=new StackPanel();data.Children.Add(Wrap(f.Name,12,false,Parallel.Ink));
-                    data.Children.Add(Wrap(FileDetails(f),10.5));row.Children.Add(data);readyFiles.Children.Add(row);
-                }
+                shownReadyRevision=ReadyRevision;shownReady=snapshot.Ready.ToArray();
+                readyFiles.Children.Clear();saves.Clear();saveAs.Clear();names.Clear();rows.Clear();discardArmed=false;
+                foreach(var f in shownReady)BuildReadyRow(f,shownReadyRevision,snapshot.ExportFolder);
             }
             RefreshStatus();SyncActions();
         }
         finally{rendering=false;}
         SectionHeightChanged?.Invoke();
+    }
+    void BuildReadyRow(ConnectFile file,long version,string? folder)
+    {
+        var row=new StackPanel{Margin=new(0,4,0,9)};
+        row.Children.Add(Wrap(file.Name,12,true,Parallel.Ink));row.Children.Add(Wrap(FileDetails(file),10.5));
+        var label=Wrap(T("Имя для сохранения","Save filename"),11);label.Margin=new(0,7,0,3);row.Children.Add(label);
+        var name=new TextBox{Text=ValidBasename(file.Name)?file.Name:"received-file",MaxLength=180,MinHeight=30,
+            Padding=new(8,3,8,3),FontFamily=Parallel.Font,FontSize=12,VerticalContentAlignment=VerticalAlignment.Center};
+        name.SetResourceReference(FocusVisualStyleProperty,"SectionNavFocus");
+        AutomationProperties.SetName(name,T("Имя для сохранения: ","Save filename: ")+file.Name);row.Children.Add(name);
+        var hint=Wrap("",10.5);hint.Margin=new(0,3,0,0);row.Children.Add(hint);
+        ReadyRow? current=null;
+        var save=ActionButton(T("Сохранить","Save"),()=>{if(current!=null)_=SaveInlineAsync(current);},true);
+        var picker=ActionButton(T("Сохранить как…","Save as…"),()=>{if(current!=null)_=SaveAsAsync(current);});
+        AutomationProperties.SetName(save,T("Сохранить: ","Save: ")+file.Name);
+        AutomationProperties.SetName(picker,T("Сохранить как: ","Save as: ")+file.Name);
+        current=new(file,name,save,picker,hint,version,folder);
+        rows.Add(file.Id,current);saves.Add(file.Id,save);saveAs.Add(file.Id,picker);names.Add(file.Id,name);
+        name.TextChanged+=(_,_)=>{if(ReferenceEquals(rows.GetValueOrDefault(file.Id),current)){SyncActions();SectionHeightChanged?.Invoke();}};
+        row.Children.Add(Actions(save,picker));readyFiles.Children.Add(row);
     }
     void RefreshStatus()
     {
@@ -237,6 +260,7 @@ internal sealed class ParallelConnectReceivePage : StackPanel, IDisposable
             ConnectReceiveState.Receiving when LeaseExpired=>T("Время приёма истекло","Receive lease expired"),
             ConnectReceiveState.Receiving=>T("Приём включён","Receiving enabled"),
             ConnectReceiveState.Stopping=>T("Остановка…","Stopping…"),
+            ConnectReceiveState.StoppedWithFiles when snapshot.Ready.Count==0=>T("Приём остановлен","Receiver stopped"),
             ConnectReceiveState.StoppedWithFiles=>T("Приём остановлен · файлы сохранены временно","Receiver stopped · files staged"),
             ConnectReceiveState.Error=>T("Приём недоступен","Receiver unavailable"),
             _=>T("Приём выключен","Receiving off")
@@ -252,8 +276,10 @@ internal sealed class ParallelConnectReceivePage : StackPanel, IDisposable
             ConnectReceiveState.Receiving=>T("Новые файлы требуют подтверждения.","New offers require approval."),
             ConnectReceiveState.Starting or ConnectReceiveState.Stopping=>T("Подождите завершения операции.","Wait for the current operation."),
             ConnectReceiveState.StoppedWithFiles=>T("Сохраните нужные файлы или удалите их.","Save the files you need or discard them."),
+            ConnectReceiveState.Error when snapshot.Error is "recovery-blocked" or "package-cleanup-blocked" or "package-cleanup-locked"=>T(
+                "Повторный запуск заблокирован, пока безопасная очистка не подтверждена.","Restart is blocked until safe cleanup is verified."),
             ConnectReceiveState.Error=>T("Проверьте сеть и обновите список. Файлы не принимаются автоматически.","Check the network and refresh the list. Files are never accepted automatically."),
-            _ when shownNetworks.Length==0=>T("Обновите список доступных сетей.","Refresh to find available networks."),
+            _ when shownNetworks.Length==0=>T("Обновите список. Нужна активная частная сеть; VPN, профиль сети Windows или ограничения маршрута могут помешать обнаружению.","Refresh the list. An active private network is required; VPN routing, Windows network profile or route restrictions may affect discovery."),
             _=>T("Выберите одну частную сеть для приёма.","Select one private network for receiving.")
         };
         detail.Text=next;
@@ -261,10 +287,14 @@ internal sealed class ParallelConnectReceivePage : StackPanel, IDisposable
             detail.Text+="\n"+T("Адрес для подключения: ","Connect endpoint: ")+endpoint;
         if(snapshot.State==ConnectReceiveState.Receiving&&!LeaseExpired&&snapshot.ReceiverFingerprint is {} receiverPin)
             detail.Text+="\n"+T("Отпечаток получателя SHA-256: ","Receiver SHA-256 fingerprint: ")+receiverPin;
+        if(snapshot.State==ConnectReceiveState.Receiving&&!LeaseExpired&&snapshot.Offer==null&&snapshot.Ready.Count==0)
+            detail.Text+="\n"+T("Не найдено на телефоне? Проверьте одну частную сеть на обоих устройствах, VPN и локальные сетевые разрешения.","Not visible on the phone? Check that both devices use the same private network, VPN routing and local-network permissions.");
         readyHint.Text=T("Файлы находятся во временном хранилище. Сохранение не заменяет существующие файлы.",
             "Files are staged locally. Saving does not replace existing files.")+
             (snapshot.ExportFolder!=null?"\n"+T("В тестовой версии доступна только выделенная папка экспорта.",
                 "This test receiver can save only to its dedicated export folder."):"");
+        destination.Text=snapshot.ExportFolder is {} folder&&ValidFolder(folder)?T("Папка назначения: ","Destination folder: ")+folder:
+            T("Папка назначения не подтверждена. Сохранение отключено.","Destination folder not verified. Saving is disabled.");
     }
     static string TimeRemaining(DateTimeOffset expires)
     {
@@ -296,12 +326,47 @@ internal sealed class ParallelConnectReceivePage : StackPanel, IDisposable
         accept.IsEnabled=allowed&&receiving&&!LeaseExpired&&hasOffer&&count>0;
         decline.IsEnabled=allowed&&receiving&&!LeaseExpired&&hasOffer;
         ((Border)readyPanel.Parent).Visibility=hasReady?Visibility.Visible:Visibility.Collapsed;
-        foreach(var save in saves.Values)save.IsEnabled=allowed&&(receiving||stopped||idle)&&!discardArmed;
+        foreach(var row in rows.Values)
+        {
+            bool rowAvailable=allowed&&(receiving||stopped||idle)&&!discardArmed&&CurrentReadyRow(row);
+            bool validFolder=row.Folder!=null&&ValidFolder(row.Folder);
+            string? path=InlinePath(row.Folder,row.Name.Text);
+            row.Name.IsEnabled=rowAvailable&&validFolder;
+            row.Save.IsEnabled=rowAvailable&&path!=null;
+            row.SaveAs.IsEnabled=rowAvailable&&validFolder;
+            row.Hint.Text=path==null?T("Введите допустимое имя файла без пути.","Enter a valid filename, not a path."):
+                T("Путь сохранения: ","Save to: ")+path;
+            row.Hint.Foreground=path==null?Parallel.Warning:Parallel.Muted;
+        }
         discard.IsEnabled=allowed&&hasReady&&!discardArmed&&(receiving||stopped||idle);
         discardConfirm.Visibility=discardArmed&&hasReady?Visibility.Visible:Visibility.Collapsed;
         confirmDiscard.IsEnabled=allowed&&discardArmed&&hasReady;cancelDiscard.IsEnabled=allowed&&discardArmed;
         message.Text=snapshot.Error switch
         {
+            "interfaces-unavailable"=>T("Не удалось прочитать список сетевых интерфейсов. Проверьте подключение и разрешения Windows; затем обновите список.",
+                "Could not read network interfaces. Check the connection and Windows permissions, then refresh."),
+            "nic-not-private"=>T("Для этой сети не подтверждён частный профиль Windows. Выберите доверенную частную сеть.",
+                "Windows has not verified this as a private network. Choose a trusted private network."),
+            "nic-not-physical"=>T("Для приёма нужен подходящий физический интерфейс Wi-Fi или Ethernet, не виртуальный адаптер.",
+                "Receiving requires an eligible physical Wi-Fi or Ethernet interface, not a virtual adapter."),
+            "nic-address-ambiguous"=>T("Адрес сети неоднозначен. Выберите однозначный частный интерфейс.",
+                "The network address is ambiguous. Choose an unambiguous private interface."),
+            "nic-peer-route-conflict" or "nic-multicast-route-conflict"=>T("Маршрут выбранной сети конфликтует с другим интерфейсом. Проверьте VPN и сетевые маршруты, затем обновите.",
+                "The selected network route conflicts with another interface. Check VPN routing and network routes, then refresh."),
+            "nic-route-unavailable"=>T("Для выбранной сети не подтверждён маршрут. Проверьте подключение и обновите список.",
+                "A route for this network could not be verified. Check the connection and refresh."),
+            "port-in-use"=>T("Порт LocalSend 53317 занят. Проверьте другой запущенный получатель перед повтором; запасной порт автоматически не выбирается.",
+                "LocalSend port 53317 is busy. Free it before retrying; no alternative port is chosen automatically."),
+            "start-refused"=>T("Не удалось запустить приём. Проверьте частную сеть, локальные разрешения и брандмауэр.",
+                "The receiver could not start. Check the private network, local permissions and firewall."),
+            "stale-offer"=>T("Входящий запрос изменился или истёк. Проверьте текущий список файлов.",
+                "The incoming offer changed or expired. Review the current file list."),
+            "save-refused"=>T("Сохранение не подтверждено. Выберите свободное имя в защищённой папке и проверьте разрешения.",
+                "Saving was not confirmed. Choose an unused filename in the protected folder and check permissions."),
+            "discard-refused"=>T("Удаление временных файлов не подтверждено. Проверьте текущий список и повторите при необходимости.",
+                "Discard was not confirmed. Review the current list and retry if needed."),
+            "command-refused"=>T("Действие не подтверждено. Проверьте текущее состояние приёма.",
+                "The action was not confirmed. Check the current receive state."),
             "package-cleanup-locked"=>T("Временный пакет помощника занят другим процессом. Приём заблокирован; ничего не удалено принудительно.",
                 "The temporary helper package is locked. Receiving is blocked; nothing was forcibly removed."),
             "package-cleanup-blocked"=>T("Не удалось безопасно очистить временный пакет помощника. Новый приём заблокирован.",
@@ -332,13 +397,40 @@ internal sealed class ParallelConnectReceivePage : StackPanel, IDisposable
         if(!reject&&ids.Length==0)return Task.FromResult(false);
         return RunAsync(()=>controller.DecideAsync(exact.OfferId,ids));
     }
+    static bool ValidBasename(string name)
+    {
+        if(name.Length is 0 or >180||name.Trim()!=name||name is "." or ".."||name.EndsWith('.')||
+            name.Any(c=>char.IsControl(c)||char.IsSurrogate(c)||char.GetUnicodeCategory(c) is UnicodeCategory.Format or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator)||
+            name.IndexOfAny(Path.GetInvalidFileNameChars())>=0||name.Contains('/')||name.Contains('\\')||name.Contains(':')||!name.IsNormalized(NormalizationForm.FormC))return false;
+        string stem=name.Split('.')[0].TrimEnd().ToUpperInvariant();
+        return stem is not ("CON" or "PRN" or "AUX" or "NUL" or "CLOCK$" or "CONIN$" or "CONOUT$")&&
+            !(stem.Length==4&&(stem.StartsWith("COM",StringComparison.Ordinal)||stem.StartsWith("LPT",StringComparison.Ordinal))&&
+            "0123456789¹²³".Contains(stem[3]));
+    }
+    static bool ValidFolder(string folder)
+    {
+        try{return folder.Length>3&&folder[1]==':'&&Path.IsPathFullyQualified(folder)&&!folder.AsSpan(2).Contains(':')&&
+            string.Equals(Path.GetFullPath(folder),folder,StringComparison.Ordinal);}
+        catch(ArgumentException){return false;}catch(NotSupportedException){return false;}
+    }
+    static string? InlinePath(string? folder,string name)=>folder!=null&&ValidFolder(folder)&&ValidBasename(name)?Path.Combine(folder,name):null;
+    static bool PathWithinFolder(string path,string? folder)
+    {
+        try{return folder!=null&&ValidFolder(folder)&&Path.IsPathFullyQualified(path)&&
+            string.Equals(Path.GetDirectoryName(path),folder,StringComparison.OrdinalIgnoreCase)&&
+            string.Equals(Path.GetFullPath(path),path,StringComparison.Ordinal)&&ValidBasename(Path.GetFileName(path));}
+        catch(ArgumentException){return false;}catch(NotSupportedException){return false;}
+    }
+    bool CurrentReadyRow(ReadyRow row)=>!closed&&ReferenceEquals(rows.GetValueOrDefault(row.File.Id),row)&&
+        row.Revision==ReadyRevision&&controller.Snapshot.Ready.Contains(row.File)&&
+        string.Equals(row.Folder,controller.Snapshot.ExportFolder,StringComparison.Ordinal);
     string? ChooseSavePath(ConnectFile file)
     {
         // Never interpret a peer name as a path or directory. The trusted local
         // picker returns an explicit destination. Existing paths are rejected
         // by the controller, not an overwrite prompt.
         string filename=file.Name;
-        if(filename.IndexOfAny(Path.GetInvalidFileNameChars())>=0||filename is "." or ".."||Path.IsPathRooted(filename))
+        if(!ValidBasename(filename))
             filename="received-file";
         var dialog=new SaveFileDialog{FileName=filename,AddExtension=false,CheckPathExists=true,
             OverwritePrompt=false,ValidateNames=true,Title=T("Сохранить полученный файл","Save received file")};
@@ -346,28 +438,36 @@ internal sealed class ParallelConnectReceivePage : StackPanel, IDisposable
         var owner=Window.GetWindow(this);
         return (owner!=null?dialog.ShowDialog(owner):dialog.ShowDialog())==true?dialog.FileName:null;
     }
-    internal Task<bool> SaveAsync(ConnectFile file)
+    Task<bool> SaveInlineAsync(ReadyRow row)
     {
-        if(!saves.TryGetValue(file.Id,out var b)||!b.IsEnabled||!controller.Snapshot.Ready.Contains(file))
+        if(!row.Save.IsEnabled||!CurrentReadyRow(row)||InlinePath(row.Folder,row.Name.Text) is not {} path)
             return Task.FromResult(false);
-        var revision=ReadyRevision;
+        // This is the explicitly confirmed local basename and authoritative
+        // protected export directory, never a peer-provided path.
+        return RunAsync(()=>controller.SaveAsync(row.File.Id,path));
+    }
+    Task<bool> SaveAsAsync(ReadyRow row)
+    {
+        if(!row.SaveAs.IsEnabled||!CurrentReadyRow(row))return Task.FromResult(false);
         return RunAsync(async ()=>
         {
             string? path;
             pickerActive=true;
-            try{path=choosePath(file);}
+            try{path=choosePath(row.File);}
             finally{pickerActive=false;SectionHeightChanged?.Invoke();}
             if(closed||path==null)return;
-            if(ReadyRevision!=revision||!controller.Snapshot.Ready.Contains(file))
+            if(!CurrentReadyRow(row))
             {
                 notice=T("Список полученных файлов изменился. Выберите файл заново.","Received files changed. Select the file again.");return;
             }
-            await controller.SaveAsync(file.Id,path);
+            if(!PathWithinFolder(path,row.Folder))
+            {notice=T("Выберите файл внутри указанной защищённой папки.","Choose a destination inside the specified protected folder.");return;}
+            await controller.SaveAsync(row.File.Id,path);
         });
     }
     internal Task<bool> DiscardAsync()
     {
-        if(!confirmDiscard.IsEnabled||!shownReady.SequenceEqual(controller.Snapshot.Ready))return Task.FromResult(false);
+        if(!confirmDiscard.IsEnabled||shownReadyRevision!=ReadyRevision||!shownReady.SequenceEqual(controller.Snapshot.Ready))return Task.FromResult(false);
         discardArmed=false;return RunAsync(()=>controller.DiscardAsync());
     }
     Task<bool> RunAsync(Func<Task> work)
