@@ -88,18 +88,22 @@ internal sealed class LoopbackReceiveHost : IAsyncDisposable
         Func<Proto.LocalOffer,CancellationToken,Task<Proto.LocalDecision?>> consent,string? expectedPin,TimeSpan lease,
         CancellationToken parentLifetime)
     {
-        parentLifetime.ThrowIfCancellationRequested();
-        if(lease<=TimeSpan.Zero||lease>Stage.SessionLifetime)throw new ArgumentOutOfRangeException(nameof(lease));
-        if(expectedPin!=null&&(expectedPin.Length!=64||!expectedPin.All(Uri.IsHexDigit)))throw new ArgumentException("expected pin invalid");
-        var stop=CancellationTokenSource.CreateLinkedTokenSource(parentLifetime);
-        stop.CancelAfter(lease);
+        // Ownership transfers on entry, including every validation/early cancellation failure.
+        CancellationTokenSource? stop=null;
         Stage? stage=null;
         OwnedReceiveWorkspace.KeyLease? key=null;
         X509Certificate2? cert=null;
         LoopbackReceiveHost? host=null;
         try
         {
+            parentLifetime.ThrowIfCancellationRequested();
+            if(lease<=TimeSpan.Zero||lease>Stage.SessionLifetime)throw new ArgumentOutOfRangeException(nameof(lease));
+            if(expectedPin!=null&&(expectedPin.Length!=64||!expectedPin.All(Uri.IsHexDigit)))throw new ArgumentException("expected pin invalid");
+            stop=CancellationTokenSource.CreateLinkedTokenSource(parentLifetime);
+            stop.CancelAfter(lease);
+            stop.Token.ThrowIfCancellationRequested();
             stage=workspace.BeginStageLocally();
+            stop.Token.ThrowIfCancellationRequested();
             key=workspace.CreateKeyLocally();
             using(var rsa=key.OpenSigningKey())
             {
@@ -114,6 +118,7 @@ internal sealed class LoopbackReceiveHost : IAsyncDisposable
             using(var actual=cert.GetRSAPrivateKey())
                 if(actual is not RSACng named||named.Key.KeyName!=key.Name||named.Key.ExportPolicy!=CngExportPolicies.None)
                     throw new InvalidOperationException("receiver certificate ownership mismatch");
+            stop.Token.ThrowIfCancellationRequested();
             host=new(workspace,stage,key,cert,consent,expectedPin?.ToUpperInvariant(),stop);
             using var startup=CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
             startup.CancelAfter(TimeSpan.FromSeconds(10));
@@ -130,9 +135,13 @@ internal sealed class LoopbackReceiveHost : IAsyncDisposable
             if(host!=null)await host.DisposeAsync();
             else
             {
-                stop.Cancel();stop.Dispose();
-                try{cert?.Dispose();}
-                finally{try{key?.Dispose();}finally{workspace.Dispose();}}
+                try{stop?.Cancel();}
+                finally
+                {
+                    stop?.Dispose();
+                    try{cert?.Dispose();}
+                    finally{try{key?.Dispose();}finally{workspace.Dispose();}}
+                }
             }
             throw;
         }

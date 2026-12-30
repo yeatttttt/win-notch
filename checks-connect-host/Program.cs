@@ -165,6 +165,27 @@ internal static class Program
                 Check(await Wait(blocked)==2,"production default excludes proof route");
             Check(!Directory.EnumerateFileSystemEntries(parent).Any(),"default off creates no fixture files");
 
+            // StartExplicitAsync owns the workspace on entry even if validation fails before
+            // allocating a stage or key. Prove a second open succeeds without relying on process exit.
+            for(int invalid=0;invalid<3;invalid++)
+            {
+                var abandoned=Workspace.CreateExplicitlyEnabled(parent,true)!;
+                string abortedRoot=abandoned.Root;
+                using var token=new CancellationTokenSource();
+                if(invalid==0)token.Cancel();
+                try
+                {
+                    await using var unexpected=await LoopbackReceiveHost.StartExplicitAsync(abandoned,(_,_)=>Task.FromResult<Proto.LocalDecision?>(null),
+                        invalid==2?"bad":null,invalid==1?TimeSpan.Zero:TimeSpan.FromSeconds(10),token.Token);
+                    Check(false,"invalid owner startup");
+                }
+                catch(Exception e) when(invalid==0&&e is OperationCanceledException||invalid!=0&&e is ArgumentException)
+                {
+                    Check(true,invalid==0?"canceled start refused":invalid==1?"invalid receive lease refused":"invalid expected pin refused");
+                }
+                Cleanup(abortedRoot);
+            }
+
             string senderRoot;
             var sender=Workspace.CreateExplicitlyEnabled(parent,true)!;
             senderRoot=sender.Root;
