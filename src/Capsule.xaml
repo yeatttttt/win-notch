@@ -82,6 +82,11 @@
     </DockPanel>
     <ScrollViewer Grid.Row="1" x:Name="PageScroll" Style="{StaticResource OledScroll}" VerticalScrollBarVisibility="Auto" Margin="14,0,14,17"/>
    </Grid>
+   <TextBlock x:Name="RecordingElapsedLabel" Visibility="Collapsed" IsHitTestVisible="False"
+              HorizontalAlignment="Left" VerticalAlignment="Top" Foreground="#FFB1BA"
+              FontFamily="Consolas" FontSize="11" TextAlignment="Center">
+    <TextBlock.LayoutTransform><RotateTransform x:Name="RecordingElapsedRotation"/></TextBlock.LayoutTransform>
+   </TextBlock>
    <Button x:Name="RecordingStop" Visibility="Collapsed" HorizontalAlignment="Left" VerticalAlignment="Top"
            Style="{StaticResource Action}" Cursor="Hand" Focusable="False" Padding="0" Width="26" Height="26"
            Background="#59202C" AutomationProperties.Name="{DynamicResource Ui.StopRecording}">

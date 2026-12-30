@@ -102,6 +102,7 @@ class Checks
         if (args.Contains("--game-overlay-core")) { GameOverlayCoreCheck.Run(); return 0; }
         if (args.Contains("--lifecycle-retention-soak")) { LifecycleRetentionSoakCheck.Run(); return 0; }
         if (args.Contains("--lifecycle-retention-soak-long")) { LifecycleRetentionSoakCheck.Run(200); return 0; }
+        if (args.Contains("--recording-feedback")) { SectionCoreCheck.Run(ParallelLivePolishCheck.RunRecordingFeedback); return 0; }
         if (args.Contains("--pinned-lifecycle")) { PinnedLifecycleCheck.Run(); return 0; }
         if (args.Contains("--keyboard-input-core")) { KeyboardInputCheck.Run(); return 0; }
         if (args.Contains("--color-sampler")) { ColorSamplerCheck.Run(); return 0; }

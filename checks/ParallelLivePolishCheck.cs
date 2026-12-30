@@ -177,13 +177,21 @@ internal static class ParallelLivePolishCheck
         }
     }
 
+    internal sealed class RecordingClockFixture:TimeProvider
+    {
+        long ticks;public override long TimestampFrequency=>TimeSpan.TicksPerSecond;
+        public override long GetTimestamp()=>ticks;
+        internal void Advance(TimeSpan span)=>ticks+=span.Ticks;
+    }
     static void RecordingChrome()
     {
         const BindingFlags hidden=BindingFlags.Instance|BindingFlags.NonPublic;
         var capture=typeof(SectionShellCheck).GetMethod("Capture",BindingFlags.Static|BindingFlags.NonPublic)!;
         foreach(bool english in new[]{false,true})
         {
-            var shell=new Capsule(Path.Combine("artifacts","recording-chrome-fixture-storage"),dismissOnOutsideClick:false);
+            var clock=new RecordingClockFixture();bool visible=true;
+            var shell=new Capsule(Path.Combine("artifacts","recording-chrome-fixture-storage"),dismissOnOutsideClick:false,
+                recordingTimeProvider:clock,recordingVisibility:()=>visible);
             try
             {
                 shell.CapsuleMode=WinNotch.Settings.CapsuleStyle.Notch;
@@ -194,14 +202,18 @@ internal static class ParallelLivePolishCheck
                 shell.Feeds.GetType().GetProperty("CodexInstalled",BindingFlags.Instance|BindingFlags.NonPublic|BindingFlags.Public)!.SetValue(shell.Feeds,true);
                 shell.Feeds.GetType().GetProperty("Limits",BindingFlags.Instance|BindingFlags.NonPublic|BindingFlags.Public)!.SetValue(shell.Feeds,new WinNotch.Integration.CodexLimits.Window[]{new(69,300,null),new(84,10080,null)});
                 shell.Configure(prefs);
-                foreach(var edge in new[]{WinNotch.Settings.DockEdge.Top,WinNotch.Settings.DockEdge.Left,WinNotch.Settings.DockEdge.Right})
+                foreach(var edge in new[]{WinNotch.Settings.DockEdge.Top,WinNotch.Settings.DockEdge.Bottom,WinNotch.Settings.DockEdge.Left,WinNotch.Settings.DockEdge.Right})
                 foreach(var density in new[]{WinNotch.Settings.CollapsedDensity.Compact,WinNotch.Settings.CollapsedDensity.Standard,WinNotch.Settings.CollapsedDensity.Detailed})
                 {
-                    bool side=edge!=WinNotch.Settings.DockEdge.Top;shell.Configure(prefs with{Density=density});
+                    bool side=edge is WinNotch.Settings.DockEdge.Left or WinNotch.Settings.DockEdge.Right;shell.Configure(prefs with{Density=density});
                     shell.SetDock(new WinNotch.Settings.DockPosition("Fixture",edge,true));
-                    double dpi=side?1.5:1;
+                    double dpi=side?1.5:edge==WinNotch.Settings.DockEdge.Bottom?1.25:1;
                     string label=$"{(english?"en":"ru")}-{edge.ToString().ToLowerInvariant()}-{density.ToString().ToLowerInvariant()}-{dpi*100:0}";
-                    shell.ShowRecording(true,false);
+                    var progress=new WinNotch.Integration.RecordingProgress(clock);
+                    shell.ShowRecording(true,false,progress);
+                    clock.Advance(TimeSpan.FromSeconds(4));shell.RefreshRecordingElapsed();
+                    Check(shell.RecordingElapsedLabel.Text=="—:—",label+" no invented recording duration before first accepted frame");
+                    progress.FirstFrame();clock.Advance(TimeSpan.FromSeconds(77));shell.RefreshRecordingElapsed();
                     capture.Invoke(null,[shell,"live-polish-recording-active-"+label,side,dpi,null]);
                     var stop=shell.RecordingStop;var bounds=stop.TransformToAncestor(shell.Body).TransformBounds(new Rect(new Point(),stop.RenderSize));
                     var clip=shell.Body.Clip.Bounds;double nominalRight=(shell.Body.Width+((WinNotch.Animation.Spring)typeof(Capsule).GetField("width",hidden)!.GetValue(shell)!).Target)/2;
@@ -209,8 +221,21 @@ internal static class ParallelLivePolishCheck
                         Math.Abs(stop.ActualHeight-26)<.5&&Hex(stop.Background)=="#00FFFFFF"&&
                         shell.RecordingStopGlyph.ActualWidth>=13.5&&Math.Abs(nominalRight-bounds.Right-3)<=.6&&clip.Contains(new Point(bounds.Left+13,bounds.Top+13)),
                         label+$" visible red Stop with full existing hit target and balanced edge inset {stop.ActualWidth}/{stop.ActualHeight} {Hex(stop.Background)} {shell.RecordingStopGlyph.ActualWidth} gap {nominalRight-bounds.Right}");
+                    var elapsed=shell.RecordingElapsedLabel;
+                    var elapsedBounds=elapsed.TransformToAncestor(shell.Body).TransformBounds(new Rect(new Point(),elapsed.RenderSize));
+                    Check(elapsed.Text=="01:17"&&elapsed.Visibility==Visibility.Visible&&!elapsed.IsHitTestVisible&&
+                        bounds.Left-elapsedBounds.Right is >=-.5 and <=9&&clip.Contains(new Point(elapsedBounds.Left+elapsedBounds.Width/2,elapsedBounds.Top+elapsedBounds.Height/2))&&
+                        (!side||Math.Abs(shell.RecordingElapsedRotation.Angle)==90),label+" measured elapsed alongside Stop, upright on side");
+                    shell.SetGameActive(true);
+                    Check(shell.RecordingIndicatorLabel.Text.Contains("01:17")&&!shell.RecordingIndicator.IsHitTestVisible&&
+                        shell.RecordingStop.Visibility==Visibility.Collapsed,label+" passive game REC carries actual elapsed and does not offer a fake click");
+                    shell.SetGameActive(false);shell.UpdateShape();
+                    progress.Stop();clock.Advance(TimeSpan.FromSeconds(5));shell.RefreshRecordingElapsed();
+                    Check(elapsed.Text=="01:17",label+" Stop freezes elapsed during file finalization");
+                    int revealed=0;shell.RecordingSaved(()=>revealed++);
+                    Check(shell.SavedClip.Visibility==Visibility.Collapsed,label+" no saved action while recording active");
                     shell.ShowRecording(false,false);
-                    int revealed=0;typeof(Capsule).GetMethod("PresentRecordingSaved",hidden)!.Invoke(shell,[(Action)(()=>revealed++)]);
+                    shell.RecordingSaved(()=>revealed++);
                     shell.UpdateShape();capture.Invoke(null,[shell,"live-polish-recording-saved-"+label,side,dpi,null]);
                     Check(shell.SavedClip.Visibility==Visibility.Visible&&Hex(shell.SavedClip.Background)=="#00FFFFFF"&&
                         (!side||Math.Abs(shell.SavedClipRotation.Angle)==90)&&
@@ -218,7 +243,16 @@ internal static class ParallelLivePolishCheck
                         shell.SavedClipLabel.Text==(side?Ui.Pick("Готово","Saved"):Ui.Pick("Запись завершена","Recording complete")),
                         label+" black Complete surface, upright side confirmation");
                     Check(revealed==0&&shell.SavedClip.ToolTip as string==Ui.Pick("Показать видео в Проводнике","Show video in File Explorer")&&AutomationProperties.GetName(shell.SavedClip).Contains(Ui.Pick("Запись завершена","Recording complete")),label+" full reveal tooltip and accessible completion even for side short label");
-                    shell.SavedClip.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Check(revealed==1&&shell.SavedClip.Visibility==Visibility.Collapsed,label+" explicit completion click delivers the synthetic callback exactly once");
+                    clock.Advance(TimeSpan.FromMilliseconds(4999));
+                    Check(!shell.ExpireSavedClip()&&shell.SavedClip.Visibility==Visibility.Visible,label+" actual public completion remains actionable before five seconds");
+                    shell.SavedClip.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    shell.SavedClip.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Check(revealed==1&&shell.SavedClip.Visibility==Visibility.Collapsed,label+" explicit completion click delivers the synthetic callback exactly once");
+                    shell.RecordingSaved(()=>revealed++);clock.Advance(TimeSpan.FromSeconds(5));
+                    Check(shell.ExpireSavedClip()&&shell.SavedClip.Visibility==Visibility.Collapsed,label+" actual public completion expires at five seconds");
+                    shell.SavedClip.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Check(revealed==1,label+" expiry prevents stale reveal");
+                    visible=false;shell.RecordingSaved(()=>revealed++);visible=true;
+                    Check(shell.SavedClip.Visibility==Visibility.Collapsed,label+" hidden completion does not install stale action");
                 }
             }
             finally{shell.Close();}
@@ -286,8 +320,28 @@ internal static class ParallelLivePolishCheck
         }
     }
 
+    static void RecordingProgressChecks()
+    {
+        var clock=new RecordingClockFixture();var progress=new WinNotch.Integration.RecordingProgress(clock);
+        clock.Advance(TimeSpan.FromSeconds(12));progress.Stop();progress.FirstFrame();
+        Check(progress.Elapsed==null,"Stop before first frame has no fabricated elapsed");
+        progress=new WinNotch.Integration.RecordingProgress(clock);progress.FirstFrame();clock.Advance(TimeSpan.FromSeconds(3601));
+        progress.FirstFrame();Check(progress.Text=="1:00:01","late repeated frame does not reset elapsed; hours remain accurate");
+        progress.Stop();clock.Advance(TimeSpan.FromHours(2));Check(progress.Text=="1:00:01","stopped elapsed does not grow during processing");
+        var pinned=(Core.PinnedRecordingView)Core.BuildPinnedRecording(true,()=>throw new InvalidOperationException("No setup while active"),()=>{},progress);
+        var label=Find<TextBlock>(pinned).Single(x=>Equals(x.Tag,"pinned-recording-elapsed"));
+        Check(label.Text=="1:00:01","actual pinned recording view reads the same elapsed");
+        pinned.Refresh("1:00:02");Check(label.Text=="1:00:02","mounted pinned view updates without replacing the editor");
+    }
+
+    internal static void RunRecordingFeedback()
+    {
+        checks=0;RecordingProgressChecks();RecordingChrome();
+        Console.WriteLine("Recording feedback passed: "+checks+" (synthetic only)");
+    }
+
     internal static void Run()
     {
-        checks=0;ClipboardFiles();Devices();Quotas();GameOverlay();RecordingChrome();FirstAppearance();Console.WriteLine("Parallel live polish passed: "+checks+" (synthetic only)");
+        checks=0;ClipboardFiles();Devices();Quotas();GameOverlay();RecordingProgressChecks();RecordingChrome();FirstAppearance();Console.WriteLine("Parallel live polish passed: "+checks+" (synthetic only)");
     }
 }

@@ -131,16 +131,24 @@ internal sealed partial class Core
         return true;
     }
 
-    FrameworkElement CreatePinnedRecording()=>BuildPinnedRecording(recorder!=null,CreateRecordingSetup,StopRecording);
+    FrameworkElement CreatePinnedRecording()=>BuildPinnedRecording(recorder!=null,CreateRecordingSetup,StopRecording,recorder?.Progress);
 
-    internal static FrameworkElement BuildPinnedRecording(bool active,Func<FrameworkElement> setup,Action stopAction)
+    internal sealed class PinnedRecordingView : System.Windows.Controls.StackPanel
     {
-        if(!active)return setup();
-        var panel=new System.Windows.Controls.StackPanel { Margin=new Thickness(0,8,0,0) };
-        panel.Children.Add(Widgets.Parallel.Text(Ui.Pick("Запись экрана выполняется","Screen recording in progress"),13,Widgets.Parallel.Ink));
-        var stop=new System.Windows.Controls.Button { Content=Ui.Pick("Стоп","Stop"), Height=32, Margin=new Thickness(0,12,0,0) };
-        stop.Tag="pinned-recording-stop";stop.Click+=(_,_)=>stopAction();panel.Children.Add(stop);return panel;
+        readonly System.Windows.Controls.TextBlock elapsed=Widgets.Parallel.Text("—:—",13,Widgets.Parallel.Ink,true);
+        internal PinnedRecordingView(Action stopAction,RecordingProgress? progress)
+        {
+            Margin=new Thickness(0,8,0,0);
+            Children.Add(Widgets.Parallel.Text(Ui.Pick("Запись экрана выполняется","Screen recording in progress"),13,Widgets.Parallel.Ink));
+            elapsed.Margin=new(0,5,0,0);elapsed.Tag="pinned-recording-elapsed";Children.Add(elapsed);
+            var stop=new System.Windows.Controls.Button { Content=Ui.Pick("Стоп","Stop"), Height=32, Margin=new Thickness(0,12,0,0) };
+            stop.Tag="pinned-recording-stop";stop.Click+=(_,_)=>stopAction();Children.Add(stop);
+            Refresh(progress?.Text??"—:—");
+        }
+        internal void Refresh(string value){if(elapsed.Text!=value)elapsed.Text=value;}
     }
+    internal static FrameworkElement BuildPinnedRecording(bool active,Func<FrameworkElement> setup,Action stopAction,RecordingProgress? progress=null)
+        =>active?new PinnedRecordingView(stopAction,progress):setup();
 
     Widgets.RecordingSetup CreateRecordingSetup()
     {
@@ -178,12 +186,13 @@ internal sealed partial class Core
 
     async Task Record(GraphicsCaptureItem target, ScreenRecorder session)
     {
+        string? savedPath=null;
         try
         {
             ShortcutKeys.TryParse("Ctrl+Shift+F9", out var keys);
             bool registered = recordHotkey.Set(keys);
             tray.Recording = true;
-            window.ShowRecording(true, registered);
+            window.ShowRecording(true, registered, session.Progress);
             window.Inbox.Add(registered
                 ? Ui.Pick("Запись экрана · стоп Ctrl+Shift+F9", "Screen recording · stop with Ctrl+Shift+F9")
                 : Ui.Pick("Запись экрана · остановите через трей", "Screen recording · stop from the tray"));
@@ -191,7 +200,7 @@ internal sealed partial class Core
             var message = session.Resized
                 ? Ui.Pick("Размер окна изменился. Запись сохранена", "Window resized. Recording saved")
                 : Ui.Pick("Запись сохранена", "Recording saved");
-            if (!quitting) window.RecordingSaved(() => _ = RevealRecording(path));
+            savedPath=path;
             window.Inbox.Add($"{message} · {Path.GetFileName(path)}");
         }
         catch (Exception ex) { RecordingError(ex); }
@@ -201,6 +210,7 @@ internal sealed partial class Core
             recorder = null;
             tray.Recording = false;
             window.ShowRecording(false, false);
+            if(!quitting&&savedPath is { } path)window.RecordingSaved(()=>_=RevealRecording(path));
         }
     }
 

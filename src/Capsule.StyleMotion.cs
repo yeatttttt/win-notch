@@ -74,6 +74,8 @@ public partial class Capsule
         if(recording&&!Expanded&&!game)
         {
             double fallback=(readings?.Margin.Top??StyleLerp(2,8))+2;
+            if(RecordingElapsedLabel.Visibility==Visibility.Visible)
+                RecordingElapsedLabel.Margin=RecordingElapsedLabel.Margin with{Top=Math.Max(0,(height.Target-recordingElapsedHeight)/2+StyleGap)};
             if(gameActive||sliding)RecordingIndicator.Margin=RecordingIndicator.Margin with{Top=fallback};
             else if(parallel)RecordingStop.Margin=RecordingStop.Margin with{Top=Math.Max(0,(height.Target-RecordingStop.Height)/2+StyleGap)};
             else RecordingStop.Margin=RecordingStop.Margin with{Top=fallback};

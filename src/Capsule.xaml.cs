@@ -43,28 +43,38 @@ public partial class Capsule : Window
     internal bool ShowingTools => PageOpen;
     internal event Action? SettingsRequested;
     internal event Action? RecordRequested;
-    readonly DispatcherTimer savedTimeout = new() { Interval = TimeSpan.FromSeconds(6) };
+    static readonly TimeSpan SavedDuration=TimeSpan.FromSeconds(5);
+    readonly DispatcherTimer savedTimeout = new() { Interval = SavedDuration };
+    readonly DispatcherTimer recordingTick = new() { Interval=TimeSpan.FromMilliseconds(250) };
+    readonly TimeProvider recordingClock;
+    readonly Func<bool> recordingVisible;
+    WinNotch.Integration.RecordingProgress? recordingProgress;
+    long savedAt;
+    string elapsedRecording="—:—";double recordingElapsedHeight;
     Action? revealClip;
     static readonly Brush LegacyRecordingStopFill=Widgets.Oled.BrushFrom("#59202C"), LegacySavedClipFill=Widgets.Oled.BrushFrom("#20242B");
 
     internal void RecordingSaved(Action reveal)
     {
-        if (!IsVisible) return;
-        PresentRecordingSaved(reveal);
-        savedTimeout.Start();
-        UpdateShape();
-    }
-
-    // Only the already confirmed result supplies this action. The detached
-    // presentation can be verified without a real recording or desktop HWND.
-    void PresentRecordingSaved(Action reveal)
-    {
+        if (!recordingVisible() || recording) return;
         dwell.Stop();
         savedTimeout.Stop();
         revealClip = reveal;
+        savedAt=recordingClock.GetTimestamp();
         SavedClipLabel.Text = Ui.Pick("Запись завершена","Recording complete");
         SavedClip.ToolTip = Ui.Pick("Показать видео в Проводнике","Show video in File Explorer");
         System.Windows.Automation.AutomationProperties.SetName(SavedClip,SavedClipLabel.Text + " · " + SavedClip.ToolTip);
+        savedTimeout.Interval=SavedDuration;savedTimeout.Start();
+        UpdateShape();
+    }
+
+    // Monotonic lifetime; hover never silently restarts the five seconds.
+    internal bool ExpireSavedClip()
+    {
+        if(revealClip==null)return false;
+        var remaining=SavedDuration-recordingClock.GetElapsedTime(savedAt);
+        if(remaining>TimeSpan.Zero){savedTimeout.Interval=remaining;return false;}
+        ClearSavedClip();UpdateShape();return true;
     }
 
     void ClearSavedClip()
@@ -75,17 +85,19 @@ public partial class Capsule : Window
     }
 
     bool recording,recordingShortcut;
-    internal void ShowRecording(bool active, bool shortcut)
+    internal void ShowRecording(bool active, bool shortcut,WinNotch.Integration.RecordingProgress? progress=null)
     {
         if (active) ClearSavedClip();
         recording = active;
+        recordingProgress=active?progress:null;
         recordingShortcut=active&&shortcut;
+        elapsedRecording=recordingProgress?.Text??"—:—";
         RecordingStop.ToolTip = Ui.Pick("Остановить запись", "Stop recording") + (shortcut ? " · Ctrl+Shift+F9" : "");
         if (tools != null)
         {
             if (active)
             {
-                tools.ScreenRecord.Content = Ui.Pick("Стоп", "Stop");
+                tools.ScreenRecord.Content = Ui.Pick("Стоп", "Stop")+" "+elapsedRecording;
                 tools.ScreenRecord.ToolTip = RecordingStop.ToolTip;
                 tools.ScreenRecord.Background = new SolidColorBrush(Color.FromRgb(103, 27, 44));
             }
@@ -98,7 +110,29 @@ public partial class Capsule : Window
             tools.ScreenRecord.Tag = active ? "\uE71A" : "\uE714";
             tools.RefreshPinnedRecording();
         }
+        SyncRecordingClock();
         UpdateShape();
+    }
+    void SyncRecordingClock()
+    {
+        if(recording&&recordingVisible()){RefreshRecordingElapsed();recordingTick.Start();}
+        else recordingTick.Stop();
+    }
+    internal void RefreshRecordingElapsed()
+    {
+        if(!recording)return;
+        string elapsed=recordingProgress?.Text??"—:—";
+        bool changed=elapsed!=elapsedRecording;
+        elapsedRecording=elapsed;
+        if(tools!=null)
+        {
+            string label=Ui.Pick("Стоп","Stop")+" "+elapsed;
+            if(!Equals(tools.ScreenRecord.Content,label))tools.ScreenRecord.Content=label;
+            if(!Equals(tools.ScreenRecord.Tag,"\uE71A"))tools.ScreenRecord.Tag="\uE71A";
+            tools.ScreenRecord.ToolTip=RecordingStop.ToolTip;
+            if(tools.ActivePinnedView is Core.PinnedRecordingView pinned)pinned.Refresh(elapsed);
+        }
+        if(changed)UpdateShape();
     }
     internal bool Playing { get; set; }
     internal bool SystemNotice => toast.IsEnabled && MiniIcon.Text != "\uE8D6";
@@ -111,8 +145,10 @@ public partial class Capsule : Window
 
     public Capsule() : this(null) { }
 
-    internal Capsule(string? shelfStorage, bool dismissOnOutsideClick = true)
+    internal Capsule(string? shelfStorage, bool dismissOnOutsideClick = true, TimeProvider? recordingTimeProvider=null,Func<bool>? recordingVisibility=null)
     {
+        recordingClock=recordingTimeProvider??TimeProvider.System;
+        recordingVisible=recordingVisibility??(()=>IsVisible);
         this.shelfStorage = shelfStorage;
         agenda = new(shelfStorage == null ? null : System.IO.Path.Combine(shelfStorage, "calendar.json"));
         InitializeComponent();
@@ -174,17 +210,16 @@ public partial class Capsule : Window
         RecordingStop.Click += (_,_) => { if (recording && !gameActive && !sliding) RecordRequested?.Invoke(); };
         SavedClip.Click += (_,_) =>
         {
+            if(ExpireSavedClip())return;
             var reveal = revealClip;
             ClearSavedClip();
             UpdateShape();
             reveal?.Invoke();
         };
-        savedTimeout.Tick += (_,_) =>
-        {
-            if (SavedClip.IsMouseOver) return;
-            ClearSavedClip();
-            UpdateShape();
-        };
+        savedTimeout.Tick += (_,_) => ExpireSavedClip();
+        recordingTick.Tick += (_,_) => RefreshRecordingElapsed();
+        IsVisibleChanged += (_,_)=>SyncRecordingClock();
+        Closed+=(_,_)=>{recordingTick.Stop();ClearSavedClip();};
         RecordingStop.MouseEnter += (_,_) => dwell.Stop();
         dragLeave.Tick += (_,_) => { dragLeave.Stop(); EndFileDrag(false); };
         SourceInitialized += (_,_) => { Host.Configure(this); ConfigureClipboard(); SyncInput(); };
@@ -801,10 +836,27 @@ public partial class Capsule : Window
         SavedClip.Background=parallel?Brushes.Transparent:LegacySavedClipFill;
         RecordingStopGlyph.Width=RecordingStopGlyph.Height=parallel?14:10;
         RecordingIndicator.Visibility=passiveRecording?Visibility.Visible:Visibility.Collapsed;
-        double recordingSlot=showRecording?32:0;
+        double elapsedSlot=0,recordingSlot=showRecording?32:0;
+        RecordingElapsedLabel.Visibility=showRecording&&!passiveRecording?Visibility.Visible:Visibility.Collapsed;
+        if(showRecording&&!passiveRecording)
+        {
+            // Side capsules keep the elapsed text upright. Long captures split
+            // the hour from the minutes/seconds rather than widening the depth.
+            bool sideTime=column;
+            int separator=elapsedRecording.IndexOf(':');
+            RecordingElapsedLabel.Text=sideTime&&separator>=0&&elapsedRecording.Count(c=>c==':')==2
+                ?elapsedRecording[..separator]+":\n"+elapsedRecording[(separator+1)..]:elapsedRecording;
+            RecordingElapsedRotation.Angle=sideTime?CounterAngle:0;
+            RecordingElapsedLabel.FontSize=sideTime?10:11;
+            // Do not feed the previous placement margin back into slot measurement.
+            RecordingElapsedLabel.Margin=new(0);
+            RecordingElapsedLabel.Measure(new Size(double.PositiveInfinity,double.PositiveInfinity));
+            recordingElapsedHeight=RecordingElapsedLabel.DesiredSize.Height;elapsedSlot=Math.Ceiling(RecordingElapsedLabel.DesiredSize.Width)+6;
+            recordingSlot+=elapsedSlot;
+        }
         if(passiveRecording)
         {
-            RecordingIndicatorLabel.Text=recordingShortcut?"REC · Ctrl+Shift+F9":Ui.Pick("REC · трей: Стоп","REC · tray: Stop");
+            RecordingIndicatorLabel.Text="REC "+elapsedRecording+" · "+(recordingShortcut?"Ctrl+Shift+F9":Ui.Pick("трей: Стоп","tray: Stop"));
             string description=recordingShortcut
                 ? Ui.Pick("Запись экрана · остановить Ctrl+Shift+F9", "Screen recording · stop with Ctrl+Shift+F9")
                 : Ui.Pick("Запись экрана · остановить через меню WinNotch в трее", "Screen recording · stop from the WinNotch tray menu");
@@ -965,10 +1017,13 @@ public partial class Capsule : Window
             {
                 // Compact visible Stop with its whole 26 DIP hit target centered
                 // in the actual outer silhouette; no extra right/depth inset.
-                RecordingStop.Margin=new Thickness((Body.Width+width.Target)/2-recordingSlot+3,
+                RecordingStop.Margin=new Thickness((Body.Width+width.Target)/2-recordingSlot+elapsedSlot+3,
                     Math.Max(0,(height.Target-RecordingStop.Height)/2+StyleGap),0,0);
             }
-            else RecordingStop.Margin=margin;
+            else RecordingStop.Margin=margin with {Left=margin.Left+elapsedSlot};
+            if(!passiveRecording)
+                RecordingElapsedLabel.Margin=new Thickness((Body.Width+width.Target)/2-recordingSlot+3,
+                    Math.Max(0,(height.Target-recordingElapsedHeight)/2+StyleGap),0,0);
             if(readings!=null)readings.Margin=readings.Margin with { Right=recordingSlot };
             Mini.Margin=Mini.Margin with { Right=Mini.Margin.Right+recordingSlot };
             Live.Margin=Live.Margin with { Right=Live.Margin.Right+recordingSlot };

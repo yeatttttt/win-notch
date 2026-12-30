@@ -218,13 +218,23 @@ public partial class ToolsPanel
 
     // The existing ScreenRecord tag is changed by the real capture lifecycle.
     // Label the idle shortcut explicitly as screen recording, not dictation.
-    sealed class RecordingLabelConverter:IValueConverter
+    sealed class RecordingLabelConverter:IMultiValueConverter
     {
-        public object Convert(object value,Type type,object parameter,System.Globalization.CultureInfo culture)=>
-            value is string tag&&tag=="\uE71A"?Ui.Pick("Стоп","Stop"):UtilityName(PinnedUtility.Recording);
-        public object ConvertBack(object value,Type type,object parameter,System.Globalization.CultureInfo culture)=>Binding.DoNothing;
+        public object Convert(object[] values,Type type,object parameter,System.Globalization.CultureInfo culture)
+        {
+            if(values[0] is not string tag||tag!="\uE71A")return UtilityName(PinnedUtility.Recording);
+            string stop=Ui.Pick("Стоп","Stop");
+            return values[1] is string text&&text.StartsWith(stop+" ",StringComparison.Ordinal)
+                ?stop+"\n"+text[(stop.Length+1)..]:stop;
+        }
+        public object[] ConvertBack(object value,Type[] types,object parameter,System.Globalization.CultureInfo culture)=>types.Select(_=>Binding.DoNothing).ToArray();
     }
-    Binding RecordingLabel()=>new(nameof(Button.Tag)){Source=ScreenRecord,Converter=new RecordingLabelConverter()};
+    MultiBinding RecordingLabel()
+    {
+        var binding=new MultiBinding{Converter=new RecordingLabelConverter()};
+        binding.Bindings.Add(new Binding(nameof(Button.Tag)){Source=ScreenRecord});
+        binding.Bindings.Add(new Binding(nameof(Button.Content)){Source=ScreenRecord});return binding;
+    }
     static void StyleRecordingIcon(System.Windows.Shapes.Path icon,Button source)
     {
         var style=new Style(typeof(System.Windows.Shapes.Path));
@@ -550,7 +560,7 @@ public partial class ToolsPanel
         shortcutTitle.Text=Ui.Pick("Утилиты","Utilities");
         foreach(var route in new[]{PinnedUtility.Timer}.Concat(ToolOrder))
         {
-            if(route==PinnedUtility.Recording){routeLabels[route].GetBindingExpression(TextBlock.TextProperty)?.UpdateTarget();continue;}
+            if(route==PinnedUtility.Recording){BindingOperations.GetMultiBindingExpression(routeLabels[route],TextBlock.TextProperty)?.UpdateTarget();continue;}
             routeLabels[route].Text=UtilityName(route);ToolName(routeButtons[route],UtilityName(route));
         }
         RefreshPinAvailability();RefreshPinnedView();

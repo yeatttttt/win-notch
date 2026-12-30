@@ -73,7 +73,7 @@ public partial class Capsule
     {
         stripOpacity = value;
         if (readings != null) readings.Opacity = value;
-        RecordingStop.Opacity = value;
+        RecordingStop.Opacity = value;RecordingElapsedLabel.Opacity=value;
     }
 
     static double Smooth(double p)
