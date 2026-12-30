@@ -146,7 +146,7 @@ public partial class Capsule
                 if(calendar?.Parent is Border calendarHost)calendarHost.Child=null;
                 if(workspaceContent!=null)workspaceContent.Content=null;
                 if(compactContent!=null)compactContent.Child=null;
-                transfer?.DetachShelf();transfer=null;
+                InvalidateFileDropReceipt();transfer?.DetachShelf();transfer=null;
                 Panel.Children.Remove(workspace);
                 workspace=null;workspaceContent=null;compactContent=null;playerHost=null;
             }
@@ -628,6 +628,7 @@ public partial class Capsule
     internal void ShowCompactTab(CompactTab tab, bool animate = true, bool explicitRoute=false, bool remember=true)
     {
         if (retiringWorkspace || !compactMode || !VisibleTab(tab) && !(sectionFirst && explicitRoute && SectionNavigation.IsRoute(tab))) return;
+        if(dragging){CancelFileDragGesture();return;}
         if(sectionFirst&&tab!=CompactTab.Calendar&&CurrentWidget is AgendaPage{IsDialogOpen:true})return;
         if(tab==CompactTab.Tools&&compactTab==tab&&!PageOpen&&compactContent?.Child==tools)return;
         if(!AllowDictationNavigation(()=>ShowCompactTab(tab,animate,explicitRoute,remember)))return;
@@ -641,7 +642,7 @@ public partial class Capsule
         if(host==null||!CurrentCompactHeader(header)||!VisibleTab(tab)&&!(sectionFirst&&explicitRoute&&SectionNavigation.IsRoute(tab)))return;
         if (tab == compactTab && host.Child != null)
         {
-            if (tab == CompactTab.Files) { filesSelected = focusFiles; transfer?.SelectFiles(focusFiles); }
+            if (tab == CompactTab.Files) { if(filesSelected!=focusFiles)InvalidateFileDropReceipt();filesSelected = focusFiles; transfer?.SelectFiles(focusFiles); }
             if(remember)RememberSection(tab);
             return;
         }
@@ -655,6 +656,7 @@ public partial class Capsule
         host.Child = null;
         if(!CurrentCompactHeader(header)||!ReferenceEquals(compactContent,host))return;
         int direction = Math.Sign(Order(tab) - Order(compactTab));
+        InvalidateFileDropReceipt();
         compactTab = tab;
         RefreshScopedPalette();
         filesSelected = focusFiles;
