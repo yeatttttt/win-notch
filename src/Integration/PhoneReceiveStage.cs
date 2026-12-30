@@ -36,7 +36,7 @@ internal sealed class PhoneReceiveStage
         internal IReadOnlyDictionary<string,string> Tokens {get;}
     }
     internal sealed record Received(Metadata File,string Sha256);
-    enum FileState { Pending, Writing, Ready, Failed }
+    enum FileState { Pending, Writing, Ready, Failed, Exported }
     sealed class Entry(Metadata file,string token,string stem)
     {
         internal readonly Metadata File=file;
@@ -52,7 +52,7 @@ internal sealed class PhoneReceiveStage
         internal readonly Dictionary<string,Entry> Files=files;
         internal readonly long Started=started;
         internal readonly CancellationTokenSource Stop=new();
-        internal bool Closed;
+        internal bool Closed,PreserveReady;
         internal Task? StopSignal;
         internal int Active;
     }
@@ -60,13 +60,14 @@ internal sealed class PhoneReceiveStage
     readonly object gate=new();
     readonly string root;
     readonly TimeProvider time;
+    readonly bool preserveAccepted;
     bool enabled;
     Offer? offer;
     string? offerPeer;
     long offerStarted;
     Session? session;
 
-    internal PhoneReceiveStage(string trustedPrivateRoot,TimeProvider? timeProvider=null)
+    internal PhoneReceiveStage(string trustedPrivateRoot,TimeProvider? timeProvider=null,bool preserveAccepted=false)
     {
         // Root is not supplied by a peer. It must already be a locally owned private directory.
         if(!Path.IsPathFullyQualified(trustedPrivateRoot))throw new ArgumentException("Absolute staging root required.");
@@ -74,6 +75,7 @@ internal sealed class PhoneReceiveStage
         if(root.StartsWith(@"\\",StringComparison.Ordinal)||root.Length<4||root[1]!=':')
             throw new ArgumentException("Local staging directory required.");
         time=timeProvider??TimeProvider.System;
+        this.preserveAccepted=preserveAccepted;
     }
 
     internal void SetEnabledLocally(bool value)
@@ -297,10 +299,12 @@ internal sealed class PhoneReceiveStage
         Session owner;
         Entry entry;
         FileStream input;
+        bool retained;
         lock(gate)
         {
             SweepLocked();
             owner=Local(expected);
+            retained=owner.PreserveReady;
             if(owner.Active>=MaximumFiles)throw new Refusal(Code.Busy);
             if(!ValidId(fileId)||!owner.Files.TryGetValue(fileId,out entry!)||entry.State!=FileState.Ready)
                 throw new Refusal(Code.NotReady);
@@ -319,21 +323,22 @@ internal sealed class PhoneReceiveStage
         try
         {
             using(input)
-            using(var timeout=new CancellationTokenSource(Remaining(owner)))
-            using(var stop=CancellationTokenSource.CreateLinkedTokenSource(timeout.Token,owner.Stop.Token,cancel))
+            using(var timeout=new CancellationTokenSource(retained?TimeSpan.FromMinutes(2):Remaining(owner)))
+            using(var stop=retained?CancellationTokenSource.CreateLinkedTokenSource(timeout.Token,cancel):
+                CancellationTokenSource.CreateLinkedTokenSource(timeout.Token,owner.Stop.Token,cancel))
             {
                 var ct=stop.Token;
                 // Detect local stage corruption before writing anything to the selected destination.
                 string hash=Convert.ToHexString(await SHA256.HashDataAsync(input,ct).ConfigureAwait(false));
                 if(!TokenEquals(entry.Digest,hash))throw new Refusal(Code.Checksum);
-                if(Remaining(owner)<=TimeSpan.Zero)throw new Refusal(Code.Expired);
+                if(!retained&&Remaining(owner)<=TimeSpan.Zero)throw new Refusal(Code.Expired);
                 input.Position=0;
                 byte[] buffer=new byte[BufferSize];
                 long left=entry.File.Size;
                 while(left>0)
                 {
                     ct.ThrowIfCancellationRequested();
-                    if(Remaining(owner)<=TimeSpan.Zero)throw new Refusal(Code.Expired);
+                    if(!retained&&Remaining(owner)<=TimeSpan.Zero)throw new Refusal(Code.Expired);
                     int count=(int)Math.Min(left,buffer.Length);
                     int read=await input.ReadAsync(buffer.AsMemory(0,count),ct).ConfigureAwait(false);
                     if(read<=0||read>count)throw new Refusal(Code.Storage);
@@ -341,10 +346,10 @@ internal sealed class PhoneReceiveStage
                     left-=read;
                 }
                 ct.ThrowIfCancellationRequested();
-                if(Remaining(owner)<=TimeSpan.Zero)throw new Refusal(Code.Expired);
+                if(!retained&&Remaining(owner)<=TimeSpan.Zero)throw new Refusal(Code.Expired);
             }
         }
-        catch(OperationCanceledException){throw new Refusal(Remaining(owner)<=TimeSpan.Zero?Code.Expired:Code.Cancelled);}
+        catch(OperationCanceledException){throw new Refusal(!retained&&Remaining(owner)<=TimeSpan.Zero?Code.Expired:Code.Cancelled);}
         catch(Exception e) when(StorageError(e)){throw new Refusal(Code.Storage);}
         finally{lock(gate){owner.Active--;SweepLocked();}}
     }
@@ -355,6 +360,24 @@ internal sealed class PhoneReceiveStage
         {
             if(session==null||!ReferenceEquals(session.Admission,expected))throw new Refusal(Code.Forbidden);
             Close(session);
+            session.PreserveReady=false; // only an explicit local discard can remove retained bytes
+            SweepLocked();
+        }
+    }
+
+    // After an explicit, independently verified no-overwrite export, remove only that exact ready file.
+    internal void AcknowledgeSavedLocally(Admission expected,string fileId)
+    {
+        lock(gate)
+        {
+            SweepLocked();
+            var owner=Local(expected);
+            if(owner.Active!=0)throw new Refusal(Code.Busy);
+            if(!owner.Files.TryGetValue(fileId,out var entry)||entry.State!=FileState.Ready||!entry.OwnReady)
+                throw new Refusal(Code.NotReady);
+            if(!TryDeleteFile(owner,FilePath(owner,entry,".ready")))throw new Refusal(Code.Storage);
+            entry.OwnReady=false;entry.State=FileState.Exported;
+            if(!owner.Files.Values.Any(x=>x.State is FileState.Pending or FileState.Writing or FileState.Ready))Close(owner);
             SweepLocked();
         }
     }
@@ -364,7 +387,7 @@ internal sealed class PhoneReceiveStage
     internal void SweepLocally(){lock(gate)SweepLocked();}
 
     void ClearOffer(){offer=null;offerPeer=null;}
-    Session Local(Admission expected)=>session is {Closed:false} owner&&ReferenceEquals(owner.Admission,expected)
+    Session Local(Admission expected)=>session is { } owner&&(!owner.Closed||owner.PreserveReady)&&ReferenceEquals(owner.Admission,expected)
         ?owner:throw new Refusal(Code.Forbidden);
     Session Authorize(bool tls,IPAddress remote,string sessionId)
     {
@@ -383,6 +406,7 @@ internal sealed class PhoneReceiveStage
     {
         if(value.Closed)return;
         value.Closed=true;
+        value.PreserveReady=preserveAccepted&&value.Files.Values.Any(x=>x.State==FileState.Ready&&x.OwnReady);
         foreach(var entry in value.Files.Values)entry.Token=null;
         // Mark cancellation immediately, dispatch arbitrary stream callbacks outside this lock.
         value.StopSignal=value.Stop.CancelAsync();
@@ -403,12 +427,13 @@ internal sealed class PhoneReceiveStage
                     if(!TryDeleteFile(owner,FilePath(owner,entry,".partial")))return;
                     entry.OwnPartial=false;
                 }
-                if(entry.OwnReady)
+                if(entry.OwnReady&&!owner.PreserveReady)
                 {
                     if(!TryDeleteFile(owner,FilePath(owner,entry,".ready")))return;
                     entry.OwnReady=false;
                 }
             }
+            if(owner.PreserveReady&&owner.Files.Values.Any(x=>x.OwnReady))return; // preserve accepted payload on stop/death
             Directory.Delete(owner.Directory,recursive:false); // never deletes unknown content
             session=null;
             _=owner.StopSignal!.ContinueWith(done=>

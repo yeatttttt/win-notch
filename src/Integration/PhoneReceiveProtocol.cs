@@ -29,7 +29,7 @@ internal sealed class PhoneReceiveProtocol
     internal sealed record Response(int Status,AdmissionBody? Body=null);
     internal sealed record LocalOffer(PhoneReceiveStage.Offer Offer,IPAddress ActualPeer,string CertificateSha256);
     internal sealed record LocalDecision(PhoneReceiveStage.Offer Offer,IReadOnlyList<string> SelectedIds);
-    sealed record Binding(string Session,IPAddress Remote,string Fingerprint,IReadOnlyDictionary<string,long> Sizes);
+    sealed record Binding(string Session,IPAddress Remote,string Fingerprint,IReadOnlyDictionary<string,long> Sizes,PhoneReceiveStage.Admission Admission);
     sealed class Malformed:Exception {}
     sealed class TooLarge:Exception {}
     readonly PhoneReceiveStage stage;
@@ -167,7 +167,7 @@ internal sealed class PhoneReceiveProtocol
                     approvalDeadline.Token.ThrowIfCancellationRequested();
                 }
                 binding=new(admission.SessionId,remote,fingerprint,offer.Files.Where(f=>admission.Tokens.ContainsKey(f.Id))
-                    .ToDictionary(f=>f.Id,f=>f.Size,StringComparer.Ordinal));
+                    .ToDictionary(f=>f.Id,f=>f.Size,StringComparer.Ordinal),admission);
                 approved=true;
                 return new(200,new(admission.SessionId,admission.Tokens));
             }
@@ -178,6 +178,8 @@ internal sealed class PhoneReceiveProtocol
                 try{stage.RejectLocally(offer);}catch(PhoneReceiveStage.Refusal){}
         }
     }
+
+    internal PhoneReceiveStage.Admission? CurrentAdmissionLocally(){lock(gate)return binding?.Admission;}
 
     Binding? Match(string session,IPAddress remote,string fingerprint)
     {

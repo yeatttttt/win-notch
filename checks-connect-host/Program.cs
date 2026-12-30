@@ -159,6 +159,7 @@ internal static class Program
     static async Task Run(string helper,string defaultHelper)
     {
         await DiscoveryChecks.Run(Check);
+        await RetentionChecks.Run(Check);
         var parent=Path.Combine(Path.GetTempPath(),"wnc-host-proof-"+Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(parent);
         try

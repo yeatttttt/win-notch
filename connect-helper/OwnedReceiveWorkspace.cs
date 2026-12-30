@@ -74,7 +74,7 @@ internal sealed class OwnedReceiveWorkspace : IDisposable
 
     // Only the normal core may touch owned staging paths while active; no orphan payload is guessed
     // safe to delete. Nonempty staging during startup is an explicit preservation/recovery blocker.
-    internal PhoneReceiveStage BeginStageLocally()
+    internal PhoneReceiveStage BeginStageLocally(bool preserveAccepted=false)
     {
         EnsureOpen();
         if(stage!=null)throw new InvalidOperationException("stage already active");
@@ -86,7 +86,7 @@ internal sealed class OwnedReceiveWorkspace : IDisposable
         if(States.Any(s=>Present(Path.Combine(Root,s)))||Directory.EnumerateFileSystemEntries(StageRoot).Any())
             throw new InvalidDataException("staging not reconciled");
         WriteRecord(Path.Combine(Root,States[0]),StateRecord(States[0]),sid);
-        stage=new PhoneReceiveStage(StageRoot);
+        stage=new PhoneReceiveStage(StageRoot,preserveAccepted:preserveAccepted);
         stage.SetEnabledLocally(true);
         return stage;
     }

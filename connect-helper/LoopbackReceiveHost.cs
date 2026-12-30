@@ -35,7 +35,7 @@ internal sealed class LoopbackReceiveHost : IAsyncDisposable
     readonly WebApplication app;
     readonly CancellationTokenSource lifetime;
     readonly SemaphoreSlim dataSlots=new(Stage.MaximumFiles),cancelSlot=new(1);
-    bool disposed;
+    bool disposed,networkStopped;
     internal Uri Address{get;private set;}=null!;
     internal string Fingerprint=>Convert.ToHexString(SHA256.HashData(certificate.RawData));
     internal string Root=>workspace.Root;
@@ -87,7 +87,7 @@ internal sealed class LoopbackReceiveHost : IAsyncDisposable
 
     internal static async Task<LoopbackReceiveHost> StartExplicitAsync(OwnedReceiveWorkspace workspace,
         Func<Proto.LocalOffer,CancellationToken,Task<Proto.LocalDecision?>> consent,string? expectedPin,TimeSpan lease,
-        CancellationToken parentLifetime)
+        CancellationToken parentLifetime,bool preserveAccepted=false)
     {
         // Ownership transfers on entry, including every validation/early cancellation failure.
         CancellationTokenSource? stop=null;
@@ -103,7 +103,7 @@ internal sealed class LoopbackReceiveHost : IAsyncDisposable
             stop=CancellationTokenSource.CreateLinkedTokenSource(parentLifetime);
             stop.CancelAfter(lease);
             stop.Token.ThrowIfCancellationRequested();
-            stage=workspace.BeginStageLocally();
+            stage=workspace.BeginStageLocally(preserveAccepted);
             stop.Token.ThrowIfCancellationRequested();
             key=workspace.CreateKeyLocally();
             using(var rsa=key.OpenSigningKey())
@@ -255,9 +255,24 @@ internal sealed class LoopbackReceiveHost : IAsyncDisposable
         finally{slot.Release();}
     }
 
-    public async ValueTask DisposeAsync()
+    internal IReadOnlyList<Stage.Received> ReadyLocally()
     {
-        if(disposed)return;disposed=true;
+        var admission=protocol.CurrentAdmissionLocally();
+        if(admission==null)return [];
+        try{return stage.ReadyLocally(admission);}
+        catch(Stage.Refusal e) when(e.Reason==Stage.Code.Forbidden){return [];}
+    }
+    internal Task<LocalFileExport.Outcome> SaveLocally(string fileId,string chosenPath,CancellationToken cancel)
+        =>LocalFileExport.SaveAsync(stage,protocol.CurrentAdmissionLocally()??throw new Stage.Refusal(Stage.Code.NotReady),fileId,chosenPath,cancel);
+    internal void DiscardLocally()
+    {
+        var admission=protocol.CurrentAdmissionLocally();
+        if(admission!=null)stage.DiscardLocally(admission);
+    }
+
+    internal async Task StopNetworkAsync()
+    {
+        if(networkStopped)return;networkStopped=true;
         try{lifetime.Cancel();stage.SetEnabledLocally(false);}
         finally
         {
@@ -272,9 +287,16 @@ internal sealed class LoopbackReceiveHost : IAsyncDisposable
                 finally
                 {
                     try{certificate.Dispose();}
-                    finally{try{key.Dispose();}finally{try{workspace.Dispose();}finally{lifetime.Dispose();}}}
+                    finally{key.Dispose();}
                 }
             }
         }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if(disposed)return;disposed=true;
+        try{await StopNetworkAsync();}
+        finally{try{workspace.Dispose();}finally{lifetime.Dispose();}}
     }
 }
