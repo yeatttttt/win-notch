@@ -11,12 +11,28 @@ internal static class Program
         if (!first) return 0;
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         using var core = new Core();
-        app.Startup += async (_,_) =>
+        Settings.OnboardingStartupAdmission? admission=null;
+        try
+        {
+            var store=new Settings.OnboardingStateStore(Settings.Preferences.ProfileSettingsFile);
+            admission=new(store);core.AttachOnboarding(store,admission);
+        }
+        catch(Exception ex){admission=null;Trace.TraceWarning("Tutorial state unavailable: "+ex.GetType().Name);}
+        async Task<bool> Initialize()
         {
             var preferences = await Task.Run(Settings.Preferences.Load);
             core.Window.LoadClipGroups(await Task.Run(Widgets.ClipBoardPage.LoadGroups));
             var updates = new Integration.Updates { BeforeShutdown = core.PrepareForShutdownAsync };
             core.Start(preferences, () => updates.Check(true));
+            return true;
+        }
+        app.Startup += async (_,_) =>
+        {
+            // Durable genuinely-fresh Pending reservation precedes ordinary
+            // preference loading/writing. Prepare cannot present anything;
+            // a failed marker never prevents the normal workspace startup.
+            if(admission!=null)await admission.PrepareAsync(Initialize);
+            else await Initialize();
         };
         int result=app.Run();
         // Metadata saves are queued off the UI thread after explicit edits.

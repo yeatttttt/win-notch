@@ -12,7 +12,7 @@ namespace WinNotch.Settings;
 
 public partial class Options
 {
-    internal enum Category { Appearance,Collapsed,Sections,Behavior,Game,Language,Updates }
+    internal enum Category { Appearance,Collapsed,Sections,Behavior,Game,Language,Updates,Help }
     readonly Dictionary<Category,StackPanel> categories=[];
     readonly Dictionary<Category,(Button Button,Border Rail)> categoryButtons=[];
     Grid? settingsBody,collapsedGroups;
@@ -34,6 +34,7 @@ public partial class Options
         Category.Appearance=>Ui.Pick("Внешний вид","Appearance"),Category.Collapsed=>Ui.Pick("Капсула","Collapsed"),
         Category.Sections=>Ui.Pick("Разделы","Sections"),Category.Behavior=>Ui.Pick("Поведение","Behavior"),
         Category.Game=>Ui.Pick("Игровой оверлей","Game overlay"),Category.Language=>Ui.Pick("Язык и данные","Language & data"),
+        Category.Help=>Ui.Pick("Справка","Help"),
         _=>Ui.Pick("Обновления","Updates")
     };
     static void Detach(FrameworkElement element)
@@ -227,6 +228,8 @@ public partial class Options
         AddRow(updates,Ui.Pick("Установленная версия","Installed version"),Parallel.Text(version,12,Parallel.Muted));
         var updateHint=Caption(Ui.Pick("Проверка обновлений доступна в меню значка WinNotch в трее.","Check for updates from WinNotch’s tray menu."));updateHint.TextWrapping=TextWrapping.Wrap;updates.Children.Add(updateHint);
 
+        BuildOnboardingHelp(CategoryPanel(Category.Help));
+
         var nav=new StackPanel();
         categorySelector=new ComboBox{Style=(Style)FindResource("OptionsLocaleSelect"),Margin=new(0,0,0,8)};
         AutomationProperties.SetName(categorySelector,Ui.Pick("Категория настроек","Settings category"));
@@ -287,6 +290,7 @@ public partial class Options
         try{categorySelector!.SelectedItem=categorySelector.Items.OfType<ComboBoxItem>().Single(i=>Equals(i.Tag,value));}
         finally{syncCategory=false;}
         categoryScroll!.ScrollToTop();SyncFooter();InvalidateMeasure();SectionHeightChanged?.Invoke();
+        if(value==Category.Help)_=RefreshOnboardingHelpAsync();else onboardingHelpGeneration++;
     }
 
     internal void PrepareLayout(double width)

@@ -501,9 +501,9 @@ public partial class Capsule
         double availableHeight = dockScreen is { } screen ? screen.WorkArea.Height / dpi.DpiScaleY - 64 : 540;
         if(sectionFirst&&Side)availableHeight=Math.Max(136,availableHeight-24);
         if(sectionFirst&&inlineTool&&PageOpen&&ParallelUtility(PageScroll.Content))
-        {double nativeWidth=PageScroll.Content is Options settings?settings.SettingsWidth:PageScroll.Content is SonyPage sonyDetail?sonyDetail.ConnectedSnapshot?760:620:PageScroll.Content is ParallelQrPage or ParallelCleanLinkPage?520:PageScroll.Content is ParallelImageReader or NoteBook or ParallelMonitorLayout or RecordingSetup?620:460;availableWidth=Math.Min(availableWidth,nativeWidth-(Side?0:24));}
-        if(sectionFirst&&!InlineSettings&&compactTab==CompactTab.Player)availableWidth=Math.Min(availableWidth,Side?440:416);
-        if(sectionFirst&&!InlineSettings&&compactTab==CompactTab.Notifications)availableWidth=Math.Min(availableWidth,Side?620:596);
+        {double nativeWidth=PageScroll.Content is Options settings?settings.SettingsWidth:PageScroll.Content is SonyPage sonyDetail?sonyDetail.ConnectedSnapshot?760:620:PageScroll.Content is ParallelQrPage or ParallelCleanLinkPage?520:PageScroll.Content is ParallelImageReader or NoteBook or ParallelMonitorLayout or RecordingSetup or ParallelOnboardingPage?620:460;availableWidth=Math.Min(availableWidth,nativeWidth-(Side?0:24));}
+        if(sectionFirst&&!InlineSettings&&!InlineGuide&&compactTab==CompactTab.Player)availableWidth=Math.Min(availableWidth,Side?440:416);
+        if(sectionFirst&&!InlineSettings&&!InlineGuide&&compactTab==CompactTab.Notifications)availableWidth=Math.Min(availableWidth,Side?620:596);
         if(sectionFirst&&!PageOpen&&compactTab==CompactTab.Brightness)availableWidth=Math.Min(availableWidth,Side?460:436);
         double pinWidth=sectionFirst&&!PageOpen&&compactTab==CompactTab.Tools?tools?.PreferredParallelWidth??620:760;
         if(sectionFirst&&!PageOpen&&compactTab==CompactTab.Tools)availableWidth=Math.Min(availableWidth,pinWidth-(Side?0:24));
@@ -511,7 +511,7 @@ public partial class Capsule
         {double nativeWidth=!devices.HasSnapshot?620:devices.DisplayCount==0?460:devices.DisplayCount<5?620:760;availableWidth=Math.Min(availableWidth,nativeWidth-(Side?0:24));}
         if(sectionFirst&&compactTab==CompactTab.Mixer&&compactContent?.Child is SoundAndDisplay soundWidth)
         {double nativeWidth=soundWidth.HasSony?760:soundWidth.HasSnapshot&&!soundWidth.HasSessions?460:620;availableWidth=Math.Min(availableWidth,nativeWidth-(Side?0:24));}
-        if(sectionFirst&&!InlineSettings&&compactTab==CompactTab.Weather&&weather is { HasForecast:false })
+        if(sectionFirst&&!InlineSettings&&!InlineGuide&&compactTab==CompactTab.Weather&&weather is { HasForecast:false })
             availableWidth=Math.Min(availableWidth,Side?620:596);
         int count=NavigationOrder.Count(HeaderTab);
         bool parallel=sectionFirst;
@@ -589,6 +589,12 @@ public partial class Capsule
             double width=contentWidth-PageScroll.Margin.Left-PageScroll.Margin.Right;
             if(content is NoteBook{ParallelPresentation:true} notes)notes.ConfigureParallelWidth(Math.Max(1,width));
             if(content is RecordingSetup{ParallelPresentation:true} recordingSetup)recordingSetup.ConfigureParallelWidth(Math.Max(1,width));
+            if(content is ParallelOnboardingPage guide)
+            {
+                double guideChrome=Page.RowDefinitions[0].Height.Value+PageScroll.Margin.Top+PageScroll.Margin.Bottom+4+4+headerHeight+extraHeader;
+                guide.Height=double.NaN;
+                guide.Height=Math.Max(0,Math.Min(availableHeight-guideChrome,guide.HeightAt(Math.Max(1,width))));
+            }
             if(content is ParallelMonitorLayout displayLayout)
             {
                 double monitorChrome=Page.RowDefinitions[0].Height.Value+PageScroll.Margin.Top+PageScroll.Margin.Bottom+4+4+headerHeight+extraHeader;
@@ -641,7 +647,7 @@ public partial class Capsule
         ReleaseForKeyboardRoute(restorePrevious:remember||explicitRoute);
         if (playerHost != null) playerHost.Child = null;
         if (calendar?.Parent is Border calendarHost) calendarHost.Child = null;
-        if(compactTab==CompactTab.Files)transfer?.Files.ResetSelectionOnLeave();
+        if(compactTab==CompactTab.Files){transfer?.Clipboard.RetireSearchSurface();transfer?.Files.ResetSelectionOnLeave();}
         if(compactTab==CompactTab.Tools)tools?.SuspendPinnedView();
         if(CurrentWidget is WeatherPage weatherLeaving)weatherLeaving.TryCloseParallelDetailOrEdit();
         if(!CurrentCompactHeader(header)||!ReferenceEquals(compactContent,host))return;
@@ -684,6 +690,7 @@ public partial class Capsule
     }
     internal Func<bool,Task<List<MonitorBrightness.Entry>>>? ReadBrightness {get;set;}
     internal Func<MonitorLayoutController>? MonitorControllerFactory {get;set;}
+    internal Func<MonitorProfileStore>? MonitorProfileStoreFactory {get;set;}
     ScrollViewer CreateBrightnessPage()
     {
         var page=new BrightnessPanel(ReadBrightness,sectionFirst,sectionFirst?OpenMonitorLayout:null);
@@ -693,7 +700,8 @@ public partial class Capsule
     void OpenMonitorLayout()
     {
         if(!sectionFirst||compactTab!=CompactTab.Brightness||gameActive||sliding)return;
-        var page=new ParallelMonitorLayout(MonitorControllerFactory?.Invoke()??MonitorLayoutController.Shared);
+        var profiles=MonitorProfileStoreFactory?.Invoke()??(MonitorControllerFactory==null?MonitorProfileStore.ForUser():null);
+        var page=new ParallelMonitorLayout(MonitorControllerFactory?.Invoke()??MonitorLayoutController.Shared,profiles);
         OpenPage(Ui.Pick("Яркость","Brightness"),page);
     }
     SoundAndDisplay CreateSoundPage()=>new(parallel:sectionFirst,sony:sectionFirst?Sony:null,openSony:OpenSony,contentChanged:()=>{if(Expanded&&!PageOpen&&SelectedTab==CompactTab.Mixer)UpdateShape();});

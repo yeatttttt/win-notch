@@ -29,6 +29,7 @@ internal static class MonitorLayoutCheck
     internal static void Run()
     {
         Geometry();NativeProjection();NativeBasisGuard().GetAwaiter().GetResult();Transactions().GetAwaiter().GetResult();ShutdownLifecycle().GetAwaiter().GetResult();
+        MonitorProfileCheck.Run();MonitorProfileStoreCheck.Run();
         Console.WriteLine($"OK {checks} monitor layout checks (synthetic only; no native display writes)");
     }
 

@@ -1512,6 +1512,8 @@ internal static class SectionShellCheck
         shell.ReadBrightness=_=>Task.FromResult(empty?new List<MonitorBrightness.Entry>():new List<MonitorBrightness.Entry>{
             new(main.Name,level,value=>{writes++;level=value;return true;}),new(second.Name,40,unsupported?null:_=>{writes++;return true;})});
         shell.MonitorControllerFactory=()=>controller;
+        var profileTemp=Directory.CreateTempSubdirectory("WinNotch-profile-shell-");
+        var profileStore=new MonitorProfileStore(Path.Combine(profileTemp.FullName,"profiles.json"));
         void Idle()
         {
             var stop=System.Diagnostics.Stopwatch.StartNew();
@@ -1593,11 +1595,24 @@ internal static class SectionShellCheck
             AwaitFixture(arrangement.ApplyPreviewAsync());Idle();AwaitFixture(arrangement.KeepAsync());Idle();
             Check(controller.LastResult.Status==MonitorApplyStatus.Confirmed&&adapter.Persists==1&&adapter.Writes==4,"only explicit Keep for displayed verified transaction persists synthetic layout once");
             shell.ClosePage();
+            shell.MonitorProfileStoreFactory=()=>profileStore;
+            view.ArrangementButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));arrangement=(ParallelMonitorLayout)shell.PageScroll.Content;
+            AwaitFixture(arrangement.InitializeAsync());Idle();arrangement.ProfilesButton!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Idle();
+            Check(shell.PageOpen&&arrangement.ProfilesButton!=null&&arrangement.ProfileChoices.Items.Count==0&&adapter.Writes==4,
+                "actual Brightness → Arrangement → Profiles route mounts only injected local profile store without native write");
+            arrangement.ProfileName.Text=Ui.Pick("Рабочий","Desk");
+            Check(shell.PlanKeyboardPointer(arrangement.ProfileName)?.Owner==arrangement,"actual profile name textbox uses explicit mounted keyboard input lease");
+            arrangement.SaveProfileButton!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Idle();
+            Check(profileStore.Read().Profiles.Count==1&&adapter.Writes==4,"actual shell Save current persists profile metadata only");
+            arrangement.PreviewProfileButton!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Idle();
+            Check(!arrangement.ApplyButton.IsEnabled&&adapter.Writes==4,"actual shell already-matching profile is no-op");
+            shell.ClosePage();
         }
         finally
         {
             if(controller.LastResult.Token is Guid token&&controller.LastResult.Pending)AwaitFixture(controller.RevertAsync(token));
-            if(shell.PageOpen)shell.ClosePage();shell.ReadBrightness=null;shell.MonitorControllerFactory=null;
+            if(shell.PageOpen)shell.ClosePage();shell.ReadBrightness=null;shell.MonitorControllerFactory=null;shell.MonitorProfileStoreFactory=null;
+            profileTemp.Delete(true);
             shell.ShowCompactTab(CompactTab.System,false,remember:false);
             System.Threading.SynchronizationContext.SetSynchronizationContext(prior);
         }

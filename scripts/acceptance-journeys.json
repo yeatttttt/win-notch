@@ -749,6 +749,112 @@
         "section-shell-live-polish-recording-active-en-left-compact-150.png",
         "section-shell-live-polish-recording-saved-en-top-compact-100.png"
       ]
+    },
+    {
+      "id": "clipboard-local-search",
+      "scope": "clipboard,search,privacy,focus,lifecycle",
+      "suite": "section-ui",
+      "markers": [
+        "actual UIA query filters rendered original text rows and previews a distant match without altering source",
+        "actual filtered row copies complete original protected text through private OLE DWORD-zero publication",
+        "stale/current clear callbacks cannot switch category or bypass search guard",
+        "zero-match query also forbids bulk clear",
+        "retired row and group menu callbacks cannot act after a later query edit",
+        "old menu ticket cannot become authorized again after search reset",
+        "Files pane switch scrubs query and undo state",
+        "collapse clears query and row references, releases input lease",
+        "contextual Back restores ordinary Clipboard synchronously, without old query",
+        "session lock clears search/query/undo/row references without history loss or foreground activation",
+        "locked route cannot remount search or issue stale result copy",
+        "session unlock restores only ordinary browse on current route, without focus activation",
+        "unlock on another section never remounts hidden Clipboard rows",
+        "session privacy subscription unhooks once and rejects queued or late disposed events",
+        "actual Deactivated path scraps query without stealing another app foreground"
+      ],
+      "frames": [
+        "section-shell-clipboard-search-en-portrait-150-results.png",
+        "section-shell-clipboard-search-ru-portrait-125-empty.png",
+        "section-shell-clipboard-search-ru-wide-100-results.png"
+      ]
+    },
+    {
+      "id": "first-use-guide-admission",
+      "scope": "startup,onboarding,storage",
+      "suite": "section-ui",
+      "markers": [
+        "first auto view returned only after standalone Pending marker commit",
+        "Pending is durable before first view and immediately suppresses future auto",
+        "failed step persistence does not advance or falsely report success; exact retry remains",
+        "settings appeared between preview and admission: no auto tour or marker",
+        "corrupt settings fail closed, no auto metadata or destructive repair",
+        "durable Pending reservation precedes normal startup's first synthetic settings write",
+        "normal initialization cannot run ahead of held strict admission",
+        "dismissal during held reservation prevents any later auto offer",
+        "late unclaimed admission preserves Pending for manual resume, not repeated automatic startup"
+      ],
+      "frames": []
+    },
+    {
+      "id": "first-use-guide-routes",
+      "scope": "onboarding,settings,privacy,ux",
+      "suite": "section-ui",
+      "markers": [
+        "startup never presents guide",
+        "programmatic expansion does not offer",
+        "actual explicit general click presents inline first-run guide",
+        "closed guide requires manual Resume, not repeat auto offer",
+        "Help opens last confirmed step",
+        "terminal returns to actual prior section",
+        "guide never writes normal preferences",
+        "existing/corrupt setup never auto offers",
+        "existing/corrupt preference bytes preserved",
+        "corrupt marker is not repaired automatically",
+        "visible truthful clipboard disclosure and opt-out path"
+      ],
+      "frames": [
+        "section-shell-onboarding-runtime-en-top-100-first.png",
+        "section-shell-onboarding-runtime-ru-right-150-final.png",
+        "section-shell-onboarding-runtime-ru-left-125-help-resume.png"
+      ]
+    },
+    {
+      "id": "display-profile-plan-store",
+      "scope": "monitor,profiles,storage",
+      "suite": "monitor-layout",
+      "markers": [
+        "landscape-to-portrait preview preserves exact saved negative Y and primary, not automatic Arrange",
+        "same friendly name and dimensions, different physical path refused",
+        "disconnected target refused; no subset restore",
+        "changed target signal/stamp refused even with same ID and source geometry",
+        "changed primary display refused, not silently moved or rebased",
+        "fresh serialized profile proof recovers stale without changing the last outcome",
+        "stale revision refuses removal",
+        "malformed store is never automatically overwritten",
+        "failure retains prior profile and cleans only owned staging files"
+      ],
+      "frames": []
+    },
+    {
+      "id": "display-profile-transaction",
+      "scope": "monitor,profiles,focus,layout",
+      "suite": "section-ui",
+      "markers": [
+        "Profiles route mounts only injected local profile store without native write",
+        "actual profile name textbox uses explicit mounted keyboard input lease",
+        "actual shell Save current persists profile metadata only",
+        "actual profile Preview stages exact geometry with current/desired diff and zero writes",
+        "separate explicit Apply writes exactly one temporary full layout; profile actions locked",
+        "profile timeout restores exact prior layout without persistence",
+        "profile Keep persists only verified displayed transaction",
+        "profile deletion/revision conflict invalidates staged Apply",
+        "disconnection during temporary profile prevents blind rollback and keeps outcome notice",
+        "disposed profile route rejects late discovery and never executes saved layout"
+      ],
+      "frames": [
+        "parallel-displays-en-portrait-named-profile-preview-150.png",
+        "parallel-displays-ru-wide-named-profile-preview-100.png",
+        "parallel-displays-en-portrait-profile-external-change-150.png"
+      ]
     }
   ]
 }

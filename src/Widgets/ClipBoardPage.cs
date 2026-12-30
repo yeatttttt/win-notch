@@ -82,7 +82,7 @@ internal sealed partial class ClipBoardPage : DockPanel
     {
         var current = ClearCandidates(clips,group);
         if (pendingClear != null && !current.Any(Captured)){pendingClear = null;ReleaseGroupInput();}
-        clearCategory.IsEnabled = current.Length > 0;
+        clearCategory.IsEnabled = current.Length > 0&&!SearchBlocksBulkClear;
         cancelClear.Visibility = pendingClear == null ? Visibility.Collapsed : Visibility.Visible;
         bool favorites=group==ClipboardGroupCatalog.Favorites;
         if (pendingClear != null)
@@ -92,16 +92,21 @@ internal sealed partial class ClipBoardPage : DockPanel
             status.Text=favorites?Ui.Pick("Снимутся только звёздочки. История сохранится.","Only removes stars. History stays."):Ui.Pick("Избранное останется.","Favorites stay.");
         }
         else clearCategory.Content=favorites?Ui.Pick("Очистить избранное","Clear favorites"):Ui.Pick("Очистить","Clear");
-        if(parallel){clearCategory.Content="\uE74D";clearCategory.IsEnabled=pendingClear==null&&current.Length>0;if(pendingClear!=null)status.Text="";}
+        if(parallel){clearCategory.Content="\uE74D";clearCategory.IsEnabled=pendingClear==null&&current.Length>0&&!SearchBlocksBulkClear&&!searchRetired;if(pendingClear!=null)status.Text="";}
         if(impulse)clearCategory.SetResourceReference(Control.ForegroundProperty,pendingClear!=null?"LinearError":"LinearText");
         clearCategory.ToolTip=favorites?Ui.Pick("Снять отметки избранного, не удаляя историю","Unstar favorites without deleting history"):
             Ui.Pick($"Очистить «{FilterLabel(group)}», кроме избранных",$"Clear {FilterLabel(group)}, except favorites");
+        if(SearchBlocksBulkClear)clearCategory.ToolTip=Ui.Pick("Сначала очистите поиск","Clear the search before clearing history");
         System.Windows.Automation.AutomationProperties.SetName(clearCategory,(string)clearCategory.ToolTip);
         if(parallel)RefreshParallelConfirmation();
     }
     void BeginClear(int id)
     {
+        // A search result is never permission to clear the underlying group.
+        // Check before switching group, which would otherwise reset the query.
+        if(parallel&&(SearchBlocksBulkClear||!SearchRouteCurrent))return;
         if(group!=id)SetGroup(id);
+        if(SearchBlocksBulkClear)return;
         CancelGroupEdit();
         var candidates=ClearCandidates(clips,group);
         if(candidates.Length==0)return;
@@ -111,6 +116,7 @@ internal sealed partial class ClipBoardPage : DockPanel
     void ConfirmClear()
     {
         if(pendingClear==null)return;
+        if(parallel&&(SearchBlocksBulkClear||!SearchRouteCurrent)){CancelClear();return;}
         if(group==ClipboardGroupCatalog.Favorites)
         {
             for(int i=0;i<clips.Count;i++)if(clips[i].Favorite&&Captured(clips[i]))clips[i]=clips[i] with{Favorite=false};
@@ -200,6 +206,7 @@ internal sealed partial class ClipBoardPage : DockPanel
         var add = Action("\uE77F",Ui.Pick("Добавить из буфера","Add from clipboard"));
         foreach (var b in new[] { add,create }) { SetDock(b,Dock.Right); top.Children.Add(b);if(parallel)b.SetResourceReference(StyleProperty,"LinearNav"); }
         if(parallel){clearCategory.SetResourceReference(StyleProperty,"LinearNav");clearCategory.Width=24;clearCategory.Height=24;clearCategory.Padding=new(0);clearCategory.FontFamily=new("Segoe Fluent Icons, Segoe MDL2 Assets");clearCategory.FontSize=13;SetDock(clearCategory,Dock.Right);top.Children.Add(clearCategory);}
+        if(parallel)AddSearchAction(top);
         categories = Oled.Scroll(filters);
         categories.VerticalScrollBarVisibility = ScrollBarVisibility.Disabled;
         categories.HorizontalScrollBarVisibility = parallel?ScrollBarVisibility.Hidden:ScrollBarVisibility.Auto;
@@ -210,14 +217,14 @@ internal sealed partial class ClipBoardPage : DockPanel
             categories.ScrollToHorizontalOffset(categories.HorizontalOffset - Math.Sign(e.Delta) * 55);
             e.Handled = true;
         };
-        top.Children.Add(categories);
+        top.Children.Add(categories);if(parallel)BuildSearchLane();
         create.Click+=(_,_)=>{if(inlineEditor!=null&&editedId==null)CancelGroupEdit(true);else BeginGroupEdit(null);};
-        Loaded+=(_,_)=>{detached=false;Render();};
+        Loaded+=(_,_)=>{detached=false;if(searchRetired)EnterSearchSurface();else Render();};
         Unloaded+=(_,_)=>
         {
             // The transfer page is cached after leaving its section. Drop
             // old row/menu closures and full bitmap references, not history.
-            detached=true;
+            detached=true;RetireSearchSurface();
             foreach(var row in rows.Children.OfType<FrameworkElement>())CloseDetachedRowMenus(row);
             rows.Children.Clear();
             CancelClear();
@@ -262,6 +269,7 @@ internal sealed partial class ClipBoardPage : DockPanel
     void SetGroup(int id)
     {
         if(!groups.Contains(id))return;
+        if(group!=id)CloseSearch(render:false);
         CancelGroupEdit();CancelClear();group=id;RefreshSelection();Render();
         if(groupTabs.TryGetValue(id,out var tab))tab.BringIntoView();
     }
@@ -412,7 +420,8 @@ internal sealed partial class ClipBoardPage : DockPanel
     {
         var item=new MenuItem{Header=label,Tag=tag,Style=(Style)MenuStyles["ClipboardMenuItem"]};
         System.Windows.Automation.AutomationProperties.SetName(item,label);
-        if(action!=null)item.Click+=(_,e)=>{e.Handled=true;action();};return item;
+        long epoch=searchMenuEpoch;
+        if(action!=null)item.Click+=(_,e)=>{e.Handled=true;if(CurrentSearchMenu(epoch))action();};return item;
     }
     IEnumerable<MenuItem> ColorCommands(int id)
     {
@@ -429,19 +438,32 @@ internal sealed partial class ClipBoardPage : DockPanel
     }
     ContextMenu GroupMenu(int id,Button tab)
     {
-        var menu=StyledGroupMenu(trackGroupInput:true);
-        if(groups.CanEdit(id))
+        var menu=StyledGroupMenu(trackGroupInput:true);long builtEpoch=-1;MenuItem? clear=null;
+        void Populate()
         {
-            menu.Items.Add(GroupCommand(Ui.Pick("Переименовать","Rename"),"group-rename",()=>BeginGroupEdit(id)));
-            var colors=GroupCommand(Ui.Pick("Изменить цвет","Change color"),"group-color");
-            foreach(var item in ColorCommands(id))colors.Items.Add(item);menu.Items.Add(colors);
+            builtEpoch=searchMenuEpoch;menu.Items.Clear();
+            if(groups.CanEdit(id))
+            {
+                menu.Items.Add(GroupCommand(Ui.Pick("Переименовать","Rename"),"group-rename",()=>BeginGroupEdit(id)));
+                var colors=GroupCommand(Ui.Pick("Изменить цвет","Change color"),"group-color");
+                foreach(var item in ColorCommands(id))colors.Items.Add(item);menu.Items.Add(colors);
+            }
+            string caption=id==ClipboardGroupCatalog.Favorites?Ui.Pick("Очистить избранное","Clear favorites"):
+                id==ClipboardGroupCatalog.All?Ui.Pick("Очистить историю","Clear history"):Ui.Pick("Очистить группу","Clear group");
+            clear=GroupCommand(caption,"group-clear",()=>BeginClear(id));
+            clear.IsEnabled=!SearchBlocksBulkClear&&ClearCandidates(clips,id).Length>0;menu.Items.Add(clear);
         }
-        string caption=id==ClipboardGroupCatalog.Favorites?Ui.Pick("Очистить избранное","Clear favorites"):
-            id==ClipboardGroupCatalog.All?Ui.Pick("Очистить историю","Clear history"):Ui.Pick("Очистить группу","Clear group");
-        var clear=GroupCommand(caption,"group-clear",()=>BeginClear(id));
-        clear.IsEnabled=ClearCandidates(clips,id).Length>0;menu.Opened+=(_,_)=>clear.IsEnabled=ClearCandidates(clips,id).Length>0;
-        menu.Items.Add(clear);return menu;
+        Populate();
+        menu.Opened+=(_,_) =>
+        {
+            // New explicit opening recreates only this menu after a text
+            // edit; old MenuItem callbacks keep their retired epoch.
+            if(parallel&&builtEpoch!=searchMenuEpoch&&ReferenceEquals(tab.ContextMenu,menu)&&SearchRouteCurrent)Populate();
+            if(clear!=null)clear.IsEnabled=CurrentSearchMenu(builtEpoch)&&!SearchBlocksBulkClear&&ClearCandidates(clips,id).Length>0;
+        };
+        return menu;
     }
+
     void OpenColorPicker(int id,Button tab)
     {
         if(!groups.CanEdit(id))return;
@@ -476,24 +498,31 @@ internal sealed partial class ClipBoardPage : DockPanel
     }
     internal void Render()
     {
-        rows.Children.Clear();
+        searchRowEpoch++;foreach(var old in rows.Children.OfType<FrameworkElement>())CloseDetachedRowMenus(old);rows.Children.Clear();
         status.Text = metadataError??(automatic ? Ui.Pick("Автосбор · до выхода", "Auto capture · until exit") : Ui.Pick("Только до выхода из WinNotch", "Kept until you quit WinNotch"));
         RefreshClear();
         // An asynchronous metadata/capture continuation may arrive after
         // Unloaded. Keep state, but do not rebuild hidden payload rows.
-        if(detached)return;
-        foreach (var clip in clips.Where(c => MatchesFilter(c,group)))
+        if(detached||parallel&&searchRetired)return;
+        var projection=CurrentProjection();
+        if(projection!=null&&metadataError==null)status.Text=projection.Status is ClipboardSearchStatus.Results or ClipboardSearchStatus.NoMatches?SearchStatus(projection):"";
+        var visible=projection?.Rows??clips.Where(c=>MatchesFilter(c,group)).Select(c=>new ClipboardSearchMatch(c,-1)).ToArray();
+        long epoch=searchRowEpoch;
+        foreach(var match in visible)
         {
+            var clip=match.Item;long captureRevision=clip.CaptureRevision;
+            bool Current()=>CurrentSearchRow(clip,epoch,captureRevision);
             var row = new DockPanel { Margin = parallel?new(0):new(0,1,0,1), MinHeight = parallel?26:28 };
             var remove = new Button { Content = "×", ToolTip = Ui.Pick("Удалить", "Remove") };
-            remove.Click += (_,_) => { clips.Remove(clip); Render(); };
+            remove.Click += (_,_) => { if(!Current())return;RemoveRow(clip); Render(); };
             StyleRowAction(remove);
             SetDock(remove, Dock.Right);
             if(!parallel)row.Children.Add(remove);
             var star = new Button { Content = clip.Favorite ? "★" : "☆", ToolTip = FilterLabel(ClipboardGroupCatalog.Favorites), Margin = new(4,0,4,0) };
             star.Click += (_,_) =>
             {
-                int index = clips.IndexOf(clip);
+                if(!Current())return;
+                int index = RowIndex(clip);
                 if (index >= 0) clips[index] = clip with { Favorite = !clip.Favorite };
                 Render();
             };
@@ -506,15 +535,17 @@ internal sealed partial class ClipBoardPage : DockPanel
                     ? Ui.Pick("Группа: ","Group: ") + FilterLabel(clip.Group) : Ui.Pick("Назначить группу","Assign group") };
             StyleRowAction(groupAction);
             if (clip.Group > 0&&!impulse) groupAction.SetResourceReference(Control.ForegroundProperty,"Accent");
-            groupAction.ContextMenu = BuildMenu(clip,groupsOnly:true);
+            groupAction.ContextMenu = BuildMenu(clip,groupsOnly:true,current:Current);
             groupAction.Click += (_,_) =>
             {
+                if(!Current())return;
                 groupAction.ContextMenu.PlacementTarget = groupAction;
                 groupAction.ContextMenu.IsOpen = true;
             };
             SetDock(groupAction,Dock.Right);
             if(!parallel)row.Children.Add(groupAction);
-            FrameworkElement preview=Preview(clip);
+            FrameworkElement preview=match.MatchIndex>=0?Oled.Text(ClipboardTextSearch.Preview(match),12):Preview(clip);
+            if(match.MatchIndex>=0&&preview is TextBlock excerpt){excerpt.TextTrimming=TextTrimming.CharacterEllipsis;excerpt.TextWrapping=TextWrapping.NoWrap;if(clip.Kind==ClipKind.Code)excerpt.FontFamily=new("Cascadia Mono, Consolas");}
             int categoryId=EffectiveCategory(clip);string category=FilterLabel(categoryId);
             if(categoryId!=AutomaticCategory(clip)) category+=" · "+FilterLabel(AutomaticCategory(clip));
             if(group==0&&!parallel)
@@ -534,14 +565,14 @@ internal sealed partial class ClipBoardPage : DockPanel
             System.Windows.Automation.AutomationProperties.SetName(copy,(string)copy.ToolTip);
             copy.Background = Brushes.Transparent;
             copy.BorderThickness = new(0);
-            copy.Click += async (_,_) => await Copy(clip);
-            row.ContextMenu = copy.ContextMenu = BuildMenu(clip);
+            copy.Click += (_,_) => {if(Current())LastCopyCompletion=Copy(clip,epoch);};
+            row.ContextMenu = copy.ContextMenu = BuildMenu(clip,current:Current);
             if(parallel)BuildParallelRow(row,copy,remove,star,groupAction,clip,categoryId,category);else row.Children.Add(copy);
             rows.Children.Add(row);
         }
         if (rows.Children.Count == 0)
         {
-            var emptyText = group != 0 ? Ui.Pick("В этой категории пока пусто.", "No items in this category yet.") :
+            var emptyText = projection!=null?(projection.Status==ClipboardSearchStatus.NoMatches?Ui.Pick("Нет совпадений по тексту","No matching text"):SearchStatus(projection)):group != 0 ? Ui.Pick("В этой категории пока пусто.", "No items in this category yet.") :
                 automatic ? Ui.Pick("Скопированные элементы появятся здесь.", "Copied items appear here automatically.") :
                 Ui.Pick("Добавьте элемент из буфера кнопкой справа.", "Use the button on the right to add a clipboard item.");
             var empty = Oled.Text(emptyText,13);
@@ -550,6 +581,9 @@ internal sealed partial class ClipBoardPage : DockPanel
             rows.Children.Add(empty);
         }
     }
+
+    int RowIndex(Snippet clip)=>parallel?clips.FindIndex(c=>ReferenceEquals(c,clip)):clips.IndexOf(clip);
+    void RemoveRow(Snippet clip){int index=RowIndex(clip);if(index>=0)clips.RemoveAt(index);}
 
     static void StyleRowAction(Button button)
     {
@@ -560,39 +594,41 @@ internal sealed partial class ClipBoardPage : DockPanel
         System.Windows.Automation.AutomationProperties.SetName(button,(string)button.ToolTip);
     }
 
-    async Task Copy(Snippet clip)
+    async Task Copy(Snippet clip,long epoch)
     {
         try
         {
-            status.Text = await OnSta(() =>
+            var writer=ClipboardPublisherFixture??(data=>Clipboard.SetDataObject(data,true));
+            string message=await OnSta(() =>
             {
-                ClipboardHistoryPublication.Copy(clip,data=>Clipboard.SetDataObject(data,true));
+                ClipboardHistoryPublication.Copy(clip,writer);
                 return Ui.Pick("Скопировано","Copied");
             });
+            if(epoch==searchRowEpoch&&!detached&&!searchRetired)status.Text=message;
         }
-        catch { status.Text = Ui.Pick("Буфер недоступен.","Clipboard unavailable."); }
+        catch { if(epoch==searchRowEpoch&&!detached&&!searchRetired)status.Text = Ui.Pick("Буфер недоступен.", "Clipboard unavailable."); }
     }
 
-    ContextMenu BuildMenu(Snippet clip, bool groupsOnly = false)
+    ContextMenu BuildMenu(Snippet clip, bool groupsOnly = false,Func<bool>? current=null)
     {
         var menu = StyledGroupMenu();
         MenuItem Entry(string label, Action? action = null)
         {
             var item = new MenuItem { Header = label, Style = (Style)MenuStyles["ClipboardMenuItem"] };
-            if (action != null) item.Click += (_,e) => { e.Handled = true; action(); };
+            if (action != null) item.Click += (_,e) => { e.Handled = true; if(current?.Invoke()!=false)action(); };
             return item;
         }
         void Update(Func<Snippet,Snippet> change)
         {
-            int index = clips.IndexOf(clip);
+            int index = RowIndex(clip);
             if (index < 0) return;
             clips[index] = change(clip);
             Render();
         }
         menu.Opened += (_,_) =>
         {
-            if (menu.Items.Count > 0) return;
-            async void CopyItem() => await Copy(clip);
+            if (menu.Items.Count > 0||current?.Invoke()==false) return;
+            void CopyItem() => LastCopyCompletion=Copy(clip,searchRowEpoch);
             if (!groupsOnly)
             {
             menu.Items.Add(Entry(Ui.Pick("Копировать","Copy"), CopyItem));
@@ -612,7 +648,7 @@ internal sealed partial class ClipBoardPage : DockPanel
             }
             if (groupsOnly) return;
             menu.Items.Add(assignments);
-            menu.Items.Add(Entry(Ui.Pick("Удалить","Remove"), () => { clips.Remove(clip); Render(); }));
+            menu.Items.Add(Entry(Ui.Pick("Удалить","Remove"), () => { RemoveRow(clip); Render(); }));
         };
         return menu;
     }

@@ -80,6 +80,7 @@ public partial class Capsule
             // prompt. Keep native default row/button/textbox behavior intact.
             return new(utility,utility is ParallelImageReader&&!control?utility:null);
         }
+        if(root is ParallelOnboardingPage&&Within(source,root))return new(root,null);
         if(root is AgendaPage{IsDialogOpen:true} calendar&&calendar.IsDialogSource(source))return new(calendar,null);
         for(var node=source;node!=null;node=InputTree.Parent(node))
         {

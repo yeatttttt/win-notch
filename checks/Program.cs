@@ -98,6 +98,10 @@ class Checks
     [STAThread] static int Main(string[] args)
     {
         System.IO.Directory.CreateDirectory("artifacts");
+        if(args.Contains("--onboarding-state")){OnboardingStateCheck.Run();return 0;}
+        if(args.Contains("--onboarding-ui")){ParallelOnboardingCheck.Run();return 0;}
+        if(args.Contains("--onboarding-view-adapter")){OnboardingGuideAdapterCheck.Run();return 0;}
+        if(args.Contains("--onboarding-runtime")){OnboardingRuntimeCheck.Run();return 0;}
         if (args.Contains("--parallel-game-overlay-ui")) { ParallelGameOverlayCheck.Run(); return 0; }
         if (args.Contains("--game-overlay-core")) { GameOverlayCoreCheck.Run(); return 0; }
         if (args.Contains("--lifecycle-retention-soak")) { LifecycleRetentionSoakCheck.Run(); return 0; }
@@ -106,6 +110,7 @@ class Checks
         if (args.Contains("--pinned-lifecycle")) { PinnedLifecycleCheck.Run(); return 0; }
         if (args.Contains("--keyboard-input-core")) { KeyboardInputCheck.Run(); return 0; }
         if (args.Contains("--color-sampler")) { ColorSamplerCheck.Run(); return 0; }
+        if (args.Contains("--clipboard-search-ui")) { ClipboardSearchCheck.Run(); return 0; }
         if (args.Contains("--clipboard-cloud-policy")) { ClipboardCloudPolicyCheck.Run(); return 0; }
         if (args.Contains("--keyboard-native-opt-in")) return KeyboardNativeOptInCheck.Run();
         if (args.Contains("--mixer-target")) { MixerTargetCheck.Run(); return 0; }
@@ -140,7 +145,8 @@ class Checks
         if (args.Contains("--navigation-mode-ui")) { NavigationModeCheck.Run(); return 0; }
         if (args.Contains("--ocr-input-boundary")) { ParallelOcrInputBoundaryCheck.Run(); return 0; }
         if (args.Contains("--section-core")) { SectionCoreCheck.Run(); return 0; }
-        if (args.Contains("--section-ui")) { SectionCoreCheck.Run(SectionShellCheck.Run,SectionOptionsCheck.Run,SectionPlayerCheck.Run,ClipboardGroupMetadataCheck.RunUi,ClipboardCloudPolicyCheck.Run,ParallelInboxCheck.Run,CalendarPresentationCheck.Run,ParallelQrCheck.Run,ParallelOcrCheck.Run,ParallelColorCheck.Run,ParallelSonyCheck.Run,ParallelToolsCheck.Run,PinnedLifecycleCheck.Run,ParallelDictationCheck.Run,DictationNavigationCheck.Run,ParallelNotesCheck.Run,ParallelMonitorLayoutCheck.Run,ParallelRecordingCheck.Run,ParallelControlCheck.Run,ParallelLivePolishCheck.Run,PreciseTimerCheck.Run,ParallelWeatherDetailCheck.Run,SectionShellCheck.RunCollapsedQuotaAlignment,SectionShellCheck.RunCollapsedSpacing,SectionShellCheck.RunCanonicalMode,ParallelGameOverlayCheck.Run,NavigationModeCheck.Run,KeyboardInputCheck.Run,MediaMetadataCheck.Run,ColorSamplerCheck.Run,CapsuleStyleMotionCheck.Run); return 0; }
+        if (args.Contains("--section-ui")) { SectionCoreCheck.Run(SectionShellCheck.Run,SectionOptionsCheck.Run,SectionPlayerCheck.Run,ClipboardGroupMetadataCheck.RunUi,ClipboardCloudPolicyCheck.Run,ClipboardSearchCheck.Run,ParallelInboxCheck.Run,CalendarPresentationCheck.Run,ParallelQrCheck.Run,ParallelOcrCheck.Run,ParallelColorCheck.Run,ParallelSonyCheck.Run,ParallelToolsCheck.Run,PinnedLifecycleCheck.Run,ParallelDictationCheck.Run,DictationNavigationCheck.Run,ParallelNotesCheck.Run,ParallelMonitorLayoutCheck.Run,ParallelRecordingCheck.Run,ParallelControlCheck.Run,ParallelLivePolishCheck.Run,PreciseTimerCheck.Run,ParallelWeatherDetailCheck.Run,SectionShellCheck.RunCollapsedQuotaAlignment,SectionShellCheck.RunCollapsedSpacing,SectionShellCheck.RunCanonicalMode,ParallelGameOverlayCheck.Run,NavigationModeCheck.Run,KeyboardInputCheck.Run,MediaMetadataCheck.Run,ColorSamplerCheck.Run,CapsuleStyleMotionCheck.Run,OnboardingStateCheck.Run,ParallelOnboardingCheck.Run,OnboardingGuideAdapterCheck.Run,OnboardingRuntimeCheck.Run); return 0; }
+        if(args.Contains("--monitor-profiles-ui")){SectionCoreCheck.Run(ParallelMonitorLayoutCheck.RunNamedProfiles);return 0;}
         if(args.Contains("--monitor-layout")){MonitorLayoutCheck.Run();return 0;}
         if(args.Contains("--monitor-discover")){MonitorLayoutCheck.Discover();return 0;}
         if(args.Contains("--monitor-geometry")){foreach(var row in WindowsMonitorLayoutAdapter.GeometryDiagnostic())Console.WriteLine(row);return 0;}

@@ -96,6 +96,24 @@ internal sealed class MonitorLayoutController
 
     internal Task<MonitorLayoutDraft> ReadAsync(CancellationToken token=default)=>
         Serialize(()=>new MonitorLayoutDraft(adapter.Read()),token);
+    // Profile-specific fresh evidence. Terminal rejected/stale/external results
+    // are not themselves a current snapshot; a new successful serialized read
+    // can requalify them without hiding the authoritative past outcome.
+    internal sealed record ProfileObservation(MonitorLayoutDraft? Draft,MonitorApplyResult Outcome,MonitorApplyResult? ReadProof);
+    internal Task<ProfileObservation> ReadProfileAsync(CancellationToken token=default)=>Serialize(() =>
+    {
+        var outcome=LastResult;
+        if(ShutdownInProgress||pending!=null||outcome.Pending||outcome.PersistenceUncertain||outcome.Token.HasValue||
+            outcome.DeadlineUtc.HasValue||outcome.Status is not (MonitorApplyStatus.Unchanged or MonitorApplyStatus.Confirmed or
+                MonitorApplyStatus.Reverted or MonitorApplyStatus.TimedOutReverted or MonitorApplyStatus.Stale or MonitorApplyStatus.Rejected or MonitorApplyStatus.ExternalChange))
+            return new ProfileObservation(null,outcome,null);
+        var draft=new MonitorLayoutDraft(adapter.Read());
+        if(!draft.Editable||ShutdownInProgress)return new ProfileObservation(draft,outcome,null);
+        var proof=outcome.Status is MonitorApplyStatus.Stale or MonitorApplyStatus.Rejected or MonitorApplyStatus.ExternalChange
+            ?new MonitorApplyResult(MonitorApplyStatus.Unchanged):outcome;
+        return new ProfileObservation(draft,outcome,proof);
+    },token);
+
     MonitorApplyResult ShutdownBusy()
     {
         var current=LastResult;

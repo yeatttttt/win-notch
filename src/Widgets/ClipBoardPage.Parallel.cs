@@ -31,7 +31,7 @@ internal sealed partial class ClipBoardPage
     ScrollViewer? parallelRows;
     Border? parallelOverlay;
     TextBlock? parallelPrompt,parallelExplanation;
-    Button? parallelConfirm;
+    Button? parallelConfirm,groupOverflow;
     internal event Action<bool>? ClearDialogChanged;
     bool lastDialogVisible;
 
@@ -57,7 +57,7 @@ internal sealed partial class ClipBoardPage
 
     void AddParallelGroupOverflow(DockPanel header)
     {
-        var more=new Button{Content="\uE712",FontFamily=new("Segoe Fluent Icons, Segoe MDL2 Assets"),FontSize=12,Width=22,Height=24,Padding=new(0),Tag="group-overflow",ToolTip=Ui.Pick("Все группы","All groups")};
+        var more=groupOverflow=new Button{Content="\uE712",FontFamily=new("Segoe Fluent Icons, Segoe MDL2 Assets"),FontSize=12,Width=22,Height=24,Padding=new(0),Tag="group-overflow",ToolTip=Ui.Pick("Все группы","All groups")};
         more.SetResourceReference(StyleProperty,"LinearNav");AutomationProperties.SetName(more,(string)more.ToolTip);SetDock(more,Dock.Right);header.Children.Add(more);
         more.Click+=(_,_)=>
         {
@@ -99,7 +99,7 @@ internal sealed partial class ClipBoardPage
         parallelOverlay.PreviewKeyDown+=(_,e)=>{if(e.Key==Key.Escape){e.Handled=true;CancelClear();}};
         AutomationProperties.SetName(panel,Ui.Pick("Подтверждение очистки","Confirm clipboard clear"));
         parallelBody.Children.Add(parallelOverlay);Children.Add(parallelBody);
-        IsVisibleChanged+=(_,_)=>{if(!IsVisible)CancelClear();};
+        IsVisibleChanged+=(_,_)=>{if(!IsVisible){CancelClear();RetireSearchSurface();}else EnterSearchSurface();};
         RefreshParallelConfirmation();
     }
 
@@ -117,7 +117,7 @@ internal sealed partial class ClipBoardPage
         bool open=ClearDialogOpen;
         parallelOverlay.Visibility=open?Visibility.Visible:Visibility.Collapsed;
         if(parallelHeader!=null)parallelHeader.IsEnabled=!open;
-        if(parallelRows!=null)parallelRows.IsEnabled=!open;
+        if(parallelRows!=null)parallelRows.IsEnabled=!open;RefreshSearchChrome();
         if(open)
         {
             int count=ClearCandidates(clips,group).Count(Captured);

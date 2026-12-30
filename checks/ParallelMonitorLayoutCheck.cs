@@ -122,6 +122,131 @@ internal static class ParallelMonitorLayoutCheck
     static MonitorTile Selected(ParallelMonitorLayout page)=>page.Draft!.Tiles.Single(t=>t.Id==page.SelectedId);
     static void Settled(ParallelMonitorLayout page)=>Until(()=>!page.IsBusy&&page.Draft!=null,"actual topology reload did not settle");
 
+    static void NamedProfileRoutes()
+    {
+        foreach(bool english in new[]{false,true})foreach(bool narrow in new[]{false,true})
+        {
+            string label=(english?"en":"ru")+"-"+(narrow?"portrait":"wide");
+            double width=narrow?302:572,dpi=narrow?1.5:1;
+            var original=Original();var second=original.Tiles[1];
+            var horizontal=new MonitorTopology([original.Tiles[0],second with{Bounds=new Rectangle(2560,0,1920,1080),Rotation=MonitorRotation.Landscape}]);
+            var temp=Directory.CreateTempSubdirectory("WinNotch-profiles-ui-");
+            var file=Path.Combine(temp.FullName,"profiles.json");var store=new MonitorProfileStore(file);
+            var adapter=new Adapter(original);var clock=new TimeoutClock();var controller=new MonitorLayoutController(adapter,TimeSpan.FromSeconds(15),clock.Wait);
+            var root=Host(english);
+            using var page=new ParallelMonitorLayout(controller,store);root.Child=page;
+            void Idle()=>Until(()=>!page.IsBusy,"named profile operation did not settle");
+            void Preview(){Click(page.PreviewProfileButton!);Idle();}
+            try
+            {
+                Wait(page.InitializeAsync());Settled(page);Layout(root,page,width,dpi);
+                Check(!File.Exists(file)&&adapter.Writes==0,label+" opening monitor layout never activates or creates profiles");
+                Click(page.ProfilesButton!);Idle();Layout(root,page,width,dpi);
+                Check(!File.Exists(file)&&page.ProfileChoices.Items.Count==0,label+" opening actual profile drawer reads metadata only");
+                page.ProfileName.Text=english?"Work":"Работа";
+                Click(page.SaveProfileButton!);Idle();var saved=store.Read();
+                var profile=saved.Profiles.Single();Check(profile.Placements.Count==2&&adapter.Writes==0&&page.ProfileChoices.Items.Count==1,label+" explicit Save current reads fresh stable geometry without display write");
+                page.ProfileName.Text=profile.Name.ToUpperInvariant();Click(page.SaveProfileButton!);Idle();
+                Check(store.Read().Revision==saved.Revision&&adapter.Writes==0,label+" duplicate name leaves metadata unchanged");
+                page.ProfileName.Clear();
+                adapter.Current=horizontal;Wait(page.RefreshAsync());Settled(page);Layout(root,page,width,dpi);
+                Check(adapter.Writes==0&&!page.Draft!.Dirty,label+" profile selection/reload never applies saved geometry");
+                Preview();Layout(root,page,width,dpi,label+"-named-profile-preview-"+(int)(dpi*100));
+                Check(page.NamedPreviewActive&&page.Draft!.Dirty&&page.Draft.Preview.SameLayout(original)&&page.ProfileDiff.Children.Count==1&&page.ApplyButton.IsEnabled&&adapter.Writes==0,
+                    label+" actual profile Preview stages exact geometry with current/desired diff and zero writes");
+                Preview();Check(page.NamedPreviewActive&&page.Draft!.Preview.SameLayout(original)&&adapter.Writes==0,label+" repeated profile preview remains pure");
+                page.SelectDisplay(second.Id);Check(page.RotateNext()&&!page.NamedPreviewActive&&store.Read().Revision==saved.Revision,label+" manual edit becomes custom preview without altering saved profile");
+                Check(!page.PreviewProfileButton!.IsEnabled&&!page.SaveProfileButton!.IsEnabled,label+" dirty custom preview blocks saving or replacing it");
+                Click(page.ResetButton);Preview();Click(page.ApplyButton);
+                Until(()=>page.PendingVisible&&!page.IsBusy&&page.KeepButton.IsEnabled,"named temporary apply did not verify");
+                Check(adapter.Writes==1&&adapter.Persists==0&&adapter.Current.SameLayout(original)&&!page.ProfilesButton!.IsEnabled&&!page.SaveProfileButton!.IsEnabled,
+                    label+" separate explicit Apply writes exactly one temporary full layout; profile actions locked");
+                clock.Expire();Until(()=>controller.LastResult.Status==MonitorApplyStatus.TimedOutReverted&&page.DisplayedResult?.Status==MonitorApplyStatus.TimedOutReverted&&!page.PendingVisible&&!page.IsBusy&&page.Draft?.Original.SameLayout(horizontal)==true,"named timeout did not restore");
+                Check(adapter.Current.SameLayout(horizontal)&&adapter.Persists==0&&adapter.Writes==2,label+" profile timeout restores exact prior layout without persistence");
+                Preview();Click(page.ApplyButton);Until(()=>page.PendingVisible&&!page.IsBusy&&page.KeepButton.IsEnabled,"named second Apply not verified");
+                Click(page.KeepButton);Until(()=>controller.LastResult.Status==MonitorApplyStatus.Confirmed&&page.DisplayedResult?.Status==MonitorApplyStatus.Confirmed&&!page.PendingVisible&&!page.IsBusy&&page.Draft?.Original.SameLayout(original)==true,"named Keep did not settle");
+                Check(adapter.Writes==4&&adapter.Persists==1&&adapter.Current.SameLayout(original),label+" profile Keep persists only verified displayed transaction");
+                Preview();Check(!page.NamedPreviewActive&&!page.Draft!.Dirty&&!page.ApplyButton.IsEnabled&&adapter.Writes==4,label+" already matching profile is an honest no-op");
+
+                var newTarget=new MonitorTopology([horizontal.Tiles[0],horizontal.Tiles[1] with{Id=new MonitorId(1,2,1,7,"synthetic-replacement")}]);
+                adapter.Current=newTarget;Wait(page.RefreshAsync());Settled(page);Preview();
+                Check(!page.NamedPreviewActive&&!page.ApplyButton.IsEnabled&&adapter.Writes==4&&page.ProfileStatus.Text.Contains(Ui.Pick("мониторов","displays"),StringComparison.OrdinalIgnoreCase),
+                    label+" replacement/hotplug is rejected without remapping by name");
+                adapter.Current=horizontal;Wait(page.RefreshAsync());Settled(page);Preview();Check(page.NamedPreviewActive,label+" valid fresh topology can preview again");
+                adapter.Current=newTarget;Click(page.ApplyButton);
+                Until(()=>controller.LastResult.Status==MonitorApplyStatus.Stale&&page.DisplayedResult?.Status==MonitorApplyStatus.Stale&&!page.IsBusy&&page.Draft?.Original.SameLayout(newTarget)==true,"stale profile apply did not settle");
+                Check(adapter.Writes==4&&!page.NamedPreviewActive&&!page.ApplyButton.IsEnabled,label+" fresh native stale check prevents a post-preview hotplug write");
+
+                adapter.Current=horizontal;Wait(page.RefreshAsync());Settled(page);Preview();Check(page.NamedPreviewActive,label+" explicit fresh proof requalifies old terminal stale outcome");
+                store.Remove(store.Read(),profile.Id);Click(page.ApplyButton);Idle();
+                Check(adapter.Writes==4&&!page.NamedPreviewActive&&!page.ApplyButton.IsEnabled,label+" profile deletion/revision conflict invalidates staged Apply");
+                Click(page.ReloadProfileButton!);Idle();Check(page.ProfileChoices.Items.Count==0,label+" explicit reload observes removed profile");
+                page.ProfileName.Text=english?"Desk":"Стол";Click(page.SaveProfileButton!);Idle();
+                int writes=adapter.Writes;
+                Click(page.DeleteProfileButton!);Idle();Check(store.Read().Profiles.Count==1,label+" first Delete requests confirmation only");
+                Click(page.DeleteProfileButton!);Idle();Check(store.Read().Profiles.Count==0&&adapter.Writes==writes,label+" confirmed Delete changes only profile metadata");
+                page.ProfileName.Text=english?"Desk":"Стол";Click(page.SaveProfileButton!);Idle();
+                page.Dispose();
+                var secondRoot=Host(english);using var reopened=new ParallelMonitorLayout(controller,store);secondRoot.Child=reopened;
+                Wait(reopened.InitializeAsync());Settled(reopened);Layout(secondRoot,reopened,width,dpi);Click(reopened.ProfilesButton!);
+                Until(()=>!reopened.IsBusy,"reopened profile metadata read failed");
+                Check(reopened.ProfileChoices.Items.Count==1&&!reopened.NamedPreviewActive&&reopened.Draft!.Original.SameLayout(adapter.Current)&&adapter.Writes==writes,
+                    label+" reopening recovers persistent names and authoritative current geometry, never applies");
+            }
+            finally
+            {
+                if(controller.LastResult.Pending&&controller.LastResult.Token is Guid token)Wait(controller.RevertAsync(token));
+                page.Dispose();temp.Delete(true);
+            }
+        }
+    }
+
+    static void NamedProfileExternalAndDetached()
+    {
+        var original=Original();var second=original.Tiles[1];
+        var horizontal=new MonitorTopology([original.Tiles[0],second with{Bounds=new Rectangle(2560,0,1920,1080),Rotation=MonitorRotation.Landscape}]);
+        var profile=MonitorLayoutProfile.Capture(Guid.NewGuid(),"Fixture",new(original),new(MonitorApplyStatus.Unchanged),false).Profile!;
+        var temp=Directory.CreateTempSubdirectory("WinNotch-profiles-disconnect-");
+        var store=new MonitorProfileStore(Path.Combine(temp.FullName,"profiles.json"));store.Add(store.Read(),profile);
+        var adapter=new Adapter(horizontal);var clock=new TimeoutClock();var controller=new MonitorLayoutController(adapter,TimeSpan.FromSeconds(15),clock.Wait);
+        var root=Host(true);using var page=new ParallelMonitorLayout(controller,store);root.Child=page;
+        try
+        {
+            Wait(page.InitializeAsync());Settled(page);Layout(root,page,572,1);Click(page.ProfilesButton!);
+            Until(()=>!page.IsBusy,"profile list failed");Click(page.PreviewProfileButton!);Until(()=>!page.IsBusy,"profile preview failed");
+            Click(page.ApplyButton);Until(()=>page.PendingVisible&&!page.IsBusy&&page.KeepButton.IsEnabled,"profile temp apply failed");
+            var disconnected=new MonitorTopology([horizontal.Tiles[0]]);adapter.Current=disconnected;
+            clock.Expire();
+            Until(()=>controller.LastResult.Status==MonitorApplyStatus.ExternalChange&&page.DisplayedResult?.Status==MonitorApplyStatus.ExternalChange&&!page.IsBusy&&page.Draft!=null,"disconnect outcome not shown");
+            Check(adapter.Writes==1&&adapter.Persists==0&&adapter.Current.SameLayout(disconnected)&&!page.ProfilesButton!.IsEnabled,
+                "disconnection during temporary profile prevents blind rollback and keeps outcome notice");
+            Layout(root,page,302,1.5,"en-portrait-profile-external-change-150");
+            var close=Find<Button>(root).Single(b=>Shown(b)&&AutomationProperties.GetName(b)==Ui.Pick("Закрыть","Close"));
+            Click(close);Click(page.PreviewProfileButton!);Until(()=>!page.IsBusy,"disconnected preview failed");
+            Check(!page.NamedPreviewActive&&!page.ApplyButton.IsEnabled&&adapter.Writes==1,
+                "acknowledged external change cannot remap a missing monitor");
+            adapter.Current=horizontal;Wait(page.RefreshAsync());Settled(page);
+            using var block=new ManualResetEventSlim(false);adapter.BlockRead=block;int reads=adapter.Reads;
+            var held=page.PreviewProfileAsync();Until(()=>adapter.Reads>reads,"delayed profile read did not start");
+            page.Dispose();block.Set();Wait(held);
+            Check(!page.NamedPreviewActive&&adapter.Writes==1,"disposed profile route rejects late discovery and never executes saved layout");
+        }
+        finally
+        {
+            if(controller.LastResult.Pending&&controller.LastResult.Token is Guid token)Wait(controller.RevertAsync(token));
+            page.Dispose();temp.Delete(true);
+        }
+    }
+
+    internal static void RunNamedProfiles()
+    {
+        checks=0;var prior=SynchronizationContext.Current;
+        SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
+        try{NamedProfileRoutes();NamedProfileExternalAndDetached();}
+        finally{SynchronizationContext.SetSynchronizationContext(prior);}
+        Console.WriteLine("Named monitor profiles passed: "+checks+" (synthetic only)");
+    }
+
     internal static void Run()
     {
         checks=0;var saved=System.Threading.SynchronizationContext.Current;
@@ -285,6 +410,7 @@ internal static class ParallelMonitorLayoutCheck
                         "legitimate displayed B Revert recovers after read failure without persistence");
                 }
             }
+            NamedProfileRoutes();NamedProfileExternalAndDetached();
             // Force a background read to finish before UI delivery, then a
             // newer authoritative result; the stale snapshot must be ignored.
             var fixture=Original();var blocked=new Adapter(fixture);var manual=new TimeoutClock();

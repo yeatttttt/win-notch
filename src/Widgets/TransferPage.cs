@@ -62,14 +62,16 @@ internal sealed class TransferPage : DockPanel
 
     internal void SelectFiles(bool show)
     {
-        if(filesSelected!=show)Clipboard.CancelClear();
+        if(filesSelected!=show){Clipboard.CancelClear();Clipboard.TryCloseSearch();}
         filesSelected = show;
         LayoutPanes();
     }
 
+    internal void RestoreSearchAfterPage(){if(clipboardPane.Visibility==Visibility.Visible)Clipboard.EnterSearchSurface();}
+
     internal void DetachShelf()
     {
-        Clipboard.CancelClear();Files.ResetSelectionOnLeave();
+        Clipboard.CancelClear();Clipboard.RetireSearchSurface();Files.ResetSelectionOnLeave();
         if (filePane.Children.Contains(Files)) filePane.Children.Remove(Files);
         Files.SetCompactList(false);
     }
@@ -88,6 +90,7 @@ internal sealed class TransferPage : DockPanel
         System.Windows.Automation.AutomationProperties.SetItemStatus(active, Ui.Pick("Выбрано","Selected"));
         System.Windows.Automation.AutomationProperties.SetItemStatus(inactive, "");
         clipboardPane.Visibility = clipboardVisible ? Visibility.Visible : Visibility.Collapsed;
+        if(clipboardVisible)Clipboard.EnterSearchSurface();else Clipboard.RetireSearchSurface();
         if(!filesVisible&&filePane.Visibility==Visibility.Visible)Files.ResetSelectionOnLeave();
         filePane.Visibility = filesVisible ? Visibility.Visible : Visibility.Collapsed;
         divider.Visibility = SplitColumns ? Visibility.Visible : Visibility.Collapsed;

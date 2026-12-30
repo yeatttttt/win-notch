@@ -192,6 +192,30 @@ internal sealed class MonitorLayoutDraft
     internal MonitorLayoutDraft(MonitorTopology original):this(original,original){}
     MonitorLayoutDraft(MonitorTopology original,MonitorTopology preview){Original=original;Preview=preview;}
     internal MonitorLayoutDraft Reset()=>new(Original);
+    // Exact profile geometry, never Arrange/snap. The caller must compute the
+    // plan against this clean current read; the controller separately revalidates
+    // live native state before any Apply.
+    internal MonitorLayoutDraft StageExactProfile(MonitorProfilePlan plan)
+    {
+        if(Dirty||plan.Status is not (MonitorProfileStatus.PreviewReady or MonitorProfileStatus.AlreadyActive)||
+            plan.Desired.Count!=Original.Tiles.Count||plan.Desired.Select(p=>p.Id).Distinct().Count()!=plan.Desired.Count)
+            throw new InvalidOperationException("Invalid display profile preview.");
+        var saved=plan.Desired.ToDictionary(p=>p.Id);
+        if(Original.Tiles.Any(t=>!saved.ContainsKey(t.Id)))throw new InvalidOperationException("Display targets changed.");
+        var next=Original.WithTiles(Original.Tiles.Select(t=>
+        {
+            var p=saved[t.Id];
+            if(p.Primary!=t.Primary||p.ModeStamp!=t.ModeStamp)throw new InvalidOperationException("Display mode changed.");
+            return t with {Bounds=p.Bounds,Rotation=p.Rotation};
+        }));
+        if(!MonitorLayout.Candidate(Original,next))throw new InvalidOperationException("Unsafe display profile preview.");
+        var actualChanges=Original.Tiles.Select(t=>new MonitorProfilePlacement(t.Id,t.Bounds,t.Rotation!.Value,t.Primary,t.ModeStamp))
+            .Select(before=>new MonitorProfileChange(before,saved[before.Id])).Where(change=>change.Before!=change.After).ToHashSet();
+        if(plan.ProfileId==Guid.Empty||actualChanges.Count!=plan.Changes.Count||!actualChanges.SetEquals(plan.Changes)||
+            (actualChanges.Count==0)!=(plan.Status==MonitorProfileStatus.AlreadyActive))
+            throw new InvalidOperationException("Display profile preview is stale.");
+        return new(Original,next);
+    }
     internal MonitorLayoutDraft Rotate(MonitorId id)=>Change(id,null);
     internal MonitorLayoutDraft Move(MonitorId id,int x,int y)=>Change(id,new Point(x,y));
 
