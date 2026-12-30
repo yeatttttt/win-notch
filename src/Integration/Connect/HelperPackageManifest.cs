@@ -77,6 +77,19 @@ internal static class HelperPackageManifest
         return new(root,exe,expectedVersion,expectedDigest.ToUpperInvariant(),manifestPath);
     }
 
+    // Installed signer verification uses the digest/size from the same independently
+    // pinned manifest, not from the executable it is about to authenticate.
+    internal static Entry PinnedHelperBinary(Verified package,string name)
+    {
+        if(name is not("WinNotch.Connect.Helper.exe" or "WinNotch.Connect.Helper.dll"))throw new InvalidDataException("unexpected helper binary");
+        var manifest=JsonSerializer.Deserialize<Manifest>(ReadPinnedManifest(package.ManifestPath,package.Digest),Json)
+            ??throw new InvalidDataException("manifest invalid");
+        if(manifest.Version!=package.Version||manifest.Files==null||manifest.Files.Length is <1 or >MaxFiles)
+            throw new InvalidDataException("manifest version/count");
+        var entry=manifest.Files.SingleOrDefault(f=>f!=null&&f.RelativePath==name);
+        if(entry==null||entry.Bytes<=0||entry.Bytes>MaxTotalBytes||!Digest(entry.Sha256))throw new InvalidDataException("helper binary pin unavailable");
+        return entry;
+    }
     // Provides an exact in-process-owned staging parent under an explicitly chosen safe
     // base (the local candidate uses the current user profile). Never modify existing ACLs.
     // The receive workspace may be under TEMP, but executable staging must not fall back

@@ -76,10 +76,13 @@ static class Program
         }
         Check((File.GetAttributes(link)&FileAttributes.ReparsePoint)!=0,"actual synthetic reparse created");
     }
-    static void Main()
+    static void Main(string[] args)
     {
+        if(args.Length==1&&args[0] is "--read-only-system-abi" or "--read-only-sdk-abi"){AuthenticodeChecks.PublicFixture(args[0]=="--read-only-sdk-abi");return;}
+        if(args.Length!=0)throw new InvalidOperationException("unexpected installed trust proof arguments");
+        AuthenticodeChecks.Run(Check);
         Check(Trust.Probe().State==Availability.Unavailable&&Trust.Probe().Helper==null,"ordinary entry disabled without signed release anchors");
-        Check(Trust.ProbeForProof("not a path",null,null,null,(_,_)=>throw new Exception("unexpected signer"),(_,_)=>throw new Exception("unexpected read")).State==Availability.Unavailable,
+        Check(Trust.ProbeForProof("not a path",null,null,null,_=>throw new Exception("unexpected signer"),(_,_)=>throw new Exception("unexpected read")).State==Availability.Unavailable,
             "missing anchors refuse before any IO");
         Check(Trust.ProbeForProof("not a path","1.0.0",new string('0',64),PublisherPin,null,(_,_)=>throw new Exception("unexpected read")).State==Availability.Unavailable,
             "absent signer refuses before IO");
@@ -94,9 +97,11 @@ static class Program
             link=Path.Combine(payload,"reparse"),target=Path.Combine(fixture,"synthetic-target");
         string pin=new('0',64),version="1.0.0";
         int signed=0;string? damaged=null;
-        bool Signer(string path,string signerPin){Check(path==exe||path==dll,"signer scope exact executable/assembly");Check(signerPin==PublisherPin,"publisher pin independent");signed++;return true;}
+        bool Signer(InstalledAuthenticodeVerifier.Request request){Check(request.Path==exe||request.Path==dll,"signer scope exact executable/assembly");
+            Check(request.PublisherCertificateSha256==PublisherPin,"publisher pin independent");
+            using var input=File.OpenRead(request.Path);Check(request.Bytes==input.Length&&request.FileSha256==Convert.ToHexString(SHA256.HashData(input)),"exact manifest binary bytes/hash passed to signer");signed++;return true;}
         RawSecurityDescriptor Read(string path,bool directory)=>path==damaged?Acl(CurrentUser,(int)FileSystemRights.WriteData):SafeAcl();
-        Trust.Result Probe(Func<string,string,bool>? signer=null)=>Trust.ProbeForProof(fixture,version,pin,PublisherPin,signer??Signer,Read);
+        Trust.Result Probe(Func<InstalledAuthenticodeVerifier.Request,bool>? signer=null)=>Trust.ProbeForProof(fixture,version,pin,PublisherPin,signer??Signer,Read);
         try
         {
             Check(Probe().State==Availability.Missing&&signed==0,"only absent fixed product reports missing");
@@ -109,8 +114,8 @@ static class Program
             version=FileVersionInfo.GetVersionInfo(dll).ProductVersion??throw new InvalidOperationException("synthetic version missing");
             byte[] raw=HelperPackageManifest.BuildProofManifest(payload,version);File.WriteAllBytes(manifest,raw);pin=Convert.ToHexString(SHA256.HashData(raw));
             var verified=Probe();Check(verified.State==Availability.Verified&&verified.Helper?.Package is {StageRoot:null} p&&p.Exe==exe&&signed==2,"simulated signer and exact all-file manifest positive proof");
-            Check(Probe((_,_)=>false).State==Availability.Refused,"invalid Authenticode/signer refuses package");
-            Check(Probe((path,_)=>path==exe).State==Availability.Refused,"unsigned assembly refuses package");
+            Check(Probe(_=>false).State==Availability.Refused,"invalid Authenticode/signer refuses package");
+            Check(Probe(request=>request.Path==exe).State==Availability.Refused,"unsigned assembly refuses package");
             string goodPin=pin;pin=new string('0',64);Check(Probe().State==Availability.Refused,"manifest pin mismatch refuses package");pin=goodPin;
             string goodVersion=version;version="9.9.9";Check(Probe().State==Availability.Refused,"version mismatch refuses package");version=goodVersion;
             File.WriteAllBytes(data,[9,8,7,6]);Check(Probe().State==Availability.Refused,"all-file hash mismatch refuses package");File.WriteAllBytes(data,[1,2,3,4]);
@@ -128,7 +133,7 @@ static class Program
             Check(Probe().State==Availability.Refused,"actual payload reparse denied before signer");
             Directory.Delete(link,false);Directory.Delete(target,false);
             // Revalidate after signer to catch a changed permissions view before return.
-            Check(Probe((_,_)=>{damaged=dll;return true;}).State==Availability.Refused,"post-signature ACL revalidation refuses changed trust");damaged=null;
+            Check(Probe(_=>{damaged=dll;return true;}).State==Availability.Refused,"post-signature ACL revalidation refuses changed trust");damaged=null;
         }
         finally
         {
@@ -145,11 +150,13 @@ static class Program
 // Same production trust source, compiled without proof-only entry point or delegates.
 internal static class Program
 {
-    static void Main()
+    static void Main(string[] args)
     {
         var result=WinNotch.Integration.Connect.InstalledHelperTrust.Probe();
         if(result.State!=WinNotch.Integration.Connect.InstalledHelperTrust.Availability.Unavailable||result.Helper!=null||
            typeof(WinNotch.Integration.Connect.InstalledHelperTrust).GetMethod("ProbeForProof",
+               System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Static)!=null||
+           typeof(WinNotch.Integration.Connect.InstalledAuthenticodeVerifier).GetMethod("VerifyForProof",
                System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Static)!=null)
             throw new InvalidOperationException("disabled installed-helper entry point regression");
         Console.WriteLine("PASS ordinary installed-helper probe unavailable; proof injection absent");

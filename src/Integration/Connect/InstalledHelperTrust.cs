@@ -24,11 +24,11 @@ internal static class InstalledHelperTrust
     static readonly SecurityIdentifier TrustedInstaller=new("S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464");
     const int MaximumTreeEntries=1025;
 
-    // No signed release or validated Authenticode provider exists yet. Do not infer either
+    // No signed release pins exist yet. Do not infer them
     // from a neighboring manifest, environment variable, registry, candidate or user input.
-    // Future signed-build metadata and actual WinVerifyTrust signer validation must both
-    // be supplied here as independently reviewed production changes. Absent either, no I/O.
-    internal static Result Probe()=>ProbeCore(null,null,NativeProgramFiles,ReadAcl);
+    // Future signed-build metadata must be embedded and independently approved. Absent
+    // those pins, no I/O; the native verifier is dormant.
+    internal static Result Probe()=>ProbeCore(null,InstalledAuthenticodeVerifier.Verify,NativeProgramFiles,ReadAcl);
 
     static string NativeProgramFiles()
     {
@@ -42,7 +42,7 @@ internal static class InstalledHelperTrust
     // The signer seam must return true only for the actual Authenticode-validated signer
     // of the exact protected file, pinned by SHA256 of its DER certificate. Extraction of
     // an embedded certificate alone is not trust. No fake production implementation.
-    static Result ProbeCore(Pins? pins,Func<string,string,bool>? verifySigner,Func<string> programFiles,
+    static Result ProbeCore(Pins? pins,Func<InstalledAuthenticodeVerifier.Request,bool>? verifySigner,Func<string> programFiles,
         Func<string,bool,RawSecurityDescriptor> readAcl)
     {
         if(pins==null||verifySigner==null||!Valid(pins))return new(Availability.Unavailable);
@@ -57,8 +57,13 @@ internal static class InstalledHelperTrust
             ValidateTree(layout,readAcl);
             var package=HelperPackageManifest.Verify(layout.Payload,layout.Manifest,pins.ManifestDigest,pins.Version);
             if(package.StageRoot!=null||package.Exe!=layout.Exe||
-               !verifySigner(layout.Exe,pins.PublisherCertificateSha256)||!verifySigner(layout.Dll,pins.PublisherCertificateSha256))
+               !VerifyBinary(layout.Exe,"WinNotch.Connect.Helper.exe")||!VerifyBinary(layout.Dll,"WinNotch.Connect.Helper.dll"))
                 return new(Availability.Refused);
+            bool VerifyBinary(string path,string name)
+            {
+                var entry=HelperPackageManifest.PinnedHelperBinary(package,name);
+                return verifySigner(new(path,entry.Bytes,entry.Sha256,pins.PublisherCertificateSha256));
+            }
             // Future installer coordination must also prevent live replacement by privileged
             // upgrade/uninstall. This layer does not claim resistance to administrators.
             ValidateAncestry(pf,readAcl);
@@ -167,7 +172,7 @@ internal static class InstalledHelperTrust
 #if CONNECT_INSTALLED_TRUST_TEST
     // Test-only injection; excluded from every product and diagnostic app assembly.
     internal static Result ProbeForProof(string programFiles,string? version,string? manifestDigest,string? signerDigest,
-        Func<string,string,bool>? signer,Func<string,bool,RawSecurityDescriptor> acl)=>
+        Func<InstalledAuthenticodeVerifier.Request,bool>? signer,Func<string,bool,RawSecurityDescriptor> acl)=>
         ProbeCore(version==null||manifestDigest==null||signerDigest==null?null:new(version,manifestDigest,signerDigest),signer,()=>programFiles,acl);
 #endif
 }
