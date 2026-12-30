@@ -50,6 +50,20 @@ internal static class PreciseTimerCheck
             Layout("ready");
             Check(input.Text=="25:00"&&AutomationProperties.GetName(input).Contains(english?"minutes:seconds":"минуты:секунды")&&sounds==0,
                 "real editable mm:ss field and no sound before expiry");
+            bool PasteRejected(string value)
+            {
+                input.SelectAll();
+                var data=new System.Windows.DataObject(System.Windows.DataFormats.UnicodeText,value);
+                var args=new System.Windows.DataObjectPastingEventArgs(data,false,System.Windows.DataFormats.UnicodeText);
+                input.RaiseEvent(args);return args.CommandCancelled;
+            }
+            Check(PasteRejected("00:300")&&PasteRejected("01:60")&&!PasteRejected("02:59"),
+                "native duration paste rejects seconds outside 0-59 and accepts valid minute/second text");
+            input.Text="01:59";
+            input.Select(input.Text.Length-2,2);
+            var composition=new System.Windows.Input.TextComposition(System.Windows.Input.InputManager.Current,input,"60");
+            var typed=new System.Windows.Input.TextCompositionEventArgs(System.Windows.Input.Keyboard.PrimaryDevice,composition){RoutedEvent=System.Windows.Input.TextCompositionManager.PreviewTextInputEvent};
+            input.RaiseEvent(typed);Check(typed.Handled,"native typed replacement cannot produce seconds 60");
             input.Text="00:30";Check(page.CommitDurationInput()&&!page.Active&&input.Text=="00:30","exact seconds set without auto start");
             Layout("30sec");
             var before=page.HeightAt(width);Click(start);Layout("running");
@@ -70,7 +84,12 @@ internal static class PreciseTimerCheck
             Click(reset);Click(stopwatch);Layout("stopwatch");
             Check(more.Visibility==Visibility.Collapsed&&less.Visibility==Visibility.Collapsed&&input.Visibility==Visibility.Visible&&input.IsReadOnly&&
                 Field<Border>(page,"timerPresets").Visibility==Visibility.Collapsed&&input.Text=="00:00","stopwatch hides countdown-only controls and keeps one read-only time lane");
-            Click(start);Check(page.Active&&page.Running,"same stopwatch starts");
+            Click(start);Layout("stopwatch-running");Check(page.Active&&page.Running,"same stopwatch starts");
+            var tile=Field<Dictionary<PinnedUtility,TextBlock>>(page,"routeLabels")[PinnedUtility.Timer];
+            Check(tile.Text==Ui.Pick("Секундомер","Stopwatch")&&ReferenceEquals(tile.Foreground,WinNotch.Widgets.Parallel.Warning),
+                "active stopwatch shortcut shows only its localized label and activity tint, not duplicate time");
+            Click(start);Layout("stopwatch-paused");Check(tile.Text==Ui.Pick("Секундомер","Stopwatch")&&page.Active&&!page.Running,
+                "paused stopwatch shortcut retains same label without extra wrapping");
             Click(reset);Click(timer);Check(!page.Active&&input.Text=="00:30"&&input.Text=="00:30","return to countdown preserves exact last duration");
             Check(sounds==1&&finished==1,"no fixture sound ever played through OS, injected cue only");
         }

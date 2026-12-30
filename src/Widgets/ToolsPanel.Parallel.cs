@@ -309,10 +309,19 @@ public partial class ToolsPanel
         // One large native time field: editable while the countdown is idle,
         // read-only when showing an active countdown or stopwatch.
         durationInput=new TextBox{FontFamily=Parallel.Font,FontSize=37,Width=164,Height=54,TextAlignment=TextAlignment.Center,
-            Padding=new(4,0,4,0),Text=FormatDuration(duration),MaxLength=7,VerticalContentAlignment=VerticalAlignment.Center,
+            Padding=new(4,0,4,0),Text=FormatDuration(duration),MaxLength=6,VerticalContentAlignment=VerticalAlignment.Center,
             HorizontalAlignment=HorizontalAlignment.Center,Margin=new(0,6,0,0),Background=Parallel.Fill,
             Foreground=Parallel.Ink,CaretBrush=Parallel.Ink,BorderThickness=new(1)};
         durationInput.Resources["LinearBorder"]=Parallel.Hairline;
+        durationInput.PreviewTextInput+=(_,e)=>{if(!DurationEditAllowed(e.Text))e.Handled=true;};
+        DataObject.AddPastingHandler(durationInput,(_,e)=>
+        {
+            try
+            {
+                if(e.DataObject.GetData(e.FormatToApply) is not string value||!DurationEditAllowed(value))e.CancelCommand();
+            }
+            catch(Exception){e.CancelCommand();}
+        });
         durationInput.TextChanged+=(_,_)=>{if(!durationSyncing&&!durationInput.IsReadOnly){durationDirty=true;durationError=null;}};
         durationInput.LostKeyboardFocus+=(_,_)=>{if(!Active&&!countingUp)CommitDurationInput();};
         durationInput.PreviewKeyDown+=(_,e)=>{if(e.Key==Key.Enter&&!durationInput.IsReadOnly){e.Handled=true;CommitDurationInput();}};
@@ -572,11 +581,23 @@ public partial class ToolsPanel
         if(routeLabels.TryGetValue(PinnedUtility.Timer,out var timerLabel)&&routeButtons.TryGetValue(PinnedUtility.Timer,out var timerShortcut))
         {
             string mode=countingUp?Ui.Pick("Секундомер","Stopwatch"):UtilityName(PinnedUtility.Timer);
-            timerLabel.Text=Active?mode+" "+time:mode;timerLabel.Foreground=Active?Parallel.Warning:Parallel.Muted;
+            timerLabel.Text=mode;timerLabel.Foreground=Active?Parallel.Warning:Parallel.Muted;
             ToolName(timerShortcut,timerLabel.Text);
         }
     }
 
+    bool DurationEditAllowed(string replacement)
+    {
+        if(durationInput==null||durationInput.IsReadOnly)return false;
+        string draft=durationInput.Text.Remove(durationInput.SelectionStart,durationInput.SelectionLength)
+            .Insert(durationInput.SelectionStart,replacement);
+        if(draft.Length>6||draft.Any(c=>c!=':'&&(c<'0'||c>'9')))return false;
+        var parts=draft.Split(':');
+        if(parts.Length>2||parts[0].Length>3||
+            (parts[0].Length>0&&(!int.TryParse(parts[0],out int minutes)||minutes>180)))return false;
+        return parts.Length==1||parts[1].Length<=2&&(parts[1].Length==0||
+            int.TryParse(parts[1],out int seconds)&&seconds<=59);
+    }
     static string FormatDuration(TimeSpan value)=>$"{(int)value.TotalMinutes:00}:{value.Seconds:00}";
     void ClearDurationDraft(){durationDirty=false;durationError=null;}
     internal bool CommitDurationInput()
