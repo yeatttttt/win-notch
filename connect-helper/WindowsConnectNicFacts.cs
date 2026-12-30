@@ -53,21 +53,32 @@ internal static class ConnectNicPolicy
         IReadOnlyList<AddressFact> Addresses);
     internal sealed record NetworkFact(Guid AdapterId, Guid NetworkId, bool Connected, Discovery.NicCategory Category);
     internal sealed record HardwareFact(Guid Id, uint Index, bool Hardware, bool Virtual, bool Endpoint, uint Type);
-    internal sealed record RouteFact(uint Index, IPAddress Destination, IPAddress Mask, IPAddress NextHop, uint Type);
+    internal sealed record RouteFact(uint Index, IPAddress Destination, IPAddress Mask, IPAddress NextHop, uint Type,uint Metric=1);
+    internal sealed record HostModeFact(uint Index,bool WeakSend,bool WeakReceive,bool Known=true);
 
     internal static IReadOnlyList<Discovery.NicSnapshot> Evaluate(IReadOnlyList<AdapterFact> adapters,
-        IReadOnlyList<NetworkFact> networks, IReadOnlyList<HardwareFact> hardware, IReadOnlyList<RouteFact> routes)
+        IReadOnlyList<NetworkFact> networks, IReadOnlyList<HardwareFact> hardware, IReadOnlyList<RouteFact> routes,
+        IReadOnlyList<HostModeFact> hostModes)
     {
-        if(adapters.Count is <1 or >64 || networks.Count >128 || hardware.Count >128 ||
+        if(adapters.Count is <1 or >64 || networks.Count >128 || hardware.Count >128 || hostModes.Count>128 ||
            routes.Count is <1 or >4096 || adapters.Any(a=>a.Id==Guid.Empty || a.Addresses.Count>16) ||
            adapters.Select(a=>a.Id).Distinct().Count()!=adapters.Count ||
            adapters.Where(a=>a.Index!=0).Select(a=>a.Index).Distinct().Count()!=adapters.Count(a=>a.Index!=0))
             return Array.Empty<Discovery.NicSnapshot>();
 
         var loopback=adapters.Where(a=>a.Type==NetworkInterfaceType.Loopback).Select(a=>a.Index).ToHashSet();
-        // Reject multiple live IPv4 interfaces (including VPN, virtual and APIPA), or multiple
-        // live addresses on the selected interface. No automatic/default interface selection.
         var live=adapters.Where(a=>a.Up&&a.Type!=NetworkInterfaceType.Loopback&&a.Addresses.Count!=0).ToArray();
+        // Route-only VPNs are also interfaces, even if they expose no preferred IPv4 address.
+        var relevant=routes.Where(r=>r.Type!=2&&!loopback.Contains(r.Index)).Select(r=>r.Index)
+            .Concat(live.Select(a=>a.Index)).ToHashSet();
+        bool multihomed=relevant.Count>1;
+        bool isolated=relevant.All(index=>index!=0&&hostModes.Count(h=>h.Index==index)==1&&
+            hostModes.Any(h=>h.Index==index&&h.Known&&!h.WeakSend&&!h.WeakReceive));
+        // Previous single-interface proof remains available if the new optional OS fact is
+        // unsupported. Never extend that fallback to a second active or route-only interface.
+        // If a single interface is known to be weak or duplicated, refuse it too.
+        if(!multihomed&&hostModes.Count==0&&relevant.Count==1&&!relevant.Contains(0))isolated=true;
+
         var output=new List<Discovery.NicSnapshot>();
         foreach(var nic in adapters.Where(a=>a.Type!=NetworkInterfaceType.Loopback))
         {
@@ -85,51 +96,87 @@ internal static class ConnectNicPolicy
             var category=n.Length==1&&n[0].NetworkId!=Guid.Empty?n[0].Category:Discovery.NicCategory.Unknown;
             foreach(var address in nic.Addresses)
             {
-                bool ambiguous=live.Length!=1||live[0].Id!=nic.Id||nic.Addresses.Count!=1||nic.Index==0||
-                    !address.Preferred||!nic.Multicast||!RouteValid(nic.Index,address,routes,loopback);
+                var reason=!nic.Up?Discovery.NicRefusal.InterfaceDown:
+                    !verifiedPhysical?Discovery.NicRefusal.NonPhysical:
+                    category!=Discovery.NicCategory.Private?Discovery.NicRefusal.NetworkNotPrivate:
+                    nic.Addresses.Count!=1||nic.Index==0||!address.Preferred||
+                    adapters.Sum(a=>a.Addresses.Count(x=>x.Address.Equals(address.Address)))!=1?Discovery.NicRefusal.AddressAmbiguous:
+                    !PrivateSubnet(address)?Discovery.NicRefusal.AddressUnsupported:
+                    !isolated?Discovery.NicRefusal.InterfaceIsolationUnknown:
+                    !nic.Multicast?Discovery.NicRefusal.MulticastRouteMissing:
+                    RouteReason(nic.Index,address,routes,adapters,live);
                 output.Add(new(nic.Id.ToString("D"),address.Address,address.Prefix,category,kind,
-                    nic.Up,!verifiedPhysical,ambiguous));
+                    nic.Up,!verifiedPhysical,reason!=Discovery.NicRefusal.None,reason));
                 if(output.Count>64)return Array.Empty<Discovery.NicSnapshot>();
             }
         }
         return output.AsReadOnly();
     }
 
-    static bool RouteValid(uint index,AddressFact address,IReadOnlyList<RouteFact> routes,HashSet<uint> loopback)
+    static int PrivateBlock(uint ip)=>ip>>24==10?1:(ip&0xfff00000)==0xac100000?2:(ip&0xffff0000)==0xc0a80000?3:0;
+    static bool PrivateSubnet(AddressFact address)
     {
         if(address.Address.AddressFamily!=AddressFamily.InterNetwork||address.Prefix is <8 or >30)return false;
-        uint ip=Number(address.Address), mask=uint.MaxValue<<(32-address.Prefix), subnet=ip&mask;
-        int connected=0,multicast=0,defaults=0;
+        uint ip=Number(address.Address),mask=uint.MaxValue<<(32-address.Prefix),network=ip&mask,broadcast=network|~mask;
+        int block=PrivateBlock(ip);
+        return block!=0&&ip!=network&&ip!=broadcast&&PrivateBlock(network)==block&&PrivateBlock(broadcast)==block;
+    }
+
+    static Discovery.NicRefusal RouteReason(uint index,AddressFact address,IReadOnlyList<RouteFact> routes,
+        IReadOnlyList<AdapterFact> adapters,IReadOnlyList<AdapterFact> live)
+    {
+        uint ip=Number(address.Address),mask=uint.MaxValue<<(32-address.Prefix),subnet=ip&mask;
+        const uint groupMask=0xf0000000,groupNetwork=0xe0000000;
         uint group=Number(Discovery.MulticastAddress);
+        int connected=0,multicast=0;
+        // A competing local address actually inside the chosen subnet would also be
+        // ambiguous, regardless of the advertised route metric/prefix.
+        if(live.Any(a=>a.Index!=index&&a.Addresses.Any(x=>x.Address.AddressFamily==AddressFamily.InterNetwork&&
+            (Number(x.Address)&mask)==subnet)))return Discovery.NicRefusal.PeerRouteConflict;
+        // Windows route selection uses longest prefix first, then lower metric for
+        // equal prefix. We deliberately reject equal or more-specific *foreign*
+        // peer-subnet routes even if their metric is worse; no VPN route fallback.
+        // https://learn.microsoft.com/windows-hardware/customize/desktop/unattend/microsoft-windows-tcpip-interfaces-interface-routes-route-metric
         foreach(var r in routes)
         {
             if(r.Destination.AddressFamily!=AddressFamily.InterNetwork||r.Mask.AddressFamily!=AddressFamily.InterNetwork||
-               r.NextHop.AddressFamily!=AddressFamily.InterNetwork)return false;
+               r.NextHop.AddressFamily!=AddressFamily.InterNetwork)return Discovery.NicRefusal.RouteFactsUnavailable;
             uint rd=Number(r.Destination),rm=Number(r.Mask),rh=Number(r.NextHop);
-            // MIB_IPFORWARD_TYPE_INVALID is not a usable route. Unknown route type is not evidence.
             if(r.Type==2)continue;
-            if(r.Type is not(3 or 4)||r.Index==0|| (rd&rm)!=rd || (~rm & (~rm+1))!=0)return false;
-            if(loopback.Contains(r.Index))
-            {
-                // Loopback routes may normally include the multicast /4 and broadcast /32.
-                // Never accept a competing loopback route to the selected unicast subnet.
-                if(rm>=mask&&(rd&mask)==subnet||rm>0xf0000000&&(group&rm)==rd||rm==0)return false;
-                continue;
-            }
-            // Disallow any usable route on any other non-loopback interface, even if the
-            // chosen subnet appears unique. A VPN route can lack a usable unicast address.
-            if(r.Index!=index)return false;
+            if(r.Type is not(3 or 4)||r.Index==0||(rd&rm)!=rd||(~rm&(~rm+1))!=0)
+                return Discovery.NicRefusal.RouteFactsUnavailable;
             bool direct=r.Type==3&&(rh==0||rh==ip);
-            if(rd==subnet&&rm==mask&&direct)connected++;
-            if(rd==0xe0000000&&rm==0xf0000000&&direct)multicast++;
-            if(rd==0&&rm==0)defaults++;
-            // A more-specific route to a peer inside the chosen subnet or to the
-            // multicast group may not redirect via a gateway.
-            if((rm>=mask&&(rd&mask)==subnet||rm>=0xf0000000&&(group&rm)==rd)&&!direct)return false;
+            // Metric1 is the combined route/interface metric in the Windows MIB row.
+            // Unknown metric on a relevant route is not proof of an on-link path.
+            if(rm>=mask&&(rd&mask)==subnet)
+            {
+                if(r.Index!=index||!direct||r.Metric==uint.MaxValue)return Discovery.NicRefusal.PeerRouteConflict;
+                if(rd==subnet&&rm==mask)connected++;
+            }
+            if(rm>=groupMask&&(group&rm)==rd)
+            {
+                if(r.Index==index)
+                {
+                    if(!direct||r.Metric==uint.MaxValue)return Discovery.NicRefusal.MulticastRouteConflict;
+                    if(rd==groupNetwork&&rm==groupMask)multicast++;
+                }
+                else
+                {
+                    // The normal direct /4 on other NICs (including loopback/VPN)
+                    // is not an alternate socket path: source bind + IP_MULTICAST_IF
+                    // pins this datagram to the chosen physical interface. Refuse a
+                    // more-specific foreign route or a foreign gateway for the group.
+                    bool ordinary=rm==groupMask&&rd==groupNetwork&&r.Type==3&&r.Metric!=uint.MaxValue&&
+                        (rh==0||adapters.Any(a=>a.Index==r.Index&&a.Addresses.Any(x=>
+                            x.Address.AddressFamily==AddressFamily.InterNetwork&&Number(x.Address)==rh)));
+                    if(!ordinary)return Discovery.NicRefusal.MulticastRouteConflict;
+                }
+            }
         }
-        return connected==1&&multicast==1&&defaults<=1;
+        if(connected!=1)return connected==0?Discovery.NicRefusal.PeerRouteMissing:Discovery.NicRefusal.PeerRouteConflict;
+        if(multicast!=1)return multicast==0?Discovery.NicRefusal.MulticastRouteMissing:Discovery.NicRefusal.MulticastRouteConflict;
+        return Discovery.NicRefusal.None;
     }
-
     static uint Number(IPAddress ip)=>BinaryPrimitives.ReadUInt32BigEndian(ip.GetAddressBytes());
 }
 
@@ -146,7 +193,8 @@ internal sealed class WindowsConnectNicFacts : IConnectNicFacts,IConnectNetworkC
             var networks=ReadCategories();
             var hardware=ReadHardware();
             var routes=ReadRoutes();
-            return ConnectNicPolicy.Evaluate(adapters,networks,hardware,routes);
+            var hostModes=ReadHostModes(); // read-only IPv4 active-store strong-host facts
+            return ConnectNicPolicy.Evaluate(adapters,networks,hardware,routes,hostModes);
         }
         catch(Exception e) when(e is not OutOfMemoryException)
         {return Array.Empty<Discovery.NicSnapshot>();}
@@ -307,6 +355,53 @@ internal sealed class WindowsConnectNicFacts : IConnectNicFacts,IConnectNetworkC
         finally{Release(rows);Release(services);Release(locator);}
     }
 
+    // Multihoming requires a strong-host proof, including interfaces represented
+    // solely by IPv4 routes. WeakHostReceive on an unrelated interface could otherwise
+    // accept traffic addressed to the bound physical NIC. Never modify these settings.
+    // https://learn.microsoft.com/windows/win32/fwp/wmi/nettcpipprov/msft-netipinterface
+    // https://learn.microsoft.com/windows/win32/api/netioapi/ns-netioapi-mib_ipinterface_row
+    static List<ConnectNicPolicy.HostModeFact> ReadHostModes()
+    {
+        object? locator=null,services=null,rows=null;
+        var result=new List<ConnectNicPolicy.HostModeFact>();
+        try
+        {
+            locator=Activator.CreateInstance(Type.GetTypeFromProgID("WbemScripting.SWbemLocator",true)!);
+            services=((dynamic)locator!).ConnectServer(".", @"root\StandardCimv2");
+            rows=((dynamic)services).ExecQuery("SELECT InterfaceIndex,AddressFamily,Store,WeakHostSend,WeakHostReceive FROM MSFT_NetIPInterface WHERE AddressFamily=2 AND Store=1","WQL",16);
+            int seen=0;
+            foreach(object row in (System.Collections.IEnumerable)rows)
+            {
+                object? properties=null;
+                try
+                {
+                    if(++seen>128)throw new InvalidDataException();
+                    properties=((dynamic)row).Properties_;
+                    if(properties==null)throw new InvalidDataException();
+                    if(!WmiPositiveUInt(WmiValue(properties,"InterfaceIndex"),out uint index))throw new InvalidDataException();
+                    if(!WmiSmallNumber(WmiValue(properties,"AddressFamily"),out uint family)||family!=2||
+                       !WmiSmallNumber(WmiValue(properties,"Store"),out uint store)||store!=1||
+                       !WmiSmallNumber(WmiValue(properties,"WeakHostSend"),out uint send)||send>1||
+                       !WmiSmallNumber(WmiValue(properties,"WeakHostReceive"),out uint receive)||receive>1)
+                    {
+                        // Retain a known index with unknown flags so a duplicate valid
+                        // row cannot mask an incomplete or ambiguous active-store fact.
+                        result.Add(new(index,false,false,Known:false));continue;
+                    }
+                    result.Add(new(index,send==1,receive==1));
+                }
+                finally{Release(properties);Release(row);}
+            }
+            return result;
+        }
+        catch(Exception e) when(e is not OutOfMemoryException){return [];}
+        finally{Release(rows);Release(services);Release(locator);}
+    }
+    static bool WmiSmallNumber(object? value,out uint number)
+    {
+        number=value switch{byte b=>b,ushort s=>s,short s when s>=0=>(uint)s,uint i=>i,int i when i>=0=>(uint)i,_=>uint.MaxValue};
+        return number!=uint.MaxValue;
+    }
     // https://learn.microsoft.com/windows/win32/wmisdk/swbemobject-properties-
     // https://learn.microsoft.com/windows/win32/wmisdk/swbemproperty-value
     static object? WmiValue(object properties,string name)
@@ -354,7 +449,7 @@ internal sealed class WindowsConnectNicFacts : IConnectNicFacts,IConnectNetworkC
             for(int i=0;i<count;i++)
             {
                 var row=Marshal.PtrToStructure<RouteRow>(IntPtr.Add(buffer,4+i*stride));
-                routes.Add(new(row.Index,NativeIp(row.Destination),NativeIp(row.Mask),NativeIp(row.NextHop),row.Type));
+                routes.Add(new(row.Index,NativeIp(row.Destination),NativeIp(row.Mask),NativeIp(row.NextHop),row.Type,row.Metric1));
             }
             return routes;
         }

@@ -83,10 +83,11 @@ internal sealed class PrivateMulticastLease:IDisposable,IAsyncDisposable
 
     internal static bool ValidFresh(LocalSendDiscovery.Binding binding,IReadOnlyList<LocalSendDiscovery.NicSnapshot> fresh)
     {
-        // Defense in depth: reject a second active address/interface even if a future fact
-        // provider mistakenly didn't set RouteAmbiguous on the selected row.
-        if(fresh==null||fresh.Count is <1 or >64||fresh.Any(n=>n==null)||
-           fresh.Count(n=>n.Up&&n.Kind!=LocalSendDiscovery.NicKind.Loopback)!=1)return false;
+        // The authoritative provider now proves the exact selected subnet/multicast
+        // routes and strong-host mode with multiple interfaces. A second isolated
+        // interface is not a reason to revoke a valid selection. SelectPrivate still
+        // rejects duplicate/overlapping addresses or an explicit route refusal.
+        if(fresh==null||fresh.Count is <1 or >64||fresh.Any(n=>n==null))return false;
         try
         {
             var current=LocalSendDiscovery.SelectPrivate(fresh,binding.InterfaceId,binding.Address);

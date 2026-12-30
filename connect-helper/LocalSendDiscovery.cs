@@ -21,12 +21,14 @@ namespace WinNotch.Connect.Helper;
 internal sealed class LocalSendDiscovery
 {
     internal const string RegisterPath="/api/localsend/v2/register";
-    internal const int MaximumRegisterBytes=4096,MulticastPort=53317,MulticastTtl=1;
+    internal const int MaximumRegisterBytes=4096,DefaultTcpPort=53317,MulticastPort=53317,MulticastTtl=1;
     internal static IPAddress MulticastAddress=>new(new byte[]{224,0,0,167});
     internal enum NicCategory { Unknown,Public,Private,Domain }
     internal enum NicKind { Unknown,Ethernet,Wifi,Virtual,Vpn,Loopback }
+    internal enum NicRefusal { None,InterfaceDown,NetworkNotPrivate,NonPhysical,AddressAmbiguous,AddressUnsupported,
+        InterfaceIsolationUnknown,PeerRouteMissing,PeerRouteConflict,MulticastRouteMissing,MulticastRouteConflict,RouteFactsUnavailable }
     internal sealed record NicSnapshot(string InterfaceId,IPAddress Address,int PrefixLength,NicCategory Category,
-        NicKind Kind,bool Up,bool VirtualOrVpn,bool RouteAmbiguous);
+        NicKind Kind,bool Up,bool VirtualOrVpn,bool RouteAmbiguous,NicRefusal Refusal=NicRefusal.None);
     internal sealed class Binding
     {
         internal string InterfaceId{get;}
@@ -49,17 +51,22 @@ internal sealed class LocalSendDiscovery
                selectedId.Any(char.IsControl)||snapshot.Any(n=>n==null||n.Address==null)||selectedAddress==null||!Private(selectedAddress))
                 throw new InvalidDataException("explicit private interface selection required");
             var matches=snapshot.Where(n=>n.InterfaceId==selectedId&&n.Address.Equals(selectedAddress)).ToArray();
-            if(matches.Length!=1||snapshot.Count(n=>n.Address.Equals(selectedAddress))!=1)
+            if(matches.Length!=1||snapshot.Count(n=>n.InterfaceId==selectedId)!=1||snapshot.Count(n=>n.Address.Equals(selectedAddress))!=1)
                 throw new InvalidDataException("ambiguous selected interface address");
             var selected=matches[0];
             if(!selected.Up||selected.Category!=NicCategory.Private||selected.Kind is not(NicKind.Ethernet or NicKind.Wifi)||
-               selected.VirtualOrVpn||selected.RouteAmbiguous||selected.PrefixLength is <8 or >30)
+               selected.VirtualOrVpn||selected.RouteAmbiguous||selected.Refusal!=NicRefusal.None||selected.PrefixLength is <8 or >30)
                 throw new InvalidDataException("private physical route not established");
             uint address=Number(selectedAddress),mask=uint.MaxValue<<(32-selected.PrefixLength);
             uint network=address&mask,broadcast=network|~mask;
             IPAddress first=Ip(network),last=Ip(broadcast);
             if(address==network||address==broadcast||!Private(first)||!Private(last)||PrivateBlock(first)!=PrivateBlock(last))
                 throw new InvalidDataException("private subnet boundary invalid");
+            // Another active local address inside the selected peer subnet is ambiguous
+            // even if a future fact provider omits its route-conflict flag.
+            if(snapshot.Any(n=>n.Up&&n.InterfaceId!=selectedId&&n.Address.AddressFamily==AddressFamily.InterNetwork&&
+                (Number(n.Address)&mask)==network))
+                throw new InvalidDataException("overlapping local address");
             return new(selectedId,selectedAddress,selected.PrefixLength);
         }
     }
@@ -67,6 +74,39 @@ internal sealed class LocalSendDiscovery
     internal static Binding SelectPrivate(IReadOnlyList<NicSnapshot> snapshot,string selectedId,IPAddress selectedAddress)
         =>Binding.Select(snapshot,selectedId,selectedAddress);
 
+    // Fixed privacy-safe reason codes for an empty selection. A route-eligible NIC
+    // does not prove that a VPN/WFP firewall or a phone permits LAN traffic.
+    internal static string? RefusalCode(IReadOnlyList<NicSnapshot> facts)
+    {
+        if(facts==null||facts.Count==0)return "interfaces-unavailable";
+        foreach(var n in facts)
+        {
+            if(n==null)continue;
+            try{_ = SelectPrivate(facts,n.InterfaceId,n.Address);return null;}
+            catch(InvalidDataException){}
+        }
+        var preferred=facts.Where(n=>n!=null&&n.Up&&!n.VirtualOrVpn&&n.Kind is NicKind.Ethernet or NicKind.Wifi).ToArray();
+        var rows=preferred.Where(n=>n.Category==NicCategory.Private).ToArray();
+        if(rows.Length==0)rows=preferred.Length>0?preferred:facts.Where(n=>n!=null&&n.Up).ToArray();
+        var reasons=rows.Select(n=>n.Refusal).ToHashSet();
+        // Prefer actionable route/isolation causes over the unrelated VPN interface's category.
+        foreach(var reason in new[]{NicRefusal.PeerRouteConflict,NicRefusal.MulticastRouteConflict,NicRefusal.InterfaceIsolationUnknown,
+            NicRefusal.AddressAmbiguous,NicRefusal.PeerRouteMissing,NicRefusal.MulticastRouteMissing,NicRefusal.RouteFactsUnavailable,
+            NicRefusal.AddressUnsupported,NicRefusal.NetworkNotPrivate,NicRefusal.NonPhysical,NicRefusal.InterfaceDown})
+            if(reasons.Contains(reason))return reason switch
+            {
+                NicRefusal.PeerRouteConflict=>"nic-peer-route-conflict",
+                NicRefusal.MulticastRouteConflict=>"nic-multicast-route-conflict",
+                NicRefusal.InterfaceIsolationUnknown=>"nic-interface-isolation-unavailable",
+                NicRefusal.AddressAmbiguous=>"nic-address-ambiguous",
+                NicRefusal.PeerRouteMissing or NicRefusal.MulticastRouteMissing or NicRefusal.RouteFactsUnavailable=>"nic-route-unavailable",
+                NicRefusal.AddressUnsupported=>"nic-address-unsupported",
+                NicRefusal.NetworkNotPrivate=>"nic-not-private",
+                NicRefusal.NonPhysical=>"nic-not-physical",
+                _=>"interfaces-unavailable"
+            };
+        return "interfaces-unavailable";
+    }
     internal sealed record ReceiverInfo(
         [property:JsonPropertyName("alias")]string Alias,
         [property:JsonPropertyName("version")]string Version,

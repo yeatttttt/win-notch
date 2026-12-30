@@ -22,12 +22,16 @@ static class Program
     static readonly Policy.RouteFact Default=Route(9,"0.0.0.0","0.0.0.0","192.168.10.1",4);
     static readonly Policy.RouteFact LoopMulticast=Route(1,"224.0.0.0","240.0.0.0","0.0.0.0",3);
     static readonly Policy.RouteFact[] Routes=[Subnet,Multicast,Default,LoopMulticast];
+    static readonly Policy.AdapterFact Vpn=new(Other,12,NetworkInterfaceType.Tunnel,true,true,[new(IPAddress.Parse("10.0.0.2"),24,true)]);
+    static readonly Policy.RouteFact VpnDefault=Route(12,"0.0.0.0","0.0.0.0","10.0.0.1",4,1);
+    static readonly Policy.RouteFact VpnMulticast=Route(12,"224.0.0.0","240.0.0.0","0.0.0.0",3,1);
+    static readonly Policy.HostModeFact[] StrongModes=[new(9,false,false),new(12,false,false)];
     static int checks;
-    static Policy.RouteFact Route(uint i,string d,string m,string n,uint t)=>new(i,IPAddress.Parse(d),IPAddress.Parse(m),IPAddress.Parse(n),t);
+    static Policy.RouteFact Route(uint i,string d,string m,string n,uint t,uint metric=10)=>new(i,IPAddress.Parse(d),IPAddress.Parse(m),IPAddress.Parse(n),t,metric);
     static void Check(bool ok,string label){checks++;if(!ok)throw new Exception(label);}
     static IReadOnlyList<Discovery.NicSnapshot> Facts(Policy.AdapterFact[]? adapters=null,Policy.NetworkFact[]? networks=null,
-        Policy.HardwareFact[]? hardware=null,Policy.RouteFact[]? routes=null)
-        =>Policy.Evaluate(adapters??[Nic,Loop],networks??[Private],hardware??[Physical],routes??Routes);
+        Policy.HardwareFact[]? hardware=null,Policy.RouteFact[]? routes=null,Policy.HostModeFact[]? hostModes=null)
+        =>Policy.Evaluate(adapters??[Nic,Loop],networks??[Private],hardware??[Physical],routes??Routes,hostModes??StrongModes);
     static bool Allowed(IReadOnlyList<Discovery.NicSnapshot> snapshots)
     {
         try{Discovery.SelectPrivate(snapshots,Selected.ToString("D"),Ip);return true;}
@@ -65,17 +69,57 @@ static class Program
         Deny(Facts(adapters:[Nic with{Addresses=[Address with{Preferred=false}]},Loop]),"duplicate tentative IP");
         Deny(Facts(adapters:[Nic with{Addresses=[Address with{Prefix=31}]},Loop]),"bad prefix");
         Deny(Facts(adapters:[Nic with{Addresses=[Address,new(IPAddress.Parse("192.168.10.6"),24,true)]},Loop]),"secondary address");
-        Deny(Facts(adapters:[Nic,new(Other,12,NetworkInterfaceType.Ethernet,true,true,[new(IPAddress.Parse("10.0.0.2"),24,true)])]),"multihomed physical");
-        Deny(Facts(adapters:[Nic,new(Other,12,NetworkInterfaceType.Tunnel,true,true,[new(IPAddress.Parse("10.0.0.2"),24,true)])]),"multihomed VPN");
-        Deny(Facts(adapters:[Nic,new(Other,12,NetworkInterfaceType.Ethernet,true,true,[new(IPAddress.Parse("169.254.1.2"),16,true)])]),"APIPA second interface");
+        Check(Allowed(Facts(adapters:[Nic,Vpn with{Type=NetworkInterfaceType.Ethernet}],routes:[Subnet,Multicast,Default,VpnMulticast])),"isolated physical multihoming");
+        Check(Allowed(Facts(adapters:[Nic,Vpn],routes:[Subnet,Multicast,Default,VpnDefault,VpnMulticast])),"PC VPN independent default allowed");
+        Check(Allowed(Facts(adapters:[Nic,Vpn with{Type=NetworkInterfaceType.Ethernet,Addresses=[new(IPAddress.Parse("169.254.1.2"),16,true)]}],
+            routes:[Subnet,Multicast,VpnMulticast])),"isolated APIPA second interface");
+        Deny(Facts(adapters:[Nic,Vpn with{Addresses=[new(IPAddress.Parse("192.168.10.8"),24,true)]}]),"second active address inside local subnet");
         Deny(Facts(adapters:[Nic,Nic]),"duplicate interface GUID/index");
         Deny(Facts(adapters:[Nic,new(Other,9,NetworkInterfaceType.Loopback,true,true,[])]),"duplicate index");
         Deny(Facts(routes:[Multicast,Default]),"missing connected route");
         Deny(Facts(routes:[Subnet,Default]),"missing pinned multicast route");
         Deny(Facts(routes:[Subnet,Subnet,Multicast]),"duplicate subnet route");
         Deny(Facts(routes:[Subnet,Multicast,Multicast]),"duplicate multicast route");
-        Deny(Facts(routes:[Subnet,Multicast,Default,Default]),"ambiguous default");
-        Deny(Facts(routes:[Subnet,Multicast,Default,Route(12,"0.0.0.0","0.0.0.0","10.0.0.1",4)]),"route-only VPN");
+        Check(Allowed(Facts(routes:[Subnet,Multicast,Default,Default])),"duplicate broader defaults do not affect peer prefix");
+        Check(Allowed(Facts(routes:[Subnet,Multicast,Default,VpnDefault])),"route-only VPN broader default with strong-host proof");
+        Deny(Facts(routes:[Subnet,Multicast,Default,VpnDefault],hostModes:[new(9,false,false)]),"route-only VPN missing host-mode proof");
+        Deny(Facts(routes:[Subnet,Multicast,Default,VpnDefault],hostModes:[]),"no multihomed fallback on unavailable host modes");
+        Check(Allowed(Facts(hostModes:[])),"single-interface original safe route proof retained without new ABI");
+        Deny(Facts(hostModes:[new(9,true,false)]),"known weak selected send");
+        Deny(Facts(hostModes:[new(9,false,true)]),"known weak selected receive");
+        Deny(Facts(adapters:[Nic,Vpn],routes:[Subnet,Multicast,VpnDefault],hostModes:[new(9,false,false),new(12,false,true)]),"VPN weak receive rejected");
+        Deny(Facts(adapters:[Nic,Vpn],routes:[Subnet,Multicast,VpnDefault],hostModes:[new(9,false,false),new(12,true,false)]),"VPN weak send rejected");
+        Deny(Facts(adapters:[Nic,Vpn],routes:[Subnet,Multicast,VpnDefault],hostModes:[new(9,false,false),new(12,false,false),new(12,false,false)]),"duplicate VPN host-mode rows rejected");
+        Deny(Facts(adapters:[Nic,Vpn],routes:[Subnet,Multicast,VpnDefault],hostModes:[new(9,false,false),new(12,false,false,Known:false)]),"unknown VPN host-mode flags rejected");
+        Deny(Facts(adapters:[Nic,Vpn],routes:[Subnet,Multicast,VpnDefault],hostModes:[new(9,false,false),new(12,false,false),new(12,false,false,Known:false)]),"unknown duplicate VPN flags cannot be masked");
+        Check(Allowed(Facts(adapters:[Nic,Vpn],routes:[Subnet,Multicast,Route(12,"192.168.0.0","255.255.0.0","10.0.0.1",4,0)])),
+            "broader VPN prefix loses to direct LAN /24 regardless metric");
+        Check(Allowed(Facts(adapters:[Nic,Vpn],routes:[Subnet,Multicast,Route(12,"128.0.0.0","128.0.0.0","10.0.0.1",4,0)])),
+            "split-tunnel VPN /1 loses to direct LAN /24");
+        foreach(uint metric in new uint[]{0,10,999,uint.MaxValue})
+        {
+            var overlap=Facts(adapters:[Nic,Vpn],routes:[Subnet,Multicast,Route(12,"192.168.10.0","255.255.255.0","10.0.0.1",4,metric)]);
+            Deny(overlap,"equal peer-prefix VPN competitor regardless metric");
+            Check(Discovery.RefusalCode(overlap)=="nic-peer-route-conflict","peer conflict reason");
+        }
+        Deny(Facts(adapters:[Nic,Vpn],routes:[Subnet,Multicast,Route(12,"192.168.10.128","255.255.255.128","10.0.0.1",4,999)]),"more-specific VPN peer route");
+        Deny(Facts(adapters:[Nic,Vpn],routes:[Subnet,Multicast,Route(12,"192.168.10.22","255.255.255.255","10.0.0.1",4)]),"VPN host route to peer");
+        Deny(Facts(routes:[Subnet with{Metric=uint.MaxValue},Multicast]),"unknown selected peer metric");
+        Deny(Facts(routes:[Subnet,Multicast with{Metric=uint.MaxValue}]),"unknown selected multicast metric");
+        foreach(uint metric in new uint[]{0,10,999})
+            Check(Allowed(Facts(adapters:[Nic,Vpn],routes:[Subnet,Multicast,VpnDefault,VpnMulticast with{Metric=metric}])),
+                "normal equal multicast route isolated by exact selected IP+interface pin");
+        var groupConflict=Facts(adapters:[Nic,Vpn],routes:[Subnet,Multicast,Route(12,"224.0.0.167","255.255.255.255","10.0.0.1",4)]);
+        Deny(groupConflict,"more-specific VPN multicast route");
+        Check(Discovery.RefusalCode(groupConflict)=="nic-multicast-route-conflict","multicast conflict reason");
+        Deny(Facts(adapters:[Nic,Vpn],routes:[Subnet,Multicast,VpnMulticast with{Type=4,NextHop=IPAddress.Parse("10.0.0.1")}]),
+            "foreign multicast routed gateway, not normal direct route");
+        Deny(Facts(adapters:[Nic,Vpn],routes:[Subnet,Multicast,VpnMulticast with{Metric=uint.MaxValue}]),"unknown foreign multicast metric");
+        Check(Discovery.RefusalCode(Facts(adapters:[Nic,Vpn],routes:[Subnet,Multicast,VpnDefault],hostModes:[]))==
+            "nic-interface-isolation-unavailable","strong-host isolation reason");
+        Check(Discovery.RefusalCode(Facts(networks:[Private with{Category=Discovery.NicCategory.Public}]))==
+            "nic-not-private","non-private reason");
+        Check(Discovery.RefusalCode(Facts())==null,"eligible selection omits refusal");
         Deny(Facts(routes:[Subnet,Multicast,Route(9,"224.0.0.167","255.255.255.255","192.168.10.1",4)]),"group redirected to gateway");
         Deny(Facts(routes:[Subnet,Multicast,Route(9,"192.168.10.22","255.255.255.255","192.168.10.1",4)]),"peer redirected to gateway");
         Deny(Facts(routes:[Subnet,Multicast,Route(1,"192.168.10.22","255.255.255.255","0.0.0.0",3)]),"peer redirected to loopback");
@@ -161,7 +205,14 @@ static class Program
         Check(PrivateMulticastLease.ValidFresh(binding,Facts()),"fresh valid");
         Check(!PrivateMulticastLease.ValidFresh(binding,Facts(networks:[Private with{Category=Discovery.NicCategory.Public}])),"fresh public denied");
         Check(!PrivateMulticastLease.ValidFresh(binding,[Facts()[0] with{PrefixLength=25}]),"changed prefix denied");
-        Check(!PrivateMulticastLease.ValidFresh(binding,[Facts()[0],Facts()[0] with{InterfaceId=Other.ToString("D"),Address=IPAddress.Parse("10.0.0.2")}]),"fresh multihomed defense");
+        Check(PrivateMulticastLease.ValidFresh(binding,Facts(adapters:[Nic,Vpn],routes:[Subnet,Multicast,VpnDefault,VpnMulticast])),
+            "fresh selected route remains isolated alongside PC VPN");
+        Check(!PrivateMulticastLease.ValidFresh(binding,[Facts()[0],Facts()[0] with{InterfaceId=Other.ToString("D"),Address=IPAddress.Parse("192.168.10.8")}]),
+            "fresh overlapping local address defense");
+        Check(!PrivateMulticastLease.ValidFresh(binding,[Facts()[0],Facts()[0] with{Address=IPAddress.Parse("10.0.0.8")}]),
+            "fresh duplicate selected GUID even with different address rejected");
+        Check(!PrivateMulticastLease.ValidFresh(binding,Facts(adapters:[Nic,Vpn],routes:[Subnet,Multicast,Route(12,"192.168.10.0","255.255.255.0","10.0.0.1",4)])),
+            "fresh overlapping VPN route denied");
         Check(!PrivateMulticastLease.ValidPlan(binding,discover.Announcement() with{Ttl=2}),"TTL invariant");
         Check(!PrivateMulticastLease.ValidPlan(binding,discover.Announcement() with{Destination=new(IPAddress.Broadcast,53317)}),"broadcast denied");
         Check(!PrivateMulticastLease.ValidPlan(binding,discover.Announcement() with{LocalAddress=IPAddress.Any}),"wildcard denied");
@@ -199,6 +250,28 @@ static class Program
             Check(lease.IsStopped&&stopped==1&&sender.Count==1,"fresh category change stops host without event");
         }
         {
+            // Stable VPN/split routing eligible at start; later overlapping route
+            // revokes lease even without explicit OS notification.
+            var f=new FakeFacts{Current=Facts(adapters:[Nic,Vpn],routes:[Subnet,Multicast,VpnDefault,VpnMulticast])};
+            var sender=new FakeSender();int stopped=0;
+            await using var lease=PrivateMulticastLease.Start(binding,discover,f,sender,CancellationToken.None,()=>Interlocked.Increment(ref stopped));
+            await sender.First.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Volatile.Write(ref f.Current,Facts(adapters:[Nic,Vpn],routes:[Subnet,Multicast,VpnDefault,
+                Route(12,"192.168.10.0","255.255.255.0","10.0.0.1",4)]));
+            await lease.Completion.WaitAsync(TimeSpan.FromSeconds(5));
+            Check(lease.IsStopped&&stopped==1&&sender.Count==1,"new VPN peer conflict revokes existing isolated lease");
+        }
+        {
+            // Any actual network change notification requires a new explicit consent,
+            // even if the next snapshot would once again be isolated and valid.
+            var f=new FakeFacts{Current=Facts(adapters:[Nic,Vpn],routes:[Subnet,Multicast,VpnDefault,VpnMulticast])};
+            var sender=new FakeSender();int stopped=0;
+            await using var lease=PrivateMulticastLease.Start(binding,discover,f,sender,CancellationToken.None,()=>Interlocked.Increment(ref stopped));
+            await sender.First.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            f.OnChange!();
+            await lease.Completion.WaitAsync(TimeSpan.FromSeconds(5));
+            Check(lease.IsStopped&&stopped==1&&sender.Count==1,"VPN network event always revokes consent");
+        }        {
             var f=new FakeFacts{ThrowRead=true};var sender=new FakeSender();int stopped=0;
             await using var lease=PrivateMulticastLease.Start(binding,discover,f,sender,CancellationToken.None,()=>Interlocked.Increment(ref stopped));
             await lease.Completion.WaitAsync(TimeSpan.FromSeconds(5));
