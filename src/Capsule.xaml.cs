@@ -42,6 +42,10 @@ public partial class Capsule : Window
     internal bool HoverToOpen { get; set; }
     internal bool ShowingTools => PageOpen;
     internal event Action? SettingsRequested;
+    internal event Action? ExplicitOnboardingEntry;
+    internal bool OnboardingRouteSafe(FrameworkElement? expected)=>SectionFirstMode&&Expanded&&!preview&&!gameActive&&!sliding&&!dragging&&!DockDragging&&!recording&&
+        !ProtectedPageBlocksImplicitClose&&CurrentWidget is not Widgets.AgendaPage{IsDialogOpen:true}&&
+        (expected==null?!PageOpen:PageOpen&&ReferenceEquals(PageScroll.Content,expected));
     internal event Action? RecordRequested;
     static readonly TimeSpan SavedDuration=TimeSpan.FromSeconds(5);
     readonly DispatcherTimer savedTimeout = new() { Interval = SavedDuration };
@@ -315,7 +319,7 @@ public partial class Capsule : Window
         }
         if (preview) { preview = false; leave.Stop(); SyncInput(); }
         else Toggle();
-        if(Expanded)FocusPinnedKeyboardSurface();
+        if(Expanded){FocusPinnedKeyboardSurface();if(!PageOpen)ExplicitOnboardingEntry?.Invoke();}
     }
 
     internal void Toggle()=>ToggleCore(null);
@@ -350,8 +354,9 @@ public partial class Capsule : Window
     bool InlineSettings=>inlineTool&&PageScroll.Content is Options{ParallelPresentation:true};
     bool InlineNotes=>inlineTool&&PageScroll.Content is Widgets.NoteBook{ParallelPresentation:true};
     bool InlineMonitor=>inlineTool&&PageScroll.Content is Widgets.ParallelMonitorLayout;
-    bool InlineSectionDetail=>InlineSony||InlineSettings||InlineNotes||InlineMonitor;
-    bool ParallelUtility(object? content)=>sectionFirst&&content is Widgets.ParallelQrPage or Widgets.ParallelImageReader or Widgets.PickerPreview or Widgets.SonyPage{ParallelPresentation:true} or Options{ParallelPresentation:true} or Voice.VoiceNote{ParallelPresentation:true} or Widgets.NoteBook{ParallelPresentation:true} or Widgets.ParallelCleanLinkPage or Widgets.ParallelMonitorLayout or Widgets.RecordingSetup{ParallelPresentation:true} or Widgets.ToolsPanel.TimerDetail;
+    bool InlineGuide=>inlineTool&&PageScroll.Content is Widgets.ParallelOnboardingPage;
+    bool InlineSectionDetail=>InlineSony||InlineSettings||InlineNotes||InlineMonitor||InlineGuide;
+    bool ParallelUtility(object? content)=>sectionFirst&&content is Widgets.ParallelQrPage or Widgets.ParallelImageReader or Widgets.PickerPreview or Widgets.SonyPage{ParallelPresentation:true} or Options{ParallelPresentation:true} or Voice.VoiceNote{ParallelPresentation:true} or Widgets.NoteBook{ParallelPresentation:true} or Widgets.ParallelCleanLinkPage or Widgets.ParallelMonitorLayout or Widgets.RecordingSetup{ParallelPresentation:true} or Widgets.ToolsPanel.TimerDetail or Widgets.ParallelOnboardingPage;
     bool SizeInlineUtility(object? content) =>
         content is Widgets.NoteBook or Widgets.Toolbox.QrContent or Voice.VoiceNote || ParallelUtility(content);
     Style? oldPageButtonStyle;
@@ -406,8 +411,10 @@ public partial class Capsule : Window
         bool parallelNotes=sectionFirst&&content is Widgets.NoteBook{ParallelPresentation:true};
         bool parallelMonitor=sectionFirst&&content is Widgets.ParallelMonitorLayout&&compactTab==CompactTab.Brightness;
         bool parallelRecording=sectionFirst&&content is Widgets.RecordingSetup{ParallelPresentation:true}&&compactTab==CompactTab.Tools;
+        bool parallelGuide=sectionFirst&&content is Widgets.ParallelOnboardingPage;
         if(parallelNotes&&content is Widgets.NoteBook note){note.AttachBack(ClosePage);note.SectionHeightChanged+=RefitInlineTool;}
-        inlineTool = compactMode && compactContent!=null && (utility && compactTab==CompactTab.Tools||sonyDetail||parallelSettings||parallelMonitor);
+        inlineTool = compactMode && compactContent!=null && (utility && compactTab==CompactTab.Tools||sonyDetail||parallelSettings||parallelMonitor||parallelGuide);
+        if(parallelGuide&&content is Widgets.ParallelOnboardingPage guide)guide.SectionHeightChanged+=RefitInlineTool;
         if(parallelSettings&&content is Options draft){draft.SectionHeightChanged+=RefitInlineTool;draft.DraftChanged+=QueueDeferredDictationTransitions;}
         if(parallelMonitor&&content is Widgets.ParallelMonitorLayout monitor)
         {
@@ -440,11 +447,11 @@ public partial class Capsule : Window
         bool settingsPage=content is Options;
         bool parallelTool=inlineTool&&ParallelUtility(content);
         SetNativeUtilityPageStyle(parallelTool);
-        Page.Children.OfType<DockPanel>().Single().Visibility=sonyDetail||parallelSettings||parallelNotes||parallelMonitor||parallelRecording?Visibility.Collapsed:Visibility.Visible;
-        Page.Children.OfType<Border>().Single().Visibility=sonyDetail||parallelSettings||parallelNotes||parallelMonitor||parallelRecording?Visibility.Collapsed:Visibility.Visible;
-        Page.RowDefinitions[0].Height=new(sonyDetail||parallelSettings||parallelNotes||parallelMonitor||parallelRecording?0:parallelTool?36:settingsPage?44:54);
+        Page.Children.OfType<DockPanel>().Single().Visibility=sonyDetail||parallelSettings||parallelNotes||parallelMonitor||parallelRecording||parallelGuide?Visibility.Collapsed:Visibility.Visible;
+        Page.Children.OfType<Border>().Single().Visibility=sonyDetail||parallelSettings||parallelNotes||parallelMonitor||parallelRecording||parallelGuide?Visibility.Collapsed:Visibility.Visible;
+        Page.RowDefinitions[0].Height=new(sonyDetail||parallelSettings||parallelNotes||parallelMonitor||parallelRecording||parallelGuide?0:parallelTool?36:settingsPage?44:54);
         PageScroll.Margin=parallelTool?new Thickness(0,0,0,8):settingsPage?new Thickness(8,0,8,7):new Thickness(14,0,14,17);
-        PageScroll.VerticalScrollBarVisibility = content is Options or Widgets.SonyPage or Widgets.ParallelMonitorLayout ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto;
+        PageScroll.VerticalScrollBarVisibility = content is Options or Widgets.SonyPage or Widgets.ParallelMonitorLayout or Widgets.ParallelOnboardingPage ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto;
         PageScroll.Content = content;
         PageScroll.ScrollToTop();
         if(parallelTool){Page.BeginAnimation(UIElement.OpacityProperty,null);Page.Opacity=1;Page.RenderTransform=Transform.Identity;}
@@ -459,7 +466,8 @@ public partial class Capsule : Window
         {
             if(PageScroll.Content!=content||HasPopup(Page)||!OwnsKeyboardInput(content,ticket))return;
             var editor=content is Options?null:FindEditor(content);
-            if(editor!=null)FocusKeyboardTarget(content,editor);
+            if(content is Widgets.ParallelOnboardingPage guide)FocusKeyboardTarget(content,guide.SkipButton);
+            else if(editor!=null)FocusKeyboardTarget(content,editor);
             else{content.Focusable=true;FocusKeyboardTarget(content,content);}
         },DispatcherPriority.Input);
     }

@@ -40,6 +40,7 @@ internal sealed record Preferences(bool Fullscreen = true, bool Visualizer = tru
 {
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     static string FileName => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WinNotch", "settings.json");
+    internal static string ProfileSettingsFile=>FileName;
     static string Launch => $"\"{Environment.ProcessPath}\"";
 
     // Normal startup chooses the supported user workspace without rewriting

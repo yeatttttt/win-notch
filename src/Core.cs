@@ -1,3 +1,4 @@
+using System.Linq;
 using WinNotch.Media;
 using WinNotch.Integration;
 using WinNotch.Windowing;
@@ -24,6 +25,14 @@ internal sealed partial class Core : IDisposable
     internal Tray Icon => tray;
     internal Capsule Window => window;
     Desktop desktop = null!;
+    OnboardingShellHost? onboarding;
+    internal void AttachOnboarding(OnboardingStateStore store,OnboardingStartupAdmission admission)
+    {
+        onboarding=new(window,store,admission,()=>new GuideContext(window.Position.Edge,preferences.Density,preferences.HoverToOpen,
+            PlayerAvailable:window.Playing,AiAvailable:window.Feeds.AiUsage.Any(p=>p.Status==AiUsageStatus.Ready),
+            GameShortcut:preferences.GameOverlay&&preferences.Metrics!=0?preferences.GameShortcut:null,GameOverlayEnabled:preferences.GameOverlay&&preferences.Metrics!=0,ReplayAvailable:true),
+            ()=>quitting||System.Threading.Volatile.Read(ref settingsShutdownAdmission)!=0||picking||recorder!=null);
+    }
 
     internal void Settings()
     {
@@ -39,6 +48,7 @@ internal sealed partial class Core : IDisposable
         var baseline=preferences;
         long lockRevisionAtSave=dockLockRevision;
         var options=new Options(baseline,window.Feeds,autoApply:true,cityReader:ReloadForecastCityAsync,cityPersist:CommitForecastCityAsync,canonicalUserMode:true);
+        onboarding?.AttachHelp(options);
         options.Saving+=()=>lockRevisionAtSave=dockLockRevision;
         options.Cancelled+=window.ClosePage;
         options.Saved+=value=>{preferences=Preferences.MergeOptions(preferences,baseline,value,dockLockRevision==lockRevisionAtSave);window.ClosePage();Apply();};
@@ -79,6 +89,7 @@ internal sealed partial class Core : IDisposable
 
     void Apply()
     {
+        onboarding?.InvalidateConfiguration();
         preferences=preferences.RuntimeProjection();
         window.Configure(preferences);
         window.HoverToOpen = preferences.HoverToOpen;
@@ -241,6 +252,7 @@ internal sealed partial class Core : IDisposable
 
     public void Dispose()
     {
+        onboarding?.Dispose();
         trackGrace.Stop();
         // Only shutdown waits briefly for the ordered preference writes; never block render or input.
         try { if(!Preferences.FlushWrites().Wait(TimeSpan.FromMilliseconds(500))) Trace.TraceWarning("Preference save still pending during shutdown"); } catch (Exception ex) { Trace.TraceWarning(ex.Message); }
