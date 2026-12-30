@@ -19,6 +19,7 @@ using Send=WinNotch.Integration.Connect.PhoneSendProtocol;
 internal sealed class PinnedLoopbackSendClient
 {
     readonly Send.PeerScope peer;
+    readonly SendEndpointPlan endpoint;
     readonly X509Certificate2 sender;
     readonly byte[] expectedPin;
     readonly Uri origin;
@@ -26,7 +27,8 @@ internal sealed class PinnedLoopbackSendClient
     internal int SuccessfulPins{get;private set;}
     internal PinnedLoopbackSendClient(Send.PeerScope peer,X509Certificate2 sender)
     {
-        if(peer.LocalAddress!="127.0.0.1"||peer.RemoteAddress!="127.0.0.1"||peer.PrefixLength!=32||peer.RemotePort is <1 or >65535||
+        endpoint=SendEndpointPlan.Loopback(peer);
+        if(!endpoint.IsLoopback||
            !sender.HasPrivateKey||!string.Equals(Pin(sender),peer.SenderFingerprint,StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("proof only exact loopback and sender certificate");
         this.peer=peer;this.sender=sender;expectedPin=Convert.FromHexString(peer.RemoteFingerprint);
@@ -83,14 +85,13 @@ internal sealed class PinnedLoopbackSendClient
             ConnectCallback=async (context,ct)=>{
                 if(Interlocked.Increment(ref attempts)!=1)throw new IOException("retry prohibited");
                 SocketAttempts++;
-                if(context.DnsEndPoint.Host!=peer.RemoteAddress||context.DnsEndPoint.Port!=peer.RemotePort)throw new IOException("peer route refused");
+                if(!endpoint.IsLoopback||!endpoint.Dials(context.DnsEndPoint))throw new IOException("peer route refused");
                 var socket=new Socket(AddressFamily.InterNetwork,SocketType.Stream,ProtocolType.Tcp);
                 try
                 {
-                    socket.Bind(new IPEndPoint(IPAddress.Loopback,0));
-                    await socket.ConnectAsync(new IPEndPoint(IPAddress.Loopback,peer.RemotePort),ct);
-                    if(socket.LocalEndPoint is not IPEndPoint l||!l.Address.Equals(IPAddress.Loopback)||
-                       socket.RemoteEndPoint is not IPEndPoint r||!r.Address.Equals(IPAddress.Loopback)||r.Port!=peer.RemotePort)
+                    socket.Bind(endpoint.LocalBind);
+                    await socket.ConnectAsync(endpoint.Remote,ct);
+                    if(!endpoint.Matches(socket.LocalEndPoint,socket.RemoteEndPoint))
                         throw new IOException("socket endpoint refused");
                     return new NetworkStream(socket,ownsSocket:true);
                 }

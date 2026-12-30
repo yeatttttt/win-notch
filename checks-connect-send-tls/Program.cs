@@ -207,8 +207,60 @@ internal static class Program
         Directory.Delete(Path.Combine(root,"stage"),false);Directory.Delete(Path.Combine(root,"keys"),false);
         File.Delete(Path.Combine(root,"root.marker"));File.Delete(Path.Combine(root,"root.lock"));Directory.Delete(root,false);
     }
+    static void PrivateRouteProof()
+    {
+        string nic=Guid.NewGuid().ToString("D");
+        var peer=new Send.PeerScope(new string('A',64),nic,"192.168.10.2",24,"192.168.10.3",53317,
+            new string('B',64),Alias,new string('C',64),53317);
+        var row=new LocalSendDiscovery.NicSnapshot(nic,IPAddress.Parse(peer.LocalAddress),24,
+            LocalSendDiscovery.NicCategory.Private,LocalSendDiscovery.NicKind.Wifi,true,false,false);
+        var fresh=new[]{row};
+        var route=SendEndpointPlan.Private(peer,fresh);
+        Check(!route.IsLoopback&&route.LocalBind.Equals(new IPEndPoint(IPAddress.Parse(peer.LocalAddress),0))&&
+            route.Remote.Equals(new IPEndPoint(IPAddress.Parse(peer.RemoteAddress),53317)),"private route exact selected source/target");
+        Check(route.Dials(new System.Net.DnsEndPoint(peer.RemoteAddress,53317))&&
+            !route.Dials(new System.Net.DnsEndPoint("phone.local",53317))&&
+            !route.Dials(new System.Net.DnsEndPoint(peer.RemoteAddress,443)),"no DNS or port fallback");
+        Check(route.Matches(new IPEndPoint(IPAddress.Parse(peer.LocalAddress),32000),route.Remote)&&
+            !route.Matches(new IPEndPoint(IPAddress.Loopback,32000),route.Remote)&&
+            !route.Matches(new IPEndPoint(IPAddress.Parse(peer.LocalAddress),32000),new IPEndPoint(IPAddress.Parse("192.168.10.4"),53317)),
+            "socket evidence exact source and receiver");
+        void Refused(Send.PeerScope scope,LocalSendDiscovery.NicSnapshot[] rows,string why)
+        {
+            bool refused=false;try{_=SendEndpointPlan.Private(scope,rows);}catch(InvalidDataException){refused=true;}
+            Check(refused,"private route refuses "+why);
+        }
+        Refused(peer with{RemotePort=443},fresh,"changed receiver port");
+        Refused(peer with{RemoteAddress="192.168.11.3"},fresh,"off-subnet peer");
+        Refused(peer with{RemoteAddress="192.168.10.255"},fresh,"broadcast peer");
+        Refused(peer with{RemoteAddress=peer.LocalAddress},fresh,"own address");
+        Refused(peer with{RemoteAddress="127.0.0.1"},fresh,"loopback fallback");
+        Refused(peer with{PrefixLength=25},fresh,"changed prefix");
+        Refused(peer with{InterfaceId=Guid.NewGuid().ToString("D")},fresh,"changed NIC");
+        Refused(peer,[row with{Category=LocalSendDiscovery.NicCategory.Public}],"public NIC");
+        Refused(peer,[row with{VirtualOrVpn=true}],"VPN route");
+        Refused(peer,[row with{RouteAmbiguous=true}],"ambiguous route");
+        Refused(peer,[row with{Refusal=LocalSendDiscovery.NicRefusal.InterfaceIsolationUnknown}],"unproved strong-host isolation");
+        Refused(peer,[row,row],"duplicate route identity");
+        using var watch=new CancellationTokenSource();
+        using var lease=new PrivateSendRouteLease(peer,fresh,TimeSpan.FromSeconds(30),watch.Token);
+        Check(lease.Check(peer,fresh)!=null&&!lease.Token.IsCancellationRequested,"fresh private lease admits exact scoped plan");
+        Check(lease.Check(peer,[row with{Up=false}])==null&&lease.Token.IsCancellationRequested&&lease.Check(peer,fresh)==null,
+            "changed facts permanently revoke, no recovered-route retry");
+        using var lease2=new PrivateSendRouteLease(peer,fresh,TimeSpan.FromSeconds(30),watch.Token);
+        Check(lease2.Check(peer with{RemoteFingerprint=new string('E',64)},fresh)==null&&lease2.Token.IsCancellationRequested,
+            "changed peer pin revokes exact route lease");
+        using var lease3=new PrivateSendRouteLease(peer,fresh,TimeSpan.FromSeconds(30),watch.Token);
+        watch.Cancel();Check(lease3.Token.IsCancellationRequested&&lease3.Check(peer,fresh)==null,"watch cancellation immediately reaches operation token");
+        using var timerLease=new PrivateSendRouteLease(peer,fresh,TimeSpan.FromMilliseconds(20),CancellationToken.None);
+        Check(SpinWait.SpinUntil(()=>timerLease.Token.IsCancellationRequested,TimeSpan.FromSeconds(2))&&timerLease.Check(peer,fresh)==null,
+            "lease deadline automatically revokes route");
+        bool noReal=false;try{_=SendEndpointPlan.Loopback(peer);}catch(InvalidDataException){noReal=true;}
+        Check(noReal,"loopback execution plan cannot be created for private destination");
+    }
     static async Task Main()
     {
+        PrivateRouteProof();
         string fixture=Path.Combine(Path.GetTempPath(),"wnc-send-tls-proof-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(fixture);
         string file=Path.Combine(fixture,"sample.bin"),changed=Path.Combine(fixture,"changed.bin");
         File.WriteAllBytes(file,Bytes);File.WriteAllBytes(changed,new byte[Bytes.Length]);string? root=null;
