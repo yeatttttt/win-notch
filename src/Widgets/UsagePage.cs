@@ -109,10 +109,38 @@ internal sealed class UsagePage : DockPanel
         providerCards.SizeChanged+=(_,_)=>AmbientGeometryChanged?.Invoke();
         providerScroll.ScrollChanged+=(_,e)=>{if(e.VerticalChange!=0||e.ViewportHeightChange!=0)AmbientGeometryChanged?.Invoke();};
         SizeChanged+=(_,e)=>{if(e.WidthChanged)FitProviderColumns(e.NewSize.Width);};
-        IsVisibleChanged+=(_,_)=>{if(IsLoaded)source.SetAiUsageVisible(AiUsageProviders.Codex,IsVisible);};
-        Loaded+=(_,_)=>{source.AiUsageChanged-=RefreshProvider;source.AiUsageChanged+=RefreshProvider;source.SetAiUsageVisible(AiUsageProviders.Codex,IsVisible);RefreshProvider();};
-        Unloaded+=(_,_)=>{source.AiUsageChanged-=RefreshProvider;source.SetAiUsageVisible(AiUsageProviders.Codex,false);};
+        IsVisibleChanged+=(_,_)=>{if(IsLoaded)SetProviderPresentation(IsVisible);};
+        Loaded+=(_,_)=>SetProviderPresentation(IsVisible);
+        Unloaded+=(_,_)=>SetProviderPresentation(false);
         RefreshProvider();
+    }
+
+    // The capsule often keeps this view loaded while its panel is hidden.
+    // Shared provider collection still owns the latest data. Only an actually
+    // visible presentation subscribes/rebuilds; reopening paints once from
+    // the authoritative snapshot, not any captured intermediate update.
+    Action? providerRefresh;
+    long providerPresentationVersion;
+    void SetProviderPresentation(bool show)
+    {
+        if(show==(providerRefresh!=null))return;
+        long version=++providerPresentationVersion;
+        if(!show)
+        {
+            var retired=providerRefresh;
+            providerRefresh=null;
+            if(retired!=null)source.AiUsageChanged-=retired;
+            source.SetAiUsageVisible(AiUsageProviders.Codex,false);
+            return;
+        }
+        Action refresh=()=>{if(version==providerPresentationVersion&&providerRefresh!=null)RefreshProvider();};
+        providerRefresh=refresh;
+        // Demand can publish synchronously. Read the resulting authoritative
+        // latest state once, after admission, rather than painting twice.
+        source.SetAiUsageVisible(AiUsageProviders.Codex,true);
+        if(!ReferenceEquals(providerRefresh,refresh))return;
+        source.AiUsageChanged+=refresh;
+        refresh();
     }
 
     void RefreshProvider()
