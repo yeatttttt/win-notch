@@ -839,7 +839,7 @@
       "scope": "monitor,profiles,focus,layout",
       "suite": "section-ui",
       "markers": [
-        "actual Brightness → Arrangement → Profiles route mounts only injected local profile store without native write",
+        "Profiles route mounts only injected local profile store without native write",
         "actual profile name textbox uses explicit mounted keyboard input lease",
         "actual shell Save current persists profile metadata only",
         "actual profile Preview stages exact geometry with current/desired diff and zero writes",
