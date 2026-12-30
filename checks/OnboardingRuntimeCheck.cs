@@ -88,7 +88,8 @@ internal static class OnboardingRuntimeCheck
             shell.Toggle();Body(shell);Check(host.ActivePage==null,"closed guide requires manual Resume, not repeat auto offer");
             Manual(shell,host,p,folder,key+"-help-resume",portrait,dpi);page=host.ActivePage!;
             Check(page.ConfirmedCursor.Step==GuideStep.Personalize,"Help opens last confirmed step");
-            if(finish){Click(page,page.NextButton);Draw(shell,key+"-final",portrait,dpi);Click(page,page.NextButton);Marker(store,T.Outcome.Completed,null);}
+            Click(page,page.NextButton);Draw(shell,key+"-final",portrait,dpi);
+            if(finish){Click(page,page.NextButton);Marker(store,T.Outcome.Completed,null);}
             else{Click(page,page.SkipButton);Marker(store,T.Outcome.Skipped,null);}
             Until(()=>host.ActivePage==null&&!shell.PageOpen);Check(shell.SelectedTab==Capsule.CompactTab.System,"terminal returns to actual prior section");
             Manual(shell,host,p,folder,key+"-help-replay",portrait,dpi);page=host.ActivePage!;

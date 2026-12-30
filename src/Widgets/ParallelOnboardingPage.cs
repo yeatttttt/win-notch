@@ -289,6 +289,10 @@ internal sealed class ParallelOnboardingPage:Grid,IDisposable
         Intro(Ui.Pick("Быстрый доступ","Quick access"),Ui.Pick("Шестерёнка открывает настройки. Быстрые действия находятся в своих разделах.","The gear opens Settings. Quick actions live in their own sections."));
         body.Children.Add(GuideRow("⚙",Ui.Pick("Настройки","Settings"),Ui.Pick("Внешний вид, виджеты и поведение","Appearance, widgets and behavior")));
         body.Children.Add(new Border{Height=1,Background=Parallel.Hairline,Margin=new(0,1,0,5)});
+        var privacy=Wrap(Ui.Pick("Автосбор буфера обмена включён по умолчанию. Чувствительный текст без метки исключения может остаться в памяти до выхода из WinNotch. Отключить автосбор можно в разделе «Язык и данные» настроек.",
+            "Clipboard auto-capture is on by default. Sensitive text without an exclusion flag may stay in memory until you quit WinNotch. Disable auto-capture in Settings → Language & data."),11.5);
+        privacy.Tag="clipboard-privacy-disclosure";privacy.Margin=new(0,0,0,7);body.Children.Add(privacy);
+        body.Children.Add(new Border{Height=1,Background=Parallel.Hairline,Margin=new(0,1,0,5)});
         if(!string.IsNullOrWhiteSpace(context.GameShortcut))
         {
             body.Children.Add(GuideRow("◷",Ui.Pick("Горячая клавиша в игре","Game overlay shortcut"),context.GameOverlayEnabled?

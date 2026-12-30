@@ -91,6 +91,11 @@ internal static class ParallelOnboardingCheck
             Click(page.NextButton);Draw("step3");Footer("quick access");
             Check(page.ConfirmedCursor.Step==GuideStep.QuickAccess&&requests.Count==2&&Find<TextBlock>(page).Any(t=>t.Text.Contains(en?"Ctrl+Shift+F12":"Утилиты → Таймер"))&&
                 !Find<TextBlock>(page).Any(t=>t.Text.Contains("Alt+=")),label+" exact configured game shortcut or honest safe alternative, never a fake general hotkey");
+            var privacy=Find<TextBlock>(page).Single(t=>Equals(t.Tag,"clipboard-privacy-disclosure"));
+            Check(Within(privacy,root)&&privacy.TextWrapping==TextWrapping.Wrap&&privacy.TextTrimming==TextTrimming.None&&
+                privacy.Text.Contains(en?"Clipboard auto-capture is on by default":"Автосбор буфера обмена включён по умолчанию")&&privacy.Text.Contains(en?"exclusion flag":"метки исключения")&&
+                privacy.Text.Contains(en?"memory until you quit WinNotch":"в памяти до выхода из WinNotch")&&
+                privacy.Text.Contains(en?"Language & data":"Язык и данные"),label+" visible truthful clipboard disclosure and opt-out path");
             Click(page.BackButton);Draw("back");Footer("back");
             Check(page.ConfirmedCursor.Step==GuideStep.Personalize&&page.SampleDensity==CollapsedDensity.Detailed&&requests.Count==3,label+" back uses same confirmed session and remembers local preview only");
             Click(page.NextButton);Draw("step3-final");Click(page.NextButton);
