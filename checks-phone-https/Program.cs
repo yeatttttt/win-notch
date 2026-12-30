@@ -222,10 +222,27 @@ internal static class Program
         checks++;Console.WriteLine("OK HTTPS proof "+label);
     }
 
-    // Keys and certificates are generated in this process only. No store, PFX, trust-install or file.
-    static X509Certificate2 Certificate(bool server)
+    sealed class Credential(X509Certificate2 cert,IDisposable? lease=null):IDisposable
     {
-        using RSA rsa=RSA.Create(2048);
+        internal X509Certificate2 Cert=>cert;
+        public void Dispose(){try{cert.Dispose();}finally{lease?.Dispose();}}
+    }
+
+    // Default remains memory-only. Named CNG is a distinct explicit test mode, never a fallback.
+    static Credential Certificate(bool server,string root,bool namedCng)
+    {
+        if(namedCng)
+        {
+            if(!OperatingSystem.IsWindows())throw new PlatformNotSupportedException();
+            var lease=new NamedCngProofKey(root);
+            try{return new Credential(lease.CreateCertificate(rsa=>BuildCertificate(server,rsa)),lease);}
+            catch{lease.Dispose();throw;}
+        }
+        using RSA memory=RSA.Create(2048);
+        return new Credential(BuildCertificate(server,memory));
+    }
+    static X509Certificate2 BuildCertificate(bool server,RSA rsa)
+    {
         var req=new CertificateRequest(server?"CN=localhost":"CN=WinNotch test client",rsa,HashAlgorithmName.SHA256,RSASignaturePadding.Pkcs1);
         req.CertificateExtensions.Add(new X509BasicConstraintsExtension(false,false,0,true));
         req.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature|X509KeyUsageFlags.KeyEncipherment,true));
@@ -246,6 +263,8 @@ internal static class Program
             SslOptions=new SslClientAuthenticationOptions{
                 EnabledSslProtocols=SslProtocols.Tls12|SslProtocols.Tls13,
                 ClientCertificates=sender==null?new X509CertificateCollection():new X509CertificateCollection{sender},
+                LocalCertificateSelectionCallback=(_,_,_,_,_)=>sender!,
+                AllowTlsResume=false,
                 RemoteCertificateValidationCallback=(_,cert,_,errors)=>PhoneHttpsProof.Pinned(cert,errors,[serverPin])
             }
         };
@@ -299,24 +318,56 @@ internal static class Program
         }
     }
 
-    static async Task<int> Main()
+    static async Task<int> Main(string[] args)
     {
-        try{await RunAsync();return 0;}
+        if(args.Length>1||args.Length==1&&args[0] is not ("--named-cng-proof" or "--named-cng-lifecycle-only"))return 1;
+        bool named=args.Length==1;
+        try
+        {
+            if(named&&args[0]=="--named-cng-lifecycle-only")RunLifecycleOnly();
+            else await RunAsync(named);
+            if(named)VerifyNamedCleanup();
+            return 0;
+        }
         catch(EphemeralTlsBlocked){Console.Error.WriteLine("BLOCKED HTTPS proof: Windows Schannel rejected memory-only credential (0x8009030E); no keys persisted, no wire interoperability established");return 2;}
         catch(ProofFailure e){Console.Error.WriteLine("FAIL HTTPS proof "+e.Message);return 1;}
         catch(Exception e){for(Exception? current=e;current!=null;current=current.InnerException)Console.Error.WriteLine("FAIL HTTPS proof "+current.GetType().Name+" (0x"+current.HResult.ToString("X8")+")");return 1;}
     }
 
-    static async Task RunAsync()
+    static void RunLifecycleOnly()
+    {
+        var root=Path.Combine(Path.GetTempPath(),"wnc-cng-lifecycle-"+Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            using(var normal=Certificate(true,root,true))Check(normal.Cert.HasPrivateKey,"named CNG certificate made");
+            try
+            {
+                using var faulted=Certificate(false,root,true);
+                throw new ProofFailure("synthetic post-create exception");
+            }
+            catch(ProofFailure e) when(e.Message=="synthetic post-create exception"){}
+            Check(Directory.GetFileSystemEntries(root).Length==0,"normal and faulted named CNG journals removed");
+        }
+        finally{Directory.Delete(root,false);}
+    }
+
+    static void VerifyNamedCleanup()
+    {
+        if(!OperatingSystem.IsWindows())throw new PlatformNotSupportedException();
+        Check(NamedCngProofKey.Created>0&&NamedCngProofKey.Created==NamedCngProofKey.Deleted,"all created named CNG keys verified deleted");
+    }
+
+    static async Task RunAsync(bool namedCng)
     {
         var root=Path.Combine(Path.GetTempPath(),"wnc-https-proof-"+Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
         try
         {
-            using var receiver=Certificate(true);
-            using var sender=Certificate(false);
-            using var other=Certificate(false);
-            using var unknown=Certificate(false);
+            using var receiverLease=Certificate(true,root,namedCng); var receiver=receiverLease.Cert;
+            using var senderLease=Certificate(false,root,namedCng); var sender=senderLease.Cert;
+            using var otherLease=Certificate(false,root,namedCng); var other=otherLease.Cert;
+            using var unknownLease=Certificate(false,root,namedCng); var unknown=unknownLease.Cert;
             var serverPin=SHA256.HashData(receiver.RawData);
             var senderPin=SHA256.HashData(sender.RawData);
             var otherPin=SHA256.HashData(other.RawData);
@@ -340,7 +391,7 @@ internal static class Program
                 using var preflight=await client.GetAsync(Proto.PreparePath);
                 Check(preflight.StatusCode==HttpStatusCode.MethodNotAllowed,"positive pinned mTLS preflight");
             }
-            catch(HttpRequestException) when(host.EphemeralKeyFailure){throw new EphemeralTlsBlocked();}
+            catch(HttpRequestException) when(!namedCng&&host.EphemeralKeyFailure){throw new EphemeralTlsBlocked();}
             using var wrong=Client(host.Address,other,serverPin);
             using var untrusted=Client(host.Address,unknown,serverPin);
             using var certless=Client(host.Address,null,serverPin);
@@ -394,8 +445,8 @@ internal static class Program
         Directory.CreateDirectory(second);
         try
         {
-            using var receiver=Certificate(true);
-            using var sender=Certificate(false);
+            using var receiverLease=Certificate(true,second,namedCng); var receiver=receiverLease.Cert;
+            using var senderLease=Certificate(false,second,namedCng); var sender=senderLease.Cert;
             var pin=SHA256.HashData(receiver.RawData);
             await using var host=new PhoneHttpsProof(second,receiver,[SHA256.HashData(sender.RawData)]);
             await host.StartAsync();
