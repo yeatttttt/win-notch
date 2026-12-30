@@ -1,4 +1,6 @@
 using System.Net;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using WinNotch.Connect.Helper;
 using Stage=WinNotch.Integration.PhoneReceiveStage;
 
@@ -19,8 +21,16 @@ internal static class RetentionChecks
     {
         string root=Path.Combine(Path.GetTempPath(),"wnc-retain-"+Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
-        string staged=Path.Combine(root,"stage"),existing=Path.Combine(root,"existing.txt"),saved=Path.Combine(root,"saved.txt");
+        string staged=Path.Combine(root,"stage"),exports=Path.Combine(root,"exports"),existing=Path.Combine(exports,"existing.txt"),saved=Path.Combine(exports,"saved.txt");
         Directory.CreateDirectory(staged);
+        using(var identity=WindowsIdentity.GetCurrent())
+        {
+            var owner=identity.User!;var acl=new DirectorySecurity();acl.SetOwner(owner);acl.SetAccessRuleProtection(true,false);
+            var inherit=InheritanceFlags.ContainerInherit|InheritanceFlags.ObjectInherit;
+            acl.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier(WellKnownSidType.NetworkSid,null),FileSystemRights.FullControl,inherit,PropagationFlags.None,AccessControlType.Deny));
+            acl.AddAccessRule(new FileSystemAccessRule(owner,FileSystemRights.FullControl,inherit,PropagationFlags.None,AccessControlType.Allow));
+            new DirectoryInfo(exports).Create(acl);
+        }
         var stage=new Stage(staged,preserveAccepted:true);
         try
         {
@@ -29,19 +39,19 @@ internal static class RetentionChecks
             check(stage.ReadyLocally(admission).Count==1&&Directory.GetFiles(staged,"*.ready",SearchOption.AllDirectories).Length==1,
                 "candidate stop retains accepted ready bytes");
             File.WriteAllText(existing,"untouched");
-            try{await LocalFileExport.SaveAsync(stage,admission,"file",existing,default);check(false,"existing export refused");}
+            try{await LocalFileExport.SaveAsync(stage,admission,"file",existing,exports,default);check(false,"existing export refused");}
             catch(IOException){check(File.ReadAllText(existing)=="untouched"&&stage.ReadyLocally(admission).Count==1,"existing destination preserved and ready source retained");}
-            try{await LocalFileExport.SaveAsync(stage,admission,"file",saved+":bad",default);check(false,"ADS export refused");}
+            try{await LocalFileExport.SaveAsync(stage,admission,"file",saved+":bad",exports,default);check(false,"ADS export refused");}
             catch(InvalidDataException){check(true,"ADS destination refused");}
             using(var cancel=new CancellationTokenSource())
             {
                 cancel.Cancel();
-                try{await LocalFileExport.SaveAsync(stage,admission,"file",saved,cancel.Token);check(false,"canceled export refused");}
+                try{await LocalFileExport.SaveAsync(stage,admission,"file",saved,exports,cancel.Token);check(false,"canceled export refused");}
                 catch(OperationCanceledException){check(!File.Exists(saved)&&stage.ReadyLocally(admission).Count==1,"canceled export preserves ready");}
             }
-            check(await LocalFileExport.SaveAsync(stage,admission,"file",saved,default)==LocalFileExport.Outcome.Saved&&
+            check(await LocalFileExport.SaveAsync(stage,admission,"file",saved,exports,default)==LocalFileExport.Outcome.Saved&&
                 File.ReadAllBytes(saved).SequenceEqual(Bytes),"explicit atomic no-overwrite export of retained bytes");
-            check(!Directory.EnumerateFileSystemEntries(staged).Any()&&!Directory.GetFiles(root,"*.partial").Any(),
+            check(!Directory.EnumerateFileSystemEntries(staged).Any()&&!Directory.GetFiles(exports,"*.partial").Any(),
                 "successful export acknowledges exact source and leaves no partial");
             admission=await Fill(stage);
             stage.SetEnabledLocally(false);
@@ -53,7 +63,7 @@ internal static class RetentionChecks
             // test-owned exact outputs only; no recursive cleanup or unrelated path deletion
             if(File.Exists(existing))File.Delete(existing);
             if(File.Exists(saved))File.Delete(saved);
-            Directory.Delete(staged,false);Directory.Delete(root,false);
+            Directory.Delete(staged,false);Directory.Delete(exports,false);Directory.Delete(root,false);
         }
     }
 }

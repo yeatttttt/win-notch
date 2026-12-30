@@ -9,10 +9,11 @@ internal static class LocalFileExport
 {
     internal enum Outcome { Saved, SavedSourceRetained }
     internal static async Task<Outcome> SaveAsync(PhoneReceiveStage stage,PhoneReceiveStage.Admission admission,
-        string fileId,string chosenPath,CancellationToken cancel)
+        string fileId,string chosenPath,string trustedExportRoot,CancellationToken cancel)
     {
         cancel.ThrowIfCancellationRequested();
         string parent=ValidateDestination(chosenPath);
+        OwnedReceiveWorkspace.ValidatePrivateExportParent(trustedExportRoot,parent);
         if(Present(chosenPath))throw new IOException("destination exists");
         string partial=Path.Combine(parent,".winnotch-save-"+Convert.ToHexString(RandomNumberGenerator.GetBytes(32))+".partial");
         bool owned=false,moved=false;
@@ -28,6 +29,7 @@ internal static class LocalFileExport
             }
             cancel.ThrowIfCancellationRequested();
             _=ValidateDestination(chosenPath);
+            OwnedReceiveWorkspace.ValidatePrivateExportParent(trustedExportRoot,parent);
             if((File.GetAttributes(partial)&(FileAttributes.ReparsePoint|FileAttributes.Directory))!=0)
                 throw new IOException("unsafe export temporary file");
             File.Move(partial,chosenPath,overwrite:false);
@@ -41,6 +43,7 @@ internal static class LocalFileExport
             {
                 // Refuse to delete if local path changed. Preserve uncertainty and the source.
                 _=ValidateDestination(chosenPath);
+            OwnedReceiveWorkspace.ValidatePrivateExportParent(trustedExportRoot,parent);
                 if(Present(partial)&&(File.GetAttributes(partial)&(FileAttributes.ReparsePoint|FileAttributes.Directory))==0)
                     File.Delete(partial);
             }

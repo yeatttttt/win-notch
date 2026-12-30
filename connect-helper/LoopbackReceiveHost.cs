@@ -31,6 +31,13 @@ internal sealed class LoopbackReceiveHost : IAsyncDisposable
     readonly OwnedReceiveWorkspace.KeyLease key;
     readonly X509Certificate2 certificate;
     readonly Proto protocol;
+    readonly LocalSendDiscovery.Binding? privateBinding;
+    readonly Action? stateChanged;
+#if CONNECT_LAN_CANDIDATE
+    PrivateMulticastLease? multicast;
+    CancellationTokenSource? routeLifetime;
+    IDisposable? routeWatch;
+#endif
     LocalSendDiscovery? discovery;
     readonly WebApplication app;
     readonly CancellationTokenSource lifetime;
@@ -42,9 +49,9 @@ internal sealed class LoopbackReceiveHost : IAsyncDisposable
 
     LoopbackReceiveHost(OwnedReceiveWorkspace workspace,Stage stage,OwnedReceiveWorkspace.KeyLease key,
         X509Certificate2 certificate,Func<Proto.LocalOffer,CancellationToken,Task<Proto.LocalDecision?>> consent,
-        string? expectedPin,CancellationTokenSource lifetime)
+        string? expectedPin,CancellationTokenSource lifetime,LocalSendDiscovery.Binding? privateBinding,Action? stateChanged)
     {
-        this.workspace=workspace;this.stage=stage;this.key=key;this.certificate=certificate;this.lifetime=lifetime;
+        this.workspace=workspace;this.stage=stage;this.key=key;this.certificate=certificate;this.lifetime=lifetime;this.privateBinding=privateBinding;this.stateChanged=stateChanged;
         protocol=new(stage,consent);
         var builder=WebApplication.CreateSlimBuilder(new WebApplicationOptions{
             Args=[],ContentRootPath=workspace.Root,EnvironmentName="Production",ApplicationName=typeof(LoopbackReceiveHost).Assembly.FullName
@@ -64,7 +71,7 @@ internal sealed class LoopbackReceiveHost : IAsyncDisposable
             server.Limits.RequestHeadersTimeout=TimeSpan.FromSeconds(5);
             server.Limits.KeepAliveTimeout=TimeSpan.FromSeconds(5);
             server.Limits.MinRequestBodyDataRate=new MinDataRate(240,TimeSpan.FromSeconds(5));
-            server.Listen(IPAddress.Loopback,0,endpoint=>{
+            server.Listen(privateBinding?.Address??IPAddress.Loopback,0,endpoint=>{
                 endpoint.Protocols=HttpProtocols.Http1;
                 endpoint.UseHttps(https=>{
                     https.ServerCertificate=certificate;
@@ -85,9 +92,54 @@ internal sealed class LoopbackReceiveHost : IAsyncDisposable
         app.Run(Handle);
     }
 
-    internal static async Task<LoopbackReceiveHost> StartExplicitAsync(OwnedReceiveWorkspace workspace,
+    internal static Task<LoopbackReceiveHost> StartExplicitAsync(OwnedReceiveWorkspace workspace,
         Func<Proto.LocalOffer,CancellationToken,Task<Proto.LocalDecision?>> consent,string? expectedPin,TimeSpan lease,
-        CancellationToken parentLifetime,bool preserveAccepted=false)
+        CancellationToken parentLifetime,bool preserveAccepted=false,Action? stateChanged=null)
+        =>StartCoreAsync(workspace,consent,expectedPin,lease,parentLifetime,preserveAccepted,null,stateChanged);
+
+#if CONNECT_LAN_CANDIDATE
+    internal static async Task<LoopbackReceiveHost> StartPrivateExplicitAsync(OwnedReceiveWorkspace workspace,
+        Func<Proto.LocalOffer,CancellationToken,Task<Proto.LocalDecision?>> consent,string? expectedPin,TimeSpan lease,
+        CancellationToken parentLifetime,LocalSendDiscovery.Binding selected,IConnectNicFacts facts,Action? stateChanged=null)
+    {
+        // Subscribe BEFORE binding, then refresh native facts under a bounded helper supervisor.
+        // If a synchronous OS worker is stuck, never retry; abandon only that synthetic/owned
+        // helper process via its parent timeout. No listener is created before both gates pass.
+        var route=CancellationTokenSource.CreateLinkedTokenSource(parentLifetime);
+        IDisposable? watch=null;LoopbackReceiveHost? host=null;
+        try
+        {
+            route.Token.ThrowIfCancellationRequested();
+            if(facts is not IConnectNetworkChangeSource source||lease>TimeSpan.FromMinutes(2))throw new InvalidDataException("private watch/lease required");
+            var watching=Task.Run(()=>source.Watch(()=>{try{_=route.CancelAsync();}catch(ObjectDisposedException){}}));
+            try{watch=await watching.WaitAsync(TimeSpan.FromSeconds(2),route.Token);}
+            catch{_=watching.ContinueWith(done=>{if(done.Status==TaskStatus.RanToCompletion)done.Result.Dispose();else _=done.Exception;},TaskScheduler.Default);throw;}
+            var reading=Task.Run(facts.Read);
+            var live=LocalSendDiscovery.SelectPrivate(await reading.WaitAsync(TimeSpan.FromSeconds(2),route.Token),selected.InterfaceId,selected.Address);
+            if(live.PrefixLength!=selected.PrefixLength)throw new InvalidDataException("private route changed");
+            route.Token.ThrowIfCancellationRequested();
+            host=await StartCoreAsync(workspace,consent,expectedPin,lease,route.Token,true,live,stateChanged);
+            host.routeLifetime=route;host.routeWatch=watch;watch=null;
+            host.multicast=PrivateMulticastLease.Start(live,host.discovery!,new PollOnlyFacts(facts),new WindowsPrivateMulticastSender(),host.Lifetime,
+                ()=>{try{_=host.lifetime.CancelAsync();}catch(ObjectDisposedException){}});
+            return host;
+        }
+        catch
+        {
+            if(host!=null)await host.DisposeAsync();
+            else{try{workspace.Dispose();}finally{try{if(watch!=null)await Task.Run(watch.Dispose).WaitAsync(TimeSpan.FromSeconds(2));}finally{route.Dispose();}}}
+            throw;
+        }
+    }
+#endif
+#if CONNECT_LAN_CANDIDATE
+    sealed class PollOnlyFacts(IConnectNicFacts source):IConnectNicFacts
+    {public IReadOnlyList<LocalSendDiscovery.NicSnapshot> Read()=>source.Read();}
+#endif
+
+    static async Task<LoopbackReceiveHost> StartCoreAsync(OwnedReceiveWorkspace workspace,
+        Func<Proto.LocalOffer,CancellationToken,Task<Proto.LocalDecision?>> consent,string? expectedPin,TimeSpan lease,
+        CancellationToken parentLifetime,bool preserveAccepted,LocalSendDiscovery.Binding? privateBinding,Action? stateChanged)
     {
         // Ownership transfers on entry, including every validation/early cancellation failure.
         CancellationTokenSource? stop=null;
@@ -112,24 +164,28 @@ internal sealed class LoopbackReceiveHost : IAsyncDisposable
                 request.CertificateExtensions.Add(new X509BasicConstraintsExtension(false,false,0,true));
                 request.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature|X509KeyUsageFlags.KeyEncipherment,true));
                 request.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension(new OidCollection{new Oid("1.3.6.1.5.5.7.3.1")},true));
-                var san=new SubjectAlternativeNameBuilder();san.AddIpAddress(IPAddress.Loopback);san.AddDnsName("localhost");
+                var san=new SubjectAlternativeNameBuilder();san.AddIpAddress(privateBinding?.Address??IPAddress.Loopback);
+                if(privateBinding==null)san.AddDnsName("localhost");
                 request.CertificateExtensions.Add(san.Build());
                 cert=request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-1),DateTimeOffset.UtcNow.AddHours(1));
             }
-            using(var actual=cert.GetRSAPrivateKey())
-                if(actual is not RSACng named||named.Key.KeyName!=key.Name||named.Key.ExportPolicy!=CngExportPolicies.None)
+            using(var actualKey=cert.GetRSAPrivateKey())
+                if(actualKey is not RSACng named||named.Key.KeyName!=key.Name||named.Key.ExportPolicy!=CngExportPolicies.None)
                     throw new InvalidOperationException("receiver certificate ownership mismatch");
             stop.Token.ThrowIfCancellationRequested();
-            host=new(workspace,stage,key,cert,consent,expectedPin?.ToUpperInvariant(),stop);
+            host=new(workspace,stage,key,cert,consent,expectedPin?.ToUpperInvariant(),stop,privateBinding,stateChanged);
             using var startup=CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
             startup.CancelAfter(TimeSpan.FromSeconds(10));
             await host.app.StartAsync(startup.Token);
             var addresses=host.app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()?.Addresses;
             if(addresses?.Count!=1)throw new InvalidOperationException("unexpected host endpoint count");
             host.Address=new Uri(addresses.Single());
-            if(host.Address.Scheme!="https"||host.Address.Host!="127.0.0.1"||host.Address.Port<=0)
+            if(host.Address.Scheme!="https"||!IPAddress.TryParse(host.Address.Host,out var actual)||
+                !actual.Equals(privateBinding?.Address??IPAddress.Loopback)||host.Address.Port<=0)
                 throw new InvalidOperationException("unexpected host endpoint");
-            Volatile.Write(ref host.discovery,LocalSendDiscovery.ForLoopbackProof(new IPEndPoint(IPAddress.Loopback,host.Address.Port),cert,"WinNotch"));
+            var endpoint=new IPEndPoint(actual,host.Address.Port);
+            Volatile.Write(ref host.discovery,privateBinding==null?LocalSendDiscovery.ForLoopbackProof(endpoint,cert,"WinNotch"):
+                LocalSendDiscovery.ForSelectedPrivate(privateBinding,endpoint,cert,"WinNotch"));
             return host;
         }
         catch
@@ -203,7 +259,8 @@ internal sealed class LoopbackReceiveHost : IAsyncDisposable
     async Task Handle(HttpContext context)
     {
         if(lifetime.IsCancellationRequested){context.Response.StatusCode=403;return;}
-        if(!context.Request.IsHttps||!IPAddress.Loopback.Equals(context.Connection.RemoteIpAddress))
+        if(!context.Request.IsHttps||context.Connection.RemoteIpAddress is not{ } actualPeer||
+            !(privateBinding?.Accepts(actualPeer)??IPAddress.Loopback.Equals(actualPeer)))
         {context.Response.StatusCode=403;return;}
         int target=ParseTarget(context.Features.Get<IHttpRequestFeature>()?.RawTarget,out string path,out var query);
         if(target!=0){context.Response.StatusCode=target;return;}
@@ -241,6 +298,7 @@ internal sealed class LoopbackReceiveHost : IAsyncDisposable
             }
             var response=await protocol.HandleAsync(new(context.Request.Method,path,new(true,
                 context.Connection.RemoteIpAddress,fingerprint),query,context.Request.ContentLength,context.Request.Body),deadline.Token);
+            stateChanged?.Invoke();
             if(deadline.IsCancellationRequested){context.Abort();return;}
             context.Response.StatusCode=response.Status;
             if(response.Body!=null)
@@ -262,8 +320,8 @@ internal sealed class LoopbackReceiveHost : IAsyncDisposable
         try{return stage.ReadyLocally(admission);}
         catch(Stage.Refusal e) when(e.Reason==Stage.Code.Forbidden){return [];}
     }
-    internal Task<LocalFileExport.Outcome> SaveLocally(string fileId,string chosenPath,CancellationToken cancel)
-        =>LocalFileExport.SaveAsync(stage,protocol.CurrentAdmissionLocally()??throw new Stage.Refusal(Stage.Code.NotReady),fileId,chosenPath,cancel);
+    internal Task<LocalFileExport.Outcome> SaveLocally(string fileId,string chosenPath,string trustedExportRoot,CancellationToken cancel)
+        =>LocalFileExport.SaveAsync(stage,protocol.CurrentAdmissionLocally()??throw new Stage.Refusal(Stage.Code.NotReady),fileId,chosenPath,trustedExportRoot,cancel);
     internal void DiscardLocally()
     {
         var admission=protocol.CurrentAdmissionLocally();
@@ -273,7 +331,13 @@ internal sealed class LoopbackReceiveHost : IAsyncDisposable
     internal async Task StopNetworkAsync()
     {
         if(networkStopped)return;networkStopped=true;
-        try{lifetime.Cancel();stage.SetEnabledLocally(false);}
+        try
+        {
+            lifetime.Cancel();stage.SetEnabledLocally(false);
+#if CONNECT_LAN_CANDIDATE
+            if(multicast!=null)await multicast.DisposeAsync();
+#endif
+        }
         finally
         {
             try
@@ -287,7 +351,17 @@ internal sealed class LoopbackReceiveHost : IAsyncDisposable
                 finally
                 {
                     try{certificate.Dispose();}
-                    finally{key.Dispose();}
+                    finally
+                    {
+                        try{key.Dispose();}
+                        finally
+                        {
+#if CONNECT_LAN_CANDIDATE
+                            try{if(routeWatch!=null)await Task.Run(routeWatch.Dispose).WaitAsync(TimeSpan.FromSeconds(2));}
+                            finally{routeLifetime?.Dispose();}
+#endif
+                        }
+                    }
                 }
             }
         }

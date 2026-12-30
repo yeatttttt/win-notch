@@ -1,3 +1,9 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Security.AccessControl;
 using System.Security.Cryptography;
 using System.Security.Principal;
@@ -38,14 +44,20 @@ internal sealed class OwnedReceiveWorkspace : IDisposable
         if(!enabled)return null; // before filesystem, identity or key operations
         string parent=ExistingDirectory(trustedParent);
         var owner=CurrentUser();
-        string id=RandomId(),root=Path.Combine(parent,RootPrefix+id);
+        string id=RandomId();
+        return CreateOwnedRoot(parent,id,owner);
+    }
+
+    static OwnedReceiveWorkspace CreateOwnedRoot(string parent,string id,SecurityIdentifier owner)
+    {
+        string root=Path.Combine(parent,RootPrefix+id);
         CreateDirectory(root,owner);
         // Any partial creation is preserved on failure; never claim an existing or ambiguous root.
         WriteRecord(Path.Combine(root,"root.marker"),RootRecord(id,owner),owner);
         WriteRecord(Path.Combine(root,"root.lock"),RootRecord(id,owner),owner);
         CreateDirectory(Path.Combine(root,"stage"),owner);
         CreateDirectory(Path.Combine(root,"keys"),owner);
-        return OpenExplicitlyEnabled(root,true);
+        return OpenExplicitlyEnabled(root,true)!;
     }
 
     internal static OwnedReceiveWorkspace? OpenExplicitlyEnabled(string exactRoot,bool enabled)
@@ -70,6 +82,71 @@ internal sealed class OwnedReceiveWorkspace : IDisposable
             return workspace;
         }
         catch{handle.Dispose();throw;}
+    }
+
+    internal sealed record CandidatePaths(string Root,string ExportRoot);
+
+    // Local candidate only: an explicit test parent inside current user temp. Durable exact root
+    // pointer issued before root creation, never discover/reclaim by scanning sibling directories.
+    internal static CandidatePaths PrepareSyntheticCandidateRootLocally(string parent)
+    {
+        ValidateCandidateParentName(parent);
+        var owner=CurrentUser();
+        string parentRecord="WinNotch.Connect.Candidate/v1\n"+owner.Value+"\n"+Path.GetFileName(parent)+"\n";
+        if(!Present(parent))
+        {CreateDirectory(parent,owner);WriteRecord(Path.Combine(parent,"candidate.marker"),parentRecord,owner);}
+        else{ValidateDirectory(parent,owner);ReadExact(Path.Combine(parent,"candidate.marker"),parentRecord,owner);}
+        string exports=Path.Combine(parent,"exports");
+        if(!Present(exports))CreateDirectory(exports,owner);else ValidateDirectory(exports,owner);
+        string pointer=Path.Combine(parent,"root.pointer");
+        string prefix="WinNotch.Connect.Pointer/v1\n"+owner.Value+"\n";
+        string id;
+        if(!Present(pointer)){id=RandomId();WriteRecord(pointer,prefix+id+"\n",owner);}
+        else
+        {
+            ValidateFile(pointer,owner);
+            using var input=new FileStream(pointer,FileMode.Open,FileAccess.Read,FileShare.Read);
+            string record=ReadBounded(input);
+            if(!record.StartsWith(prefix,StringComparison.Ordinal)||!record.EndsWith("\n",StringComparison.Ordinal)||
+                !IsId(record[prefix.Length..^1]))throw new InvalidDataException("candidate pointer invalid");
+            id=record[prefix.Length..^1];
+        }
+        string root=Path.Combine(parent,RootPrefix+id);
+        using(var workspace=Present(root)?OpenExplicitlyEnabled(root,true)!:CreateOwnedRoot(parent,id,owner)){}
+        return new(root,exports);
+    }
+
+    internal static CandidatePaths ValidateSyntheticCandidateRootLocally(string exactRoot)
+    {
+        string parent=Path.GetDirectoryName(exactRoot)??throw new InvalidDataException("candidate parent required");
+        ValidateCandidateParentName(parent);
+        var owner=CurrentUser();ValidateDirectory(parent,owner);
+        ReadExact(Path.Combine(parent,"candidate.marker"),"WinNotch.Connect.Candidate/v1\n"+owner.Value+"\n"+Path.GetFileName(parent)+"\n",owner);
+        string rootName=Path.GetFileName(exactRoot);
+        if(!rootName.StartsWith(RootPrefix,StringComparison.Ordinal)||!IsId(rootName[RootPrefix.Length..]))throw new InvalidDataException("candidate root invalid");
+        ReadExact(Path.Combine(parent,"root.pointer"),"WinNotch.Connect.Pointer/v1\n"+owner.Value+"\n"+rootName[RootPrefix.Length..]+"\n",owner);
+        string exports=Path.Combine(parent,"exports");ValidateDirectory(exports,owner);
+        return new(exactRoot,exports);
+    }
+    static void ValidateCandidateParentName(string parent)
+    {
+        string name=Path.GetFileName(parent);
+        if(Path.GetDirectoryName(parent)!=Path.GetFullPath(Path.GetTempPath()).TrimEnd(Path.DirectorySeparatorChar)||
+            !name.StartsWith("wnc-candidate-",StringComparison.Ordinal)||!Guid.TryParseExact(name["wnc-candidate-".Length..],"N",out _))
+            throw new InvalidDataException("local synthetic candidate parent only");
+    }
+    internal static void ValidatePrivateExportParent(string trustedExportRoot,string chosenParent)
+    {
+        string root=ExistingDirectory(trustedExportRoot),parent=ExistingDirectory(chosenParent);
+        if(!parent.Equals(root,StringComparison.OrdinalIgnoreCase)&&!parent.StartsWith(root+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase))
+            throw new UnauthorizedAccessException("outside trusted private export root");
+        var owner=CurrentUser();
+        for(string? p=parent;p!=null;p=Path.GetDirectoryName(p))
+        {
+            ValidateDirectory(p,owner);
+            if(p.Equals(root,StringComparison.OrdinalIgnoreCase))return;
+        }
+        throw new UnauthorizedAccessException("private export ancestry invalid");
     }
 
     // Only the normal core may touch owned staging paths while active; no orphan payload is guessed

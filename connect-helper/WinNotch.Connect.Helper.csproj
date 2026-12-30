@@ -11,6 +11,9 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup><Compile Include="../src/Integration/PhoneReceiveStage.cs" Link="PhoneReceiveStage.cs" /><Compile Include="../src/Integration/PhoneReceiveProtocol.cs" Link="PhoneReceiveProtocol.cs" /></ItemGroup>
+  <PropertyGroup Condition="'$(ConnectLocalCandidate)' == 'true'"><DefineConstants>$(DefineConstants);CONNECT_LOCAL_CANDIDATE</DefineConstants></PropertyGroup>
+  <PropertyGroup Condition="'$(ConnectLocalCandidate)' == 'true' and '$(ConnectLanCandidate)' == 'true'"><DefineConstants>$(DefineConstants);CONNECT_LAN_CANDIDATE</DefineConstants></PropertyGroup>
+  <ItemGroup Condition="'$(ConnectLocalCandidate)' != 'true'"><Compile Remove="ConnectCandidateEntry.cs" /></ItemGroup>
   <PropertyGroup Condition="'$(ConnectLoopbackProof)' == 'true'"><DefineConstants>$(DefineConstants);CONNECT_LOOPBACK_PROOF</DefineConstants></PropertyGroup>
   <ItemGroup Condition="'$(ConnectLoopbackProof)' != 'true'"><Compile Remove="LoopbackProofWire.cs;LoopbackProofEntry.cs" /></ItemGroup>
   <!-- Core-only switch is solely an offline packaging comparison; no deployment route uses it. -->

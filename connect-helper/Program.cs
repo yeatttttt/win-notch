@@ -7,6 +7,14 @@ internal static class Program
     static async Task<int> Main(string[] args)
     {
         if(args.Length==0)return 0;
+#if CONNECT_LOCAL_CANDIDATE
+        if(args.Length==3&&args[0]=="--parent-owned-connect"&&ParentOwnedPipe.ValidName(args[1])&&
+            int.TryParse(args[2],out int candidatePid)&&candidatePid>0)
+        {
+            try{return await ConnectCandidateEntry.Run(args[1],candidatePid);}
+            catch(Exception e) when(e is not OutOfMemoryException){return 6;}
+        }
+#endif
 #if CONNECT_LOOPBACK_PROOF
         if(args.Length==3&&args[0]=="--parent-owned-loopback-proof"&&ParentOwnedPipe.ValidName(args[1])&&
             int.TryParse(args[2],out int proofPid)&&proofPid>0)

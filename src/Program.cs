@@ -11,6 +11,10 @@ internal static class Program
         if (!first) return 0;
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         using var core = new Core();
+#if CONNECT_LOCAL_CANDIDATE
+        var connectCandidate=Integration.Connect.ConnectReceiveController.FromExplicitEnvironment();
+        if(connectCandidate!=null)core.Window.ConnectReceiveControllerFactory=()=>connectCandidate;
+#endif
         Settings.OnboardingStartupAdmission? admission=null;
         try
         {
@@ -35,6 +39,11 @@ internal static class Program
             else await Initialize();
         };
         int result=app.Run();
+#if CONNECT_LOCAL_CANDIDATE
+        // The dispatcher is already stopped. Closing the parent pipe stops the exact helper;
+        // accepted unsaved bytes remain for blocked recovery rather than being discarded.
+        try{if(connectCandidate!=null)connectCandidate.DisposeAsync().AsTask().GetAwaiter().GetResult();}catch(Exception){ }
+#endif
         // Metadata saves are queued off the UI thread after explicit edits.
         try{if(!core.Window.FlushClipGroups().Wait(TimeSpan.FromMilliseconds(500)))Trace.TraceWarning("Clipboard group save still pending during shutdown");}
         catch(Exception ex){Trace.TraceWarning(ex.Message);}
