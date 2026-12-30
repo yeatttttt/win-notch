@@ -131,6 +131,64 @@ internal static class SectionShellCheck
         }
     }
 
+    // Inspect the arranged canonical surface, not Style!=null or a screenshot
+    // of legacy controls. Deliberate vertical scrolling and disabled-but-
+    // visible choices remain valid; label ink must fit the actual local lane.
+    static void ValidateCanonicalSurface(FrameworkElement scope,string route)
+    {
+        bool Shown(DependencyObject control)
+        {
+            for(DependencyObject? node=control;node!=null;node=VisualTreeHelper.GetParent(node))
+                if(node is UIElement element&&element.Visibility!=Visibility.Visible)return false;
+            return true;
+        }
+        void Require(bool good,System.Windows.Controls.Control control,string issue)
+        {
+            if(!good)throw new InvalidOperationException($"canonical surface {route}: {control.GetType().Name} {control.Name} {control.Tag}: {issue}");
+        }
+        int inspected=0;
+        foreach(var control in Find<System.Windows.Controls.Control>(scope).Where(c=>Shown(c)&&(c is System.Windows.Controls.CheckBox or System.Windows.Controls.RadioButton or
+            System.Windows.Controls.TextBox or System.Windows.Controls.ComboBox or System.Windows.Controls.Slider)))
+        {
+            inspected++;control.ApplyTemplate();
+            var bounds=control.TransformToAncestor(scope).TransformBounds(new Rect(new Point(),control.RenderSize));
+            Require(double.IsFinite(bounds.Width)&&bounds.Width>0&&double.IsFinite(bounds.Height)&&bounds.Height>0&&
+                bounds.Left>=-.75&&bounds.Right<=scope.ActualWidth+.75,control,"invalid or horizontally clipped hitbox");
+            switch(control)
+            {
+                case System.Windows.Controls.CheckBox box:
+                    Require((box.Template.FindName("Track",box) is Border&&box.Template.FindName("Thumb",box) is FrameworkElement)||
+                        (box.Template.FindName("Box",box) is Border&&box.Template.FindName("Tick",box) is FrameworkElement),box,"unbranded checkbox template");
+                    Require(box.Content is string text&&!string.IsNullOrWhiteSpace(text),box,"missing localized label");
+                    var label=Find<TextBlock>(box).FirstOrDefault(t=>Shown(t)&&t.Text==box.Content.ToString());
+                    Require(label!=null&&label.ActualWidth>0&&label.ActualHeight>=10&&label.Foreground is SolidColorBrush fg&&fg.Color.A>0&&
+                        Math.Max(fg.Color.R,Math.Max(fg.Color.G,fg.Color.B))>=120,box,"missing visible label ink");
+                    var ink=new FormattedText(label!.Text,System.Globalization.CultureInfo.CurrentUICulture,label.FlowDirection,
+                        new Typeface(label.FontFamily,label.FontStyle,label.FontWeight,label.FontStretch),label.FontSize,label.Foreground,VisualTreeHelper.GetDpi(label).PixelsPerDip);
+                    if(label.TextWrapping!=TextWrapping.NoWrap)ink.MaxTextWidth=label.ActualWidth;
+                    Require(ink.WidthIncludingTrailingWhitespace<=label.ActualWidth+1.5&&ink.Height<=label.ActualHeight+1.5,box,"label ink does not fit its own lane");
+                    break;
+                case System.Windows.Controls.TextBox field:
+                    Require(field.Template.FindName("Input",field) is Border&&field.Template.FindName("PART_ContentHost",field) is ScrollViewer,field,"missing canonical text field template");
+                    var host=(ScrollViewer)field.Template.FindName("PART_ContentHost",field);
+                    if(!field.AcceptsReturn)Require(host.ViewportHeight>=field.FontSize+1&&host.ScrollableHeight<.75,field,"single-line text viewport clips the caret lane");
+                    break;
+                case System.Windows.Controls.RadioButton radio:
+                    Require(radio.Template.FindName("Face",radio) is Border&&Find<TextBlock>(radio).Any(t=>Shown(t)&&t.Text==radio.Content.ToString()&&t.ActualWidth>0),radio,"missing styled choice label");
+                    break;
+                case System.Windows.Controls.ComboBox choice:
+                    Require(choice.Template.FindName("PART_Popup",choice)!=null&&
+                        (choice.Template.FindName("Field",choice) is Border||choice.Template.FindName("LocaleToggle",choice)!=null),
+                        choice,"missing branded selection field");
+                    break;
+                case System.Windows.Controls.Slider slider:
+                    Require(slider.Template.FindName("ValueRail",slider) is SliderRail&&slider.Template.FindName("PART_Track",slider)!=null,slider,"missing custom slider rail");
+                    break;
+            }
+        }
+        Check(inspected>0,"canonical surface measured controls, branded template and visible localized label ink: "+route);
+    }
+
     internal static void RunCanonicalMode()
     {
         var folder=Directory.CreateTempSubdirectory("WinNotch-canonical-mode-");
@@ -183,6 +241,12 @@ internal static class SectionShellCheck
                                     "canonical additional detail visible localized label and native content lane");
                             }
                         }
+                    }
+                    foreach(var category in Enum.GetValues<Options.Category>())
+                    {
+                        options.SelectCategory(category);
+                        Capture(shell,$"canonical-surface-{(en?"en":"ru")}-{section}-{compact}-{category}-150",true,1.5);
+                        ValidateCanonicalSurface(options,category.ToString());
                     }
                     options.SelectCategory(Options.Category.Appearance);
                     Check(options.ParallelPresentation&&options.SectionFirstMode.Visibility==Visibility.Collapsed&&options.Compact.Visibility==Visibility.Collapsed&&
