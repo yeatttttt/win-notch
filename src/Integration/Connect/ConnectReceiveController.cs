@@ -68,7 +68,7 @@ internal sealed class ConnectReceiveController : IConnectReceiveController,IAsyn
         try
         {
             if(disposed||nativeFactsBlocked||RecoveryBlocked(Snapshot.Error)||Snapshot.State is not(ConnectReceiveState.Off or ConnectReceiveState.Error))return;
-            IReadOnlyList<ConnectNicOption> options;
+            IReadOnlyList<ConnectNicOption> options;string? refusal=null;
             if(mode=="loopback")options=[new("loopback","127.0.0.1","Local loopback test")];
             else
             {
@@ -83,15 +83,15 @@ internal sealed class ConnectReceiveController : IConnectReceiveController,IAsyn
                             list.Add(new(bound.InterfaceId,bound.Address.ToString(),bound.Address.ToString()));
                         }
                         catch(InvalidDataException){}
-                    return (IReadOnlyList<ConnectNicOption>)list;
+                    return (Options:(IReadOnlyList<ConnectNicOption>)list,Refusal:list.Count==0?LocalSendDiscovery.RefusalCode(facts)??"interfaces-unavailable":null);
                 });
-                try{options=await native.WaitAsync(TimeSpan.FromSeconds(2),cancel);}
+                try{var result=await native.WaitAsync(TimeSpan.FromSeconds(2),cancel);options=result.Options;refusal=result.Refusal;}
                 catch{nativeFactsBlocked=true;_ = native.ContinueWith(t=>{_ = t.Exception;},TaskContinuationOptions.OnlyOnFaulted);throw;}
 #else
-                options=[];
+                options=[];refusal="interfaces-unavailable";
 #endif
             }
-            Publish(s=>s with{Interfaces=options,Error=null});
+            Publish(s=>s with{Interfaces=options,Error=refusal});
         }
         catch(Exception e) when(e is not OutOfMemoryException){Error("interfaces-unavailable");}
         finally{operations.Release();}
@@ -127,7 +127,7 @@ internal sealed class ConnectReceiveController : IConnectReceiveController,IAsyn
             Publish(s=>s with{State=ConnectReceiveState.Stopping,Error="recovery-blocked",Offer=null,ReceiveEndpoint=null,ReceiverFingerprint=null,LeaseExpiresAt=null});
         }
         catch(Exception e) when(e is not OutOfMemoryException)
-        {Publish(s=>s with{State=ConnectReceiveState.Error,Error=e is InvalidDataException?"recovery-blocked":"start-refused",Offer=null});}
+        {Publish(s=>s with{State=ConnectReceiveState.Error,Error=e is PortInUseException?"port-in-use":e is InvalidDataException?"recovery-blocked":"start-refused",Offer=null});}
         finally{operations.Release();}
     }
 
@@ -249,6 +249,8 @@ internal sealed class ConnectReceiveController : IConnectReceiveController,IAsyn
         finally{operations.Release();}
     }
 
+    sealed class PortInUseException:Exception {}
+    sealed class StartRefusedException:Exception {}
     sealed class ChildExitUnverified(ChildSession child,Exception? cause=null):Exception("exact helper exit not verified",cause)
     {internal ChildSession Child=>child;}
 
@@ -311,7 +313,8 @@ internal sealed class ConnectReceiveController : IConnectReceiveController,IAsyn
                 if(!await ParentOwnedPipe.ParentHandshakeAsync(pipe,child.Id,deadline.Token))throw new InvalidOperationException("helper handshake");
                 await ConnectControlWire.WriteAsync(pipe,new("start",Root:paths.Root,Mode:mode,
                     InterfaceId:selected.Id,Address:selected.Address,LeaseMs:leaseMs),deadline.Token);
-                current.Ready=await ConnectControlWire.ReadAsync(pipe,deadline.Token)??throw new InvalidDataException("receive not ready");
+                current.Ready=await ConnectControlWire.ReadAsync(pipe,deadline.Token)??throw new StartRefusedException();
+                if(current.Ready.Kind=="startup-error"&&current.Ready.Error=="port-in-use")throw new PortInUseException();
                 if(current.Ready.Kind!="ready"||current.Ready.Root!=paths.Root||current.Ready.State!="Receiving"||
                     current.Ready.Endpoint==null||current.Ready.Fingerprint==null)throw new InvalidDataException("invalid receiver readiness");
                 return current;

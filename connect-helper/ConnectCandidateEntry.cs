@@ -74,6 +74,7 @@ internal static class ConnectCandidateEntry
         var broker=new Broker(pipe,parentLifetime.Token);
         var commands=Channel.CreateBounded<ConnectFrame>(new BoundedChannelOptions(8){SingleReader=true,SingleWriter=false,FullMode=BoundedChannelFullMode.Wait});
         var reader=ReadCommands(pipe,broker,commands,parentLifetime);
+        bool hostStarted=false;
         try
         {
             var workspace=OwnedReceiveWorkspace.OpenExplicitlyEnabled(paths.Root,true)!;
@@ -101,6 +102,7 @@ internal static class ConnectCandidateEntry
                 workspace.Dispose();throw new InvalidDataException("LAN candidate not compiled");
 #endif
             }
+            hostStarted=true;
             await using(host)
             {
                 broker.AttachStop(host.RequestNetworkStop);
@@ -186,6 +188,14 @@ internal static class ConnectCandidateEntry
                 }
                 return 0;
             }
+        }
+        catch(Exception e) when(!hostStarted&&start.Mode=="private"&&LoopbackReceiveHost.IsAddressInUse(e))
+        {
+            // Fixed port conflict is a typed startup refusal, not permission to change
+            // host configuration or choose a different port.
+            try{await broker.Send(new("startup-error",Error:"port-in-use"));}
+            catch(Exception sendError) when(sendError is IOException or OperationCanceledException or InvalidDataException){}
+            return 7;
         }
         finally
         {

@@ -44,6 +44,10 @@ internal static class DiscoveryChecks
     internal static async Task Run(Action<bool,string> check)
     {
         var bind=Discovery.SelectPrivate([Nic],Nic.InterfaceId,Nic.Address);
+        check(LoopbackReceiveHost.ListenPort(bind)==53317&&LoopbackReceiveHost.ListenPort(null)==0,
+            "private receive exact default TCP port; loopback proof ephemeral");
+        check(LoopbackReceiveHost.IsAddressInUse(new IOException("synthetic",new System.Net.Sockets.SocketException((int)System.Net.Sockets.SocketError.AddressAlreadyInUse)))&&
+            !LoopbackReceiveHost.IsAddressInUse(new IOException("synthetic non-port failure")),"only actual address-in-use maps to fixed port refusal");
         check(bind.Address.Equals(Local)&&bind.InterfaceId==Nic.InterfaceId&&bind.Accepts(Peer),"explicit selected private IPv4");
         check(Refused(()=>Discovery.SelectPrivate([Nic],"",Local)),"no default NIC fallback");
         check(Refused(()=>Select(Nic with{Address=IPAddress.Any})),"wildcard NIC rejected");

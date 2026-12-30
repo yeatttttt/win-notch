@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Sockets;
 using System.Net.Security;
 using System.Security.Authentication;
 using System.Security.Cryptography;
@@ -73,7 +74,7 @@ internal sealed class LoopbackReceiveHost : IAsyncDisposable
             server.Limits.RequestHeadersTimeout=TimeSpan.FromSeconds(5);
             server.Limits.KeepAliveTimeout=TimeSpan.FromSeconds(5);
             server.Limits.MinRequestBodyDataRate=new MinDataRate(240,TimeSpan.FromSeconds(5));
-            server.Listen(privateBinding?.Address??IPAddress.Loopback,0,endpoint=>{
+            server.Listen(privateBinding?.Address??IPAddress.Loopback,ListenPort(privateBinding),endpoint=>{
                 endpoint.Protocols=HttpProtocols.Http1;
                 endpoint.UseHttps(https=>{
                     https.ServerCertificate=certificate;
@@ -179,7 +180,8 @@ internal sealed class LoopbackReceiveHost : IAsyncDisposable
             if(addresses?.Count!=1)throw new InvalidOperationException("unexpected host endpoint count");
             host.Address=new Uri(addresses.Single());
             if(host.Address.Scheme!="https"||!IPAddress.TryParse(host.Address.Host,out var actual)||
-                !actual.Equals(privateBinding?.Address??IPAddress.Loopback)||host.Address.Port<=0)
+                !actual.Equals(privateBinding?.Address??IPAddress.Loopback)||host.Address.Port<=0||
+                privateBinding!=null&&host.Address.Port!=LocalSendDiscovery.DefaultTcpPort)
                 throw new InvalidOperationException("unexpected host endpoint");
             var endpoint=new IPEndPoint(actual,host.Address.Port);
             Volatile.Write(ref host.discovery,privateBinding==null?LocalSendDiscovery.ForLoopbackProof(endpoint,cert,"WinNotch"):
@@ -201,6 +203,18 @@ internal sealed class LoopbackReceiveHost : IAsyncDisposable
             }
             throw;
         }
+    }
+
+    // Native LocalSend manual IP and subnet scan use the configured/default TCP port.
+    // Only the explicit private selected address binds that port; loopback proofs stay
+    // ephemeral. An occupied private port is a refusal, never another-port fallback.
+    internal static int ListenPort(LocalSendDiscovery.Binding? binding)=>binding==null?0:LocalSendDiscovery.DefaultTcpPort;
+    internal static bool IsAddressInUse(Exception error)
+    {
+        for(Exception? e=error;e!=null;e=e.InnerException)
+            if(e is Microsoft.AspNetCore.Connections.AddressInUseException||
+               e is SocketException socket&&socket.SocketErrorCode==SocketError.AddressAlreadyInUse)return true;
+        return false;
     }
 
     internal CancellationToken Lifetime=>lifetime.Token;
