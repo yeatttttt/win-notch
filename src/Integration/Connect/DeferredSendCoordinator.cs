@@ -36,10 +36,13 @@ internal sealed class DeferredSendCoordinator : IDisposable
     {
         readonly CancellationTokenSource source=new();
         readonly object releaseGate=new();
+        readonly Action<Attempt>? onReleased;
+        readonly TaskCompletionSource releaseCompleted=new(TaskCreationOptions.RunContinuationsAsynchronously);
         Task? cancellation;
         bool released;
         internal CancellationToken Stop {get;}
-        internal Attempt()=>Stop=source.Token;
+        internal Task ReleaseCompleted=>releaseCompleted.Task;
+        internal Attempt(Action<Attempt>? onReleased=null){this.onReleased=onReleased;Stop=source.Token;}
         internal void RequestStop()
         {lock(releaseGate){cancellation??=source.CancelAsync();}}
         public void Dispose()
@@ -49,7 +52,12 @@ internal sealed class DeferredSendCoordinator : IDisposable
                 if(released)return;
                 if(cancellation==null)throw new InvalidOperationException("Release only after attempt is retired");
                 released=true;
-                _=cancellation.ContinueWith(t=>{_ = t.Exception;source.Dispose();},TaskScheduler.Default);
+                _=cancellation.ContinueWith(t=>
+                {
+                    _=t.Exception;
+                    try{source.Dispose();onReleased?.Invoke(this);releaseCompleted.TrySetResult();}
+                    catch(Exception ex){releaseCompleted.TrySetException(ex);}
+                },TaskScheduler.Default);
             }
         }
     }
@@ -67,14 +75,15 @@ internal sealed class DeferredSendCoordinator : IDisposable
         internal Prepare? Prepare;
         internal Upload? Upload;
         internal Q.UploadBoundary? Boundary;
-        internal Run(Proposal proposal,Q.Attempt queueAttempt,W wire,W.Approval approval)
-        {Proposal=proposal;QueueAttempt=queueAttempt;Wire=wire;Approval=approval;Token=new();}
+        internal Run(Proposal proposal,Q.Attempt queueAttempt,W wire,W.Approval approval,Action<Attempt> released)
+        {Proposal=proposal;QueueAttempt=queueAttempt;Wire=wire;Approval=approval;Token=new(released);}
     }
     readonly object gate=new();
     readonly TimeProvider clock;
     readonly Q queue;
     readonly Dictionary<Guid,Proposal> proposals=new();
     Run? active;
+    Attempt? draining;
     bool disposed;
     internal DeferredSendCoordinator(TimeProvider? clock=null)
     {this.clock=clock??TimeProvider.System;queue=new(this.clock);}
@@ -120,7 +129,7 @@ internal sealed class DeferredSendCoordinator : IDisposable
     {
         lock(gate)
         {
-            SweepRun();if(!Known(exact)||active!=null)return null;
+            SweepRun();if(!Known(exact)||active!=null||draining!=null)return null;
             if(!FreshFor(exact,fresh))
             {queue.TryBegin(exact.QueueOffer,exact.QueueOffer.Scope,"",exact.QueueOffer.SelectedIds);return null;}
             TimeSpan left=exact.Lifetime-clock.GetElapsedTime(exact.Started);
@@ -132,7 +141,7 @@ internal sealed class DeferredSendCoordinator : IDisposable
             try{wire=new(fresh.Peer,exact.Manifest.WireFiles,wireLease,clock);approval=wire.Approve(wire.CurrentOffer,fresh.Peer,exact.QueueOffer.SelectedIds);}
             catch(InvalidDataException){queue.EndAttempt(claim);return null;}
             if(approval==null){queue.EndAttempt(claim);return null;}
-            var run=new Run(exact,claim,wire,approval);active=run;
+            var run=new Run(exact,claim,wire,approval,Released);active=run;
             try{run.Timer=clock.CreateTimer(_=>Deadline(run),null,wire.RemainingLifetime,Timeout.InfiniteTimeSpan);}
             catch{Finish(run);run.Token.Dispose();throw;}
             if(!ReferenceEquals(active,run)){run.Timer?.Dispose();run.Token.Dispose();return null;}
@@ -229,11 +238,23 @@ internal sealed class DeferredSendCoordinator : IDisposable
     void Retire(Run run)
     {
         if(!ReferenceEquals(active,run))return;
-        active=null;
+        // The authorization has ended, but the retired transport may still
+        // be unwinding its sockets. No other claim may start until that exact
+        // owner explicitly releases after all operations stopped.
+        active=null;draining=run.Token;
         // Request cancellation synchronously without executing external token
         // callbacks under the coordinator lock. No HTTP cancel is sent here.
         run.Token.RequestStop();
         run.Timer?.Dispose();
+    }
+    void Released(Attempt exact)
+    {
+        lock(gate)
+        {
+            // Old or forged releases cannot clear a different draining claim.
+            if(active is { } run&&ReferenceEquals(run.Token,exact)&&exact.Stop.IsCancellationRequested)Finish(run);
+            if(ReferenceEquals(draining,exact))draining=null;
+        }
     }
     public void Dispose()
     {

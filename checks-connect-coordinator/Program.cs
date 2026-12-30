@@ -48,6 +48,8 @@ static class Program
     static C.Prepare Prepare(C c,C.Attempt a)=>c.BeginPrepare(a,Fresh)??throw new Exception("prepare");
     static byte[] Admission(params string[] ids)=>JsonSerializer.SerializeToUtf8Bytes(new{sessionId="synthetic",files=ids.Select((id,i)=>(id,token:$"token{i}")).ToDictionary(x=>x.id,x=>x.token,StringComparer.Ordinal)});
     static C.Upload Admit(C c,C.Attempt a,params string[] ids){var p=Prepare(c,a);Check(c.ApplyPrepare(a,p,Fresh,200,Admission(ids)),"admit selected");return c.BeginUpload(a,ids[0],Fresh)??throw new Exception("upload");}
+    static void Release(C.Attempt attempt)
+    {attempt.Dispose();attempt.ReleaseCompleted.WaitAsync(TimeSpan.FromSeconds(2)).GetAwaiter().GetResult();}
     static void Main()
     {
         var clock=new Clock();using var c=new C(clock);
@@ -63,8 +65,9 @@ static class Program
         var other=new C.Attempt();Check(c.BeginPrepare(other,Fresh)==null,"foreign attempt");
                 try{a.Dispose();throw new Exception("active release accepted");}catch(InvalidOperationException){checks++;}
         Check(c.PreRequestFailure(a)&&a.Stop.IsCancellationRequested&&c.TryBegin(p,Fresh,LeaseTime)==null,"safe pre-request retry delay and old cancellation");
-        a.Dispose();other.RequestStop();other.Dispose();
-        clock.Advance(Q.RetryDelay);a=Begin(c,p);var prep=Prepare(c,a);
+        var first=a;other.RequestStop();Release(other);
+        clock.Advance(Q.RetryDelay);Check(c.TryBegin(p,Fresh,LeaseTime)==null,"retry delay alone cannot overlap draining owner");
+        Release(first);a=Begin(c,p);first.Dispose();Check(c.TryBegin(p,Fresh,LeaseTime)==null,"stale double release cannot clear active owner");var prep=Prepare(c,a);
         Check(c.BeginPrepare(a,Fresh)==null&&!c.PreRequestFailure(a),"prepare permit once, retry closed before exposure");
         Check(!c.ApplyPrepare(a,new C.Prepare(a,prep.Wire),Fresh,200,Admission(Id1,Id2)),"forged wrapper rejected");
         Check(c.ApplyPrepare(a,prep,Fresh,200,Admission(Id1,Id2)),"actual admission");
@@ -75,29 +78,36 @@ static class Program
         Check(c.BeginUpload(a,Id1,Fresh)==null,"acknowledged id never reissued");
         u=c.BeginUpload(a,Id2,Fresh)!;Check(c.CompleteUpload(a,u,Fresh,200,3,Hash),"second ack");
         Check(c.Inspect(p)!.State==Q.Phase.Acknowledged&&a.Stop.IsCancellationRequested&&!c.EndAttempt(a),"complete terminal claim invalidated");
-        a.Dispose();Check(c.Dismiss(p),"terminal dismiss");
+        Release(a);Check(c.Dismiss(p),"terminal dismiss");
         p=Approved(c);a=Begin(c,p);u=Admit(c,a,Id1);
         Check(c.CompleteUpload(a,u,Fresh,200,3,Hash)&&c.Inspect(p)!.State==Q.Phase.ReviewRequired&&a.Stop.IsCancellationRequested,"partial admission requires review after ack");
         Check(c.Inspect(p)!.Items.Single(i=>i.Id==Id1).State==Q.ItemState.Acknowledged&&c.TryBegin(p,Fresh,LeaseTime)==null,"partial ack retained, no automatic retry");
-        Check(c.Dismiss(p),"dismiss partial");
+        Release(a);Check(c.Dismiss(p),"dismiss partial");
         p=Approved(c);Check(c.TryBegin(p,Fresh with{Peer=Peer with{RemotePort=53318}},LeaseTime)==null&&c.Inspect(p)!.State==Q.Phase.ReviewRequired,"wrong wire scope mismatch");
         Check(c.Dismiss(p),"dismiss wrong scope");
         p=Approved(c);Check(c.TryBegin(p,Fresh with{Facts=changedFacts},LeaseTime)==null&&c.Inspect(p)!.State==Q.Phase.ReviewRequired,"changed staged identity before claim");
                 Check(c.Dismiss(p),"dismiss stale claim");
         p=Approved(c);a=Begin(c,p);Check(c.RevalidateActive(a,Fresh),"fresh active watcher check");
         Check(!c.RevalidateActive(a,Fresh with{Facts=changedFacts})&&a.Stop.IsCancellationRequested&&c.Inspect(p)!.State==Q.Phase.ReviewRequired,"watcher cancels without waiting for next request");
-        a.Dispose();Check(c.Dismiss(p),"dismiss watcher revoked");
+        Release(a);Check(c.Dismiss(p),"dismiss watcher revoked");
         p=Approved(c);a=Begin(c,p);Check(c.BeginPrepare(a,Fresh with{Facts=changedFacts})==null&&a.Stop.IsCancellationRequested&&c.Inspect(p)!.State==Q.Phase.ReviewRequired,"stale source before metadata request");
-        Check(c.Dismiss(p),"dismiss stale prep");
+        Release(a);Check(c.Dismiss(p),"dismiss stale prep");
         p=Approved(c);a=Begin(c,p);prep=Prepare(c,a);
         Check(!c.ApplyPrepare(a,prep,Fresh with{Scope=Scope with{NetworkId="22222222-2222-3333-4444-555555555556"}},200,Admission(Id1))&&a.Stop.IsCancellationRequested&&c.Inspect(p)!.State==Q.Phase.ReviewRequired,"network change revokes before admission");
-        Check(c.Dismiss(p),"dismiss route change");
+        Release(a);Check(c.Dismiss(p),"dismiss route change");
         p=Approved(c);a=Begin(c,p);prep=Prepare(c,a);Check(c.ApplyPrepare(a,prep,Fresh,200,Admission(Id1,Id2)),"admission");
         Check(c.BeginUpload(a,Id1,Fresh with{Facts=changedFacts})==null&&a.Stop.IsCancellationRequested&&c.Inspect(p)!.State==Q.Phase.ReviewRequired,"fresh facts before payload");
-        Check(c.Dismiss(p),"dismiss stale payload");
+        Release(a);Check(c.Dismiss(p),"dismiss stale payload");
+        p=Approved(c);a=Begin(c,p);u=Admit(c,a,Id1,Id2);
+        var routeOld=a;var routeChanged=Fresh with{Scope=Scope with{NetworkId="22222222-2222-3333-4444-555555555556"}};
+        Check(!c.RevalidateActive(a,routeChanged)&&a.Stop.IsCancellationRequested&&c.Inspect(p)!.Items.Single(i=>i.Id==Id1).State==Q.ItemState.Uncertain,"route change cancels in-flight upload, preserves uncertainty");
+        Check(c.Dismiss(p),"dismiss route-changed attempt metadata");p=Approved(c);
+        Check(c.TryBegin(p,Fresh,LeaseTime)==null,"fresh route cannot overlap old route transport drain");
+        Release(routeOld);a=Begin(c,p);Check(!c.CompleteUpload(routeOld,u,Fresh,200,3,Hash),"late old route ack cannot revive or affect new claim");
+        Check(c.Cancel(p),"cancel replacement route claim");Release(a);Check(c.Dismiss(p),"dismiss replacement route claim");
         p=Approved(c);a=Begin(c,p);u=Admit(c,a,Id1,Id2);
         Check(!c.CompleteUpload(a,u,Fresh,200,3,Sender)&&a.Stop.IsCancellationRequested&&c.Inspect(p)!.Items.Single(i=>i.Id==Id1).State==Q.ItemState.Uncertain,"wrong body hash uncertain, no retry");
-        Check(c.TryBegin(p,Fresh,LeaseTime)==null&&c.Dismiss(p),"ambiguous terminal");
+        Release(a);Check(c.TryBegin(p,Fresh,LeaseTime)==null&&c.Dismiss(p),"ambiguous terminal");
         p=Approved(c);a=Begin(c,p);u=Admit(c,a,Id1,Id2);
                 var callback=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         using(var registered=a.Stop.Register(()=>callback.TrySetResult(c.Inspect(p)!.State==Q.Phase.Cancelled)))
@@ -105,18 +115,32 @@ static class Program
             Check(c.Cancel(p)&&a.Stop.IsCancellationRequested&&c.Inspect(p)!.State==Q.Phase.Cancelled&&c.Inspect(p)!.Items.Single(i=>i.Id==Id1).State==Q.ItemState.Uncertain,"cancel active upload immediately");
             Check(callback.Task.WaitAsync(TimeSpan.FromSeconds(2)).GetAwaiter().GetResult(),"cancellation callback reenters coordinator without lock deadlock");
         }
-        a.Dispose();
-        Check(!c.CompleteUpload(a,u,Fresh,200,3,Hash)&&c.Dismiss(p),"late ack rejected after cancellation");
-        p=Approved(c);a=Begin(c,p);u=Admit(c,a,Id1,Id2);
+        var old=a;Check(!c.CompleteUpload(a,u,Fresh,200,3,Hash)&&c.Dismiss(p),"late ack rejected after cancellation");
+        p=Approved(c);Check(c.TryBegin(p,Fresh,LeaseTime)==null,"new approved proposal cannot overlap cancelled transport drain");
+        first.Dispose();Check(c.TryBegin(p,Fresh,LeaseTime)==null,"old release cannot unblock unrelated draining transport");
+        Release(old);a=Begin(c,p);u=Admit(c,a,Id1,Id2);
+        // A release call made while cancellation callbacks are still
+        // unwinding is not completed until those callbacks actually finish.
+        using(var entered=new ManualResetEventSlim())using(var resume=new ManualResetEventSlim())
+        using(var registration=a.Stop.Register(()=>{entered.Set();if(!resume.Wait(TimeSpan.FromSeconds(2)))throw new TimeoutException();}))
+        {
+            Check(c.RevokePhone(Pin)==1&&a.Stop.IsCancellationRequested&&entered.Wait(TimeSpan.FromSeconds(2)),"revocation starts held callback without blocking coordinator");
+            var held=a;Check(c.Dismiss(p),"dismiss metadata while callback drains");p=Approved(c);held.Dispose();
+            try{Check(!held.ReleaseCompleted.IsCompleted&&c.TryBegin(p,Fresh,LeaseTime)==null,"explicit release waits for callback completion before next claim");}
+            finally{resume.Set();}
+            held.ReleaseCompleted.WaitAsync(TimeSpan.FromSeconds(2)).GetAwaiter().GetResult();
+        }
+        a=Begin(c,p);u=Admit(c,a,Id1,Id2);
         Check(c.RevokePhone(Pin)==1&&a.Stop.IsCancellationRequested&&c.Inspect(p)!.State==Q.Phase.Revoked,"pin revoke cancels active token");
         Check(!c.CompleteUpload(a,u,Fresh,200,3,Hash)&&c.Dismiss(p),"late ack after revoke");
-        p=Approved(c,TimeSpan.FromSeconds(3));a=Begin(c,p);u=Admit(c,a,Id1,Id2);
+        p=Approved(c,TimeSpan.FromSeconds(3));old.Dispose();Check(c.TryBegin(p,Fresh,LeaseTime)==null,"stale released token does not unblock newer revoked drain");
+        Release(a);a=Begin(c,p);u=Admit(c,a,Id1,Id2);
         clock.Advance(TimeSpan.FromSeconds(3));Check(a.Stop.IsCancellationRequested,"queue expiry timer cancellation without inspection");
-        Check(c.Inspect(p)!.State==Q.Phase.Expired&&c.Inspect(p)!.Items.Single(i=>i.Id==Id1).State==Q.ItemState.Uncertain&&!c.CompleteUpload(a,u,Fresh,200,3,Hash)&&c.Dismiss(p),"expired claim invalidated");
+        Check(c.Inspect(p)!.State==Q.Phase.Expired&&c.Inspect(p)!.Items.Single(i=>i.Id==Id1).State==Q.ItemState.Uncertain&&!c.CompleteUpload(a,u,Fresh,200,3,Hash)&&c.Dismiss(p),"expired claim invalidated");Release(a);
         p=Approved(c);a=Begin(c,p,TimeSpan.FromSeconds(3));clock.Advance(TimeSpan.FromSeconds(3));
         Check(a.Stop.IsCancellationRequested&&c.Inspect(p)!.State==Q.Phase.ReviewRequired&&c.TryBegin(p,Fresh,LeaseTime)==null,"wire lease expiry conservative review, no automatic retry");
-        Check(c.Dismiss(p),"dismiss expired wire attempt");
-        p=Approved(c);a=Begin(c,p);c.Dispose();Check(a.Stop.IsCancellationRequested&&c.TryBegin(p,Fresh,LeaseTime)==null,"dispose cancels token and all claims");a.Dispose();
+        Release(a);Check(c.Dismiss(p),"dismiss expired wire attempt");
+        p=Approved(c);a=Begin(c,p);c.Dispose();Check(a.Stop.IsCancellationRequested&&c.TryBegin(p,Fresh,LeaseTime)==null,"dispose cancels token and all claims");Release(a);
         Console.WriteLine($"PASS {checks} pure deferred coordinator checks. Synthetic timer/facts/peer only; no file/network/persistence/UI operations.");
     }
 }
