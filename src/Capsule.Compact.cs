@@ -641,7 +641,7 @@ public partial class Capsule
         ReleaseForKeyboardRoute(restorePrevious:remember||explicitRoute);
         if (playerHost != null) playerHost.Child = null;
         if (calendar?.Parent is Border calendarHost) calendarHost.Child = null;
-        if(compactTab==CompactTab.Files)transfer?.Files.ResetSelectionOnLeave();
+        if(compactTab==CompactTab.Files){transfer?.Clipboard.RetireSearchSurface();transfer?.Files.ResetSelectionOnLeave();}
         if(compactTab==CompactTab.Tools)tools?.SuspendPinnedView();
         if(CurrentWidget is WeatherPage weatherLeaving)weatherLeaving.TryCloseParallelDetailOrEdit();
         if(!CurrentCompactHeader(header)||!ReferenceEquals(compactContent,host))return;

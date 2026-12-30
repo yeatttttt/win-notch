@@ -202,6 +202,7 @@ public partial class Capsule : Window
             {e.Handled=true;activeDictation.CancelCloseConfirmation();return;}
             if(e.Key==Key.Escape&&ActiveDictationView is Voice.VoiceNote{DiscardConfirmationOpen:true} dictation)
             {e.Handled=true;dictation.CancelDiscardButton?.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));return;}
+            if(e.Key==Key.Escape&&!PageOpen&&CurrentWidget is Widgets.TransferPage clipboardPage&&clipboardPage.Clipboard.TryCloseSearch()){e.Handled=true;return;}
             if(e.Key==Key.Escape&&!PageOpen&&CurrentWidget is Widgets.WeatherPage weatherPage&&weatherPage.TryCloseParallelDetailOrEdit()){e.Handled=true;return;}
             if (e.Key != Key.Escape || !PageOpen || HasPopup(Page)) return;
             e.Handled = true;
@@ -223,7 +224,7 @@ public partial class Capsule : Window
         RecordingStop.MouseEnter += (_,_) => dwell.Stop();
         dragLeave.Tick += (_,_) => { dragLeave.Stop(); EndFileDrag(false); };
         SourceInitialized += (_,_) => { Host.Configure(this); ConfigureClipboard(); SyncInput(); };
-        Deactivated+=(_,_)=>ReleaseAllKeyboardInput();
+        Deactivated+=(_,_)=>{ReleaseAllKeyboardInput();transfer?.Clipboard.ResetSearchOnDeactivation();};
         toast.Tick += (_,_) => { toast.Stop(); UpdateShape(); };
         dwell.Tick += (_,_) =>
         {
@@ -257,7 +258,7 @@ public partial class Capsule : Window
                 BeginFirstAppearance(SectionFirstMode&&SystemParameters.ClientAreaAnimation);
                 SyncInput();UpdateShape();return;
             }
-            ReleaseAllKeyboardInput();
+            ReleaseAllKeyboardInput();transfer?.Clipboard.RetireSearchSurface();
             EndFirstAppearance();
             if (Body.IsMouseCaptured) Body.ReleaseMouseCapture();
             dragLeave.Stop();
@@ -325,7 +326,7 @@ public partial class Capsule : Window
         if(Expanded&&!AllowDictationNavigation(()=>ToggleCore(explicitTab)))return;
         if(Expanded)ReleaseAllKeyboardInput(restorePrevious:true);
         if (Expanded && PageOpen) ClosePage();
-        if (Expanded){shelf?.CancelDeletion();transfer?.Clipboard.CancelClear();tools?.SuspendPinnedView();if(CurrentWidget is Widgets.WeatherPage weatherPage)weatherPage.TryCloseParallelDetailOrEdit();}
+        if (Expanded){shelf?.CancelDeletion();transfer?.Clipboard.CancelClear();transfer?.Clipboard.RetireSearchSurface();tools?.SuspendPinnedView();if(CurrentWidget is Widgets.WeatherPage weatherPage)weatherPage.TryCloseParallelDetailOrEdit();}
         toast.Stop();
         dwell.Stop();
         leave.Stop();
@@ -392,6 +393,7 @@ public partial class Capsule : Window
         if (PageOpen) ClosePage();
         if (!Expanded) Toggle();
         tools?.SuspendPinnedView();
+        if(CurrentWidget is Widgets.TransferPage clipboardPage)clipboardPage.Clipboard.ResetSearchOnDeactivation();
         if(CurrentWidget is Widgets.WeatherPage weatherPage)weatherPage.TryCloseParallelDetailOrEdit();
         preview = false;
         leave.Stop();
