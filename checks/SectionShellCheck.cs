@@ -2372,6 +2372,17 @@ internal static class SectionShellCheck
         Capture(shell,$"{lang}-portrait-parallel-weather-retrying-150",true,1.5);
         Brush(false);Check(!Find<Button>(page).Any(b=>Equals(b.Content,Ui.Pick("Повторить","Retry"))),"retry in flight cannot launch duplicate work");
         page.RenderParallelState(forecast,false,"Fixture city",DateTime.Now);
+        Capture(shell,$"{lang}-wide-parallel-weather-hover-rest-100",false,1);
+        var idleInk=(RadialGradientBrush)shell.Body.Background;var idleGeometry=shell.Body.Clip.Bounds;
+        var idleColors=idleInk.GradientStops.Select(x=>x.Color).ToArray();var glowArt=Find<System.Windows.Controls.Image>(page).Single(x=>Equals(x.Tag,"weather-hero-art"));
+        var artworkBounds=glowArt.TransformToAncestor(shell.Body).TransformBounds(new Rect(new Point(),glowArt.RenderSize));
+        page.PresentWeatherHover(true,false);Capture(shell,$"{lang}-wide-parallel-weather-hover-bright-100",false,1);
+        Check(ReferenceEquals(shell.Body.Background,idleInk)&&idleInk.GradientStops[0].Color==Color.FromRgb(0x17,0x3B,0x5A)&&idleInk.GradientStops[^1].Color==Colors.Black&&
+            !idleInk.GradientStops.Any(x=>x.HasAnimatedProperties)&&shell.Body.Clip.Bounds==idleGeometry&&glowArt.Opacity==.72&&
+            glowArt.TransformToAncestor(shell.Body).TransformBounds(new Rect(new Point(),glowArt.RenderSize))==artworkBounds,
+            "hover brightens the existing outer radial brush only; exact static clouds and geometry, reduced motion immediate");
+        page.PresentWeatherHover(false,true);Check(idleInk.GradientStops.Any(x=>x.HasAnimatedProperties),"enabled hover leave animates outer glow, not artwork");
+        page.PresentWeatherHover(false,false);Check(idleInk.GradientStops.Select(x=>x.Color).SequenceEqual(idleColors)&&!idleInk.GradientStops.Any(x=>x.HasAnimatedProperties),"hover leave returns to exact approved idle brush without clocks");
         // Same user-visible City button, real existing editor, cancel without
         // ever saving a city or invoking actual weather network activity.
         Find<Button>(page).Single(b=>b.Name=="WeatherChangeCity").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -2391,7 +2402,7 @@ internal static class SectionShellCheck
         Find<Button>(page).Single(b=>Equals(b.Tag,"weather-current-details")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         foreach(var edge in new[]{DockEdge.Top,DockEdge.Left,DockEdge.Right})foreach(bool portrait in new[]{false,true})foreach(double dpi in new[]{1d,1.25,1.5})
         {shell.SetDock(new DockPosition("Synthetic",edge,true));Capture(shell,$"{lang}-{Layout(portrait)}-{edge.ToString().ToLowerInvariant()}-parallel-weather-today-{dpi*100:0}",portrait,dpi);
-            Check(page.DetailOpen&&!page.HasFreshAmbient&&Find<StackPanel>(page).Count(h=>Equals(h.Tag,"weather-hour"))==24&&!shell.PageOpen,"actual detail uses cached truthful 24h only without outer glow");CheckNav(shell,portrait,dpi,all:true);}
+            var chart=Find<WeatherHourlyChart>(page).Single();Check(page.DetailOpen&&!page.HasFreshAmbient&&chart.Entries.Count==24&&chart.Entries.Select(e=>e.Sample).SequenceEqual(detail.Next24Hours(clock))&&chart.VisibleIndices.Count<=24&&!shell.PageOpen&&chart.ActualWidth>0,"actual detail uses cached truthful 24h graph in width without outer glow");Inside(shell,chart,"actual compact hourly temperature chart");CheckNav(shell,portrait,dpi,all:true);}
         shell.CloseFromOutside();Check(!page.DetailOpen&&shell.Expanded,"outside returns from same Weather detail");
         Capture(shell,$"{lang}-portrait-right-parallel-weather-today-back-150",true,1.5);
         var priorContext=System.Threading.SynchronizationContext.Current;System.Threading.SynchronizationContext.SetSynchronizationContext(new System.Windows.Threading.DispatcherSynchronizationContext());

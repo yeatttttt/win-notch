@@ -1,9 +1,10 @@
+using System.Collections.Generic;
 
 using System.Globalization;
 using System.Linq;
 using System.Windows.Automation;
 using System.Windows.Controls; using System.Windows.Input;
-using System.Windows.Media.Animation;
+
 
 using WinNotch.Integration;
 
@@ -31,19 +32,19 @@ internal sealed partial class WeatherPage
     internal bool CityEditing {get;private set;}
     internal bool CitySaving {get;private set;}
     Image? weatherArtwork;
-    TranslateTransform? weatherMotion;
+    internal bool WeatherGlowHovered {get;private set;}
+    internal bool WeatherGlowAnimate {get;private set;}
     bool weatherStacked;
     bool hasArrangedWeather;
     bool hasFreshObservation;
-    ScrollViewer? weatherScroller,hourlyScroller;
+    ScrollViewer? weatherScroller;
+    WeatherHourlyChart? hourlyChart;
     StackPanel? detailLayout,detailContent;
     TextBlock? detailHeading;
     Button? detailBack,currentHeroButton;
     Grid? detailSummary;
     DockPanel? detailNowLine;
     WrapPanel? detailMeasures;
-    DateTimeOffset[] shownHours=[];
-    bool shownHoursUtc;
     internal bool DetailOpen {get;private set;}
     internal Func<DateTimeOffset> DetailClock {get;set;}=()=>DateTimeOffset.UtcNow;
     internal bool HasFreshAmbient=>hasFreshObservation&&!DetailOpen;
@@ -114,7 +115,7 @@ internal sealed partial class WeatherPage
         // Keep the quiet silhouette in the right part of the current group.
         // On very narrow layouts reduce only the decorative artwork, never text.
         if(weatherArtwork!=null)weatherArtwork.Width=Math.Clamp(currentWidth*.45,65,120);
-        if(DetailOpen)FitDetailSummary(width);
+        if(DetailOpen){FitDetailSummary(width);hourlyChart?.Fit(width);}
     }
 
     internal double HeightAt(double width)
@@ -136,7 +137,7 @@ internal sealed partial class WeatherPage
     internal void RenderParallelState(Forecast? weather,bool failed,string city,DateTime updated,bool fetching=false)
     {
         if(!parallel)return;
-        StopWeatherMotion();weatherArtwork=null;weatherMotion=null;currentHeroButton=null;
+        StopWeatherMotion();weatherArtwork=null;currentHeroButton=null;
         // Keep the existing inline editor in its own stable slot. Forecast
         // changes must not destroy the draft, caret, error or active save.
         while(currentWeather.Children.Count>1)currentWeather.Children.RemoveAt(currentWeather.Children.Count-1);
@@ -175,7 +176,6 @@ internal sealed partial class WeatherPage
                 weatherArtwork.HorizontalAlignment=HorizontalAlignment.Right;weatherArtwork.VerticalAlignment=VerticalAlignment.Top;
                 weatherArtwork.Margin=new(0,0,2,0);weatherArtwork.Opacity=.72;
                 weatherArtwork.IsHitTestVisible=false;weatherArtwork.Tag="weather-hero-art";
-                weatherMotion=new TranslateTransform();weatherArtwork.RenderTransform=weatherMotion;
                 hero.Children.Add(weatherArtwork);
             }
             var observations=new Grid{VerticalAlignment=VerticalAlignment.Center};
@@ -206,7 +206,7 @@ internal sealed partial class WeatherPage
             currentHeroButton=new Button{Name="WeatherCurrentDetails",Tag="weather-current-details",Content=hero,Height=76,Margin=new(0,0,0,6),
                 HorizontalAlignment=HorizontalAlignment.Stretch,HorizontalContentAlignment=HorizontalAlignment.Stretch,VerticalContentAlignment=VerticalAlignment.Stretch,
                 Padding=new(0),BorderThickness=new(0),Background=Brushes.Transparent,Template=WeatherHeroTemplate,
-                Cursor=Cursors.Hand,Focusable=true,IsEnabled=!CityEditing,ToolTip=Ui.Pick("Подробности погоды на сегодня","Today's weather details")};
+                Cursor=Cursors.Hand,ForceCursor=true,Focusable=true,IsEnabled=!CityEditing,ToolTip=Ui.Pick("Подробности погоды на сегодня","Today's weather details")};
             currentHeroButton.SetResourceReference(FocusVisualStyleProperty,"SectionNavFocus");
             AutomationProperties.SetName(currentHeroButton,currentHeroButton.ToolTip.ToString());
             currentHeroButton.Click+=(_,_)=>OpenWeatherDetail();
@@ -398,7 +398,7 @@ internal sealed partial class WeatherPage
     {
         if(!DetailOpen||weatherScroller==null)return;
         DetailOpen=false;weatherScroller.Content=parallelLayout;weatherScroller.ScrollToTop();
-        detailLayout=null;detailContent=null;detailHeading=null;detailBack=null;hourlyScroller=null;detailSummary=null;detailNowLine=null;detailMeasures=null;shownHours=[];
+        detailLayout=null;detailContent=null;detailHeading=null;detailBack=null;hourlyChart=null;detailSummary=null;detailNowLine=null;detailMeasures=null;
         FitParallelWeather(ActualWidth>0?ActualWidth:712);SyncWeatherMotion();
         if(notify){AmbientGeometryChanged?.Invoke();SectionHeightChanged?.Invoke();}
         if(restoreFocus&&IsLoaded&&IsVisible)currentHeroButton?.Focus();
@@ -409,9 +409,7 @@ internal sealed partial class WeatherPage
         if(!DetailOpen||detailHeading==null||detailContent==null)return;
         var forecast=lastParallelForecast;
         var detail=forecast?.Detail;
-        double previousOffset=hourlyScroller?.HorizontalOffset??0;
-        bool hadHourlyFocus=hourlyScroller?.IsKeyboardFocusWithin==true;
-        hourlyScroller=null;detailContent.Children.Clear();detailSummary=null;detailNowLine=null;detailMeasures=null;
+        hourlyChart=null;detailContent.Children.Clear();detailSummary=null;detailNowLine=null;detailMeasures=null;
         detailHeading.Text=Ui.Pick("Погода","Weather")+" · "+(forecast?.Place??lastCityQuery);
         detailHeading.ToolTip=detailHeading.Text;
         if(forecast==null)
@@ -472,75 +470,35 @@ internal sealed partial class WeatherPage
         var caption=Parallel.Text(Ui.Pick("Следующие 24 ч","Next 24 hours"),14,Parallel.Ink,true);caption.VerticalAlignment=VerticalAlignment.Center;
         if(hours.Count==0)
         {
-            shownHours=[];head.Children.Add(caption);detailContent.Children.Add(head);
+            head.Children.Add(caption);detailContent.Children.Add(head);
             var absent=Parallel.Text(Ui.Pick("Почасовой прогноз недоступен","Hourly forecast unavailable"),11.5,Parallel.Muted);
             absent.TextWrapping=TextWrapping.Wrap;detailContent.Children.Add(absent);
         }
         else
         {
-            var next=new Button{Tag="weather-hour-next",Content="›",Width=24,Height=24,FontSize=17,Padding=new(0),ToolTip=Ui.Pick("Следующие часы","Next hours")};
-            var previous=new Button{Tag="weather-hour-previous",Content="‹",Width=24,Height=24,FontSize=17,Padding=new(0),ToolTip=Ui.Pick("Предыдущие часы","Previous hours")};
-            foreach(var b in new[]{next,previous}){b.SetResourceReference(StyleProperty,"SectionNav");AutomationProperties.SetName(b,b.ToolTip.ToString());SetDock(b,Dock.Right);head.Children.Add(b);}
             head.Children.Add(caption);detailContent.Children.Add(head);
             bool useUtc=hours.Any(h=>h.LocalTime==null);
             var countLabel=Parallel.Text((culture.Name.StartsWith("ru")?$"Доступно: {hours.Count}":$"Available: {hours.Count}")+
                 (useUtc?Ui.Pick(" · UTC, часовой пояс не подтверждён"," · UTC, city timezone unavailable"):Ui.Pick(" · местное время"," · local city time")),10.5,Parallel.Muted);
-            countLabel.TextWrapping=TextWrapping.Wrap;countLabel.TextTrimming=TextTrimming.None;countLabel.Margin=new(0,0,0,6);detailContent.Children.Add(countLabel);
-            var newInstants=hours.Select(h=>h.ValidAtUtc).ToArray();
-            if(previousOffset>0&&shownHours.Length>0&&shownHoursUtc==useUtc)
-            {
-                int oldIndex=Math.Clamp((int)(previousOffset/84),0,shownHours.Length-1);
-                int newIndex=Array.IndexOf(newInstants,shownHours[oldIndex]);
-                previousOffset=newIndex<0?0:newIndex*84+previousOffset%84;
-            }
-            else previousOffset=0;
-            shownHours=newInstants;shownHoursUtc=useUtc;
-            var rail=new StackPanel{Orientation=Orientation.Horizontal};
+            countLabel.TextWrapping=TextWrapping.Wrap;countLabel.TextTrimming=TextTrimming.None;countLabel.Margin=new(0,0,0,5);detailContent.Children.Add(countLabel);
             var duplicateLocal=hours.Where(h=>h.LocalTime!=null).GroupBy(h=>h.LocalTime!.Value.DateTime)
                 .Where(g=>g.Count()>1).Select(g=>g.Key).ToHashSet();
-            DateOnly? precedingDay=null;
+            var readings=new List<WeatherHourlyChart.Entry>();
             foreach(var sample in hours)
             {
                 var display=useUtc?sample.ValidAtUtc.ToUniversalTime():sample.LocalTime!.Value;
-                var day=DateOnly.FromDateTime(display.DateTime);
-                var cell=new StackPanel{Tag="weather-hour",Width=78,Margin=new(0,0,6,0)};
-                var date=Parallel.Text(day!=precedingDay?day.ToString("d MMM",culture):"",10,Parallel.Muted);
-                date.Height=14;date.TextAlignment=TextAlignment.Center;cell.Children.Add(date);
-                precedingDay=day;
-                bool repeated=!useUtc&&duplicateLocal.Contains(display.DateTime);
-                var hour=Parallel.Text(display.ToString("HH:mm",culture)+(repeated?" "+display.ToString("zzz",culture):""),11.5,Parallel.Ink,true);
-                hour.TextAlignment=TextAlignment.Center;cell.Children.Add(hour);
-                if(sample.Code is int code&&KnownWeather(code))
-                {
-                    var weatherIcon=ParallelIllustration(code,23,23,false);weatherIcon.Margin=new(0,5,0,3);cell.Children.Add(weatherIcon);
-                }
-                else
-                {
-                    var iconUnknown=Parallel.Text("—",15,Parallel.Muted);iconUnknown.TextAlignment=TextAlignment.Center;iconUnknown.Height=23;iconUnknown.Margin=new(0,5,0,3);cell.Children.Add(iconUnknown);
-                }
                 string degrees=sample.Temperature is double t&&double.IsFinite(t)?$"{t:0}°":"—";
-                var degree=Parallel.Text(degrees,17,Parallel.Ink,true);degree.TextAlignment=TextAlignment.Center;cell.Children.Add(degree);
                 string precipitation=sample.PrecipitationProbability is >=0 and <=100?$"{sample.PrecipitationProbability}%":"—";
-                var precip=Parallel.Text(Ui.Pick("Ос. ","Precip. ")+precipitation,10,Parallel.Muted);precip.TextAlignment=TextAlignment.Center;precip.Margin=new(0,3,0,2);cell.Children.Add(precip);
                 string full=display.ToString("f",culture)+" "+display.ToString("zzz",culture)+(useUtc?" UTC":"")+
                     " · "+(sample.Code is int known&&KnownWeather(known)?Condition(known):Ui.Pick("Нет данных","Unknown conditions"))+
                     " · "+degrees+" · "+Ui.Pick("Вероятность осадков ","Precipitation probability ")+precipitation+
                     " · "+Ui.Pick("Влажность ","Humidity ")+(sample.Humidity is >=0 and <=100?$"{sample.Humidity}%":"—")+
                     " · "+Ui.Pick("Ветер ","Wind ")+(sample.WindKmh is double wind&&double.IsFinite(wind)&&wind>=0?
                         (wind/3.6).ToString("0.#",culture)+Ui.Pick(" м/с"," m/s"):"—");
-                cell.ToolTip=full;AutomationProperties.SetName(cell,full);rail.Children.Add(cell);
+                readings.Add(new(sample,display,degrees,display.ToString("d MMM",culture),display.ToString("HH:mm",culture),
+                    !useUtc&&duplicateLocal.Contains(display.DateTime)?display.ToString("zzz",culture):"",full));
             }
-            hourlyScroller=new WeatherHourlyRail{Content=rail,VerticalScrollBarVisibility=ScrollBarVisibility.Disabled,
-                HorizontalScrollBarVisibility=ScrollBarVisibility.Auto,Focusable=true};
-            hourlyScroller.SetResourceReference(StyleProperty,"OledScroll");
-            AutomationProperties.SetName(hourlyScroller,Ui.Pick("Почасовой прогноз, прокрутка по горизонтали","Hourly forecast, horizontal scrolling"));
-            var scroller=hourlyScroller;
-            void UpdateScroll(){previous.IsEnabled=scroller.HorizontalOffset>.5;next.IsEnabled=scroller.HorizontalOffset<scroller.ScrollableWidth-.5;}
-            previous.Click+=(_,_)=>scroller.ScrollToHorizontalOffset(Math.Max(0,scroller.HorizontalOffset-Math.Max(84,scroller.ViewportWidth-84)));
-            next.Click+=(_,_)=>scroller.ScrollToHorizontalOffset(Math.Min(scroller.ScrollableWidth,scroller.HorizontalOffset+Math.Max(84,scroller.ViewportWidth-84)));
-            scroller.ScrollChanged+=(_,_)=>UpdateScroll();UpdateScroll();detailContent.Children.Add(scroller);
-            if(previousOffset>0)scroller.ScrollToHorizontalOffset(previousOffset);
-            if(hadHourlyFocus&&IsLoaded&&IsVisible)scroller.Focus();
+            hourlyChart=new(readings,ActualWidth>0?ActualWidth:712);detailContent.Children.Add(hourlyChart);
         }
         var sourceLine=Parallel.Text("Open-Meteo · GeoNames",10,Parallel.Subtle);sourceLine.Margin=new(0,7,0,0);detailContent.Children.Add(sourceLine);
     }
@@ -639,60 +597,24 @@ internal sealed partial class WeatherPage
         Grid.SetColumn(range,1);lane.Children.Add(range);return lane;
     }
 
-    // Only the hourly rail translates wheel movement; at either boundary leave
-    // the event unhandled so a containing vertical scroller can still move.
-    internal sealed class WeatherHourlyRail:ScrollViewer
-    {
-        double? wheelTarget;
-        internal bool TryScrollWheel(int delta)
-        {
-            if(delta==0||ScrollableWidth<=.5)return false;
-            double from=Math.Clamp(wheelTarget??HorizontalOffset,0,ScrollableWidth);
-            double to=Math.Clamp(from-delta*84d/120,0,ScrollableWidth);
-            if(Math.Abs(to-from)<.5)return false;
-            wheelTarget=to;ScrollToHorizontalOffset(to);return true;
-        }
-        protected override void OnMouseWheel(MouseWheelEventArgs e)
-        {if(!e.Handled&&TryScrollWheel(e.Delta))e.Handled=true;}
-        protected override void OnScrollChanged(ScrollChangedEventArgs e)
-        {if(e.HorizontalChange!=0||e.ExtentWidthChange!=0||e.ViewportWidthChange!=0)wheelTarget=null;base.OnScrollChanged(e);}
-    }
-
-    void StopWeatherMotion()
-    {
-        if(weatherMotion!=null)
-        {
-            weatherMotion.BeginAnimation(TranslateTransform.XProperty,null);weatherMotion.X=0;
-            weatherMotion.BeginAnimation(TranslateTransform.YProperty,null);weatherMotion.Y=0;
-        }
-        if(weatherArtwork!=null){weatherArtwork.BeginAnimation(OpacityProperty,null);weatherArtwork.Opacity=.72;}
-    }
+    void StopWeatherMotion()=>SetWeatherHover(false,false);
     void SyncWeatherMotion()
     {
-        StopWeatherMotion();
         if(IsLoaded&&IsVisible&&currentHeroButton?.IsMouseOver==true)
             PresentWeatherHover(true,SystemParameters.ClientAreaAnimation);
+        else StopWeatherMotion();
     }
-    // Animate only the existing frozen illustration, not its hitbox or layout.
-    // Reduced motion gets the same static hover feedback without a clock.
+    void SetWeatherHover(bool hovered,bool animate)
+    {
+        if(WeatherGlowHovered==hovered&&WeatherGlowAnimate==animate)return;
+        WeatherGlowHovered=hovered;WeatherGlowAnimate=animate;AmbientGeometryChanged?.Invoke();
+    }
+    // Hover brightens only the actual outer capsule background. The frozen
+    // weather illustration, existing hitbox and measured content never move.
     internal void PresentWeatherHover(bool hovered,bool animationsEnabled)
     {
-        if(!HasFreshAmbient||CityEditing||weatherMotion==null||weatherArtwork==null){StopWeatherMotion();return;}
-        void Move(Animatable target,DependencyProperty property,double value)
-        {
-            double from=(double)target.GetValue(property);
-            target.BeginAnimation(property,null);target.SetCurrentValue(property,value);
-            if(animationsEnabled&&Math.Abs(from-value)>.001)
-                target.BeginAnimation(property,Transition(from,value));
-        }
-        DoubleAnimation Transition(double from,double to)=>new(from,to,TimeSpan.FromMilliseconds(180))
-        {FillBehavior=FillBehavior.Stop,EasingFunction=new CubicEase{EasingMode=EasingMode.EaseOut}};
-        Move(weatherMotion,TranslateTransform.XProperty,hovered?-2:0);
-        Move(weatherMotion,TranslateTransform.YProperty,hovered?-1:0);
-        double opacity=weatherArtwork.Opacity,targetOpacity=hovered?.90:.72;
-        weatherArtwork.BeginAnimation(OpacityProperty,null);weatherArtwork.Opacity=targetOpacity;
-        if(animationsEnabled&&Math.Abs(opacity-targetOpacity)>.001)
-            weatherArtwork.BeginAnimation(OpacityProperty,Transition(opacity,targetOpacity));
+        if(!HasFreshAmbient||CityEditing||weatherArtwork==null){StopWeatherMotion();return;}
+        SetWeatherHover(hovered,animationsEnabled);
     }
 
     // All geometry is original local vector artwork from simple ellipses and

@@ -128,6 +128,7 @@ class Checks
         if(args.Contains("--recording-shell")){SectionShellCheck.RunRecording();return 0;}
         if(args.Contains("--display-shell")){SectionShellCheck.RunDisplays();return 0;}
         if (args.Contains("--weather-detail")) { WeatherDetailCheck.Run(); return 0; }
+        if (args.Contains("--parallel-weather-ui")) { ParallelWeatherDetailCheck.Run(); return 0; }
         if (args.Contains("--brightness-target")) { BrightnessTargetCheck.Run(); return 0; }
         if (args.Contains("--calendar-spans")) { CalendarSpansCheck.Run(); return 0; }
         if (args.Contains("--calendar-presentation")) { CalendarPresentationCheck.Run(); return 0; }

@@ -63,12 +63,12 @@ internal static class ParallelWeatherDetailCheck
     static T Tagged<T>(WeatherPage page,string tag) where T:FrameworkElement=>Find<T>(page).Single(x=>Equals(x.Tag,tag));
     static void CityEdit()
     {
-        foreach(bool en in new[]{false,true})foreach(bool narrow in new[]{false,true})foreach(double dpi in new[]{1d,1.5})
+        foreach(bool en in new[]{false,true})foreach(bool narrow in new[]{false,true})foreach(double dpi in new[]{1d,1.25,1.5})
         {
             var root=Host(en,dpi);using var data=new LiveData();int fallback=0,saves=0;
             var page=new WeatherPage(data,()=>fallback++,parallel:true);
             string oldQuery="Kazan, Russia",oldPlace=en?"Kazan · Russia":"Казань · Россия",newQuery="Berlin, Germany";
-            string newPlace=en?"Berlin · Germany":"Берлин · Германия";double width=narrow?346:744;
+            string newPlace=en?"Berlin · Germany":"Берлин · Германия";double width=narrow?310:744;
             string label=$"{(en?"en":"ru")}-{(narrow?"portrait":"wide")}-{dpi*100:0}";
             string? capturedExpected=null,capturedDesired=null;
             TaskCompletionSource? pending=null;
@@ -114,12 +114,12 @@ internal static class ParallelWeatherDetailCheck
     static void Detail()
     {
         var now=new DateTimeOffset(2026,12,29,20,30,0,TimeSpan.Zero);
-        foreach(bool en in new[]{false,true})foreach(bool narrow in new[]{false,true})foreach(double dpi in new[]{1d,1.5})
+        foreach(bool en in new[]{false,true})foreach(bool narrow in new[]{false,true})foreach(double dpi in new[]{1d,1.25,1.5})
         {
             var root=Host(en,dpi);using var data=new LiveData();int writes=0,cityFallback=0;
             var page=new WeatherPage(data,()=>cityFallback++,parallel:true){DetailClock=()=>now,SaveCityRequested=(_,_)=>{writes++;return Task.CompletedTask;}};
             string place=en?"Fixture City · Country":"Тестовый город · Страна";
-            double width=narrow?346:744;string label=$"{(en?"en":"ru")}-{(narrow?"portrait":"wide")}-{dpi*100:0}";
+            double width=narrow?310:744;string label=$"{(en?"en":"ru")}-{(narrow?"portrait":"wide")}-{dpi*100:0}";
             var samples=Enumerable.Range(-3,28).Select(i=>
             {
                 var utc=new DateTimeOffset(2026,12,29,21,0,0,TimeSpan.Zero).AddHours(i);
@@ -134,51 +134,49 @@ internal static class ParallelWeatherDetailCheck
             var heroBounds=hero.TransformToAncestor(page).TransformBounds(new Rect(new Point(),hero.RenderSize));
             var cityBounds=city.TransformToAncestor(page).TransformBounds(new Rect(new Point(),city.RenderSize));
             Check(hero.Focusable&&city.Focusable&&heroBounds.Height==76&&heroBounds.Top>=cityBounds.Bottom-.5&&!page.DetailOpen&&!page.CityEditing,label+" actual hero and inline city are distinct accessible targets");
-            var art=Tagged<System.Windows.Controls.Image>(page,"weather-hero-art");var motion=(TranslateTransform)art.RenderTransform;
+            var art=Tagged<System.Windows.Controls.Image>(page,"weather-hero-art");var idleTransform=art.RenderTransform;
             var heroSize=hero.RenderSize;var height=page.HeightAt(width-20);
             page.PresentWeatherHover(true,false);Layout(root,page,width,dpi,"hover-"+label);
-            Check(art.Opacity==.90&&motion.X==-2&&motion.Y==-1&&!motion.HasAnimatedProperties&&hero.RenderSize==heroSize&&
-                Math.Abs(page.HeightAt(width-20)-height)<.01,label+" reduced-motion hover changes only frozen artwork, no layout or ambient background shift");
+            Check(hero.Cursor==System.Windows.Input.Cursors.Hand&&hero.ForceCursor&&page.WeatherGlowHovered&&!page.WeatherGlowAnimate&&
+                art.Opacity==.72&&ReferenceEquals(art.RenderTransform,idleTransform)&&!art.HasAnimatedProperties&&hero.RenderSize==heroSize&&
+                Math.Abs(page.HeightAt(width-20)-height)<.01,label+" reduced-motion hover requests outer glow only, static art and exact hitbox");
             page.PresentWeatherHover(false,false);Layout(root,page,width,dpi,"hover-released-"+label);
-            Check(art.Opacity==.72&&motion.X==0&&motion.Y==0&&!motion.HasAnimatedProperties,label+" leave returns to exact approved idle artwork");
+            Check(!page.WeatherGlowHovered&&!page.WeatherGlowAnimate&&art.Opacity==.72&&!art.HasAnimatedProperties,label+" leave restores idle glow without moving art");
             page.PresentWeatherHover(true,true);
-            Check(motion.HasAnimatedProperties&&art.HasAnimatedProperties,label+" enabled motion finite transition admitted");
+            Check(page.WeatherGlowHovered&&page.WeatherGlowAnimate&&!art.HasAnimatedProperties,label+" motion enabled only requests outer brush transition");
             Click(hero);Layout(root,page,width,dpi,"hours-"+label);
-            Check(!motion.HasAnimatedProperties&&!art.HasAnimatedProperties&&motion.X==0&&motion.Y==0&&art.Opacity==.72,
-                label+" detail navigation cancels all artwork clocks");
-            var cells=Find<StackPanel>(page).Where(x=>Equals(x.Tag,"weather-hour")).ToArray();
+            Check(!page.WeatherGlowHovered&&!page.WeatherGlowAnimate&&!art.HasAnimatedProperties&&art.Opacity==.72,
+                label+" detail navigation clears glow admission, clouds always static");
+            var chart=Tagged<WeatherHourlyChart>(page,"weather-hour-chart");
+            var cells=Find<StackPanel>(chart).Where(x=>Equals(x.Tag,"weather-hour")).ToArray();
             var times=detail.Next24Hours(now);
-            Check(page.DetailOpen&&!page.HasFreshAmbient&&cells.Length==times.Count&&times.Count==24&&writes==0&&cityFallback==0&&!data.WeatherFetching,
-                label+" detail opens solely cached real 24h UTC forecast, no network/commit or old ambient glow");
-            Check(cells.Select(x=>AutomationProperties.GetName(x)).All(x=>x.Length>0)&&cells.Any(x=>Find<TextBlock>(x).Any(t=>t.Text=="—"))&&
-                cells.Any(x=>Find<TextBlock>(x).Any(t=>t.Text.Contains("30"))),label+" actual unknown values and city-midnight dates remain visible");
-            var scroller=Find<ScrollViewer>(page).Single(s=>AutomationProperties.GetName(s).Contains(en?"Hourly forecast":"Почасовой прогноз"));
-            Check(scroller.ScrollableWidth>120&&scroller.ViewportWidth>250&&Tagged<Button>(page,"weather-hour-next").IsEnabled,label+" horizontal real hours scroll without reducing reachability");
-            var rail=(WeatherPage.WeatherHourlyRail)scroller;
-            var outer=Find<ScrollViewer>(page).First();double outerOffset=outer.VerticalOffset;
-            Check(!rail.TryScrollWheel(120),label+" initial left boundary does not swallow parent wheel");
-            var wheel=new MouseWheelEventArgs(Mouse.PrimaryDevice,0,-120){RoutedEvent=Mouse.MouseWheelEvent};
-            rail.RaiseEvent(wheel);Layout(root,page,width,dpi);
-            Check(wheel.Handled&&rail.HorizontalOffset>=80&&outer.VerticalOffset==outerOffset,label+" actual routed wheel moves hourly rail only");
-            Check(rail.TryScrollWheel(-120)&&rail.TryScrollWheel(-120),label+" rapid wheel increments queue without waiting for layout");
-            Layout(root,page,width,dpi);
-            Check(rail.HorizontalOffset>=240,label+" both rapid wheel increments preserved");
-            rail.ScrollToHorizontalOffset(rail.ScrollableWidth);Layout(root,page,width,dpi);
-            Check(!rail.TryScrollWheel(-120)&&rail.TryScrollWheel(120),label+" right boundary bubbles, reverse wheel can still move");
-            Layout(root,page,width,dpi);rail.ScrollToHorizontalOffset(0);Layout(root,page,width,dpi);
-            Click(Tagged<Button>(page,"weather-hour-next"));Layout(root,page,width,dpi);
-            double prior=scroller.HorizontalOffset;
-            Check(prior>0,label+" explicit next hours actually scrolls");
+            Check(page.DetailOpen&&!page.HasFreshAmbient&&chart.Entries.Select(e=>e.Sample).SequenceEqual(times)&&times.Count==24&&writes==0&&cityFallback==0&&!data.WeatherFetching,
+                label+" detail chart uses only cached real 24h UTC forecast, no network/commit or old ambient glow");
+            Check(cells.Length==(narrow?12:24)&&chart.VisibleIndices.Count==cells.Length&&
+                cells.All(x=>AutomationProperties.GetName(x).Length>0&&x.ActualWidth>0)&&chart.Entries.Any(e=>e.Degrees=="—")&&
+                chart.Entries.Any(e=>e.Day.Contains("30")),label+" all real values retained, adaptive actual 12/24 text lanes, unknown and midnight evidence");
+            Check(!Find<ScrollViewer>(page).Any(scroller=>scroller.HorizontalScrollBarVisibility!=ScrollBarVisibility.Disabled)&&
+                !Find<Button>(page).Any(b=>Equals(b.Tag,"weather-hour-next")||Equals(b.Tag,"weather-hour-previous")),label+" no hourly horizontal scroll or its controls");
+            Check(chart.SegmentCount==Enumerable.Range(1,times.Count-1).Count(i=>times[i-1].Temperature.HasValue&&times[i].Temperature.HasValue)&&
+                Enumerable.Range(1,times.Count-1).All(i=>chart.PlotX(i)>chart.PlotX(i-1))&&cells.All(cell=>{
+                    var bounds=cell.TransformToAncestor(chart).TransformBounds(new Rect(new Point(),cell.RenderSize));
+                    return bounds.Left>=-.5&&bounds.Right<=chart.ActualWidth+.5&&bounds.Top>=-.5&&bounds.Bottom<=chart.ActualHeight+.5;
+                }),label+" actual chart chronology and known-only segments fit without clipped text lanes");
+            Check(Find<TextBlock>(chart).Where(t=>t.Text.Length>0).All(t=>{
+                var probe=Parallel.Text(t.Text,t.FontSize,t.Foreground,t.FontWeight==FontWeights.SemiBold);
+                probe.Measure(new Size(double.PositiveInfinity,double.PositiveInfinity));
+                return probe.DesiredSize.Width<=t.ActualWidth+.5;
+            }),label+" every visible time, date and temperature glyph lane fits its actual text without ellipsis");
             page.RenderParallelState(forecast,true,"Fixture City",DateTime.Now.AddHours(-2));Layout(root,page,width,dpi,"stale-"+label);
-            var current=Find<ScrollViewer>(page).Single(s=>AutomationProperties.GetName(s).Contains(en?"Hourly forecast":"Почасовой прогноз"));
-            Check(current.HorizontalOffset>0&&Find<TextBlock>(page).Any(x=>x.Text.Contains(en?"Stale":"Устарело"))&&!page.HasFreshAmbient,label+" stale refresh preserves actual hour viewport and never claims fresh");
+            Check(Tagged<WeatherHourlyChart>(page,"weather-hour-chart").Entries.Select(e=>e.Sample).SequenceEqual(times)&&
+                Find<TextBlock>(page).Any(x=>x.Text.Contains(en?"Stale":"Устарело"))&&!page.HasFreshAmbient,label+" stale refresh preserves actual samples and never claims fresh");
             var shortSamples=samples.Where(h=>h.ValidAtUtc>=now).Take(5).Select(h=>h with{LocalTime=null}).ToArray();
             var shortDetail=new ForecastDetail(null,null,false,new DateOnly(2026,12,29),now,null,shortSamples);
             page.RenderParallelState(forecast with{Detail=shortDetail},false,"Fixture City",DateTime.Now);Layout(root,page,width,dpi,"utc-partial-"+label);
-            Check(Find<StackPanel>(page).Count(x=>Equals(x.Tag,"weather-hour"))==5&&Find<ScrollViewer>(page).Single(s=>AutomationProperties.GetName(s).Contains(en?"Hourly forecast":"Почасовой прогноз")).HorizontalOffset<=.5&&
+            Check(Tagged<WeatherHourlyChart>(page,"weather-hour-chart").Entries.Count==5&&Find<StackPanel>(page).Count(x=>Equals(x.Tag,"weather-hour"))==5&&
                 Find<TextBlock>(page).Any(x=>x.Text.Contains(en?"UTC, city timezone unavailable":"UTC, часовой пояс не подтверждён")),label+" partial actual UTC samples only, no padded 24 or fake local time");
             page.RenderParallelState(forecast with{Detail=null},false,"Fixture City",DateTime.Now);Layout(root,page,width,dpi,"hourly-unavailable-"+label);
-            Check(page.DetailOpen&&!Find<StackPanel>(page).Any(x=>Equals(x.Tag,"weather-hour"))&&
+            Check(page.DetailOpen&&!Find<WeatherHourlyChart>(page).Any()&&
                 Find<TextBlock>(page).Any(x=>x.Text==Ui.Pick("Почасовой прогноз недоступен","Hourly forecast unavailable"))&&
                 Find<TextBlock>(page).Any(x=>x.Text.Contains(en?"Low / high":"Мин / макс"))&&writes==0,
                 label+" unavailable hours preserve actual current and daily range");
@@ -204,8 +202,9 @@ internal static class ParallelWeatherDetailCheck
             root.Child=page;page.RenderParallelState(forecast,false,"Fixture",DateTime.Now);Layout(root,page,346,1.5);
             Check(page.OpenWeatherDetail(),"DST fixture opens actual cache");Layout(root,page,346,1.5,"dst-"+(en?"en":"ru")+"-portrait-150");
             var rows=Find<StackPanel>(page).Where(x=>Equals(x.Tag,"weather-hour")).ToArray();
-            Check(rows.Length==3&&Find<TextBlock>(rows[0]).Any(x=>x.Text=="02:00 +02:00")&&
-                Find<TextBlock>(rows[1]).Any(x=>x.Text=="02:00 +01:00")&&Find<TextBlock>(rows[2]).Any(x=>x.Text=="05:00"),
+            Check(rows.Length==3&&Find<TextBlock>(rows[0]).Any(x=>x.Text=="02:00")&&Find<TextBlock>(rows[0]).Any(x=>x.Text=="+02:00")&&
+                Find<TextBlock>(rows[1]).Any(x=>x.Text=="02:00")&&Find<TextBlock>(rows[1]).Any(x=>x.Text=="+01:00")&&Find<TextBlock>(rows[2]).Any(x=>x.Text=="05:00")&&
+                Tagged<WeatherHourlyChart>(page,"weather-hour-chart").SegmentCount==1,
                 "distinct UTC samples show repeated DST hour with actual offsets and no fictitious gap-fill");
             root.Child=null;
         }
