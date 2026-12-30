@@ -39,7 +39,7 @@ static class Program
     static void ValidateInputs()
     {
         foreach(var peer in new[]{Peer with{LeaseId=""},Peer with{InterfaceId="wrong"},Peer with{InterfaceId=Guid.Empty.ToString()},
-            Peer with{LocalAddress="127.0.0.1"},Peer with{RemoteAddress="8.8.8.8"},Peer with{RemoteAddress="192.168.11.3"},
+            Peer with{LocalAddress="127.0.0.1"},Peer with{LocalAddress="127.0.0.1",RemoteAddress="127.0.0.1",PrefixLength=32,RemotePort=12345},Peer with{RemoteAddress="8.8.8.8"},Peer with{RemoteAddress="192.168.11.3"},
             Peer with{RemoteAddress=Peer.LocalAddress},Peer with{RemoteAddress="192.168.10.0"},Peer with{RemoteAddress="192.168.10.255"},
             Peer with{RemoteAddress="192.168.010.3"},Peer with{RemoteAddress="::1"},Peer with{PrefixLength=31},Peer with{PrefixLength=7},
             Peer with{RemotePort=0},Peer with{RemotePort=443},Peer with{SenderPort=0},Peer with{SenderPort=443},Peer with{RemoteFingerprint="x"},Peer with{SenderFingerprint=Peer.RemoteFingerprint},
@@ -126,6 +126,7 @@ static class Program
         var started=Create();Admit(started,("a","t1"),("b","t2"));var u1=started.BeginUpload("a",Peer)!;Check(started.CompleteUpload(u1,Peer,200,A.Bytes,A.Sha256),"first acknowledged before cancel");
         var u2=started.BeginUpload("b",Peer)!;Check(started.Cancel(Peer)!=null&&!started.CompleteUpload(u2,Peer,200,B.Bytes,B.Sha256)&&State(started,"a")==ItemState.Acknowledged&&State(started,"b")==ItemState.Uncertain,"cancel preserves earlier acknowledged bytes and marks in-flight result uncertain");
         var clock=new Clock();var stale=Create(clock);var consent=stale.Approve(stale.CurrentOffer,Peer,["a"])!;clock.Advance(TimeSpan.FromSeconds(30));
+        Check(stale.RemainingLifetime==TimeSpan.Zero,"monotonic lease remainder exhausted");
         Check(stale.BeginPrepare(consent,Peer)==null&&stale.State.State==Phase.Expired&&stale.Cancel(Peer)==null,"consent expires before prepare");
         clock=new();var exp=Create(clock);Admit(exp,("a","t"));clock.Advance(TimeSpan.FromSeconds(30));Check(exp.BeginUpload("a",Peer)==null&&exp.Cancel(Peer)==null,"deadline prevents upload or remote cancel");
         clock=new();var active=Create(clock);Admit(active,("a","t"));var upload=active.BeginUpload("a",Peer)!;clock.Advance(TimeSpan.FromSeconds(30));

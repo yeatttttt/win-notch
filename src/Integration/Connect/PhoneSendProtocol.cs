@@ -77,8 +77,7 @@ internal sealed class PhoneSendProtocol
         var copy=new List<FileMetadata>();var ids=new HashSet<string>(StringComparer.Ordinal);long total=0;
         foreach(var file in files)
         {
-            if(copy.Count>=MaximumFiles||file==null||!Opaque(file.Id)||!ids.Add(file.Id)||!SafeName(file.Name)||!Mime(file.MediaType)||!Digest(file.Sha256)||
-               file.Bytes<0||file.Bytes>MaximumFileBytes||file.Bytes>MaximumTotalBytes-total)
+            if(copy.Count>=MaximumFiles||!ValidFileMetadata(file)||!ids.Add(file.Id)||file.Bytes>MaximumTotalBytes-total)
                 throw new InvalidDataException("invalid outbound manifest");
             total+=file.Bytes;copy.Add(file with{Sha256=file.Sha256.ToUpperInvariant()});
         }
@@ -89,6 +88,12 @@ internal sealed class PhoneSendProtocol
     internal Snapshot State
     {
         get{lock(gate){Expire();return new(phase,Array.AsReadOnly(CurrentOffer.Files.Select(f=>new ItemResult(f,states[f.Id])).ToArray()));}}
+    }
+    // Transport adapters must link every operation to this remaining monotonic lease,
+    // not merely check before acquiring a permit.
+    internal TimeSpan RemainingLifetime
+    {
+        get{lock(gate){var left=lifetime-time.GetElapsedTime(started);if(left<=TimeSpan.Zero){Expire();return TimeSpan.Zero;}return left;}}
     }
     internal Approval? Approve(Offer exact,PeerScope current,IReadOnlyList<string> selected)
     {
@@ -228,6 +233,8 @@ internal sealed class PhoneSendProtocol
             };
     }
     static bool Terminal(Phase state)=>state is not(Phase.WaitingConsent or Phase.Approved or Phase.Preparing or Phase.Admitted or Phase.Uploading);
+    internal static bool ValidFileMetadata(FileMetadata? file)=>file!=null&&Opaque(file.Id)&&SafeName(file.Name)&&Mime(file.MediaType)&&
+        Digest(file.Sha256)&&file.Bytes>=0&&file.Bytes<=MaximumFileBytes;
     static bool Opaque(string? value)=>value is{Length:>0 and <=128}&&value.All(c=>char.IsAsciiLetterOrDigit(c)||c is '-' or '_' or '.' or '~');
     static bool Digest(string? value)=>value?.Length==64&&value.All(Uri.IsHexDigit);
     static readonly UTF8Encoding StrictUtf8=new(false,true);
@@ -254,10 +261,16 @@ internal sealed class PhoneSendProtocol
     static bool ValidPeer(PeerScope? peer)
     {
         if(peer==null||!Digest(peer.LeaseId)||(!Guid.TryParse(peer.InterfaceId,out var nic)||nic==Guid.Empty)||!Digest(peer.RemoteFingerprint)||!Digest(peer.SenderFingerprint)||
-           !SafeText(peer.RemoteAlias,128)||peer.RemotePort!=53317||peer.SenderPort!=53317||peer.PrefixLength is <8 or >30||
+           !SafeText(peer.RemoteAlias,128)||peer.SenderPort!=53317||
            string.Equals(peer.SenderFingerprint,peer.RemoteFingerprint,StringComparison.OrdinalIgnoreCase)||
            !IPAddress.TryParse(peer.LocalAddress,out var local)||!IPAddress.TryParse(peer.RemoteAddress,out var remote)||
-           local.ToString()!=peer.LocalAddress||remote.ToString()!=peer.RemoteAddress||!Private(local)||!Private(remote))return false;
+           local.ToString()!=peer.LocalAddress||remote.ToString()!=peer.RemoteAddress)return false;
+#if CONNECT_SEND_LOOPBACK_PROOF
+        // The isolated wire-proof executable alone defines this symbol. No product build
+        // accepts loopback or a nonstandard receiver port through this test-only branch.
+        if(local.Equals(IPAddress.Loopback)&&remote.Equals(IPAddress.Loopback)&&peer.PrefixLength==32&&peer.RemotePort is >0 and <=65535)return true;
+#endif
+        if(peer.RemotePort!=53317||peer.PrefixLength is <8 or >30||!Private(local)||!Private(remote))return false;
         uint mask=uint.MaxValue<<(32-peer.PrefixLength),localNumber=Number(local),remoteNumber=Number(remote),network=localNumber&mask,broadcast=network|~mask;
         return localNumber!=remoteNumber&&localNumber!=network&&localNumber!=broadcast&&remoteNumber!=network&&remoteNumber!=broadcast&&
             (remoteNumber&mask)==network&&Private(Address(network))&&Private(Address(broadcast));

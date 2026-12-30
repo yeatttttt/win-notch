@@ -1,0 +1,237 @@
+#if !CONNECT_SEND_LOOPBACK_PROOF
+#error Isolated TLS proof only.
+#endif
+using System.Net;
+using System.Net.Security;
+using System.Security.Authentication;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using System.Text.Json;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Hosting.Server;
+using Microsoft.AspNetCore.Hosting.Server.Features;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Server.Kestrel.Core;
+using Microsoft.AspNetCore.Server.Kestrel.Https;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using WinNotch.Connect.Helper;
+using Send=WinNotch.Integration.Connect.PhoneSendProtocol;
+using Phase=WinNotch.Integration.Connect.PhoneSendProtocol.Phase;
+using ItemState=WinNotch.Integration.Connect.PhoneSendProtocol.ItemState;
+
+internal static class Program
+{
+    const string Alias="Synthetic phone";
+    static int checks;
+    static readonly byte[] Bytes=[1,4,9,16,25,36,49,64];
+    static readonly string Hash=Convert.ToHexString(SHA256.HashData(Bytes));
+    static readonly Send.FileMetadata A=new("a","sample.bin",Bytes.Length,"application/octet-stream",Hash);
+    static readonly Send.FileMetadata B=new("b","do-not-send.bin",0,"application/octet-stream",Convert.ToHexString(SHA256.HashData([])));
+    static void Check(bool success,string label){if(!success)throw new InvalidOperationException(label);checks++;Console.WriteLine("OK outbound wire "+label);}
+    static string Pin(X509Certificate2 cert)=>PinnedLoopbackSendClient.Pin(cert);
+    static Send Gate(Send.PeerScope peer,params Send.FileMetadata[] files)=>new(peer,files,TimeSpan.FromSeconds(60));
+    static Send.Approval Approve(Send gate,params string[] files)=>gate.Approve(gate.CurrentOffer,gate.CurrentOffer.Peer,files)??throw new InvalidOperationException("synthetic approval missing");
+    static ItemState State(Send gate,string id)=>gate.State.Items.Single(i=>i.File.Id==id).State;
+    static X509Certificate2 Cert(RSA key,bool server,DateTimeOffset? start=null,DateTimeOffset? end=null)
+    {
+        var req=new CertificateRequest(server?"CN=synthetic receiver":"CN=synthetic sender",key,HashAlgorithmName.SHA256,RSASignaturePadding.Pkcs1);
+        if(server)
+        {
+            req.CertificateExtensions.Add(new X509BasicConstraintsExtension(false,false,0,true));
+            req.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature|X509KeyUsageFlags.KeyEncipherment,true));
+            req.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension(new OidCollection{new Oid("1.3.6.1.5.5.7.3.1")},true));
+            var san=new SubjectAlternativeNameBuilder();san.AddIpAddress(IPAddress.Loopback);req.CertificateExtensions.Add(san.Build());
+        }
+        return req.CreateSelfSigned(start??DateTimeOffset.UtcNow.AddMinutes(-5),end??DateTimeOffset.UtcNow.AddHours(1));
+    }
+    sealed class Fixture : IAsyncDisposable
+    {
+        internal enum Mode { Normal,ClaimMismatch,Redirect,Oversize,UnknownSubset,UploadError,StallUpload }
+        internal Mode Behavior;
+        internal int Registers,Prepares,Uploads,Cancels,Unexpected;
+        internal byte[]? LastBytes;
+        internal string? LastFile;
+        internal bool MetadataExact;
+        internal TaskCompletionSource UploadRead=new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal TaskCompletionSource ReleaseUpload=new(TaskCreationOptions.RunContinuationsAsynchronously);
+        readonly WebApplication app;
+        readonly string receiverPin,senderPin;
+        internal int Port{get;private set;}
+        Fixture(WebApplication app,string receiverPin,string senderPin){this.app=app;this.receiverPin=receiverPin;this.senderPin=senderPin;}
+        internal static async Task<Fixture> Start(string root,X509Certificate2 receiver,X509Certificate2 sender)
+        {
+            var builder=WebApplication.CreateSlimBuilder(new WebApplicationOptions{Args=[],ContentRootPath=root,EnvironmentName="Production",ApplicationName=typeof(Program).Assembly.FullName});
+            builder.Configuration.Sources.Clear();builder.Logging.ClearProviders();
+            builder.WebHost.ConfigureKestrel(server=>{
+                server.Configure(new ConfigurationBuilder().Build(),reloadOnChange:false);server.AddServerHeader=false;
+                server.Limits.MaxConcurrentConnections=8;server.Limits.RequestHeadersTimeout=TimeSpan.FromSeconds(4);
+                server.Limits.MaxRequestHeadersTotalSize=8*1024;server.Limits.MaxRequestBodySize=Send.MaximumFileBytes;
+                server.Listen(IPAddress.Loopback,0,ep=>{ep.Protocols=HttpProtocols.Http1;
+                    ep.UseHttps(https=>{
+                        https.ServerCertificate=receiver;https.ClientCertificateMode=ClientCertificateMode.RequireCertificate;
+                        https.ClientCertificateValidation=(cert,_,_)=>cert!=null&&Pin(cert)==Pin(sender);
+                        https.CheckCertificateRevocation=false;https.SslProtocols=SslProtocols.Tls12|SslProtocols.Tls13;
+                        https.HandshakeTimeout=TimeSpan.FromSeconds(4);https.OnAuthenticate=(_,ssl)=>{ssl.AllowTlsResume=false;
+                            ssl.CertificateChainPolicy=new X509ChainPolicy{DisableCertificateDownloads=true,RevocationMode=X509RevocationMode.NoCheck};};
+                    });});
+            });
+            var app=builder.Build();var fixture=new Fixture(app,Pin(receiver),Pin(sender));app.Run(fixture.Handle);
+            using var timeout=new CancellationTokenSource(8000);await app.StartAsync(timeout.Token);
+            var addresses=app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()?.Addresses;
+            if(addresses?.Count!=1)throw new InvalidOperationException("test server address count");
+            var uri=new Uri(addresses.Single());if(uri.Host!="127.0.0.1"||uri.Scheme!="https"||uri.Port<=0)throw new InvalidOperationException("test server endpoint");
+            fixture.Port=uri.Port;return fixture;
+        }
+        static async Task<byte[]> Read(Stream body,int max,CancellationToken cancel)
+        {
+            byte[] data=new byte[max+1];int used=0;
+            while(true){int read=await body.ReadAsync(data.AsMemory(used),cancel);if(read==0)return data[..used];used+=read;if(used>max)throw new IOException("synthetic body bound");}
+        }
+        async Task Handle(HttpContext ctx)
+        {
+            if(ctx.Connection.RemoteIpAddress?.Equals(IPAddress.Loopback)!=true||ctx.Connection.LocalIpAddress?.Equals(IPAddress.Loopback)!=true||
+               !ctx.Request.IsHttps||ctx.Request.Method!="POST"||ctx.Connection.ClientCertificate==null||Pin(ctx.Connection.ClientCertificate)!=senderPin)
+            {ctx.Response.StatusCode=403;return;}
+            string path=ctx.Request.Path.Value??"";
+            if(path=="/api/localsend/v2/register")
+            {
+                Registers++;
+                using var json=JsonDocument.Parse(await Read(ctx.Request.Body,4096,ctx.RequestAborted));
+                if(json.RootElement.GetProperty("fingerprint").GetString()!=senderPin||json.RootElement.GetProperty("protocol").GetString()!="https")
+                {ctx.Response.StatusCode=400;return;}
+                if(Behavior==Mode.Redirect){ctx.Response.StatusCode=302;ctx.Response.Headers.Location=$"https://127.0.0.1:{Port}/unexpected";return;}
+                await ctx.Response.WriteAsJsonAsync(new{alias=Alias,version="2.2",deviceType="mobile",fingerprint=Behavior==Mode.ClaimMismatch?new string('F',64):receiverPin,
+                    port=Port,protocol="https",download=false});return;
+            }
+            if(path==Send.PreparePath)
+            {
+                Prepares++;
+                using var json=JsonDocument.Parse(await Read(ctx.Request.Body,Send.MaximumMetadataBytes,ctx.RequestAborted));
+                var info=json.RootElement.GetProperty("info");var files=json.RootElement.GetProperty("files");
+                MetadataExact=info.GetProperty("fingerprint").GetString()==senderPin&&info.GetProperty("protocol").GetString()=="https"&&
+                    files.TryGetProperty("a",out var a)&&a.GetProperty("sha256").GetString()==Hash&&a.GetProperty("fileName").GetString()==A.Name&&
+                    a.GetProperty("size").GetInt64()==A.Bytes&&!a.TryGetProperty("preview",out _)&&!a.TryGetProperty("metadata",out _);
+                if(Behavior==Mode.Oversize){await ctx.Response.WriteAsync(new string('x',Send.MaximumResponseBytes+1));return;}
+                await ctx.Response.WriteAsJsonAsync(new{sessionId="synthetic-session",files=new Dictionary<string,string>{{Behavior==Mode.UnknownSubset?"foreign":"a","opaque-token"}}});return;
+            }
+            if(path==Send.UploadPath)
+            {
+                Uploads++;LastFile=ctx.Request.Query["fileId"].ToString();
+                if(LastFile!="a"||ctx.Request.Query["sessionId"]!="synthetic-session"||ctx.Request.Query["token"]!="opaque-token")
+                {ctx.Response.StatusCode=403;return;}
+                LastBytes=await Read(ctx.Request.Body,1024,ctx.RequestAborted);
+                if(Behavior==Mode.StallUpload)
+                {
+                    UploadRead.TrySetResult();
+                    try{await ReleaseUpload.Task.WaitAsync(TimeSpan.FromSeconds(8),ctx.RequestAborted);}
+                    catch(OperationCanceledException){return;}
+                }
+                ctx.Response.StatusCode=Behavior==Mode.UploadError?500:200;return;
+            }
+            if(path==Send.CancelPath)
+            {Cancels++;ctx.Response.StatusCode=ctx.Request.Query["sessionId"]=="synthetic-session"?200:403;return;}
+            Unexpected++;ctx.Response.StatusCode=404;
+        }
+        public async ValueTask DisposeAsync()
+        {
+            ReleaseUpload.TrySetResult();using var stop=new CancellationTokenSource(8000);try{await app.StopAsync(stop.Token);}finally{await app.DisposeAsync();}
+        }
+    }
+    static async Task Test(Fixture host,X509Certificate2 receiver,X509Certificate2 sender,string file,string changed)
+    {
+        var peer=new Send.PeerScope(new string('A',64),Guid.NewGuid().ToString("D"),"127.0.0.1",32,"127.0.0.1",host.Port,Pin(receiver),Alias,Pin(sender),53317);
+        var client=new PinnedLoopbackSendClient(peer,sender);
+        var wrong=new PinnedLoopbackSendClient(peer with{RemoteFingerprint=new string('E',64)},sender);
+        int before=host.Registers;
+        Check(!await wrong.Register()&&host.Registers==before&&wrong.SocketAttempts==1&&wrong.SuccessfulPins==0,"wrong DER pin refused before HTTP bytes, one socket attempt");
+        Check(await client.Register()&&client.SuccessfulPins==1&&host.Registers==before+1,"actual pinned mTLS register over exact loopback");
+        var wrongGate=Gate(peer with{RemoteFingerprint=new string('E',64)},A);before=host.Prepares;
+        Check(!await wrong.Prepare(wrongGate,Approve(wrongGate,"a"))&&host.Prepares==before&&wrong.SocketAttempts==2,"wrong pin denies actual file metadata before HTTP");
+        var wrongUpload=Gate(wrongGate.CurrentOffer.Peer,A);var fakePrepare=wrongUpload.BeginPrepare(Approve(wrongUpload,"a"),wrongUpload.CurrentOffer.Peer)!;
+        Check(wrongUpload.ApplyPrepareResponse(fakePrepare,wrongUpload.CurrentOffer.Peer,200,JsonSerializer.SerializeToUtf8Bytes(new{sessionId="synthetic-session",files=new Dictionary<string,string>{{"a","opaque-token"}}})),"synthetic wrong-pin upload admission fixture");
+        before=host.Uploads;using(var held=File.Open(file,FileMode.Open,FileAccess.Read,FileShare.Read))
+            Check(!await wrong.Upload(wrongUpload,"a",held)&&host.Uploads==before&&State(wrongUpload,"a")==ItemState.Uncertain,"wrong pin denies actual payload before HTTP");
+        host.Behavior=Fixture.Mode.ClaimMismatch;Check(!await client.Register(),"pinned register claim mismatch refused");
+        host.Behavior=Fixture.Mode.Redirect;before=host.Registers;int sockets=client.SocketAttempts;
+        Check(!await client.Register()&&host.Registers==before+1&&host.Unexpected==0&&client.SocketAttempts==sockets+1,"HTTPS redirect not followed or retried");
+        host.Behavior=Fixture.Mode.Normal;
+        var gate=Gate(peer,A,B);var approval=Approve(gate,"a","b");
+        Check(await client.Prepare(gate,approval)&&host.MetadataExact&&State(gate,"b")==ItemState.Declined,"actual pinned prepare limits metadata to exact child admission subset");
+        before=host.Uploads;using(var held=File.Open(file,FileMode.Open,FileAccess.Read,FileShare.Read))
+        {
+            Check(!await client.Upload(gate,"b",held)&&host.Uploads==before,"unaccepted file never reaches HTTP");
+            Check(await client.Upload(gate,"a",held)&&host.LastFile=="a"&&host.LastBytes!.SequenceEqual(Bytes)&&host.Uploads==before+1&&
+                gate.State.State==Phase.PartialAcknowledgement,"held synthetic source exact bytes/hash and peer ACK, selected subset only");
+            Check(!await client.Upload(gate,"a",held)&&host.Uploads==before+1,"upload token never replayed");
+        }
+        var cancel=Gate(peer,A);Check(await client.Prepare(cancel,Approve(cancel,"a")),"known cancel session admitted");
+        before=host.Cancels;Check(await client.Cancel(cancel)&&!await client.Cancel(cancel)&&host.Cancels==before+1&&cancel.State.State==Phase.Cancelled,"single exact advisory cancel over pinned TLS");
+        host.Behavior=Fixture.Mode.Oversize;var oversized=Gate(peer,A);Check(!await client.Prepare(oversized,Approve(oversized,"a"))&&oversized.State.State==Phase.Failed,"oversize response blocked before token use");
+        host.Behavior=Fixture.Mode.UnknownSubset;var unknown=Gate(peer,A);Check(!await client.Prepare(unknown,Approve(unknown,"a"))&&unknown.State.State==Phase.Failed,"unselected foreign token rejected on wire");
+        host.Behavior=Fixture.Mode.Normal;var altered=Gate(peer,A);Check(await client.Prepare(altered,Approve(altered,"a")),"changed-file proof admitted");
+        before=host.Uploads;using(var held=File.Open(changed,FileMode.Open,FileAccess.Read,FileShare.Read))
+            Check(!await client.Upload(altered,"a",held)&&host.Uploads==before&&State(altered,"a")==ItemState.Uncertain,"held source hash mismatch sends no request");
+        host.Behavior=Fixture.Mode.UploadError;var ambiguous=Gate(peer,A);Check(await client.Prepare(ambiguous,Approve(ambiguous,"a")),"ambiguous upload proof admitted");
+        before=host.Uploads;using(var held=File.Open(file,FileMode.Open,FileAccess.Read,FileShare.Read))
+        {
+            Check(!await client.Upload(ambiguous,"a",held)&&host.LastBytes!.SequenceEqual(Bytes)&&host.Uploads==before+1&&State(ambiguous,"a")==ItemState.Uncertain,"500 after entire body remains uncertain");
+            Check(!await client.Upload(ambiguous,"a",held)&&host.Uploads==before+1,"ambiguous upload has no automatic retry");
+        }
+        host.Behavior=Fixture.Mode.StallUpload;var active=Gate(peer,A);Check(await client.Prepare(active,Approve(active,"a")),"active cancel proof admitted");
+        using(var held=File.Open(file,FileMode.Open,FileAccess.Read,FileShare.Read))
+        using(var abort=new CancellationTokenSource())
+        {
+            before=host.Uploads;var pending=client.Upload(active,"a",held,abort.Token);
+            try{await host.UploadRead.Task.WaitAsync(TimeSpan.FromSeconds(5));abort.Cancel();
+                Check(!await pending.WaitAsync(TimeSpan.FromSeconds(6))&&host.Uploads==before+1&&State(active,"a")==ItemState.Uncertain,"cancellation after body reached receiver cannot claim unsent");}
+            finally{host.ReleaseUpload.TrySetResult();}
+        }
+        host.UploadRead=new(TaskCreationOptions.RunContinuationsAsynchronously);host.ReleaseUpload=new(TaskCreationOptions.RunContinuationsAsynchronously);
+        var expiring=new Send(peer,[A],TimeSpan.FromSeconds(2));Check(await client.Prepare(expiring,Approve(expiring,"a")),"short lease wire admission");
+        using(var held=File.Open(file,FileMode.Open,FileAccess.Read,FileShare.Read))
+        {
+            var pending=client.Upload(expiring,"a",held);
+            try{await host.UploadRead.Task.WaitAsync(TimeSpan.FromSeconds(3));
+                Check(!await pending.WaitAsync(TimeSpan.FromSeconds(5))&&expiring.State.State==Phase.Expired&&State(expiring,"a")==ItemState.Uncertain,"monotonic lease cancels actual in-flight upload, no acknowledgement");}
+            finally{host.ReleaseUpload.TrySetResult();}
+        }
+        Check(host.Unexpected==0,"only explicit v2 routes, no redirects or other endpoints");
+    }
+    static void Cleanup(string root)
+    {
+        using(var owner=OwnedReceiveWorkspace.OpenExplicitlyEnabled(root,true)!)
+            Check(!Directory.EnumerateFileSystemEntries(owner.KeysRoot).Any()&&!Directory.EnumerateFileSystemEntries(owner.StageRoot).Any(),"exact synthetic key journals and staging empty");
+        Directory.Delete(Path.Combine(root,"stage"),false);Directory.Delete(Path.Combine(root,"keys"),false);
+        File.Delete(Path.Combine(root,"root.marker"));File.Delete(Path.Combine(root,"root.lock"));Directory.Delete(root,false);
+    }
+    static async Task Main()
+    {
+        string fixture=Path.Combine(Path.GetTempPath(),"wnc-send-tls-proof-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(fixture);
+        string file=Path.Combine(fixture,"sample.bin"),changed=Path.Combine(fixture,"changed.bin");
+        File.WriteAllBytes(file,Bytes);File.WriteAllBytes(changed,new byte[Bytes.Length]);string? root=null;
+        try
+        {
+            using(var owner=OwnedReceiveWorkspace.CreateExplicitlyEnabled(fixture,true)!)
+            {
+                root=owner.Root;owner.BeginStageLocally();using var a=owner.CreateKeyLocally();using var b=owner.CreateKeyLocally();
+                using var ar=a.OpenSigningKey();using var br=b.OpenSigningKey();using var receiver=Cert(ar,true);using var sender=Cert(br,false);
+                var pin=Convert.FromHexString(Pin(receiver));var now=DateTimeOffset.UtcNow;
+                Check(PinnedLoopbackSendClient.ValidPeer(receiver,pin,now)&&!PinnedLoopbackSendClient.ValidPeer(receiver,pin,now.AddHours(2)),"strict leaf validity and self-signature");
+                byte[] tampered=receiver.RawData.ToArray();tampered[^1]^=1;using var wrong=X509CertificateLoader.LoadCertificate(tampered);
+                Check(!PinnedLoopbackSendClient.ValidPeer(wrong,SHA256.HashData(tampered),now),"even matching DER pin cannot accept forged self-signature");
+                await using var host=await Fixture.Start(fixture,receiver,sender);await Test(host,receiver,sender,file,changed);
+            }
+            Cleanup(root!);root=null;
+        }
+        finally
+        {
+            File.Delete(file);File.Delete(changed);
+            if(root==null&&Directory.Exists(fixture)&&!Directory.EnumerateFileSystemEntries(fixture).Any())Directory.Delete(fixture,false);
+            else if(Directory.Exists(fixture))Console.Error.WriteLine("Preserved exact synthetic test workspace on failure.");
+        }
+        Console.WriteLine($"PASS outbound loopback mTLS {checks} checks (test-only)");
+    }
+}
