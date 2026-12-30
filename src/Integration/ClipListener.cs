@@ -42,32 +42,50 @@ internal sealed class ClipListener : IDisposable
         uint version = GetClipboardSequenceNumber();
         if (!OpenClipboard(0)) return null;
         bool image = false;
+        bool blockCloud = true;
         string? value = null;
-        try { value = ReadAllowed(out image); }
+        try { value = ReadAllowed(out image,out blockCloud); }
         finally { CloseClipboard(); }
         if (version != GetClipboardSequenceNumber()) return null;
-        if (!image) return string.IsNullOrWhiteSpace(value) ? null : new(value,0,false);
-        var bitmap = Toolbox.ReadImage();
-        if (version != GetClipboardSequenceNumber()) return null;
-        return ClipBoardPage.FromImage(bitmap);
+        Snippet? result;
+        if (!image) result=string.IsNullOrWhiteSpace(value) ? null : new(value,0,false);
+        else
+        {
+            var bitmap = Toolbox.ReadImage();
+            if (version != GetClipboardSequenceNumber()) return null;
+            result=ClipBoardPage.FromImage(bitmap);
+        }
+        if(blockCloud)result?.BlockCloud();
+        return result;
     }
 
     [DllImport("user32.dll")] static extern uint GetClipboardSequenceNumber();
-    static string? ReadAllowed(out bool image)
+    static ClipboardFlag ReadFlag(uint format)
+    {
+        if(!IsClipboardFormatAvailable(format))return ClipboardFlag.Absent;
+        var policy=GetClipboardData(format);
+        if(policy==0||GlobalSize(policy)<4)return ClipboardFlag.Invalid;
+        var pointer=GlobalLock(policy);
+        if(pointer==0)return ClipboardFlag.Invalid;
+        try{return ClipboardHistoryPolicy.Flag(true,Marshal.ReadInt32(pointer));}
+        finally{GlobalUnlock(policy);}
+    }
+
+    static string? ReadAllowed(out bool image,out bool blockCloud)
     {
         image = false;
-        if (IsClipboardFormatAvailable(RegisterClipboardFormatW("ExcludeClipboardContentFromMonitorProcessing")) ||
-            IsClipboardFormatAvailable(RegisterClipboardFormatW("Clipboard Viewer Ignore"))) return null;
-        uint history = RegisterClipboardFormatW("CanIncludeInClipboardHistory");
-        if (IsClipboardFormatAvailable(history))
-        {
-            var policy = GetClipboardData(history);
-            if (GlobalSize(policy) < 4) return null;
-            var pointer = GlobalLock(policy);
-            if (pointer == 0) return null;
-            try { if (Marshal.ReadInt32(pointer) != 1) return null; }
-            finally { GlobalUnlock(policy); }
-        }
+        blockCloud = true;
+        uint exclude=RegisterClipboardFormatW(ClipboardHistoryPolicy.ExcludeFormat),
+            ignore=RegisterClipboardFormatW(ClipboardHistoryPolicy.IgnoreFormat),
+            history=RegisterClipboardFormatW(ClipboardHistoryPolicy.HistoryFormat),
+            cloud=RegisterClipboardFormatW(ClipboardHistoryPolicy.CloudFormat);
+        bool registered=exclude!=0&&ignore!=0&&history!=0&&cloud!=0;
+        bool excluded=registered&&(IsClipboardFormatAvailable(exclude)||IsClipboardFormatAvailable(ignore));
+        // Policy reads are lazy: never ask for any contents of an excluded or
+        // uninspectable clipboard; never ask for cloud data if history denies.
+        var admission=ClipboardHistoryPolicy.Assess(registered,excluded,()=>ReadFlag(history),()=>ReadFlag(cloud));
+        if(!admission.AllowLocal)return null;
+        blockCloud=admission.BlockCloud;
         if (IsClipboardFormatAvailable(RegisterClipboardFormatW("PNG")) || IsClipboardFormatAvailable(8) || IsClipboardFormatAvailable(17) || IsClipboardFormatAvailable(2))
         {
             image = true;

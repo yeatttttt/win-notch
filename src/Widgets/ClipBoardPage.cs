@@ -15,6 +15,9 @@ internal sealed partial class ClipBoardPage : DockPanel
         public ClipKind Kind { get; } = ClipClassification.Identify(Text, Image != null);
         public DateTimeOffset? CapturedAt {get;set;}=CapturedAt;
         internal long CaptureRevision {get;set;}
+        readonly ClipboardCloudRestriction cloudRestriction=new();
+        internal bool CloudRestricted=>cloudRestriction.Blocked;
+        internal void BlockCloud()=>cloudRestriction.Block();
         public int Bytes => Image == null ? 0 : Image.PixelWidth * Image.PixelHeight * 4;
     }
     const int Budget = 64 * 1024 * 1024;
@@ -152,6 +155,9 @@ internal sealed partial class ClipBoardPage : DockPanel
     {
         if (string.IsNullOrWhiteSpace(incoming.Text) || incoming.Text.Length > 32000) return false;
         var item = clips.Find(c => (c.Image == null) == (incoming.Image == null) && c.Text == incoming.Text);
+        // Keep restrictive source policy even if a duplicate is later copied
+        // without the marker, or the row was cloned to edit group/favorite.
+        if(incoming.CloudRestricted)item?.BlockCloud();
         var next = new List<Snippet>(clips);
         if (item != null) next.Remove(item);
         while (next.Count >= 50 || next.Sum(c => c.Bytes) + incoming.Bytes > Budget)
@@ -560,8 +566,7 @@ internal sealed partial class ClipBoardPage : DockPanel
         {
             status.Text = await OnSta(() =>
             {
-                if (clip.Image != null) Clipboard.SetImage(clip.Image);
-                else Clipboard.SetText(clip.Text);
+                ClipboardHistoryPublication.Copy(clip,data=>Clipboard.SetDataObject(data,true));
                 return Ui.Pick("Скопировано","Copied");
             });
         }
