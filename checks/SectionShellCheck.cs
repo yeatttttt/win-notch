@@ -163,6 +163,27 @@ internal static class SectionShellCheck
                     options.SelectCategory(Options.Category.Behavior);Capture(shell,$"canonical-audio-label-{(en?"en":"ru")}-{section}-{compact}-150",true,1.5);
                     Check(options.Alerts.Content?.ToString()==Ui.Pick("Уведомления об изменениях звука","Audio change notifications")&&System.Windows.Automation.AutomationProperties.GetHelpText(options.Alerts).Contains(Ui.Pick("При свёрнутой капсуле","When collapsed"))&&options.CapturePreferences().Alerts==stored.Alerts,"audio alert label/help describes actual collapsed-volume and output notification without changing preference");
                     Check(Find<TextBlock>(options).Any(t=>t.Text.Contains(Ui.Pick("закройте настройки","close Settings"))),"actual Behavior explains close-first drag without suggesting an unsafe editor move");
+                    options.SelectCategory(Options.Category.Collapsed);
+                    foreach(var edge in new[]{DockEdge.Top,DockEdge.Left,DockEdge.Right})
+                    {
+                        shell.SetDock(new DockPosition("Synthetic",edge,true));
+                        foreach(bool portrait in new[]{false,true})foreach(double dpi in new[]{1d,1.25,1.5})
+                        {
+                            Capture(shell,$"canonical-details-{(en?"en":"ru")}-{section}-{compact}-{edge}-{Layout(portrait)}-{dpi*100:0}",portrait,dpi);
+                            var details=options.DetailChoices.Children.OfType<System.Windows.Controls.CheckBox>().ToArray();
+                            Check(details.Length==4&&details.All(d=>d.Content is string label&&label.Length>0),"all four localized extra detail choices are present in actual canonical Settings");
+                            var tracks=details.Select(d=>d.Template.FindName("Track",d) as Border).ToArray();
+                            Check(tracks.All(t=>t is {ActualWidth:>27,ActualHeight:>15}),"canonical additional details use branded track template rather than native white checkbox");
+                            var centers=tracks.Append(options.CollapsedCodec.Template.FindName("Track",options.CollapsedCodec) as Border).Select(t=>t!.TranslatePoint(new Point(t.ActualWidth/2,0),options).X).ToArray();
+                            Check(centers.Max()-centers.Min()<.75,"canonical additional detail switches share one right axis");
+                            foreach(var detail in details)
+                            {
+                                var label=Find<TextBlock>(detail).Single(t=>t.Text==detail.Content.ToString());
+                                Check(label.ActualHeight>=12&&label.ActualWidth>40&&label.Foreground is SolidColorBrush brush&&brush.Color.R>170,
+                                    "canonical additional detail visible localized label and native content lane");
+                            }
+                        }
+                    }
                     options.SelectCategory(Options.Category.Appearance);
                     Check(options.ParallelPresentation&&options.SectionFirstMode.Visibility==Visibility.Collapsed&&options.Compact.Visibility==Visibility.Collapsed&&
                         !Find<System.Windows.Controls.CheckBox>(options).Contains(options.SectionFirstMode)&&!Find<System.Windows.Controls.CheckBox>(options).Contains(options.Compact),

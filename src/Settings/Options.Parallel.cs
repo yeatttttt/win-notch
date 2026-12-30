@@ -171,7 +171,7 @@ public partial class Options
         DetailHint.Visibility=Visibility.Collapsed;
         DetailChoices.Orientation=Orientation.Vertical;
         foreach(CheckBox detail in DetailChoices.Children)
-        {detail.Style=parallelToggle;detail.MinWidth=0;detail.Margin=new(0,2,0,2);}
+        {detail.Style=parallelToggle??=ToggleStyle();detail.MinWidth=0;detail.Margin=new(0,1,0,2);detail.SetBinding(WidthProperty,new System.Windows.Data.Binding(nameof(ActualWidth)){Source=DetailChoices});}
         Move(collapsedLeft,CollapsedDetailControls,new Thickness(0,0,0,0));Toggle(collapsedLeft,CollapsedCodec);
         WidgetChoiceTitle.Text=Ui.Pick("Видимые виджеты","Visible modules");
         Move(collapsedRight,WidgetChoiceTitle,new Thickness(0,0,0,4));
@@ -337,7 +337,7 @@ public partial class Options
             }
         }
         var lane=stack?bodyWidth:Math.Max(90,(bodyWidth-25)/2);
-        foreach(CheckBox detail in DetailChoices.Children.OfType<CheckBox>())detail.Width=Math.Max(90,lane-2);
+
         foreach(CheckBox widget in StripChoices.Children.OfType<CheckBox>())widget.Width=Math.Max(88,(lane-4)/2);
         foreach(CheckBox tab in TabChoices.Children.OfType<CheckBox>())tab.MinWidth=Math.Min(148,Math.Max(100,(bodyWidth-16)/2));
     }
