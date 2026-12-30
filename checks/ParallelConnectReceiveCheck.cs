@@ -160,7 +160,7 @@ internal static class ParallelConnectReceiveCheck
         page.Dispose();Pump();Check(f.Calls.Contains("stop")&&f.Snapshot.State==ConnectReceiveState.Off,"leaving active page stops receiver");
         var diagnostic=new Fake();using var diagnosticPage=new ParallelConnectReceivePage(diagnostic,_=>null);
         foreach(var (code,phrase) in new[]{("interfaces-unavailable","Windows permissions"),("nic-not-private","private network"),("nic-not-physical","physical Wi-Fi"),
-            ("nic-address-ambiguous","ambiguous"),("nic-peer-route-conflict","VPN routing"),("nic-multicast-route-conflict","VPN routing"),
+            ("nic-interface-isolation-unavailable","traffic isolation"),("nic-address-unsupported","IPv4 address"),("nic-address-ambiguous","ambiguous"),("nic-peer-route-conflict","VPN routing"),("nic-multicast-route-conflict","VPN routing"),
             ("nic-route-unavailable","route"),("port-in-use","53317"),("start-refused","firewall"),("stale-offer","changed or expired"),
             ("save-refused","unused filename"),("discard-refused","Discard was not confirmed"),("command-refused","action was not confirmed"),
             ("package-cleanup-locked","locked"),("package-cleanup-blocked","safely cleaned"),("recovery-blocked","Recovery blocked")})
@@ -168,6 +168,12 @@ internal static class ParallelConnectReceiveCheck
             Check(diagnosticPage.MessageText.Text.Contains(phrase,StringComparison.OrdinalIgnoreCase),"typed diagnostic "+code);
             if(code is "package-cleanup-locked" or "package-cleanup-blocked" or "recovery-blocked")
                 Check(!diagnosticPage.RefreshButton.IsEnabled&&!diagnosticPage.StartButton.IsEnabled,"typed cleanup prevents restart "+code);}
+        var russianRoot=Host(false,1);var russian=new Fake();using var russianPage=new ParallelConnectReceivePage(russian,_=>null);russianRoot.Child=russianPage;
+        russian.Publish(russian.Snapshot with{State=ConnectReceiveState.Error,Error="nic-interface-isolation-unavailable"});Pump();
+        Check(russianPage.MessageText.Text.Contains("изоляцию трафика"),"Russian interface isolation explanation");
+        russian.Publish(russian.Snapshot with{Error="nic-address-unsupported"});Pump();
+        Check(russianPage.MessageText.Text.Contains("IPv4-адрес"),"Russian unsupported address explanation");
+        Ui.Apply(root.Resources,true);
         var delayed=new Fake{PauseStart=new()};using var delayedPage=new ParallelConnectReceivePage(delayed,_=>null);
         Click(delayedPage.RefreshButton);delayedPage.Networks.SelectedIndex=0;Click(delayedPage.StartButton);
         Check(delayedPage.Pending&&!delayedPage.StartButton.IsEnabled,"busy start rejects duplicate admission");
