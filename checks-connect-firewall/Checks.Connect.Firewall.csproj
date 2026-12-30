@@ -8,6 +8,7 @@
   <ItemGroup>
     <Compile Include="../src/Integration/Connect/ConnectFirewallPolicy.cs" Link="ConnectFirewallPolicy.cs" />
     <Compile Include="../src/Integration/Connect/InstalledHelperTrust.cs" Link="InstalledHelperTrust.cs" />
+    <Compile Include="../src/Integration/Connect/InstalledAuthenticodeVerifier.cs" Link="InstalledAuthenticodeVerifier.cs" />
     <Compile Include="../src/Integration/Connect/HelperPackageManifest.cs" Link="HelperPackageManifest.cs" />
   </ItemGroup>
 </Project>
