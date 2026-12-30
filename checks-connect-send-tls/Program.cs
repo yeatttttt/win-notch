@@ -258,8 +258,73 @@ internal static class Program
         bool noReal=false;try{_=SendEndpointPlan.Loopback(peer);}catch(InvalidDataException){noReal=true;}
         Check(noReal,"loopback execution plan cannot be created for private destination");
     }
+    sealed class RouteProvider(LocalSendDiscovery.NicSnapshot first):IConnectNicFacts,IConnectNetworkChangeSource
+    {
+        internal LocalSendDiscovery.NicSnapshot Row=first;
+        internal Action? Change;
+        internal int Watches,Reads,Disposals;
+        internal bool WatchFail,ChangeDuringWatch;
+        internal ManualResetEventSlim? Block;
+        public IReadOnlyList<LocalSendDiscovery.NicSnapshot> Read()
+        {
+            if(Change==null)throw new InvalidOperationException("read before watch");
+            Interlocked.Increment(ref Reads);Block?.Wait();return [Row];
+        }
+        public IDisposable Watch(Action stop)
+        {
+            Interlocked.Increment(ref Watches);
+            if(WatchFail)throw new IOException("synthetic watch unavailable");
+            Change=stop;if(ChangeDuringWatch)stop();return new WatchReceipt(this);
+        }
+        sealed class WatchReceipt(RouteProvider provider):IDisposable
+        {public void Dispose(){Interlocked.Increment(ref provider.Disposals);}}
+    }
+    static async Task AuthorityProof()
+    {
+        string nic=Guid.NewGuid().ToString("D");
+        var peer=new Send.PeerScope(new string('A',64),nic,"192.168.10.2",24,"192.168.10.3",53317,
+            new string('B',64),Alias,new string('C',64),53317);
+        var row=new LocalSendDiscovery.NicSnapshot(nic,IPAddress.Parse(peer.LocalAddress),24,
+            LocalSendDiscovery.NicCategory.Private,LocalSendDiscovery.NicKind.Wifi,true,false,false);
+        PrivateSendRouteAuthority Owner(RouteProvider fake,int ms=1000,CancellationToken cancel=default)=>
+            PrivateSendRouteAuthority.Synthetic(peer,fake,fake,TimeSpan.FromSeconds(30),cancel,TimeSpan.FromMilliseconds(ms));
+        var provider=new RouteProvider(row);var owner=Owner(provider);
+        Check(await owner.StartAsync()&&provider.Watches==1&&provider.Reads==1,"authoritative watch installed before first fresh read");
+        Check(await owner.BeforeRequestAsync(peer)!=null&&provider.Reads==2,"every request obtains new exact facts");
+        provider.Row=row with{Category=LocalSendDiscovery.NicCategory.Public};
+        Check(await owner.BeforeRequestAsync(peer)==null&&owner.Token.IsCancellationRequested,"fresh public category revokes owner");
+        provider.Row=row;Check(await owner.BeforeRequestAsync(peer)==null&&!await owner.StartAsync()&&provider.Reads==3,"no restart or new read after revocation");
+        Check(await owner.StopAsync()&&await owner.StopAsync()&&provider.Disposals==1,"exact watcher terminated once");
+        provider=new(row);owner=Owner(provider);
+        Check(await owner.StartAsync(),"watch cancellation fixture");
+        provider.Change!();Check(owner.Token.IsCancellationRequested&&await owner.BeforeRequestAsync(peer)==null&&provider.Reads==1,"watch callback cancels before request");
+        Check(await owner.StopAsync(),"watch canceled cleanup");
+        provider=new(row){ChangeDuringWatch=true};owner=Owner(provider);
+        Check(!await owner.StartAsync()&&provider.Reads==0&&owner.Token.IsCancellationRequested&&await owner.StopAsync()&&provider.Disposals==1,"change during watch startup fails closed");
+        provider=new(row){WatchFail=true};owner=Owner(provider);
+        Check(!await owner.StartAsync()&&provider.Reads==0&&owner.Token.IsCancellationRequested&&await owner.StopAsync(),"failed watcher refuses all route reads");
+        provider=new(row);owner=Owner(provider);
+        Check(await owner.StartAsync()&&await owner.BeforeRequestAsync(peer with{RemoteFingerprint=new string('E',64)})==null&&
+            owner.Token.IsCancellationRequested&&provider.Reads==1&&await owner.StopAsync(),"changed exact peer scope revoked before fresh read");
+        using var release=new ManualResetEventSlim();
+        provider=new(row);owner=Owner(provider,100);
+        Check(await owner.StartAsync(),"timed native proof fixture");
+        provider.Block=release;
+        try
+        {
+            Check(await owner.BeforeRequestAsync(peer)==null&&owner.Token.IsCancellationRequested,"bounded stalled read cancels route");
+            Check(await owner.BeforeRequestAsync(peer)==null&&provider.Reads==2&&!await owner.StopAsync()&&provider.Disposals==0,
+                "no replacement native worker or false terminal cleanup");
+        }
+        finally{release.Set();}
+        Check(SpinWait.SpinUntil(()=>Volatile.Read(ref provider.Disposals)==1,TimeSpan.FromSeconds(3))&&await owner.StopAsync(),"deferred exact watcher cleanup after stalled read exits");
+        using var cancel=new CancellationTokenSource();
+        provider=new(row);owner=Owner(provider,cancel:cancel.Token);Check(await owner.StartAsync(),"external cancellation proof fixture");
+        cancel.Cancel();Check(owner.Token.IsCancellationRequested&&await owner.BeforeRequestAsync(peer)==null&&await owner.StopAsync(),"external lease cancellation reaches owner without extra read");
+    }
     static async Task Main()
     {
+        await AuthorityProof();
         PrivateRouteProof();
         string fixture=Path.Combine(Path.GetTempPath(),"wnc-send-tls-proof-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(fixture);
         string file=Path.Combine(fixture,"sample.bin"),changed=Path.Combine(fixture,"changed.bin");
