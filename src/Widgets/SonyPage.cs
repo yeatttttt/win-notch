@@ -15,7 +15,9 @@ internal static class SonyUi
     static readonly ControlTemplate plain = Template(9);
     static readonly ControlTemplate circle = Template(22);
     // A real antialiased ellipse avoids rounded-rectangle border artifacts at small sizes.
-    static readonly ControlTemplate modeCircle = (ControlTemplate)System.Windows.Markup.XamlReader.Parse("""
+    static readonly ControlTemplate modeCircle = ModeTemplate(false);
+    static readonly ControlTemplate parallelModeCircle = ModeTemplate(true);
+    static ControlTemplate ModeTemplate(bool keyboardOnly) => (ControlTemplate)System.Windows.Markup.XamlReader.Parse($$"""
         <ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" TargetType="Button">
           <Grid x:Name="Face" RenderOptions.EdgeMode="Unspecified" SnapsToDevicePixels="False">
             <Ellipse x:Name="Ring" Fill="{TemplateBinding Background}" Stroke="{TemplateBinding BorderBrush}" StrokeThickness="1.25" RenderOptions.EdgeMode="Unspecified" SnapsToDevicePixels="False"/>
@@ -24,13 +26,15 @@ internal static class SonyUi
           <ControlTemplate.Triggers>
             <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Face" Property="Opacity" Value=".80"/></Trigger>
             <Trigger Property="IsPressed" Value="True"><Setter TargetName="Face" Property="Opacity" Value=".55"/></Trigger>
-            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Ring" Property="Stroke" Value="#9A9A9A"/></Trigger>
+            {{(keyboardOnly ? "" : "<Trigger Property=\"IsKeyboardFocused\" Value=\"True\"><Setter TargetName=\"Ring\" Property=\"Stroke\" Value=\"#9A9A9A\"/></Trigger>")}}
             <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Face" Property="Opacity" Value=".40"/></Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
         """);
-    internal static ControlTemplate ModeCircle=>modeCircle;
-    internal static readonly ControlTemplate iconOnly = (ControlTemplate)System.Windows.Markup.XamlReader.Parse("""
+    internal static ControlTemplate ModeCircle=>parallelModeCircle;
+    internal static readonly ControlTemplate iconOnly = IconTemplate(false);
+    internal static readonly ControlTemplate ParallelIconOnly = IconTemplate(true);
+    static ControlTemplate IconTemplate(bool keyboardOnly) => (ControlTemplate)System.Windows.Markup.XamlReader.Parse($$"""
         <ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" TargetType="Button">
           <Border x:Name="Face" Background="Transparent" Padding="2" CornerRadius="6" BorderThickness="1" BorderBrush="Transparent">
             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
@@ -38,7 +42,7 @@ internal static class SonyUi
           <ControlTemplate.Triggers>
             <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Face" Property="Opacity" Value=".7"/></Trigger>
             <Trigger Property="IsPressed" Value="True"><Setter TargetName="Face" Property="Opacity" Value=".5"/></Trigger>
-            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Face" Property="BorderBrush" Value="#888888"/></Trigger>
+            {{(keyboardOnly ? "" : "<Trigger Property=\"IsKeyboardFocused\" Value=\"True\"><Setter TargetName=\"Face\" Property=\"BorderBrush\" Value=\"#888888\"/></Trigger>")}}
           </ControlTemplate.Triggers>
         </ControlTemplate>
         """);
@@ -560,7 +564,7 @@ internal sealed class SonyPage : Grid, IDisposable
         codec = PageText("",parallel?10.5:13,parallel?"#929298":"#F0F0F0"); codec.Margin=parallel?new(6,0,0,0):new(10,3,3,3);metadata.Children.Add(codec);
         info.Children.Add(metadata);
         retry = SonyUi.Round(Ui.Pick("Обновить состояние", "Refresh state"),"refresh",async () => { if(provider.State.Ready) await provider.Refresh(); else await provider.Retry(); },parallel?25:34);
-        if(parallel){retry.Template=SonyUi.iconOnly;retry.Background=Brushes.Transparent;retry.Foreground=Parallel.Muted;retry.Margin=new(0); }
+        if(parallel){retry.Template=SonyUi.ParallelIconOnly;retry.SetResourceReference(FocusVisualStyleProperty,"SectionNavFocus");retry.Background=Brushes.Transparent;retry.Foreground=Parallel.Muted;retry.Margin=new(0); }
         retry.VerticalAlignment=VerticalAlignment.Center;Grid.SetColumn(retry,2);hero.Children.Add(retry);
         Grid.SetColumn(info,1); hero.Children.Add(info);
         Header.Background=parallel?Brushes.Transparent:Oled.BrushFrom("#181818"); Header.CornerRadius=new(parallel?0:14); Header.Padding=parallel?new(0,0,0,2):new(9,6,9,6); Header.Child=hero;
@@ -827,7 +831,7 @@ internal sealed class SonyPage : Grid, IDisposable
             int index=i;
             var column=new StackPanel{HorizontalAlignment=HorizontalAlignment.Center,Margin=new(1)};
             var b=SonyUi.Round(titles[i],icons[i],()=>choose(index),parallel?30:40);
-            if(parallel){b.Template=SonyUi.ModeCircle;b.Margin=new(0,0,0,1);b.HorizontalAlignment=HorizontalAlignment.Center;soundActions.Add(b);if((icons[i] is "standard" or "music" or "cinema")&&b.Content is System.Windows.Shapes.Path glyph){glyph.Width=glyph.Height=16;glyph.Tag="sony-listening-mode-icon";}}
+            if(parallel){b.Template=SonyUi.ModeCircle;b.SetResourceReference(FocusVisualStyleProperty,"SectionNavFocus");b.Margin=new(0,0,0,1);b.HorizontalAlignment=HorizontalAlignment.Center;soundActions.Add(b);if((icons[i] is "standard" or "music" or "cinema")&&b.Content is System.Windows.Shapes.Path glyph){glyph.Width=glyph.Height=16;glyph.Tag="sony-listening-mode-icon";}}
             b.IsEnabled=allowed;SelectButton(b,i==selected);
             column.Children.Add(b);
             var text=PageText(titles[i],parallel?10.5:12,i==selected?"#FFFFFF":parallel?"#929298":"#B9B9B9");text.TextAlignment=TextAlignment.Center;

@@ -12,7 +12,6 @@ internal sealed partial class ClipBoardPage
         <ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
           xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" TargetType="Button">
           <Grid Background="Transparent">
-            <Border x:Name="Focus" BorderBrush="Transparent" BorderThickness="1" CornerRadius="3"/>
             <ContentPresenter Margin="{TemplateBinding Padding}" VerticalAlignment="Center"/>
             <Border x:Name="Underline" Height="2" Margin="4,0,4,0" VerticalAlignment="Bottom"
                     Background="{DynamicResource Accent}" Visibility="Collapsed"/>
@@ -20,9 +19,6 @@ internal sealed partial class ClipBoardPage
           <ControlTemplate.Triggers>
             <Trigger Property="IsMouseOver" Value="True">
               <Setter Property="Foreground" Value="{DynamicResource LinearText}"/>
-            </Trigger>
-            <Trigger Property="IsKeyboardFocused" Value="True">
-              <Setter TargetName="Focus" Property="BorderBrush" Value="{DynamicResource LinearNavFocus}"/>
             </Trigger>
             <Trigger Property="IsEnabled" Value="False">
               <Setter Property="Opacity" Value=".5"/>

@@ -15,6 +15,7 @@ internal sealed partial class SoundAndDisplay
                xmlns:w="clr-namespace:WinNotch.Widgets;assembly=WinNotch" TargetType="Slider">
           <Setter Property="Cursor" Value="Hand"/><Setter Property="ForceCursor" Value="True"/>
           <Setter Property="Height" Value="22"/><Setter Property="IsMoveToPointEnabled" Value="False"/>
+          <Setter Property="FocusVisualStyle" Value="{DynamicResource SectionNavFocus}"/>
           <Setter Property="w:TrackDrag.Enabled" Value="True"/>
           <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Slider">
             <Grid Background="Transparent">
@@ -25,10 +26,8 @@ internal sealed partial class SoundAndDisplay
                 <Track.IncreaseRepeatButton><RepeatButton Command="{x:Static Slider.IncreaseLarge}" Focusable="False"><RepeatButton.Template><ControlTemplate><Border Background="Transparent"/></ControlTemplate></RepeatButton.Template></RepeatButton></Track.IncreaseRepeatButton>
                 <Track.Thumb><Thumb Width="10" Height="10"><Thumb.Template><ControlTemplate TargetType="Thumb"><Ellipse Fill="#F5F5F7" Stroke="#22FFFFFF" StrokeThickness="1"/></ControlTemplate></Thumb.Template></Thumb></Track.Thumb>
               </Track>
-              <Border x:Name="Focus" BorderBrush="Transparent" BorderThickness="1" CornerRadius="3" IsHitTestVisible="False"/>
             </Grid>
             <ControlTemplate.Triggers>
-              <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Focus" Property="BorderBrush" Value="#929298"/></Trigger>
               <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".45"/></Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate></Setter.Value></Setter>

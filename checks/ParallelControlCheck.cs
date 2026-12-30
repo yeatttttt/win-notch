@@ -154,5 +154,6 @@ internal static class ParallelControlCheck
 
         }
         Console.WriteLine($"OK {checks} Parallel controls checks");
+        ParallelLocalFocusCheck.Run();
     }
 }

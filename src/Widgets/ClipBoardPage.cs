@@ -280,7 +280,7 @@ internal sealed partial class ClipBoardPage : DockPanel
     void AddFilter(int id)
     {
         var tab=new Button{Tag=id,Height=24,Padding=new(4,0,4,0),Margin=new(0,0,2,0),MaxWidth=125,FontSize=11};
-        if(impulse)tab.BorderThickness=new(0);if(parallel){tab.Height=24;tab.Template=ParallelFilterTemplate;tab.BorderThickness=new(0);tab.FontFamily=Parallel.Font;}
+        if(impulse)tab.BorderThickness=new(0);if(parallel){tab.Height=24;tab.Template=ParallelFilterTemplate;tab.BorderThickness=new(0);tab.FontFamily=Parallel.Font;tab.SetResourceReference(FocusVisualStyleProperty,"SectionNavFocus");}
         tab.Click+=(_,_)=>SetGroup(id);groupTabs.Add(id,tab);filters.Children.Add(tab);UpdateTab(id);
     }
     void UpdateTab(int id)
