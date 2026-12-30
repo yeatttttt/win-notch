@@ -606,6 +606,88 @@
         "oled-shelf-import-ru-150.png",
         "oled-shelf-import-en-100.png"
       ]
+    },
+    {
+      "id": "hidden-ai-presentation-lifecycle",
+      "scope": "ai,usage,background,lifecycle,retention",
+      "suite": "section-ui",
+      "markers": [
+        "actual collapse retains the detached provider view without a native HWND",
+        "shared provider data and collapsed readings remain authoritative while page is hidden",
+        "hidden retained Usage does not rebuild cards or issue geometry callbacks",
+        "hidden routed Loaded leaves no presentation subscription or foreground polling demand",
+        "visible admission paints exactly one latest authoritative state, foreground demand restored",
+        "repeat visible and load-equivalent admission is idempotent",
+        "active visible provider publication paints exactly once",
+        "hide retires one subscription and late captured callback while hidden cannot paint",
+        "second reopen paints latest snapshot once with new presentation version",
+        "callback captured before hide stays retired after reopen",
+        "actual routed Unloaded retires demand idempotently; later shared update stays current, retired callbacks do not paint",
+        "disposed provider registry no longer relays a late publication to retained view",
+        "unload after provider disposal retires captured presentation callback"
+      ],
+      "frames": []
+    },
+    {
+      "id": "local-control-keyboard-focus",
+      "scope": "clipboard,sony,sound,controls,focus,accessibility",
+      "suite": "section-ui",
+      "markers": [
+        "Parallel local focus ru-150-clipboard pointer focus after release preserves exact resting pixels",
+        "Parallel local focus ru-150-clipboard actual keyboard focus adorner adds visible pixels",
+        "Parallel local focus ru-150-clipboard focus release returns exact resting pixels",
+        "Parallel local focus en-100-audio-slider pointer focus after release preserves exact resting pixels",
+        "Parallel local focus en-100-audio-slider actual shared keyboard-only focus style",
+        "Parallel local focus ru-150-sony-mode pointer focus after release preserves exact resting pixels",
+        "Parallel local focus ru-150-sony-mode focus never remeasures target",
+        "Parallel local focus ru-150-sony-mode actual keyboard focus adorner adds visible pixels",
+        "Parallel local focus en-125-sony-refresh no unconditional local focus trigger",
+        "Parallel local focus en-125-sony-refresh actual keyboard focus adorner adds visible pixels",
+        "Parallel local focus en-150- no hardware transport opened"
+      ],
+      "frames": [
+        "parallel-local-focus-ru-150-sony-mode-pointer-focus.png",
+        "parallel-local-focus-ru-150-sony-mode-keyboard-adorner.png"
+      ]
+    },
+    {
+      "id": "capsule-style-motion",
+      "scope": "shell,docking,animation,geometry,focus",
+      "suite": "section-ui",
+      "markers": [
+        "1520 style motion checks (actual detached WPF; no physical screen or pointer)",
+        "style assignment preserves actual current silhouette and offsets before first tick ru-left-expanded-150-to-island",
+        "bounded frame gap and same visual lane ru-left-expanded-150-to-island tick 5",
+        "actual current navigation/readings hit targets stay inside moving clip ru-left-collapsed-150-reversal",
+        "mid-flight reversal is continuous without restarting geometry ru-left-collapsed-150",
+        "smooth real transition reaches target without workspace, docking or input-route change ru-right-expanded-150-to-island",
+        "round trip restores exact original Notch silhouette, visual offsets and mounted controls ru-top-expanded-150",
+        "reduced-motion first frame settles without residual spring or second loop ru-left-expanded-150",
+        "no HWND, external input hook or new animation loop ru-bottom-expanded-150"
+      ],
+      "frames": [
+        "section-shell-style-motion-ru-left-expanded-150-to-island-tick5.png",
+        "section-shell-style-motion-ru-left-collapsed-150-reversal.png",
+        "section-shell-style-motion-ru-top-expanded-150-to-island-settled.png"
+      ]
+    },
+    {
+      "id": "clipboard-cloud-policy",
+      "scope": "clipboard,privacy,history,copy",
+      "suite": "section-ui",
+      "markers": [
+        "67 clipboard cloud policy checks (synthetic and detached OLE; no actual clipboard)",
+        "independent Windows local and cloud flags One/Zero",
+        "monitor exclusion cannot be overridden and reads no policy payload One/One",
+        "failed format registration refuses capture without policy payload One/One",
+        "no-cloud duplicate restricts even earlier row reference and preserves identity metadata",
+        "later unmarked duplicate never weakens no-cloud",
+        "protected text fake publish has actual native HGLOBAL DWORD zero",
+        "protected image fake publish has actual native HGLOBAL DWORD zero",
+        "malformed short cloud marker refuses protected publication",
+        "publisher failure never retries as ordinary unprotected data"
+      ],
+      "frames": []
     }
   ]
 }
