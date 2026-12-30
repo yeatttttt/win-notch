@@ -29,6 +29,7 @@ $required = @(
     @{Id='firewall-policy'; Project='checks-connect-firewall/Checks.Connect.Firewall.csproj'; Marker='^PASS pure Connect firewall policy [1-9][0-9]* checks; no operating-system firewall API called$'},
     @{Id='outbound-admission'; Project='checks-connect-send/Checks.Connect.Send.csproj'; Marker='^PASS pure outbound v2 protocol [1-9][0-9]* checks \(no sockets/files\)$'},
     @{Id='deferred-phone-queue'; Project='checks-connect-deferred/Checks.Connect.Deferred.csproj'; Marker='^PASS [1-9][0-9]* deferred queue policy checks$'},
+    @{Id='deferred-send-coordinator'; Project='checks-connect-coordinator/Checks.Connect.Coordinator.csproj'; Marker='^PASS [1-9][0-9]* pure deferred coordinator checks\. Synthetic timer/facts/peer only; no file/network/persistence/UI operations\.$'},
     @{Id='deferred-file-manifest'; Project='checks-connect-manifest/Checks.Connect.Manifest.csproj'; Marker='^PASS [1-9][0-9]* pure manifest checks\. Synthetic facts/bytes only; no file/ACL/handle/network access performed\.$'},
     @{Id='file-drop-routing'; Project='checks-file-drop-routing/Checks.FileDropRouting.csproj'; Marker='^PASS [1-9][0-9]* pure drop routing checks; no file or network operations$'},
     @{Id='openrgb-protocol'; Project='checks-openrgb-protocol/Checks.OpenRgbProtocol.csproj'; Marker='^PASS [1-9][0-9]* pure OpenRGB frame/negotiation/device checks$'}
@@ -169,6 +170,7 @@ try {
         Remove-Item -LiteralPath $actual -Recurse -Force
     } else { throw 'Unsafe scratch cleanup path' }
 }
+
 
 
 
