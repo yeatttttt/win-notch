@@ -225,30 +225,61 @@ internal static class ParallelLivePolishCheck
         }
     }
 
-    static void FirstAppearance()
+    internal static void FirstAppearance()
     {
         var animation=Capsule.FirstAppearanceAnimation();
-        Check(animation.From==.72&&animation.To==1&&animation.Duration.TimeSpan==TimeSpan.FromMilliseconds(160)&&
+        Check(animation.From==.30&&animation.To==1&&animation.Duration.TimeSpan==TimeSpan.FromMilliseconds(220)&&
             animation.FillBehavior==System.Windows.Media.Animation.FillBehavior.Stop&&
             animation.EasingFunction is System.Windows.Media.Animation.CubicEase{EasingMode:System.Windows.Media.Animation.EasingMode.EaseOut},
-            "first appearance has bounded 160ms native easing and no lingering animated base");
-        foreach(bool motion in new[]{true,false})
+            "first appearance has bounded 220ms native easing and no lingering animated base");
+        foreach(var (en,edge,dpi,motion) in new[]{
+            (false,WinNotch.Settings.DockEdge.Top,1d,true),(true,WinNotch.Settings.DockEdge.Left,1.25,true),
+            (false,WinNotch.Settings.DockEdge.Right,1.5,true),(true,WinNotch.Settings.DockEdge.Top,1.5,false)})
         {
             var shell=new Capsule(Path.Combine("artifacts","appearance-fixture-storage"),dismissOnOutsideClick:false);
             try
             {
-                shell.Configure(new WinNotch.Settings.Preferences(SectionFirst:true,AutoClipboard:false,GameOverlay:false));
-                var body=shell.Body;var transform=body.RenderTransform;var clip=body.Clip;bool interactive=body.IsHitTestVisible;
+                var readings=new Readings(shell.Feeds){Height=30,VerticalAlignment=VerticalAlignment.Top};
+                typeof(Capsule).GetField("readings",BindingFlags.Instance|BindingFlags.NonPublic)!.SetValue(shell,readings);shell.Body.Children.Insert(0,readings);
+                shell.Configure(new WinNotch.Settings.Preferences(SectionFirst:true,AutoClipboard:false,GameOverlay:false,English:en,Strip:WinNotch.Settings.StripWidgets.Clock));
+                shell.SetDock(new WinNotch.Settings.DockPosition("Synthetic",edge,true));
+                string key=$"{(en?"en":"ru")}-{edge}-{dpi*100:0}";
+                typeof(SectionShellCheck).GetMethod("Capture",BindingFlags.Static|BindingFlags.NonPublic)!.Invoke(
+                    null,[shell,"startup-settled-"+key,edge!=WinNotch.Settings.DockEdge.Top,dpi,null]);
+                var body=shell.Body;var root=(FrameworkElement)shell.Content;var transform=body.RenderTransform;var clip=body.Clip;bool interactive=body.IsHitTestVisible;
+                int Render(string phase)
+                {
+                    var bmp=new RenderTargetBitmap((int)Math.Ceiling(root.ActualWidth*dpi),(int)Math.Ceiling(root.ActualHeight*dpi),96*dpi,96*dpi,PixelFormats.Pbgra32);
+                    bmp.Render(root);
+                    var bounds=body.TransformToAncestor(root).TransformBounds(body.Clip.Bounds);
+                    int left=Math.Max(0,(int)Math.Floor(bounds.Left*dpi)),top=Math.Max(0,(int)Math.Floor(bounds.Top*dpi));
+                    int right=Math.Min(bmp.PixelWidth,(int)Math.Ceiling(bounds.Right*dpi)),bottom=Math.Min(bmp.PixelHeight,(int)Math.Ceiling(bounds.Bottom*dpi));
+                    var frame=new CroppedBitmap(bmp,new Int32Rect(left,top,right-left,bottom-top));
+                    var pixels=new byte[frame.PixelWidth*frame.PixelHeight*4];frame.CopyPixels(pixels,frame.PixelWidth*4,0);
+                    var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(frame));
+                    using var output=File.Create("artifacts/live-polish-startup-"+key+"-"+phase+".png");png.Save(output);
+                    return Enumerable.Range(0,pixels.Length/4).Max(i=>(int)pixels[4*i+3]);
+                }
                 bool started=shell.BeginFirstAppearance(motion);
-                Check(started==motion&&body.HasAnimatedProperties==motion&&
-                    (double)body.GetAnimationBaseValue(UIElement.OpacityProperty)==1&&
-                    ReferenceEquals(body.RenderTransform,transform)&&ReferenceEquals(body.Clip,clip)&&body.IsHitTestVisible==interactive&&
-                    !shell.Sliding&&!shell.IsVisible,
-                    motion?"first visual fade leaves actual geometry and input state untouched":
+                Check(!motion||!body.HasAnimatedProperties&&body.Opacity<=.5,"first appearance waits visibly at its initial opacity until the first rendering frame");
+                int first=Render("first");
+                Check(started==motion&&ReferenceEquals(body.RenderTransform,transform)&&ReferenceEquals(body.Clip,clip)&&body.IsHitTestVisible==interactive&&
+                    !shell.Sliding&&!shell.IsVisible,motion?"first visual fade leaves actual geometry and input state untouched":
                         "reduced motion is immediately fully opaque, no animation");
                 Check(!shell.BeginFirstAppearance(true),"first appearance is consumed; repeated show and fold cannot restart fade");
+                var clock=shell.StartFirstAppearanceFrame();
+                if(motion)
+                {
+                    Check(clock!=null&&first is >=70 and <=85&&body.HasAnimatedProperties,"pending actual initial pixels are visible before clock starts");
+                    clock!.Controller!.Pause();clock.Controller.SeekAlignedToLastTick(TimeSpan.FromMilliseconds(80),System.Windows.Media.Animation.TimeSeekOrigin.BeginTime);
+                    int mid=Render("middle");
+                    clock.Controller.SeekAlignedToLastTick(TimeSpan.FromMilliseconds(220),System.Windows.Media.Animation.TimeSeekOrigin.BeginTime);
+                    int final=Render("final");
+                    Check(mid>first+30&&mid<254&&final>=250,"actual first-frame fade has distinct initial, intermediate and fully visible pixels");
+                }
+                else Check(clock==null&&first>=250&&!body.HasAnimatedProperties,"reduced motion paints fully opaque immediately and never starts clock");
                 typeof(Capsule).GetMethod("EndFirstAppearance",BindingFlags.Instance|BindingFlags.NonPublic)!.Invoke(shell,null);
-                Check(!body.HasAnimatedProperties&&body.Opacity==1&&!shell.BeginFirstAppearance(true),
+                Check(!body.HasAnimatedProperties&&body.Opacity==1&&shell.StartFirstAppearanceFrame()==null&&!shell.BeginFirstAppearance(true),
                     "hide cancels fade to full opacity without rearming first appearance");
             }
             finally{shell.Close();}

@@ -111,6 +111,7 @@ class Checks
         if(args.Contains("--settings-patch")){SettingsPatchCheck.Run();return 0;}
         if(args.Contains("--settings-destinations-ui")){SectionShellCheck.RunSettingsDestinations();return 0;}
         if(args.Contains("--media-metadata")){MediaMetadataCheck.Run();return 0;}
+        if(args.Contains("--startup-appearance-ui")){ParallelLivePolishCheck.FirstAppearance();return 0;}
         if(args.Contains("--precise-timer-ui")){PreciseTimerCheck.Run();return 0;}
         if(args.Contains("--parallel-tools-ui")){ParallelToolsCheck.Run();return 0;}
         if(args.Contains("--local-interaction-focus")){ParallelDictationCheck.Run();ParallelMonitorLayoutCheck.Run();return 0;}
