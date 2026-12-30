@@ -85,7 +85,16 @@ internal static class PreciseTimerCheck
             Check(more.Visibility==Visibility.Collapsed&&less.Visibility==Visibility.Collapsed&&input.Visibility==Visibility.Visible&&input.IsReadOnly&&
                 Field<Border>(page,"timerPresets").Visibility==Visibility.Collapsed&&input.Text=="00:00","stopwatch hides countdown-only controls and keeps one read-only time lane");
             Click(start);Layout("stopwatch-running");Check(page.Active&&page.Running,"same stopwatch starts");
+            page.PinnedViewFactory=_=>new Border{Height=90,Child=new TextBlock{Text="Synthetic pinned view"}};
+            page.ConfigurePinnedUtility(PinnedUtility.Notes);Layout("stopwatch-active-tile");
             var tile=Field<Dictionary<PinnedUtility,TextBlock>>(page,"routeLabels")[PinnedUtility.Timer];
+            var tileButton=Field<Dictionary<PinnedUtility,Button>>(page,"routeButtons")[PinnedUtility.Timer];
+            var ink=new FormattedText(tile.Text,System.Globalization.CultureInfo.CurrentUICulture,tile.FlowDirection,
+                new Typeface(tile.FontFamily,tile.FontStyle,tile.FontWeight,tile.FontStretch),tile.FontSize,tile.Foreground,dpi);
+            Check(ink.WidthIncludingTrailingWhitespace<=tile.ActualWidth+.75&&tile.ActualWidth>0&&tileButton.ActualWidth>0&&
+                AutomationProperties.GetName(tileButton)==tile.Text&&VisualTreeHelper.GetParent(tileButton)!=null,
+                "rendered actual stopwatch shortcut has one unbroken accessible label");
+            page.ConfigurePinnedUtility(PinnedUtility.Timer);Layout("stopwatch-restored");
             Check(tile.Text==Ui.Pick("Секундомер","Stopwatch")&&ReferenceEquals(tile.Foreground,WinNotch.Widgets.Parallel.Warning),
                 "active stopwatch shortcut shows only its localized label and activity tint, not duplicate time");
             Click(start);Layout("stopwatch-paused");Check(tile.Text==Ui.Pick("Секундомер","Stopwatch")&&page.Active&&!page.Running,
