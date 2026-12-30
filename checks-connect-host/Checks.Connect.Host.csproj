@@ -4,9 +4,11 @@
     <TargetFramework>net10.0-windows</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
+    <DefineConstants>$(DefineConstants);CONNECT_HOST_TEST</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <Compile Include="../src/Integration/Connect/HelperPackageManifest.cs" Link="HelperPackageManifest.cs" />
     <Compile Include="../connect-helper/ParentOwnedPipe.cs" Link="ParentOwnedPipe.cs" />
     <Compile Include="../connect-helper/LoopbackProofWire.cs" Link="LoopbackProofWire.cs" />
     <Compile Include="../connect-helper/LocalFileExport.cs" Link="LocalFileExport.cs" />

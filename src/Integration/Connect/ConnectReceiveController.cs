@@ -19,14 +19,18 @@ internal sealed class ConnectReceiveController : IConnectReceiveController,IAsyn
     readonly string parent,helperRoot,manifestPath,manifestDigest,helperVersion,mode;
     readonly object gate=new();
     readonly SemaphoreSlim operations=new(1);
+    readonly CancellationTokenSource shuttingDown=new();
+    bool nativeFactsBlocked=false;
     ConnectSnapshot snapshot=new(ConnectReceiveState.Off,null,[],null,[]);
     ChildSession? session;
     CancellationTokenSource? activeSave;
     bool disposed;
+    int stopPending,discardPending;
     internal ConnectReceiveController(string parent,string helperRoot,string manifestPath,string manifestDigest,string helperVersion,string mode)
     {this.parent=parent;this.helperRoot=helperRoot;this.manifestPath=manifestPath;this.manifestDigest=manifestDigest;this.helperVersion=helperVersion;this.mode=mode;}
     public ConnectSnapshot Snapshot{get{lock(gate)return snapshot;}}
     internal (int Pid,long StartTicks)? HelperIdentityForProof{get{lock(gate)return session?.Identity;}}
+    internal HelperPackageManifest.Verified? HelperPackageForProof{get{lock(gate)return session?.Package;}}
     public event Action<ConnectSnapshot>? Changed;
 
     internal static ConnectReceiveController? FromExplicitEnvironment()
@@ -47,22 +51,26 @@ internal sealed class ConnectReceiveController : IConnectReceiveController,IAsyn
     {
         ConnectSnapshot next;
         lock(gate){snapshot=next=update(snapshot);}
-        Changed?.Invoke(next);
+        foreach(Action<ConnectSnapshot> observer in Changed?.GetInvocationList()??[])
+            try{observer(next);}catch(Exception e) when(e is not OutOfMemoryException){}
     }
     void Error(string code)=>Publish(s=>s with{Error=code});
 
-    public async Task RefreshInterfacesAsync(CancellationToken cancel=default)
+    public Task RefreshInterfacesAsync(CancellationToken cancel=default)=>Task.Run(()=>RefreshCoreAsync(cancel));
+    async Task RefreshCoreAsync(CancellationToken cancel)
     {
+        using var operationCancel=CancellationTokenSource.CreateLinkedTokenSource(cancel,shuttingDown.Token);
+        cancel=operationCancel.Token;
         await operations.WaitAsync(cancel);
         try
         {
-            if(disposed||Snapshot.Error=="recovery-blocked"||Snapshot.State is not(ConnectReceiveState.Off or ConnectReceiveState.Error))return;
+            if(disposed||nativeFactsBlocked||Snapshot.Error=="recovery-blocked"||Snapshot.State is not(ConnectReceiveState.Off or ConnectReceiveState.Error))return;
             IReadOnlyList<ConnectNicOption> options;
             if(mode=="loopback")options=[new("loopback","127.0.0.1","Local loopback test")];
             else
             {
 #if CONNECT_LAN_CANDIDATE
-                options=await Task.Run(()=>{
+                var native=Task.Run(()=>{
                     var facts=new WindowsConnectNicFacts().Read();
                     var list=new List<ConnectNicOption>();
                     foreach(var nic in facts)
@@ -73,7 +81,9 @@ internal sealed class ConnectReceiveController : IConnectReceiveController,IAsyn
                         }
                         catch(InvalidDataException){}
                     return (IReadOnlyList<ConnectNicOption>)list;
-                },cancel);
+                });
+                try{options=await native.WaitAsync(TimeSpan.FromSeconds(2),cancel);}
+                catch{nativeFactsBlocked=true;_ = native.ContinueWith(t=>{_ = t.Exception;},TaskContinuationOptions.OnlyOnFaulted);throw;}
 #else
                 options=[];
 #endif
@@ -84,12 +94,15 @@ internal sealed class ConnectReceiveController : IConnectReceiveController,IAsyn
         finally{operations.Release();}
     }
 
-    public async Task StartAsync(ConnectNicOption selected,CancellationToken cancel=default)
+    public Task StartAsync(ConnectNicOption selected,CancellationToken cancel=default)=>Task.Run(()=>StartCoreAsync(selected,cancel));
+    async Task StartCoreAsync(ConnectNicOption selected,CancellationToken cancel)
     {
+        using var operationCancel=CancellationTokenSource.CreateLinkedTokenSource(cancel,shuttingDown.Token);
+        cancel=operationCancel.Token;
         await operations.WaitAsync(cancel);
         try
         {
-            if(disposed||session!=null||Snapshot.Ready.Count!=0||!Snapshot.Interfaces.Contains(selected)||
+            if(disposed||nativeFactsBlocked||Volatile.Read(ref stopPending)!=0||Volatile.Read(ref discardPending)!=0||session!=null||Snapshot.Ready.Count!=0||!Snapshot.Interfaces.Contains(selected)||
                 Snapshot.State is not(ConnectReceiveState.Off or ConnectReceiveState.Error)||Snapshot.Error=="recovery-blocked")return;
             Publish(s=>s with{State=ConnectReceiveState.Starting,Error=null,Offer=null});
             var config=await Task.Run(()=>{
@@ -97,12 +110,18 @@ internal sealed class ConnectReceiveController : IConnectReceiveController,IAsyn
                 var verified=HelperPackageManifest.Verify(helperRoot,manifestPath,manifestDigest,helperVersion);
                 cancel.ThrowIfCancellationRequested();
                 var paths=OwnedReceiveWorkspace.PrepareSyntheticCandidateRootLocally(parent);
-                return(verified,paths);
+                var staged=HelperPackageManifest.StageVerified(verified,parent);
+                return(verified:staged,paths);
             },cancel);
             var child=await ChildSession.StartAsync(this,config.verified,config.paths,selected,mode,cancel);
             lock(gate)session=child;
             Publish(s=>FromFrame(s,child.Ready) with{ExportFolder=config.paths.ExportRoot});
             child.StartReader();
+        }
+        catch(ChildExitUnverified uncertain)
+        {
+            lock(gate)session=uncertain.Child;
+            Publish(s=>s with{State=ConnectReceiveState.Stopping,Error="recovery-blocked",Offer=null,ReceiveEndpoint=null,ReceiverFingerprint=null,LeaseExpiresAt=null});
         }
         catch(Exception e) when(e is not OutOfMemoryException)
         {Publish(s=>s with{State=ConnectReceiveState.Error,Error=e is InvalidDataException?"recovery-blocked":"start-refused",Offer=null});}
@@ -110,17 +129,30 @@ internal sealed class ConnectReceiveController : IConnectReceiveController,IAsyn
     }
 
     public Task DecideAsync(string offerId,IReadOnlyList<string> selectedIds,CancellationToken cancel=default)
-        =>CommandAsync("decision",offerId:selectedIds==null?null:offerId,selected:selectedIds?.ToArray(),cancel:cancel);
+    {
+        var selected=selectedIds?.ToArray();
+        return Task.Run(()=>CommandAsync("decision",offerId:selected==null?null:offerId,selected:selected,cancel:cancel));
+    }
     public Task SaveAsync(string fileId,string chosenPath,CancellationToken cancel=default)
-        =>CommandAsync("save",fileId:fileId,chosenPath:chosenPath,cancel:cancel);
+        =>Task.Run(()=>CommandAsync("save",fileId:fileId,chosenPath:chosenPath,cancel:cancel));
     public Task StopAsync(CancellationToken cancel=default)
-    {CancelSave();return CommandAsync("stop",cancel:CancellationToken.None);}
+    {
+        Interlocked.Increment(ref stopPending);CancelSave();
+        return Task.Run(async()=>{try{await CommandAsync("stop",cancel:CancellationToken.None);}
+            finally{Interlocked.Decrement(ref stopPending);}});
+    }
     public Task DiscardAsync(CancellationToken cancel=default)
-    {CancelSave();return CommandAsync("discard",cancel:cancel);}
+    {
+        Interlocked.Increment(ref discardPending);CancelSave();
+        return Task.Run(async()=>{try{await CommandAsync("discard",cancel:cancel);}
+            finally{Interlocked.Decrement(ref discardPending);}});
+    }
 
     void CancelSave(){lock(gate){activeSave?.Cancel();}}
     async Task CommandAsync(string kind,string? offerId=null,string[]? selected=null,string? fileId=null,string? chosenPath=null,CancellationToken cancel=default)
     {
+        using var operationCancel=CancellationTokenSource.CreateLinkedTokenSource(cancel,shuttingDown.Token);
+        cancel=operationCancel.Token;
         await operations.WaitAsync(cancel);
         CancellationTokenSource? save=null;
         try
@@ -135,7 +167,11 @@ internal sealed class ConnectReceiveController : IConnectReceiveController,IAsyn
                 if(chosenPath==null||current.ExportFolder==null||!current.Ready.Any(f=>f.Id==fileId))
                 {Error("save-refused");return;}
                 await Task.Run(()=>OwnedReceiveWorkspace.ValidatePrivateExportParent(current.ExportFolder,Path.GetDirectoryName(chosenPath)??""),cancel);
-                lock(gate)activeSave=save=CancellationTokenSource.CreateLinkedTokenSource(cancel);
+                lock(gate)
+                {
+                    if(Volatile.Read(ref stopPending)!=0||Volatile.Read(ref discardPending)!=0)return;
+                    activeSave=save=CancellationTokenSource.CreateLinkedTokenSource(cancel);
+                }
             }
             if(kind=="stop")Publish(s=>s with{State=ConnectReceiveState.Stopping,Offer=null});
             await child.RequestAsync(new(kind,RequestId:Guid.NewGuid().ToString("N"),OfferId:offerId,
@@ -146,7 +182,15 @@ internal sealed class ConnectReceiveController : IConnectReceiveController,IAsyn
             if(kind=="stop")
             {
                 ChildSession? failed;lock(gate)failed=session;
-                if(failed!=null)await failed.DisposeAsync(); // exact EOF/exit before terminal state
+                if(failed!=null)
+                {
+                    try{await failed.DisposeAsync();}
+                    catch(Exception closeError) when(closeError is not OutOfMemoryException){}
+                    if(failed.TerminalOff&&failed.ExitedCleanly)return;
+                    if(!failed.ExitVerified)
+                    {Publish(s=>s with{State=ConnectReceiveState.Stopping,Error="recovery-blocked",Offer=null,ReceiveEndpoint=null,ReceiverFingerprint=null,LeaseExpiresAt=null});return;}
+                }
+                if(failed==null&&Snapshot.State==ConnectReceiveState.Off)return;
                 Publish(s=>s with{State=ConnectReceiveState.Error,Error="recovery-blocked",Offer=null,ReceiveEndpoint=null,ReceiverFingerprint=null,LeaseExpiresAt=null});
             }
             else Error(kind=="save"?"save-refused":"command-refused");
@@ -168,7 +212,7 @@ internal sealed class ConnectReceiveController : IConnectReceiveController,IAsyn
             if(!Enum.TryParse<ConnectReceiveState>(frame.State,out var state)||!Enum.IsDefined(state))state=ConnectReceiveState.Error;
             if(state==ConnectReceiveState.Off)state=ConnectReceiveState.Stopping; // terminal Off only after verified child exit
             var offer=current.Offer?.OfferId==frame.OfferId?current.Offer:null;
-            return current with{State=state,Error=frame.Error,Offer=offer,
+            return current with{State=state,Error=frame.Error==null&&frame.Files is{Length:>0}&&current.Error=="saved-source-retained"?current.Error:frame.Error,Offer=offer,
                 Ready=frame.Files?.Select(FileDto).ToArray()??[],LeaseExpiresAt=frame.LeaseExpiresAt,
                 ReceiveEndpoint=frame.Endpoint,ReceiverFingerprint=frame.Fingerprint};
         }
@@ -182,13 +226,14 @@ internal sealed class ConnectReceiveController : IConnectReceiveController,IAsyn
     void Ended(ChildSession child)
     {
         bool wasCurrent;
-        lock(gate){wasCurrent=ReferenceEquals(session,child);if(wasCurrent)session=null;}
+        lock(gate){wasCurrent=ReferenceEquals(session,child);if(wasCurrent&&child.ExitVerified)session=null;}
         if(!wasCurrent)return;
-        Publish(s=>s with{State=child.TerminalOff&&child.ExitedCleanly?ConnectReceiveState.Off:ConnectReceiveState.Error,
+        Publish(s=>s with{State=!child.ExitVerified?ConnectReceiveState.Stopping:child.TerminalOff&&child.ExitedCleanly?ConnectReceiveState.Off:ConnectReceiveState.Error,
             Error=child.TerminalOff&&child.ExitedCleanly?s.Error:"recovery-blocked",Offer=null,Ready=[],ReceiveEndpoint=null,ReceiverFingerprint=null,LeaseExpiresAt=null});
     }
 
-    public async ValueTask DisposeAsync()
+    public ValueTask DisposeAsync(){shuttingDown.Cancel();CancelSave();return new(Task.Run(DisposeCoreAsync));}
+    async Task DisposeCoreAsync()
     {
         CancelSave();
         await operations.WaitAsync();
@@ -201,33 +246,46 @@ internal sealed class ConnectReceiveController : IConnectReceiveController,IAsyn
         finally{operations.Release();}
     }
 
+    sealed class ChildExitUnverified(ChildSession child,Exception? cause=null):Exception("exact helper exit not verified",cause)
+    {internal ChildSession Child=>child;}
+
     sealed class ChildSession : IAsyncDisposable
     {
         readonly ConnectReceiveController owner;
         readonly NamedPipeServerStream pipe;
         readonly Process child;
+        internal HelperPackageManifest.Verified Package{get;}
         readonly CancellationTokenSource lifetime=new();
         readonly SemaphoreSlim writer=new(1);
         readonly object gate=new();
         TaskCompletionSource<ConnectFrame>? pending;
         string? pendingId;
         Task? reader;
-        int disposed;
+        readonly object closeGate=new();
+        Task? closeCompletion;
         internal ConnectFrame Ready{get;private set;}=null!;
         internal (int Pid,long StartTicks) Identity=>(child.Id,child.StartTime.ToUniversalTime().Ticks);
         internal bool TerminalOff{get;private set;}
         internal bool ExitedCleanly{get;private set;}
-        ChildSession(ConnectReceiveController owner,NamedPipeServerStream pipe,Process child)
-        {this.owner=owner;this.pipe=pipe;this.child=child;}
+        internal bool ExitVerified{get;private set;}
+        internal bool PackageRemoved{get;private set;}
+        ChildSession(ConnectReceiveController owner,NamedPipeServerStream pipe,Process child,HelperPackageManifest.Verified package)
+        {this.owner=owner;this.pipe=pipe;this.child=child;Package=package;}
 
         internal static async Task<ChildSession> StartAsync(ConnectReceiveController owner,HelperPackageManifest.Verified verified,
             OwnedReceiveWorkspace.CandidatePaths paths,ConnectNicOption selected,string mode,CancellationToken cancel)
         {
-            string name=ParentOwnedPipe.NewName();var pipe=ParentOwnedPipe.Server(name);
+            NamedPipeServerStream? pipe=null;
             Process? child=null;
             ChildSession? current=null;
             try
             {
+                cancel.ThrowIfCancellationRequested();
+                if(verified.StageRoot==null)throw new InvalidDataException("protected helper stage required");
+                string name=ParentOwnedPipe.NewName();pipe=ParentOwnedPipe.Server(name);
+                HelperPackageManifest.ValidateTrustedBase(verified.StageRoot);
+                _=HelperPackageManifest.Verify(verified.Root,verified.ManifestPath,verified.Digest,verified.Version);
+                cancel.ThrowIfCancellationRequested();
                 var info=new ProcessStartInfo(verified.Exe){UseShellExecute=false,CreateNoWindow=true,
                     WindowStyle=ProcessWindowStyle.Hidden,WorkingDirectory=verified.Root};
                 // self-contained child: strip all inherited startup hooks, profiler, hosting, PATH
@@ -239,7 +297,7 @@ internal sealed class ConnectReceiveController : IConnectReceiveController,IAsyn
                 info.ArgumentList.Add("--parent-owned-connect");info.ArgumentList.Add(name);
                 info.ArgumentList.Add(Environment.ProcessId.ToString(CultureInfo.InvariantCulture));
                 child=Process.Start(info)??throw new InvalidOperationException("helper start failed");
-                current=new(owner,pipe,child);
+                current=new(owner,pipe,child,verified);
                 using var deadline=CancellationTokenSource.CreateLinkedTokenSource(cancel);
                 deadline.CancelAfter(TimeSpan.FromSeconds(15));
                 await pipe.WaitForConnectionAsync(deadline.Token);
@@ -253,8 +311,26 @@ internal sealed class ConnectReceiveController : IConnectReceiveController,IAsyn
             }
             catch
             {
-                if(current!=null)await current.DisposeAsync();
-                else{pipe.Dispose();child?.Dispose();}
+                if(current!=null)
+                {
+                    try{await current.DisposeAsync();}
+                    catch(Exception closeError) when(closeError is not OutOfMemoryException)
+                    {
+                        if(!current.ExitVerified)throw new ChildExitUnverified(current,closeError);
+                        throw new InvalidDataException("helper cleanup not verified",closeError);
+                    }
+                    if(!current.ExitVerified)throw new ChildExitUnverified(current);
+                    if(!current.PackageRemoved)throw new InvalidDataException("helper stage remains");
+                }
+                else
+                {
+                    pipe?.Dispose();
+                    if(child==null)
+                    {
+                        if(!HelperPackageManifest.CleanupStaged(verified)||!PackageAbsent(verified))throw new InvalidDataException("helper stage remains");
+                    }
+                    else child.Dispose();
+                }
                 throw;
             }
         }
@@ -298,9 +374,15 @@ internal sealed class ConnectReceiveController : IConnectReceiveController,IAsyn
             }
             finally{lock(gate){if(ReferenceEquals(pending,response)){pending=null;pendingId=null;}}}
         }
-        async Task CloseProcessAsync()
+        static bool PackageAbsent(HelperPackageManifest.Verified package)
         {
-            if(Interlocked.Exchange(ref disposed,1)!=0)return;
+            try{if(package.StageRoot==null)return false;_=File.GetAttributes(package.StageRoot);return false;}
+            catch(FileNotFoundException){return true;}catch(DirectoryNotFoundException){return true;}
+            catch(Exception e) when(e is IOException or UnauthorizedAccessException){return false;}
+        }
+        Task CloseProcessAsync(){lock(closeGate)return closeCompletion??=CloseProcessCoreAsync();}
+        async Task CloseProcessCoreAsync()
+        {
             lifetime.Cancel();pipe.Dispose();
             try
             {
@@ -312,14 +394,16 @@ internal sealed class ConnectReceiveController : IConnectReceiveController,IAsyn
                     using var killed=new CancellationTokenSource(TimeSpan.FromSeconds(3));
                     await child.WaitForExitAsync(killed.Token);
                 }
-                ExitedCleanly=child.HasExited&&child.ExitCode==0;
+                ExitVerified=child.HasExited;
+                PackageRemoved=ExitVerified&&HelperPackageManifest.CleanupStaged(Package)&&PackageAbsent(Package);
+                ExitedCleanly=ExitVerified&&child.ExitCode==0&&PackageRemoved;
             }
             finally{child.Dispose();lifetime.Dispose();}
         }
         public async ValueTask DisposeAsync()
         {
             await CloseProcessAsync();
-            if(reader!=null)try{await reader.WaitAsync(TimeSpan.FromSeconds(3));}catch(OperationCanceledException){}catch(TimeoutException){}
+            if(reader!=null)try{await reader;}catch(OperationCanceledException){}
         }
     }
 }

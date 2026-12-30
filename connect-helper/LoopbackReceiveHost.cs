@@ -42,7 +42,9 @@ internal sealed class LoopbackReceiveHost : IAsyncDisposable
     readonly WebApplication app;
     readonly CancellationTokenSource lifetime;
     readonly SemaphoreSlim dataSlots=new(Stage.MaximumFiles),cancelSlot=new(1);
-    bool disposed,networkStopped;
+    bool disposed;
+    readonly object stopGate=new();
+    Task? networkStop;
     internal Uri Address{get;private set;}=null!;
     internal string Fingerprint=>Convert.ToHexString(SHA256.HashData(certificate.RawData));
     internal string Root=>workspace.Root;
@@ -100,7 +102,7 @@ internal sealed class LoopbackReceiveHost : IAsyncDisposable
 #if CONNECT_LAN_CANDIDATE
     internal static async Task<LoopbackReceiveHost> StartPrivateExplicitAsync(OwnedReceiveWorkspace workspace,
         Func<Proto.LocalOffer,CancellationToken,Task<Proto.LocalDecision?>> consent,string? expectedPin,TimeSpan lease,
-        CancellationToken parentLifetime,LocalSendDiscovery.Binding selected,IConnectNicFacts facts,Action? stateChanged=null)
+        CancellationToken parentLifetime,LocalSendDiscovery.Binding selected,WindowsConnectNicFacts facts,Action? stateChanged=null)
     {
         // Subscribe BEFORE binding, then refresh native facts under a bounded helper supervisor.
         // If a synchronous OS worker is stuck, never retry; abandon only that synthetic/owned
@@ -110,8 +112,8 @@ internal sealed class LoopbackReceiveHost : IAsyncDisposable
         try
         {
             route.Token.ThrowIfCancellationRequested();
-            if(facts is not IConnectNetworkChangeSource source||lease>TimeSpan.FromMinutes(2))throw new InvalidDataException("private watch/lease required");
-            var watching=Task.Run(()=>source.Watch(()=>{try{_=route.CancelAsync();}catch(ObjectDisposedException){}}));
+            if(lease>TimeSpan.FromMinutes(2))throw new InvalidDataException("private watch/lease required");
+            var watching=Task.Run(()=>facts.Watch(()=>{try{_=route.CancelAsync();}catch(ObjectDisposedException){}}));
             try{watch=await watching.WaitAsync(TimeSpan.FromSeconds(2),route.Token);}
             catch{_=watching.ContinueWith(done=>{if(done.Status==TaskStatus.RanToCompletion)done.Result.Dispose();else _=done.Exception;},TaskScheduler.Default);throw;}
             var reading=Task.Run(facts.Read);
@@ -120,7 +122,7 @@ internal sealed class LoopbackReceiveHost : IAsyncDisposable
             route.Token.ThrowIfCancellationRequested();
             host=await StartCoreAsync(workspace,consent,expectedPin,lease,route.Token,true,live,stateChanged);
             host.routeLifetime=route;host.routeWatch=watch;watch=null;
-            host.multicast=PrivateMulticastLease.Start(live,host.discovery!,new PollOnlyFacts(facts),new WindowsPrivateMulticastSender(),host.Lifetime,
+            host.multicast=PrivateMulticastLease.StartWithExistingWindowsWatch(live,host.discovery!,facts,host.routeWatch!,host.Lifetime,
                 ()=>{try{_=host.lifetime.CancelAsync();}catch(ObjectDisposedException){}});
             return host;
         }
@@ -131,10 +133,6 @@ internal sealed class LoopbackReceiveHost : IAsyncDisposable
             throw;
         }
     }
-#endif
-#if CONNECT_LAN_CANDIDATE
-    sealed class PollOnlyFacts(IConnectNicFacts source):IConnectNicFacts
-    {public IReadOnlyList<LocalSendDiscovery.NicSnapshot> Read()=>source.Read();}
 #endif
 
     static async Task<LoopbackReceiveHost> StartCoreAsync(OwnedReceiveWorkspace workspace,
@@ -328,9 +326,16 @@ internal sealed class LoopbackReceiveHost : IAsyncDisposable
         if(admission!=null)stage.DiscardLocally(admission);
     }
 
-    internal async Task StopNetworkAsync()
+    internal Task StopNetworkAsync(){lock(stopGate)return networkStop??=StopNetworkCoreAsync();}
+    internal void RequestNetworkStop(){try{_=lifetime.CancelAsync();}catch(ObjectDisposedException){}}
+    internal async Task StopNetworkOnExpiryAsync()
     {
-        if(networkStopped)return;networkStopped=true;
+        try{await Task.Delay(Timeout.InfiniteTimeSpan,lifetime.Token);}
+        catch(OperationCanceledException){}
+        await StopNetworkAsync();
+    }
+    async Task StopNetworkCoreAsync()
+    {
         try
         {
             lifetime.Cancel();stage.SetEnabledLocally(false);

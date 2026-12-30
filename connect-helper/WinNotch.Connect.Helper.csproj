@@ -10,6 +10,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
+  <ItemGroup><Compile Include="../src/Integration/Connect/HelperPackageManifest.cs" Link="HelperPackageManifest.cs" /></ItemGroup>
   <ItemGroup><Compile Include="../src/Integration/PhoneReceiveStage.cs" Link="PhoneReceiveStage.cs" /><Compile Include="../src/Integration/PhoneReceiveProtocol.cs" Link="PhoneReceiveProtocol.cs" /></ItemGroup>
   <PropertyGroup Condition="'$(ConnectLocalCandidate)' == 'true'"><DefineConstants>$(DefineConstants);CONNECT_LOCAL_CANDIDATE</DefineConstants></PropertyGroup>
   <PropertyGroup Condition="'$(ConnectLocalCandidate)' == 'true' and '$(ConnectLanCandidate)' == 'true'"><DefineConstants>$(DefineConstants);CONNECT_LAN_CANDIDATE</DefineConstants></PropertyGroup>

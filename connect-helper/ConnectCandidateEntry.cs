@@ -14,6 +14,10 @@ internal static class ConnectCandidateEntry
         readonly object gate=new();
         Pending? pending;
         CancellationTokenSource? activeSave;
+        Action? stopNetwork;
+        bool stopRequested;
+        internal void AttachStop(Action stop){lock(gate){stopNetwork=stop;if(stopRequested)stop();}}
+        internal void SignalStop(){lock(gate){stopRequested=true;activeSave?.Cancel();stopNetwork?.Invoke();}}
         sealed record Pending(string Id,Proto.LocalOffer Offer,TaskCompletionSource<Proto.LocalDecision?> Decision);
         internal string? PendingId{get{lock(gate)return pending?.Id;}}
         internal async Task Send(ConnectFrame frame,CancellationToken cancel=default)
@@ -88,7 +92,7 @@ internal static class ConnectCandidateEntry
                 {
                     if(start.InterfaceId==null||!System.Net.IPAddress.TryParse(start.Address,out var selectedIp))
                         throw new InvalidDataException("explicit selected NIC required");
-                    selected=LocalSendDiscovery.SelectPrivate(facts.Read(),start.InterfaceId,selectedIp);
+                    selected=LocalSendDiscovery.SelectPrivate(await Task.Run(facts.Read).WaitAsync(TimeSpan.FromSeconds(2),parentLifetime.Token),start.InterfaceId,selectedIp);
                 }
                 catch{workspace.Dispose();throw;}
                 host=await LoopbackReceiveHost.StartPrivateExplicitAsync(workspace,broker.Consent,null,TimeSpan.FromMilliseconds(start.LeaseMs),
@@ -99,6 +103,9 @@ internal static class ConnectCandidateEntry
             }
             await using(host)
             {
+                broker.AttachStop(host.RequestNetworkStop);
+                var networkDeadline=host.StopNetworkOnExpiryAsync();
+                using var expirySave=host.Lifetime.Register(broker.CancelSave);
                 bool stopped=false;
                 DateTimeOffset? localDeadline=null;
                 async Task State(string kind="state",string? requestId=null,string? error=null)
@@ -115,6 +122,7 @@ internal static class ConnectCandidateEntry
                     stopped=true;localDeadline=DateTimeOffset.UtcNow.AddMinutes(10);
                     broker.CancelSave();
                     await host.StopNetworkAsync();
+                    await networkDeadline;
                 }
 
                 while(!parentLifetime.IsCancellationRequested)
@@ -141,6 +149,7 @@ internal static class ConnectCandidateEntry
                     while(commands.Reader.TryRead(out var frame))
                     {
                         if(parentLifetime.IsCancellationRequested)break;
+                        if(!stopped&&host.Lifetime.IsCancellationRequested)await Stop();
                         if(frame.Kind=="refresh"){await State();continue;}
                         if(frame.RequestId==null||frame.RequestId.Length>64)throw new InvalidDataException("invalid command identity");
                         string? error=null;
@@ -170,6 +179,7 @@ internal static class ConnectCandidateEntry
                                 break;
                             default:throw new InvalidDataException("unsupported local command");
                         }
+                        if(!stopped&&host.Lifetime.IsCancellationRequested)await Stop();
                         await State("result",frame.RequestId,error);
                         if(stopped&&host.ReadyLocally().Count==0)return 0;
                     }
@@ -193,7 +203,8 @@ internal static class ConnectCandidateEntry
             {
                 var frame=await ConnectControlWire.ReadAsync(pipe,lifetime.Token);
                 if(frame==null)return;
-                if(frame.Kind is "stop" or "discard")broker.CancelSave();
+                if(frame.Kind=="stop")broker.SignalStop();
+                else if(frame.Kind=="discard")broker.CancelSave();
                 if(!commands.Writer.TryWrite(frame))throw new InvalidDataException("control backlog");
             }
         }

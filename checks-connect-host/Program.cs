@@ -133,6 +133,46 @@ internal static class Program
         Directory.Delete(root,false);
     }
 
+    static async Task DeadlineDuringSave(X509Certificate2 sender)
+    {
+        string parent=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),"wnc-candidate-"+Guid.NewGuid().ToString("N"));
+        var paths=Workspace.PrepareSyntheticCandidateRootLocally(parent);
+        string destination=Path.Combine(paths.ExportRoot,"deadline-save.txt");
+        var owner=Workspace.OpenExplicitlyEnabled(paths.Root,true)!;
+        await using(var host=await LoopbackReceiveHost.StartExplicitAsync(owner,(offer,_)=>Task.FromResult<Proto.LocalDecision?>(new(offer.Offer,["a"])),
+            null,TimeSpan.FromSeconds(6),CancellationToken.None,preserveAccepted:true))
+        {
+            var expiry=host.StopNetworkOnExpiryAsync();
+            var ready=new ProofFrame("ready",Endpoint:host.Address.AbsoluteUri,Fingerprint:host.Fingerprint);
+            using var client=Client(ready,sender);
+            using var prepare=await client.PostAsync(Proto.PreparePath,Metadata(Pin(sender)));
+            Check(prepare.StatusCode==HttpStatusCode.OK,"deadline proof explicit synthetic admission");
+            var admission=JsonSerializer.Deserialize<Proto.AdmissionBody>(await prepare.Content.ReadAsStringAsync())!;
+            using var upload=await client.PostAsync(Proto.UploadPath+"?sessionId="+admission.SessionId+"&fileId=a&token="+admission.Files["a"],new ByteArrayContent(Bytes));
+            Check(upload.StatusCode==HttpStatusCode.OK&&host.ReadyLocally().Count==1,"deadline proof actual ready bytes");
+            var entered=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var release=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            LocalFileExport.BeforeCommitForProof=()=>{entered.TrySetResult();return release.Task;};
+            var save=host.SaveLocally("a",destination,paths.ExportRoot,host.Lifetime);
+            try
+            {
+                await entered.Task.WaitAsync(TimeSpan.FromSeconds(4));
+                Check(!save.IsCompleted&&!File.Exists(destination),"actual Save As held after owned partial copy, before atomic publish");
+                await expiry.WaitAsync(TimeSpan.FromSeconds(12));
+                using var fresh=Client(ready,sender);
+                await FailedTls(fresh,"lease deadline closed listener independently of held local Save");
+                Check(!save.IsCompleted&&host.ReadyLocally().Count==1,"held export preserves ready bytes after independent network stop");
+            }
+            finally{release.TrySetResult();LocalFileExport.BeforeCommitForProof=null;}
+            try{await save;Check(false,"expired held export canceled");}
+            catch(OperationCanceledException){Check(!File.Exists(destination)&&!Directory.GetFiles(paths.ExportRoot,"*.partial").Any()&&host.ReadyLocally().Count==1,"expired held export cancels publish and retains ready bytes");}
+            Check(await host.SaveLocally("a",destination,paths.ExportRoot,CancellationToken.None)==LocalFileExport.Outcome.Saved&&
+                File.ReadAllBytes(destination).SequenceEqual(Bytes),"explicit local retry after deadline verifies exact bytes");
+        }
+        File.Delete(destination);Cleanup(paths.Root);Directory.Delete(paths.ExportRoot,false);
+        File.Delete(Path.Combine(parent,"candidate.marker"));File.Delete(Path.Combine(parent,"root.pointer"));Directory.Delete(parent,false);
+    }
+
     sealed record DeathInfo(string Root,int ChildPid,long StartTicks);
     static async Task DeathParent(string helper,string parent,string marker)
     {
@@ -199,6 +239,7 @@ internal static class Program
                 using var a=sender.CreateKeyLocally();using var b=sender.CreateKeyLocally();
                 using var aRsa=a.OpenSigningKey();using var bRsa=b.OpenSigningKey();
                 using var certA=ClientCert(aRsa);using var certB=ClientCert(bRsa);
+                await DeadlineDuringSave(certA);
                 using(var weak=RSA.Create(1024))
                 using(var weakCert=ClientCert(weak))
                     Check(!LoopbackReceiveHost.ValidClient(weakCert,null,SslPolicyErrors.None,null),"weak RSA client policy rejected");

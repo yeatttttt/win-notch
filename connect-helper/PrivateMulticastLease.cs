@@ -25,6 +25,7 @@ internal sealed class PrivateMulticastLease:IDisposable,IAsyncDisposable
     readonly IPrivateMulticastSender sender;
     readonly TimeProvider clock;
     readonly Action stoppedCallback;
+    readonly bool existingWatch;
     readonly CancellationTokenSource stop=new();
     readonly CancellationTokenSource expiry;
     readonly CancellationTokenRegistration externalRegistration,expiryRegistration;
@@ -34,10 +35,10 @@ internal sealed class PrivateMulticastLease:IDisposable,IAsyncDisposable
     internal bool IsStopped=>Volatile.Read(ref stopped)!=0;
 
     private PrivateMulticastLease(LocalSendDiscovery.Binding binding,LocalSendDiscovery discovery,IConnectNicFacts facts,
-        IPrivateMulticastSender sender,CancellationToken cancel,Action stopped,TimeProvider clock)
+        IPrivateMulticastSender sender,CancellationToken cancel,Action stopped,TimeProvider clock,bool existingWatch=false)
     {
         this.binding=binding;this.discovery=discovery;this.facts=facts;this.sender=sender;
-        this.clock=clock;stoppedCallback=stopped;started=clock.GetTimestamp();
+        this.clock=clock;stoppedCallback=stopped;started=clock.GetTimestamp();this.existingWatch=existingWatch;
         expiry=new CancellationTokenSource(MaximumLifetime,clock);
         externalRegistration=cancel.Register(static state=>((PrivateMulticastLease)state!).SignalStop(),this);
         expiryRegistration=expiry.Token.Register(static state=>((PrivateMulticastLease)state!).SignalStop(),this);
@@ -59,6 +60,20 @@ internal sealed class PrivateMulticastLease:IDisposable,IAsyncDisposable
         if(!ValidPlan(binding,discovery.Announcement()))throw new InvalidDataException("announcement binding mismatch");
         return new(binding,discovery,facts,sender,cancel,stopped,clock??TimeProvider.System);
     }
+
+#if CONNECT_LAN_CANDIDATE
+    // Host already installed an authoritative Windows watcher before binding. Its lifetime
+    // cancellation owns stop and disposal; keep the exact Windows fact provider for fresh polls.
+    internal static PrivateMulticastLease StartWithExistingWindowsWatch(LocalSendDiscovery.Binding binding,LocalSendDiscovery discovery,
+        WindowsConnectNicFacts facts,IDisposable installedWatch,CancellationToken cancel,Action stopped)
+    {
+        ArgumentNullException.ThrowIfNull(installedWatch);
+        ArgumentNullException.ThrowIfNull(facts);
+        if(!Guid.TryParseExact(binding.InterfaceId,"D",out Guid guid)||guid==Guid.Empty||!ValidPlan(binding,discovery.Announcement()))
+            throw new InvalidDataException("announcement binding mismatch");
+        return new(binding,discovery,facts,new WindowsPrivateMulticastSender(),cancel,stopped,TimeProvider.System,existingWatch:true);
+    }
+#endif
 
     internal static bool ValidPlan(LocalSendDiscovery.Binding binding,LocalSendDiscovery.MulticastPlan plan)
         =>plan.InterfaceId==binding.InterfaceId&&plan.LocalAddress.Equals(binding.Address)&&
@@ -88,7 +103,7 @@ internal sealed class PrivateMulticastLease:IDisposable,IAsyncDisposable
             if(stop.IsCancellationRequested)return;
             // Windows must be observed before any send. Pure test sources can inject a
             // fake watch, and cannot accidentally run the Windows observer.
-            if(facts is IConnectNetworkChangeSource changes)watch=changes.Watch(SignalStop);
+            if(!existingWatch&&facts is IConnectNetworkChangeSource changes)watch=changes.Watch(SignalStop);
 
 
             long lastSend=started;

@@ -19,7 +19,7 @@ internal static class RetentionChecks
     }
     internal static async Task Run(Action<bool,string> check)
     {
-        string root=Path.Combine(Path.GetTempPath(),"wnc-retain-"+Guid.NewGuid().ToString("N"));
+        string root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),"wnc-retain-"+Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
         string staged=Path.Combine(root,"stage"),exports=Path.Combine(root,"exports"),existing=Path.Combine(exports,"existing.txt"),saved=Path.Combine(exports,"saved.txt");
         Directory.CreateDirectory(staged);

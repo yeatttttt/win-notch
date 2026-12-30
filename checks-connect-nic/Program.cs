@@ -145,6 +145,19 @@ static class Program
         var san=new SubjectAlternativeNameBuilder();san.AddIpAddress(Ip);req.CertificateExtensions.Add(san.Build());
         using var cert=req.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-1),DateTimeOffset.UtcNow.AddMinutes(10));
         var discover=Discovery.ForSelectedPrivate(binding,new IPEndPoint(Ip,53317),cert,"Synthetic WinNotch");
+#if CONNECT_LAN_CANDIDATE
+        {
+            using var cancel=new CancellationTokenSource();cancel.Cancel();int stopped=0,disposed=0;
+            using var alreadyInstalled=new FakeWatch(()=>disposed++);
+            await using var exact=PrivateMulticastLease.StartWithExistingWindowsWatch(binding,discover,new WindowsConnectNicFacts(),alreadyInstalled,cancel.Token,()=>Interlocked.Increment(ref stopped));
+            await exact.Completion.WaitAsync(TimeSpan.FromSeconds(5));
+            Check(exact.IsStopped&&stopped==1&&disposed==0,"candidate host preinstalled watcher wiring accepts exact Windows facts, owns cancellation but not watcher disposal");
+            bool refused=false;
+            try{using var no=PrivateMulticastLease.Start(binding,discover,new FakeFacts(),new WindowsPrivateMulticastSender(),cancel.Token,()=>{});}
+            catch(InvalidDataException){refused=true;}
+            Check(refused,"candidate real sender still rejects synthetic provider");
+        }
+#endif
         Check(PrivateMulticastLease.ValidFresh(binding,Facts()),"fresh valid");
         Check(!PrivateMulticastLease.ValidFresh(binding,Facts(networks:[Private with{Category=Discovery.NicCategory.Public}])),"fresh public denied");
         Check(!PrivateMulticastLease.ValidFresh(binding,[Facts()[0] with{PrefixLength=25}]),"changed prefix denied");

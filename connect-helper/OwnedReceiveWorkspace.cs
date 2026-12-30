@@ -112,6 +112,9 @@ internal sealed class OwnedReceiveWorkspace : IDisposable
             id=record[prefix.Length..^1];
         }
         string root=Path.Combine(parent,RootPrefix+id);
+        var allowed=new HashSet<string>(StringComparer.Ordinal){"candidate.marker","root.pointer","exports",Path.GetFileName(root)};
+        if(Directory.EnumerateFileSystemEntries(parent).Any(entry=>!allowed.Contains(Path.GetFileName(entry))))
+            throw new InvalidDataException("unreconciled candidate package or unknown owned sibling");
         using(var workspace=Present(root)?OpenExplicitlyEnabled(root,true)!:CreateOwnedRoot(parent,id,owner)){}
         return new(root,exports);
     }
@@ -131,13 +134,16 @@ internal sealed class OwnedReceiveWorkspace : IDisposable
     static void ValidateCandidateParentName(string parent)
     {
         string name=Path.GetFileName(parent);
-        if(Path.GetDirectoryName(parent)!=Path.GetFullPath(Path.GetTempPath()).TrimEnd(Path.DirectorySeparatorChar)||
+        string profile=Path.GetFullPath(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)).TrimEnd(Path.DirectorySeparatorChar);
+        WinNotch.Integration.Connect.HelperPackageManifest.ValidateTrustedBase(profile);
+        if(!string.Equals(Path.GetDirectoryName(parent),profile,StringComparison.OrdinalIgnoreCase)||
             !name.StartsWith("wnc-candidate-",StringComparison.Ordinal)||!Guid.TryParseExact(name["wnc-candidate-".Length..],"N",out _))
             throw new InvalidDataException("local synthetic candidate parent only");
     }
     internal static void ValidatePrivateExportParent(string trustedExportRoot,string chosenParent)
     {
         string root=ExistingDirectory(trustedExportRoot),parent=ExistingDirectory(chosenParent);
+        WinNotch.Integration.Connect.HelperPackageManifest.ValidateTrustedBase(root);
         if(!parent.Equals(root,StringComparison.OrdinalIgnoreCase)&&!parent.StartsWith(root+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase))
             throw new UnauthorizedAccessException("outside trusted private export root");
         var owner=CurrentUser();

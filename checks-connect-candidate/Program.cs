@@ -26,7 +26,7 @@ internal static class Program
     }
     static bool Refused(Action action)
     {try{action();return false;}catch(Exception e) when(e is IOException or InvalidDataException or UnauthorizedAccessException or CryptographicException){return true;}}
-    static string NewParent()=>Path.Combine(Path.GetTempPath(),"wnc-candidate-"+Guid.NewGuid().ToString("N"));
+    static string NewParent()=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),"wnc-candidate-"+Guid.NewGuid().ToString("N"));
     static string Root(string parent)
     {
         string id=File.ReadAllLines(Path.Combine(parent,"root.pointer"))[2];
@@ -84,6 +84,7 @@ internal static class Program
         Check(c.Snapshot.Interfaces.Count==1&&c.Snapshot.Interfaces[0].Address=="127.0.0.1","loopback candidate no NIC enumeration");
         await c.StartAsync(c.Snapshot.Interfaces.Single());
         if(c.Snapshot.State!=ConnectReceiveState.Receiving)Console.Error.WriteLine("Start status "+c.Snapshot.State+"/"+c.Snapshot.Error);
+        Check(c.HelperPackageForProof?.StageRoot!=null&&Directory.Exists(c.HelperPackageForProof.StageRoot),"actual child uses private verified staged package");
         Check(c.Snapshot.State==ConnectReceiveState.Receiving&&c.Snapshot.LeaseExpiresAt!=null&&c.Snapshot.ReceiveEndpoint!=null&&
             c.Snapshot.ReceiverFingerprint?.Length==64,"actual controller starts verified helper lease");
     }
@@ -101,7 +102,30 @@ internal static class Program
         File.Delete(Path.Combine(parent,"root.pointer"));File.Delete(Path.Combine(parent,"candidate.marker"));Directory.Delete(parent,false);
     }
 
-    sealed record DeathInfo(string Endpoint,string Fingerprint,int Pid,long StartTicks);
+    // Synthetic proof cleanup only: exact child-reported owned wrapper, verified source manifest,
+    // file hashes, no extra entries/reparse, and no recursion. Never a production scavenger.
+    static void CleanupDeathPackage(string parent,string wrapper,string digest,string version)
+    {
+        if(Path.GetDirectoryName(wrapper)!=parent||!Path.GetFileName(wrapper).StartsWith("wnc-helper-",StringComparison.Ordinal)||
+            Path.GetFileName(wrapper).Length!="wnc-helper-".Length+64)throw new InvalidDataException("unexpected proof package");
+        HelperPackageManifest.ValidateTrustedBase(wrapper);
+        string payload=Path.Combine(wrapper,"payload"),manifest=Path.Combine(wrapper,"package.manifest.json");
+        var names=Directory.EnumerateFileSystemEntries(wrapper).Select(Path.GetFileName).OrderBy(n=>n,StringComparer.Ordinal).ToArray();
+        if(!names.SequenceEqual(new[]{"package.manifest.json","payload"}))throw new InvalidDataException("unexpected proof wrapper");
+        _=HelperPackageManifest.Verify(payload,manifest,digest,version);
+        var entries=JsonSerializer.Deserialize<HelperPackageManifest.Manifest>(File.ReadAllText(manifest))!.Files;
+        var dirs=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach(var entry in entries)
+        {
+            string file=Path.Combine(payload,entry.RelativePath.Replace('/',Path.DirectorySeparatorChar));
+            for(string? dir=Path.GetDirectoryName(file);dir!=null&&dir!=payload;dir=Path.GetDirectoryName(dir))dirs.Add(dir);
+            File.Delete(file);
+        }
+        foreach(string dir in dirs.OrderByDescending(x=>x.Length))Directory.Delete(dir,false);
+        Directory.Delete(payload,false);File.Delete(manifest);Directory.Delete(wrapper,false);
+        Check(true,"exact verified synthetic orphan package removed by proof owner only");
+    }
+    sealed record DeathInfo(string Endpoint,string Fingerprint,int Pid,long StartTicks,string PackageStage);
     static async Task DeathParent(string[] args)
     {
         // Test process only; intentionally bypass Dispose after explicit synthetic consent and ready
@@ -111,7 +135,7 @@ internal static class Program
         var identity=c.HelperIdentityForProof!.Value;
         using(var file=new FileStream(args[6],FileMode.CreateNew,FileAccess.Write,FileShare.None))
         {
-            JsonSerializer.Serialize(file,new DeathInfo(c.Snapshot.ReceiveEndpoint!,c.Snapshot.ReceiverFingerprint!,identity.Pid,identity.StartTicks));
+            JsonSerializer.Serialize(file,new DeathInfo(c.Snapshot.ReceiveEndpoint!,c.Snapshot.ReceiverFingerprint!,identity.Pid,identity.StartTicks,c.HelperPackageForProof!.StageRoot!));
             file.Flush(true);
         }
         await Until(()=>c.Snapshot.Offer!=null,"death parent offer");
@@ -139,6 +163,10 @@ internal static class Program
             await Run(args[0]);Console.WriteLine("PASS integrated candidate "+checks+" checks");return 0;
         }
         catch(Exception e){Console.Error.WriteLine("FAIL integrated candidate "+e.GetType().Name+" (0x"+e.HResult.ToString("X8")+")");return 1;}
+    }
+    sealed class NonPumpingContext:SynchronizationContext
+    {
+        public override void Post(SendOrPostCallback d,object? state){}
     }
     static async Task Run(string helperRoot)
     {
@@ -198,6 +226,31 @@ internal static class Program
                     await Until(()=>c.Snapshot.State==ConnectReceiveState.StoppedWithFiles,"second receive stops retaining");
                     await c.DiscardAsync();await Until(()=>c.Snapshot.State==ConnectReceiveState.Off,"explicit discard exits exact helper");
                     Check(c.Snapshot.Ready.Count==0,"discard removes only accepted batch");
+
+                    await Start(c);
+                    await Task.WhenAll(c.StopAsync(),c.StopAsync(),c.StopAsync()).WaitAsync(TimeSpan.FromSeconds(15));
+                    await Until(()=>c.Snapshot.State==ConnectReceiveState.Off,"concurrent Stop shares verified actual child exit");
+                    Check(c.HelperIdentityForProof==null,"terminal Off has no owned child");
+
+                    await Start(c);
+                    using var pendingClient=Client(c.Snapshot.ReceiveEndpoint!,c.Snapshot.ReceiverFingerprint!,sender);
+                    var pendingPrepare=pendingClient.PostAsync(Proto.PreparePath,Metadata(Pin(sender)));
+                    await Until(()=>c.Snapshot.Offer!=null,"pending actual consent before dispatcherless shutdown");
+                    string pendingOffer=c.Snapshot.Offer!.OfferId;
+                    await Task.Run(()=>{
+                        var original=SynchronizationContext.Current;
+                        try
+                        {
+                            SynchronizationContext.SetSynchronizationContext(new NonPumpingContext());
+                            var decision=c.DecideAsync(pendingOffer,[]);
+                            c.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(15)).GetAwaiter().GetResult();
+                            try{decision.WaitAsync(TimeSpan.FromSeconds(2)).GetAwaiter().GetResult();}catch(OperationCanceledException){}
+                        }
+                        finally{SynchronizationContext.SetSynchronizationContext(original);}
+                    }).WaitAsync(TimeSpan.FromSeconds(20));
+                    try{using var ended=await pendingPrepare;Check(!ended.IsSuccessStatusCode,"pending consent not admitted on shutdown");}
+                    catch(HttpRequestException){Check(true,"pending consent connection closed on shutdown");}
+                    Check(c.HelperIdentityForProof==null,"pending command shutdown without dispatcher pump closes exact child");
                 }
                 CleanupCandidate(parent);
 
@@ -245,6 +298,8 @@ internal static class Program
                 // Test-only cleanup of exact synthetic retained payload after verifying byte identity.
                 string retained=readyFiles.Single(),sessionDir=Path.GetDirectoryName(retained)!;
                 File.Delete(retained);Directory.Delete(sessionDir,false);
+                Check(Refused(()=>Workspace.PrepareSyntheticCandidateRootLocally(deathParent)),"unreconciled owned package blocks new receive");
+                CleanupDeathPackage(deathParent,death.PackageStage,digest,version);
                 CleanupCandidate(deathParent);
                 File.Delete(ready);File.Delete(signal);
             }

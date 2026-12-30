@@ -8,6 +8,10 @@ namespace WinNotch.Connect.Helper;
 internal static class LocalFileExport
 {
     internal enum Outcome { Saved, SavedSourceRetained }
+#if CONNECT_HOST_TEST
+    // Linked source proof only. Never compiled into the helper or WPF application.
+    internal static Func<Task>? BeforeCommitForProof;
+#endif
     internal static async Task<Outcome> SaveAsync(PhoneReceiveStage stage,PhoneReceiveStage.Admission admission,
         string fileId,string chosenPath,string trustedExportRoot,CancellationToken cancel)
     {
@@ -27,6 +31,9 @@ internal static class LocalFileExport
                 await output.FlushAsync(cancel);
                 output.Flush(flushToDisk:true);
             }
+#if CONNECT_HOST_TEST
+            if(BeforeCommitForProof is { } held)await held();
+#endif
             cancel.ThrowIfCancellationRequested();
             _=ValidateDestination(chosenPath);
             OwnedReceiveWorkspace.ValidatePrivateExportParent(trustedExportRoot,parent);
