@@ -11,7 +11,7 @@ internal sealed record ConnectNicOption(string Id,string Address,string Label);
 internal sealed record ConnectFile(string Id,string Name,long Size,string? Sha256);
 internal sealed record ConnectOffer(string OfferId,string Alias,string Peer,string Fingerprint,IReadOnlyList<ConnectFile> Files);
 internal sealed record ConnectSnapshot(ConnectReceiveState State,string? Error,IReadOnlyList<ConnectNicOption> Interfaces,
-    ConnectOffer? Offer,IReadOnlyList<ConnectFile> Ready,DateTimeOffset? LeaseExpiresAt=null,string? ReceiveEndpoint=null,string? ReceiverFingerprint=null);
+    ConnectOffer? Offer,IReadOnlyList<ConnectFile> Ready,DateTimeOffset? LeaseExpiresAt=null,string? ReceiveEndpoint=null,string? ReceiverFingerprint=null,string? ExportFolder=null);
 internal interface IConnectReceiveController
 {
     ConnectSnapshot Snapshot{get;}
