@@ -28,6 +28,7 @@ $required = @(
     @{Id='nic-policy'; Project='checks-connect-nic/Checks.Connect.Nic.csproj'; Marker='^PASS [1-9][0-9]* synthetic NIC/discovery lease checks; no OS NIC read, socket or firewall operation\.$'},
     @{Id='firewall-policy'; Project='checks-connect-firewall/Checks.Connect.Firewall.csproj'; Marker='^PASS pure Connect firewall policy [1-9][0-9]* checks; no operating-system firewall API called$'},
     @{Id='outbound-admission'; Project='checks-connect-send/Checks.Connect.Send.csproj'; Marker='^PASS pure outbound v2 protocol [1-9][0-9]* checks \(no sockets/files\)$'},
+    @{Id='deferred-phone-queue'; Project='checks-connect-deferred/Checks.Connect.Deferred.csproj'; Marker='^PASS [1-9][0-9]* deferred queue policy checks$'},
     @{Id='deferred-file-manifest'; Project='checks-connect-manifest/Checks.Connect.Manifest.csproj'; Marker='^PASS [1-9][0-9]* pure manifest checks\. Synthetic facts/bytes only; no file/ACL/handle/network access performed\.$'},
     @{Id='file-drop-routing'; Project='checks-file-drop-routing/Checks.FileDropRouting.csproj'; Marker='^PASS [1-9][0-9]* pure drop routing checks; no file or network operations$'},
     @{Id='openrgb-protocol'; Project='checks-openrgb-protocol/Checks.OpenRgbProtocol.csproj'; Marker='^PASS [1-9][0-9]* pure OpenRGB frame/negotiation/device checks$'}
@@ -44,20 +45,23 @@ Require-Path 'global.json'
 Require-Path $settings
 # Do not silently omit new shared build logic or package-source configuration.
 foreach ($path in @('Directory.Build.props','Directory.Build.targets','Directory.Packages.props','NuGet.Config','nuget.config')) {
-    if ($path -cin $tree) { throw "Review new shared build/config file before running pure gate: $path" }
+    if ($path -in $tree) { throw "Review new shared build/config file before running pure gate: $path" }
 }
 foreach ($suite in $required) {
     Require-Path $suite.Project
     $dir = [IO.Path]::GetDirectoryName($suite.Project).Replace('\','/')
     Require-Path "$dir/Program.cs"
     foreach ($path in $tree | Where-Object { $_.StartsWith("$dir/",[StringComparison]::Ordinal) }) {
+        if ([IO.Path]::GetFileName($path) -in @('Directory.Build.props','Directory.Build.targets','Directory.Packages.props','NuGet.Config','MSBuild.rsp')) {
+            throw "Review nested build/config file before running pure gate: $path"
+        }
         Require-Path $path
     }
     # Read each committed csproj structurally. These admitted projects must
     # depend only on implicit SDK framework refs and explicit local source links.
     [xml]$project = (Git-Read @('show',("$ExpectedSha" + ':' + $suite.Project))) -join [char]10
     if ($project.DocumentElement.GetAttribute('Sdk') -ne 'Microsoft.NET.Sdk' -or
-        $project.SelectSingleNode('//*[local-name()="PackageReference" or local-name()="ProjectReference" or local-name()="Import" or local-name()="Target" or local-name()="Exec"]')) {
+        $project.SelectSingleNode('//*[local-name()="PackageReference" or local-name()="ProjectReference" or local-name()="FrameworkReference" or local-name()="UsingTask" or local-name()="MSBuild" or local-name()="Import" or local-name()="Target" or local-name()="Exec"]')) {
         throw "Pure gate project has unreviewed external dependency/build action: $($suite.Project)"
     }
     foreach ($link in $project.SelectNodes('//*[local-name()="Compile"][@Include]')) {
@@ -165,6 +169,7 @@ try {
         Remove-Item -LiteralPath $actual -Recurse -Force
     } else { throw 'Unsafe scratch cleanup path' }
 }
+
 
 
 
