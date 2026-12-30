@@ -26,7 +26,7 @@ internal static class ParallelConnectReceiveCheck
     static readonly ConnectFile[] Files=[new("f1","fixture.jpg",2450,null),
         new("f2","fixture-with-a-deliberately-long-name-and-exact-visible-metadata.txt",1048576,new string('C',64))];
     static ConnectOffer Offer(string id="o1")=>new(id,"Synthetic sender","192.0.2.11",new string('A',64),Files);
-    sealed class Fake:IConnectReceiveController
+    class Fake:IConnectReceiveController
     {
         public ConnectSnapshot Snapshot{get;private set;}=new(ConnectReceiveState.Off,null,[],null,[]);
         public event Action<ConnectSnapshot>? Changed;
@@ -61,6 +61,21 @@ internal static class ParallelConnectReceiveCheck
         }
         public Task DiscardAsync(CancellationToken cancel=default)
         {Calls.Add("discard");Publish(Snapshot with{Ready=[]});return Task.CompletedTask;}
+    }
+    sealed class SetupFake:Fake,IConnectSetupController
+    {
+        internal readonly List<(string Command,long Revision,ConnectNicOption? Nic)> SetupCalls=[];
+        internal void SetSetup(ConnectSetupSnapshot setup)=>Publish(Snapshot with{Setup=setup});
+        public Task RefreshSetupAsync(long expectedRevision,CancellationToken cancel=default)
+        {SetupCalls.Add(("refresh-setup",expectedRevision,null));return Task.CompletedTask;}
+        public Task InstallAddonAsync(long expectedRevision,CancellationToken cancel=default)
+        {SetupCalls.Add(("install",expectedRevision,null));return Task.CompletedTask;}
+        public Task RequestPrivatePermissionAsync(long expectedRevision,ConnectNicOption selected,CancellationToken cancel=default)
+        {SetupCalls.Add(("allow",expectedRevision,selected));return Task.CompletedTask;}
+        public Task DeclinePrivatePermissionAsync(long expectedRevision,ConnectNicOption selected,CancellationToken cancel=default)
+        {SetupCalls.Add(("decline",expectedRevision,selected));SetSetup(Snapshot.Setup! with{Revision=expectedRevision+1,Permission=ConnectPermissionState.Denied});return Task.CompletedTask;}
+        public Task RevokePrivatePermissionAsync(long expectedRevision,CancellationToken cancel=default)
+        {SetupCalls.Add(("revoke",expectedRevision,null));return Task.CompletedTask;}
     }
     static void Check(bool success,string label)
     {if(!success)throw new InvalidOperationException("Connect UI: "+label);checks++;Console.WriteLine("OK connect UI "+label);}
@@ -200,8 +215,87 @@ internal static class ParallelConnectReceiveCheck
         gated.SetConnectAvailable(true);Click(route);
         Check(opened==1&&Within(route,root),"explicit fake route opens only on click");
     }
+    static void SetupLifecycle()
+    {
+        var root=Host(true,1.5);var fake=new SetupFake();
+        using var page=new ParallelConnectReceivePage(fake,_=>null);root.Child=page;
+        void Draw(string name){Layout(root,300,1.5);Layout(root,300,1.5,"setup-en-150-"+name);}
+        Draw("unknown");Check(page.SetupCard.Visibility==Visibility.Visible&&!page.StartButton.IsEnabled&&!page.RefreshButton.IsEnabled&&fake.SetupCalls.Count==0&&fake.Calls.Count==0,
+            "setup-capable owner with no verified state starts nothing and admits nothing");
+        var missing=new ConnectSetupSnapshot(1,ConnectAddonState.Unavailable,ConnectPermissionState.Unknown,CanInstall:true);
+        fake.SetSetup(missing);Pump();Draw("unavailable");
+        Check(!page.InstallAddonButton.IsEnabled&&page.InstallAddonButton.Visibility==Visibility.Collapsed&&!page.StartButton.IsEnabled,
+            "unavailable trusted release never exposes Install even with inconsistent capability hint");
+        Click(page.RefreshSetupButton);Check(fake.SetupCalls.Single()==("refresh-setup",1,null)&&fake.Calls.Count==0,"explicit setup refresh only, no network/permission side effect");
+        fake.SetSetup(missing with{Revision=2,Addon=ConnectAddonState.Missing,Permission=ConnectPermissionState.NotGranted});Pump();Draw("missing");
+        Click(page.InstallAddonButton);Check(fake.SetupCalls.Last()==("install",2,null)&&page.SetupStatusText.Text.Contains("not installed")&&!page.StartButton.IsEnabled,
+            "explicit install request does not report success or request permissions/start implicitly");
+        fake.SetSetup(missing with{Revision=3,Addon=ConnectAddonState.Installing});Pump();Draw("installing");
+        Check(!page.InstallAddonButton.IsEnabled&&!page.RefreshSetupButton.IsEnabled&&!page.StartButton.IsEnabled,"install pending is truthful and blocks competing actions");
+        fake.SetSetup(missing with{Revision=4,Addon=ConnectAddonState.Refused});Pump();
+        Check(page.SetupStatusText.Text.Contains("verification failed")&&page.InstallAddonButton.IsEnabled&&!page.AllowPermissionButton.IsEnabled,
+            "untrusted add-on only offers explicit repair when trusted source capability supplied");
+        const string helper=@"C:\Program Files\WinNotch\Connect\payload\WinNotch.Connect.Helper.exe";
+        var exactScope=new ConnectPermissionScope(Nics[0],"192.0.2.0/24","192.0.2.0/24",helper,"1.0.0",53317,true);
+        var verified=new ConnectSetupSnapshot(5,ConnectAddonState.Verified,ConnectPermissionState.NotGranted,"1.0.0",[exactScope],
+            CanRequestPermission:true);
+        fake.SetSetup(verified);Pump();Draw("verified");
+        Check(page.SetupStatusText.Text.Contains("1.0.0")&&!page.AllowPermissionButton.IsEnabled&&!page.StartButton.IsEnabled,"verified package alone grants no permission or listener");
+        Click(page.RefreshButton);page.Networks.SelectedIndex=0;Draw("request");
+        Check(page.AllowPermissionButton.IsEnabled&&page.NotNowButton.IsEnabled&&!page.StartButton.IsEnabled&&
+            page.PermissionScopeText.Text.Contains(Nics[0].Address)&&page.PermissionScopeText.Text.Contains(Nics[0].Id)&&
+            page.PermissionScopeText.Text.Contains("192.0.2.0/24")&&page.PermissionScopeText.Text.Contains(helper)&&page.PermissionScopeText.Text.Contains("TCP 53317")&&
+            Within(page.AllowPermissionButton,root),"chosen exact private scope visible before permission request");
+        Click(page.NotNowButton);Draw("denied");
+        Check(fake.SetupCalls.Last()==("decline",5,Nics[0])&&page.PermissionStatusText.Text.Contains("not granted")&&page.AllowPermissionButton.IsEnabled&&
+            !page.NotNowButton.IsEnabled&&!fake.Calls.Contains("start"),"Not now is explicit local refusal with no automatic retry or receive");
+        fake.SetSetup(verified with{Revision=7,Permission=ConnectPermissionState.Denied});
+        page.AllowPermissionButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent,page.AllowPermissionButton));Pump();
+        Check(fake.SetupCalls.Count(c=>c.Command=="allow")==0,"stale revision cannot authorize old permission action");
+        Click(page.AllowPermissionButton);
+        Check(fake.SetupCalls.Last()==("allow",7,Nics[0])&&!page.StartButton.IsEnabled&&page.PermissionStatusText.Text.Contains("not granted"),
+            "explicit retry sends exact revision/interface and still claims no grant");
+        fake.SetSetup(verified with{Revision=8,Permission=ConnectPermissionState.Requesting});Pump();Draw("requesting");
+        Check(!page.AllowPermissionButton.IsEnabled&&!page.StartButton.IsEnabled&&page.PermissionStatusText.Text.Contains("Waiting"),"pending OS consent not a success or active listener");
+        fake.SetSetup(verified with{Revision=9,Permission=ConnectPermissionState.Granted,GrantedScope=exactScope with{TcpPort=12345},CanRevokePermission=true});Pump();
+        Check(!page.StartButton.IsEnabled&&page.PermissionStatusText.Text.Contains("not verified"),"invalid or unverified scope never displays grant");
+        fake.SetSetup(verified with{Revision=10,Permission=ConnectPermissionState.Granted,GrantedScope=exactScope,CanRevokePermission=true});Pump();Draw("granted");
+        Check(page.StartButton.IsEnabled&&!fake.Calls.Contains("start")&&page.PermissionStatusText.Text.Contains("receiving off"),"verified grant alone leaves receiving off");
+        fake.Publish(fake.Snapshot with{Interfaces=[Nics[1]]});Pump();
+        Check(!page.StartButton.IsEnabled&&page.PermissionStatusText.Text.Contains("not verified"),"retired granted NIC does not display a valid permission or allow Start");
+        fake.Publish(fake.Snapshot with{Interfaces=Nics});Pump();page.Networks.SelectedIndex=0;
+        page.Networks.SelectedIndex=1;Check(!page.StartButton.IsEnabled&&page.PermissionStatusText.Text.Contains("another network"),"exact grant cannot authorize a different NIC");
+        page.StartButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent,page.StartButton));Pump();Check(!fake.Calls.Contains("start"),"stale disabled Start cannot bind alternate interface");
+        page.Networks.SelectedIndex=0;Click(page.StartButton);Check(fake.Calls.Count(c=>c=="start")==1,"third separate explicit action starts exactly selected verified receiver");
+        fake.Publish(fake.Snapshot with{Ready=Files,Offer=Offer()});Pump();page.Selections["f1"].IsChecked=true;Check(page.AcceptButton.IsEnabled,"verified active grant permits explicit selected offer");
+        Click(page.RevokePermissionButton);Check(!page.AcceptButton.IsEnabled,"armed revoke confirmation blocks competing offer acceptance");Draw("revoke-confirm");
+        Check(page.ConfirmRevokeButton.IsEnabled&&fake.SetupCalls.All(c=>c.Command!="revoke")&&page.SaveButtons.Count==2,"revoke confirmation retains ready files and issues no early command");
+        Click(page.CancelRevokeButton);Check(fake.SetupCalls.All(c=>c.Command!="revoke"),"cancel revoke changes no owner permission");
+        Click(page.RevokePermissionButton);
+        fake.SetSetup(fake.Snapshot.Setup! with{Revision=11});Pump();
+        Check(!page.ConfirmRevokeButton.IsEnabled,"new owner revision retires stale revoke confirmation");
+        Click(page.RevokePermissionButton);Click(page.ConfirmRevokeButton);
+        Check(fake.SetupCalls.Last()==("revoke",11,null)&&page.PermissionStatusText.Text.Contains("allowed")&&page.SaveButtons.Count==2,
+            "explicit revoke command is not yet a claimed system result");
+        fake.Publish(fake.Snapshot with{State=ConnectReceiveState.Stopping,Offer=null,Setup=fake.Snapshot.Setup! with{Revision=12,Permission=ConnectPermissionState.Revoking}});
+        Pump();Draw("revoking");
+        Check(!page.StartButton.IsEnabled&&page.PermissionStatusText.Text.Contains("revocation confirmation")&&page.SaveButtons.Count==2,
+            "revoking stops new admission and keeps staged metadata pending");
+        fake.Publish(fake.Snapshot with{State=ConnectReceiveState.StoppedWithFiles,Setup=fake.Snapshot.Setup! with{Revision=13,Permission=ConnectPermissionState.Revoked,GrantedScope=null,CanRevokePermission=false}});
+        Pump();Draw("revoked");
+        Check(page.PermissionStatusText.Text.Contains("Access revoked")&&page.PermissionScopeText.Visibility==Visibility.Collapsed&&page.SaveButtons.Count==2&&page.SaveButtons.Values.All(b=>b.IsEnabled)&&!page.StartButton.IsEnabled,
+            "authoritative revoked state retains inline save/discard with no receiving");
+        fake.SetSetup(verified with{Revision=14,Permission=ConnectPermissionState.Failed,CanRevokePermission=true,StatusCode="PRIVATE_RAW_RULE_INFO"});Pump();
+        Check(page.PermissionStatusText.Text.Contains("not verified")&&!page.PermissionStatusText.Text.Contains("PRIVATE_RAW_RULE_INFO")&&!page.StartButton.IsEnabled,
+            "failed permission outcome stays blocked and does not expose raw status");
+        var ruRoot=Host(false,1.25);var ru=new SetupFake();
+        using var ruPage=new ParallelConnectReceivePage(ru,_=>null);ruRoot.Child=ruPage;
+        ru.SetSetup(verified with{Revision=1,Permission=ConnectPermissionState.Denied});Pump();Layout(ruRoot,346,1.25,"setup-ru-125-denied");
+        Check(ruPage.PermissionStatusText.Text.Contains("Доступ не предоставлен")&&!ruPage.StartButton.IsEnabled,"Russian denied status clearly blocks receive");
+        Ui.Apply(root.Resources,true);
+    }
     internal static void Run()
     {
-        Matrix();EdgeCases();Gate();Console.WriteLine($"Connect UI: {checks} checks passed");
+        Matrix();EdgeCases();Gate();SetupLifecycle();Console.WriteLine($"Connect UI: {checks} checks passed");
     }
 }

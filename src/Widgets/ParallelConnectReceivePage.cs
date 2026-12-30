@@ -17,11 +17,17 @@ namespace WinNotch.Widgets;
 internal sealed class ParallelConnectReceivePage : StackPanel, IDisposable
 {
     readonly IConnectReceiveController controller;
+    readonly IConnectSetupController? setupOwner;
     readonly Func<ConnectFile,string?> choosePath;
     readonly ComboBox networks=new(){MinHeight=32,MaxDropDownHeight=210};
     readonly Grid networkBox=new();
     readonly TextBlock networkPlaceholder=Wrap("",12);
     readonly Button refresh,start,stop,accept,decline,discard,confirmDiscard,cancelDiscard;
+    readonly Button refreshSetup,installAddon,allowPermission,notNow,revokePermission,confirmRevoke,cancelRevoke;
+    readonly Border setupCard,receiveCard;
+    readonly StackPanel revokeConfirm=new();
+    readonly TextBlock setupTitle=Wrap("",13,true),setupDetail=Wrap("",11),permissionStatus=Wrap("",12,true),scopeDetail=Wrap("",11),permissionHint=Wrap("",11);
+    long? revokeRevision;
     readonly TextBlock status=Wrap("",13,true),detail=Wrap("",11),message=Wrap("",11),
         offerSender=Wrap("",12,true),offerIdentity=Wrap("",11),selection=Wrap("",11),
         readyHint=Wrap("",11),destination=Wrap("",11,false,Parallel.Ink);
@@ -48,6 +54,17 @@ internal sealed class ParallelConnectReceivePage : StackPanel, IDisposable
 
     internal ComboBox Networks=>networks;
     internal Button RefreshButton=>refresh;
+    internal Button RefreshSetupButton=>refreshSetup;
+    internal Button InstallAddonButton=>installAddon;
+    internal Button AllowPermissionButton=>allowPermission;
+    internal Button NotNowButton=>notNow;
+    internal Button RevokePermissionButton=>revokePermission;
+    internal Button ConfirmRevokeButton=>confirmRevoke;
+    internal Button CancelRevokeButton=>cancelRevoke;
+    internal TextBlock SetupStatusText=>setupTitle;
+    internal TextBlock PermissionStatusText=>permissionStatus;
+    internal TextBlock PermissionScopeText=>scopeDetail;
+    internal Border SetupCard=>setupCard;
     internal Button StartButton=>start;
     internal Button StopButton=>stop;
     internal Button AcceptButton=>accept;
@@ -97,7 +114,7 @@ internal sealed class ParallelConnectReceivePage : StackPanel, IDisposable
 
     internal ParallelConnectReceivePage(IConnectReceiveController controller,Func<ConnectFile,string?>? savePath=null)
     {
-        this.controller=controller;choosePath=savePath??ChooseSavePath;
+        this.controller=controller;setupOwner=controller as IConnectSetupController;choosePath=savePath??ChooseSavePath;
         Parallel.ApplySystem(Resources);
         System.Windows.Documents.TextElement.SetFontFamily(this,Parallel.Font);
         Margin=new(0,2,0,0);
@@ -105,21 +122,43 @@ internal sealed class ParallelConnectReceivePage : StackPanel, IDisposable
         var lead=Wrap(T("Выберите доверенную частную сеть. Приём начинается только по вашей команде.",
             "Choose a trusted private network. Receiving starts only when you request it."),11.5);
         lead.Margin=new(0,3,0,10);Children.Add(lead);
+        var setupPanel=new StackPanel();
+        setupPanel.Children.Add(setupTitle);setupDetail.Margin=new(0,3,0,7);setupPanel.Children.Add(setupDetail);
+        permissionStatus.Margin=new(0,4,0,3);setupPanel.Children.Add(permissionStatus);
+        scopeDetail.Margin=new(0,0,0,5);setupPanel.Children.Add(scopeDetail);
+        permissionHint.Margin=new(0,0,0,3);setupPanel.Children.Add(permissionHint);
+        AutomationProperties.SetLiveSetting(setupTitle,AutomationLiveSetting.Polite);
+        AutomationProperties.SetLiveSetting(permissionStatus,AutomationLiveSetting.Polite);
+        refreshSetup=ActionButton(T("Обновить статус","Refresh status"),()=>_=RunSetupAsync(SetupCommand.Refresh));
+        installAddon=ActionButton(T("Установить дополнение","Install add-on"),()=>_=RunSetupAsync(SetupCommand.Install),true);
+        allowPermission=ActionButton(T("Разрешить частную сеть","Allow private network"),()=>_=RunSetupAsync(SetupCommand.Allow),true);
+        notNow=ActionButton(T("Не сейчас","Not now"),()=>_=RunSetupAsync(SetupCommand.Decline));
+        revokePermission=ActionButton(T("Отозвать доступ","Revoke access"),()=>
+        {
+            if(revokePermission?.IsEnabled==true&&view?.Setup is {} current){revokeRevision=current.Revision;SyncActions();SectionHeightChanged?.Invoke();}
+        },danger:true);
+        setupPanel.Children.Add(Actions(installAddon,allowPermission,notNow,revokePermission,refreshSetup));
+        revokeConfirm.Children.Add(Wrap(T("Остановить приём и отозвать доступ? Уже полученные временные файлы останутся.",
+            "Stop receiving and revoke access? Already received staged files will remain."),11,false,Parallel.Warning));
+        confirmRevoke=ActionButton(T("Отозвать доступ","Revoke access"),()=>_=RunSetupAsync(SetupCommand.Revoke),danger:true);
+        cancelRevoke=ActionButton(T("Отмена","Cancel"),()=>{revokeRevision=null;SyncActions();SectionHeightChanged?.Invoke();});
+        revokeConfirm.Children.Add(Actions(confirmRevoke,cancelRevoke));setupPanel.Children.Add(revokeConfirm);
+        setupCard=Card(setupPanel);Children.Add(setupCard);
         var intro=new StackPanel();
         intro.Children.Add(status);detail.Margin=new(0,3,0,8);intro.Children.Add(detail);
         AutomationProperties.SetLiveSetting(status,AutomationLiveSetting.Polite);
         AutomationProperties.SetName(networks,T("Частная сеть","Private network"));
         networks.SetResourceReference(StyleProperty,"LinearSelect");
         networks.FontFamily=Parallel.Font;networks.FontSize=12;
-        networks.SelectionChanged+=(_,_)=>{if(!rendering)SyncActions();};
+        networks.SelectionChanged+=(_,_)=>{if(!rendering){SyncActions();SectionHeightChanged?.Invoke();}};
         networkBox.Children.Add(networks);
         networkPlaceholder.Text=T("Выберите частную сеть","Select a private network");
         networkPlaceholder.Margin=new(10,0,28,0);networkPlaceholder.VerticalAlignment=VerticalAlignment.Center;
         networkPlaceholder.IsHitTestVisible=false;networkBox.Children.Add(networkPlaceholder);intro.Children.Add(networkBox);
-        refresh=ActionButton(T("Обновить сети","Refresh networks"),()=>_=RunAsync(()=>controller.RefreshInterfacesAsync()));
+        refresh=ActionButton(T("Обновить сети","Refresh networks"),()=>{if(refresh?.IsEnabled==true)_=RunAsync(()=>controller.RefreshInterfacesAsync());});
         start=ActionButton(T("Начать приём","Start receiving"),()=>_=StartAsync(),true);
-        stop=ActionButton(T("Остановить","Stop receiving"),()=>_=RunAsync(()=>controller.StopAsync()),danger:true);
-        intro.Children.Add(Actions(refresh,start,stop));Children.Add(Card(intro));
+        stop=ActionButton(T("Остановить","Stop receiving"),()=>{if(stop?.IsEnabled==true)_=RunAsync(()=>controller.StopAsync());},danger:true);
+        intro.Children.Add(Actions(refresh,start,stop));receiveCard=Card(intro);Children.Add(receiveCard);
 
         offerPanel.Children.Add(Heading(T("Входящие файлы","Incoming offer")));
         offerSender.Margin=new(0,5,0,0);offerPanel.Children.Add(offerSender);
@@ -303,6 +342,123 @@ internal sealed class ParallelConnectReceivePage : StackPanel, IDisposable
         var remaining=expires-DateTimeOffset.UtcNow;
         return remaining<=TimeSpan.Zero?"00:00":$"{(int)remaining.TotalMinutes:00}:{remaining.Seconds:00}";
     }
+    static bool ScopeValid(ConnectSetupSnapshot setup,ConnectPermissionScope? scope)=>scope!=null&&
+        setup.Addon==ConnectAddonState.Verified&&!string.IsNullOrWhiteSpace(setup.VerifiedVersion)&&
+        string.Equals(scope.HelperVersion,setup.VerifiedVersion,StringComparison.Ordinal)&&scope.PrivateOnly&&scope.TcpPort==53317&&
+        !string.IsNullOrWhiteSpace(scope.Interface.Id)&&!string.IsNullOrWhiteSpace(scope.Interface.Address)&&
+        !string.IsNullOrWhiteSpace(scope.LocalPrefix)&&!string.IsNullOrWhiteSpace(scope.RemoteScope)&&!string.IsNullOrWhiteSpace(scope.HelperPath);
+    ConnectNicOption? SelectedNetwork=>(networks.SelectedItem as ComboBoxItem)?.Tag as ConnectNicOption;
+    static ConnectPermissionScope? RequestScope(ConnectSetupSnapshot setup,ConnectNicOption? selected)
+    {
+        if(selected==null||setup.RequestScopes==null)return null;
+        var matches=setup.RequestScopes.Where(s=>s.Interface==selected&&ScopeValid(setup,s)).Take(2).ToArray();
+        return matches.Length==1?matches[0]:null;
+    }
+    bool VerifiedGrant(ConnectSnapshot snapshot)=>setupOwner==null||snapshot.Setup is {Permission:ConnectPermissionState.Granted} setup&&ScopeValid(setup,setup.GrantedScope)&&snapshot.Interfaces.Contains(setup.GrantedScope!.Interface);
+    bool SetupAllowsStart(ConnectSnapshot snapshot,ConnectNicOption? selected)=>setupOwner==null||
+        selected!=null&&snapshot.Interfaces.Contains(selected)&&snapshot.Setup is {Permission:ConnectPermissionState.Granted} setup&&ScopeValid(setup,setup.GrantedScope)&&setup.GrantedScope!.Interface==selected;
+    enum SetupCommand { Refresh,Install,Allow,Decline,Revoke }
+    void PresentSetup(ConnectSnapshot snapshot,bool allowed)
+    {
+        setupCard.Visibility=setupOwner!=null?Visibility.Visible:Visibility.Collapsed;
+        if(setupOwner==null){receiveCard.Visibility=Visibility.Visible;return;}
+        var setup=snapshot.Setup;var selected=SelectedNetwork;
+        bool verified=setup?.Addon==ConnectAddonState.Verified&&!string.IsNullOrWhiteSpace(setup.VerifiedVersion);
+        bool idle=snapshot.State is ConnectReceiveState.Off or ConnectReceiveState.Error;
+        bool active=snapshot.State is ConnectReceiveState.Starting or ConnectReceiveState.Receiving or ConnectReceiveState.Stopping;
+        receiveCard.Visibility=verified||active?Visibility.Visible:Visibility.Collapsed;
+        setupTitle.Text=setup?.Addon switch
+        {
+            ConnectAddonState.Unavailable=>T("Дополнение пока недоступно","Add-on unavailable"),
+            ConnectAddonState.Missing=>T("Дополнение не установлено","Add-on not installed"),
+            ConnectAddonState.Installing=>T("Установка дополнения: ожидание","Installing add-on…"),
+            ConnectAddonState.Verified when verified=>T("Дополнение проверено · ","Add-on verified · ")+setup!.VerifiedVersion,
+            ConnectAddonState.Refused=>T("Дополнение не прошло проверку","Add-on verification failed"),
+            ConnectAddonState.InstallFailed=>T("Установка не подтверждена","Installation not confirmed"),
+            _=>T("Статус дополнения не подтверждён","Add-on status not verified")
+        };
+        setupDetail.Text=setup?.Addon switch
+        {
+            ConnectAddonState.Unavailable=>T("Доверенный выпуск ещё недоступен. Приём не может быть включён.","A trusted release is not available yet. Receiving cannot be enabled."),
+            ConnectAddonState.Missing=>T("Для передачи файлов нужно отдельное проверенное дополнение. Установка не запускает приём.","File transfer needs a verified add-on. Installing it does not start receiving."),
+            ConnectAddonState.Installing=>T("Дождитесь подтверждения установки. Приём выключен.","Wait for installation verification. Receiving is off."),
+            ConnectAddonState.Refused or ConnectAddonState.InstallFailed=>T("Приём и запрос доступа заблокированы до проверки установленного дополнения.","Receiving and permission requests are blocked until the installed add-on is verified."),
+            _ when verified=>T("Установка, разрешение сети и запуск приёма — три отдельные действия.","Installation, network permission and starting receiving are separate actions."),
+            _=>T("Не удалось подтвердить состояние. Приём не запускается.","The state could not be verified. Receiving will not start.")
+        };
+        var requested=setup!=null?RequestScope(setup,selected):null;
+        var grant=setup?.Permission==ConnectPermissionState.Granted&&ScopeValid(setup,setup.GrantedScope)&&snapshot.Interfaces.Contains(setup.GrantedScope!.Interface)?setup.GrantedScope:null;
+        bool matchesGrant=grant!=null&&selected==grant.Interface;
+        permissionStatus.Visibility=verified||setup?.CanRevokePermission==true?Visibility.Visible:Visibility.Collapsed;
+        permissionStatus.Text=setup?.Permission switch
+        {
+            ConnectPermissionState.Requesting=>T("Ожидаем подтверждения разрешения","Waiting for permission confirmation"),
+            ConnectPermissionState.Revoking=>T("Отзыв доступа: ожидание подтверждения","Waiting for access revocation confirmation"),
+            ConnectPermissionState.Revoked=>T("Доступ отозван","Access revoked"),
+            ConnectPermissionState.Denied=>T("Доступ не предоставлен","Access not granted"),
+            ConnectPermissionState.Failed=>T("Изменение доступа не подтверждено","Permission change not verified"),
+            ConnectPermissionState.Granted when grant==null=>T("Область разрешения не подтверждена","Permission scope not verified"),
+            ConnectPermissionState.Granted when selected!=null&&!matchesGrant=>T("Разрешение для другой сети","Permission is for another network"),
+            ConnectPermissionState.Granted when active=>T("Частная сеть разрешена","Private network allowed"),
+            ConnectPermissionState.Granted=>T("Частная сеть разрешена · приём выключен","Private network allowed · receiving off"),
+            ConnectPermissionState.NotGranted=>T("Нет разрешения на частную сеть","Private-network permission not granted"),
+            _=>T("Статус разрешения не подтверждён","Permission status not verified")
+        };
+        permissionStatus.Foreground=grant!=null&&(selected==null||matchesGrant)?Parallel.Positive:Parallel.Ink;
+        bool relevantRequest=requested!=null&&(setup?.Permission==ConnectPermissionState.Requesting||idle&&snapshot.Ready.Count==0&&setup?.CanRequestPermission==true&&
+            setup.Permission is ConnectPermissionState.NotGranted or ConnectPermissionState.Denied or ConnectPermissionState.Revoked or ConnectPermissionState.Failed);
+        var shownScope=grant??(relevantRequest?requested:null);
+        scopeDetail.Visibility=shownScope!=null&&permissionStatus.Visibility==Visibility.Visible?Visibility.Visible:Visibility.Collapsed;
+        scopeDetail.Text=shownScope==null?"":
+            T("Интерфейс: ","Interface: ")+shownScope.Interface.Label+" · "+shownScope.Interface.Address+" ("+shownScope.Interface.Id+")\n"+
+            T("Локальная сеть: ","Local prefix: ")+shownScope.LocalPrefix+"\n"+T("Удалённая область: ","Remote scope: ")+shownScope.RemoteScope+"\n"+
+            T("Только частная сеть · TCP 53317","Private profile only · TCP 53317")+"\n"+T("Проверенное дополнение: ","Verified helper: ")+shownScope.HelperPath+" · "+shownScope.HelperVersion;
+        permissionHint.Text=grant!=null?
+            T("Доступ сохраняется до отзыва или удаления дополнения; сам по себе он не запускает приём.","Permission persists until revoked or uninstalled; it does not start receiving."):
+            setup?.Permission==ConnectPermissionState.Requesting?T("Дождитесь подтверждения разрешения Windows.","Wait for Windows permission confirmation."):
+            relevantRequest?T("Windows может показать системный запрос разрешения. Это не включает приём; его нужно запустить отдельно.","Windows may show a system permission or elevation prompt. This does not start receiving; start it separately."):
+            snapshot.Ready.Count>0?T("Сохраните или удалите полученные файлы перед новым приёмом.","Save or discard staged files before receiving again."):
+            verified?T("Выберите частную сеть и проверьте область разрешения.","Choose a private network and verify the permission scope."):"";
+        permissionHint.Visibility=permissionHint.Text.Length>0?Visibility.Visible:Visibility.Collapsed;
+        bool transitioning=setup?.Addon==ConnectAddonState.Installing||setup?.Permission is ConnectPermissionState.Requesting or ConnectPermissionState.Revoking;
+        if(revokeRevision!=setup?.Revision)revokeRevision=null;
+        bool revokingConfirmed=revokeRevision.HasValue;
+        bool canTransact=idle&&snapshot.Error is not("recovery-blocked" or "package-cleanup-blocked" or "package-cleanup-locked" or "interfaces-restart-required");
+        bool canInstall=setup?.CanInstall==true&&setup.Addon is ConnectAddonState.Missing or ConnectAddonState.Refused or ConnectAddonState.InstallFailed&&canTransact&&snapshot.Ready.Count==0;
+        bool canAsk=verified&&setup?.CanRequestPermission==true&&requested!=null&&canTransact&&snapshot.Ready.Count==0&&
+            setup.Permission is ConnectPermissionState.NotGranted or ConnectPermissionState.Denied or ConnectPermissionState.Revoked or ConnectPermissionState.Failed;
+        bool canRevoke=setup?.CanRevokePermission==true&&!transitioning&&snapshot.State!=ConnectReceiveState.Stopping;
+        installAddon.Content=setup?.Addon==ConnectAddonState.Refused?T("Переустановить дополнение","Repair add-on"):
+            setup?.Addon==ConnectAddonState.InstallFailed?T("Повторить установку","Retry install"):T("Установить дополнение","Install add-on");
+        AutomationProperties.SetName(installAddon,installAddon.Content.ToString());
+        allowPermission.Content=setup?.Permission is ConnectPermissionState.Denied or ConnectPermissionState.Failed?T("Повторить запрос","Request again"):T("Разрешить частную сеть","Allow private network");
+        AutomationProperties.SetName(allowPermission,allowPermission.Content.ToString());
+        void ActionState(Button b,bool visible,bool enabled){b.Visibility=visible?Visibility.Visible:Visibility.Collapsed;b.IsEnabled=visible&&enabled;}
+        ActionState(refreshSetup,setup!=null,allowed&&!transitioning&&!active&&!revokingConfirmed);
+        ActionState(installAddon,canInstall,allowed&&!transitioning&&!revokingConfirmed);
+        ActionState(allowPermission,canAsk,allowed&&!transitioning&&!revokingConfirmed);
+        ActionState(notNow,canAsk&&setup?.Permission!=ConnectPermissionState.Denied,allowed&&!transitioning&&!revokingConfirmed);
+        ActionState(revokePermission,canRevoke&&!revokingConfirmed,allowed);
+        revokeConfirm.Visibility=canRevoke&&revokingConfirmed?Visibility.Visible:Visibility.Collapsed;
+        confirmRevoke.IsEnabled=allowed&&canRevoke&&revokingConfirmed;cancelRevoke.IsEnabled=allowed&&revokingConfirmed;
+    }
+    Task<bool> RunSetupAsync(SetupCommand command)
+    {
+        if(setupOwner is not {} owner||view?.Setup is not {} shown||controller.Snapshot.Setup is not {} live||shown.Revision!=live.Revision)return Task.FromResult(false);
+        var selected=SelectedNetwork;
+        switch(command)
+        {
+            case SetupCommand.Refresh when refreshSetup.IsEnabled:return RunAsync(()=>owner.RefreshSetupAsync(live.Revision));
+            case SetupCommand.Install when installAddon.IsEnabled:return RunAsync(()=>owner.InstallAddonAsync(live.Revision));
+            case SetupCommand.Allow when allowPermission.IsEnabled&&selected!=null&&RequestScope(live,selected)!=null&&controller.Snapshot.Interfaces.Contains(selected):
+                return RunAsync(()=>owner.RequestPrivatePermissionAsync(live.Revision,selected));
+            case SetupCommand.Decline when notNow.IsEnabled&&selected!=null&&RequestScope(live,selected)!=null&&controller.Snapshot.Interfaces.Contains(selected):
+                return RunAsync(()=>owner.DeclinePrivatePermissionAsync(live.Revision,selected));
+            case SetupCommand.Revoke when confirmRevoke.IsEnabled&&revokeRevision==live.Revision:
+                revokeRevision=null;return RunAsync(()=>owner.RevokePrivatePermissionAsync(live.Revision));
+            default:return Task.FromResult(false);
+        }
+    }
     void SyncActions()
     {
         if(view is not {} snapshot)return;
@@ -311,21 +467,25 @@ internal sealed class ParallelConnectReceivePage : StackPanel, IDisposable
         bool receiving=snapshot.State==ConnectReceiveState.Receiving;
         bool stopped=snapshot.State==ConnectReceiveState.StoppedWithFiles;
         bool allowed=!closed&&!busy;
+        PresentSetup(snapshot,allowed);
+        bool verifiedAddon=setupOwner==null||snapshot.Setup is {Addon:ConnectAddonState.Verified} currentSetup&&!string.IsNullOrWhiteSpace(currentSetup.VerifiedVersion);
+        bool setupTransition=setupOwner!=null&&(snapshot.Setup?.Addon==ConnectAddonState.Installing||snapshot.Setup?.Permission is ConnectPermissionState.Requesting or ConnectPermissionState.Revoking);
+        bool transportReady=verifiedAddon&&!setupTransition&&!revokeRevision.HasValue;
         bool hasOffer=snapshot.Offer!=null&&SameOffer(shownOffer,snapshot.Offer);
         bool hasReady=shownReady.Length>0;
         var count=selections.Values.Count(b=>b.IsChecked==true);
         networkBox.Visibility=idle?Visibility.Visible:Visibility.Collapsed;
         networkPlaceholder.Visibility=networks.SelectedItem==null?Visibility.Visible:Visibility.Collapsed;
-        networks.IsEnabled=allowed&&canRestart;
-        refresh.Visibility=idle?Visibility.Visible:Visibility.Collapsed;refresh.IsEnabled=allowed&&canRestart;
-        start.Visibility=idle?Visibility.Visible:Visibility.Collapsed;
-        start.IsEnabled=allowed&&canRestart&&!hasReady&&networks.SelectedItem is ComboBoxItem{Tag:ConnectNicOption};
+        networks.IsEnabled=allowed&&canRestart&&transportReady;
+        refresh.Visibility=idle?Visibility.Visible:Visibility.Collapsed;refresh.IsEnabled=allowed&&canRestart&&transportReady;
+        start.Visibility=idle&&(setupOwner==null||SetupAllowsStart(snapshot,SelectedNetwork))?Visibility.Visible:Visibility.Collapsed;
+        start.IsEnabled=allowed&&canRestart&&transportReady&&!hasReady&&SelectedNetwork!=null&&SetupAllowsStart(snapshot,SelectedNetwork);
         stop.Visibility=receiving||snapshot.State==ConnectReceiveState.Starting?Visibility.Visible:Visibility.Collapsed;
         stop.IsEnabled=allowed&&(receiving||snapshot.State==ConnectReceiveState.Starting);
         ((Border)offerPanel.Parent).Visibility=hasOffer?Visibility.Visible:Visibility.Collapsed;
-        foreach(var box in selections.Values)box.IsEnabled=allowed&&receiving&&!LeaseExpired&&hasOffer;
+        foreach(var box in selections.Values)box.IsEnabled=allowed&&receiving&&!LeaseExpired&&hasOffer&&VerifiedGrant(snapshot)&&!revokeRevision.HasValue;
         selection.Text=$"{T("Выбрано","Selected")}: {count}/{selections.Count}";
-        accept.IsEnabled=allowed&&receiving&&!LeaseExpired&&hasOffer&&count>0;
+        accept.IsEnabled=allowed&&receiving&&!LeaseExpired&&hasOffer&&count>0&&VerifiedGrant(snapshot)&&!revokeRevision.HasValue;
         decline.IsEnabled=allowed&&receiving&&!LeaseExpired&&hasOffer;
         ((Border)readyPanel.Parent).Visibility=hasReady?Visibility.Visible:Visibility.Collapsed;
         foreach(var row in rows.Values)
@@ -394,12 +554,13 @@ internal sealed class ParallelConnectReceivePage : StackPanel, IDisposable
     internal Task<bool> StartAsync()
     {
         if(!start.IsEnabled||networks.SelectedItem is not ComboBoxItem{Tag:ConnectNicOption selected}||
-            !controller.Snapshot.Interfaces.Contains(selected))return Task.FromResult(false);
+            !controller.Snapshot.Interfaces.Contains(selected)||!SetupAllowsStart(controller.Snapshot,selected)||
+            setupOwner!=null&&controller.Snapshot.Setup?.Revision!=view?.Setup?.Revision)return Task.FromResult(false);
         return RunAsync(()=>controller.StartAsync(selected));
     }
     internal Task<bool> DecideAsync(bool reject)
     {
-        if(LeaseExpired||!(reject?decline:accept).IsEnabled||shownOffer is not {} exact||
+        if(LeaseExpired||!reject&&!VerifiedGrant(controller.Snapshot)||!(reject?decline:accept).IsEnabled||shownOffer is not {} exact||
             !SameOffer(exact,controller.Snapshot.Offer))return Task.FromResult(false);
         var ids=reject?Array.Empty<string>():exact.Files.Where(f=>selections[f.Id].IsChecked==true).Select(f=>f.Id).ToArray();
         if(!reject&&ids.Length==0)return Task.FromResult(false);
