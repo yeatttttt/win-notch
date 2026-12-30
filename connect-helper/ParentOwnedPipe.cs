@@ -87,13 +87,14 @@ internal static class ParentOwnedPipe
         finally{CryptographicOperations.ZeroMemory(nonce);CryptographicOperations.ZeroMemory(answer);}
     }
 
-    internal static async Task<int> RunChildAsync(string name,int parentPid)
+    internal static async Task<NamedPipeClientStream?> ConnectChildAsync(string name,int parentPid)
     {
-        using var pipe=Client(name);
-        using(var handshake=new CancellationTokenSource(HandshakeTimeout))
+        var pipe=Client(name);
+        try
         {
+            using var handshake=new CancellationTokenSource(HandshakeTimeout);
             await pipe.ConnectAsync(handshake.Token).ConfigureAwait(false);
-            if(!ExactParent(pipe,parentPid))return 4;
+            if(!ExactParent(pipe,parentPid)){pipe.Dispose();return null;}
             byte[] nonce=new byte[NonceLength];
             try
             {
@@ -107,7 +108,15 @@ internal static class ParentOwnedPipe
                 finally{CryptographicOperations.ZeroMemory(proof);}
             }
             finally{CryptographicOperations.ZeroMemory(nonce);}
+            return pipe;
         }
+        catch{pipe.Dispose();throw;}
+    }
+
+    internal static async Task<int> RunChildAsync(string name,int parentPid)
+    {
+        using var pipe=await ConnectChildAsync(name,parentPid).ConfigureAwait(false);
+        if(pipe==null)return 4;
         // No polling, timer or listener. A blocking asynchronous read exits when the parent closes
         // or disconnects. All subsequent commands are fixed-size and unknown commands fail closed.
         byte[] command=new byte[1];

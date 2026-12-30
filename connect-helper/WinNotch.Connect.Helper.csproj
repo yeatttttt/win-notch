@@ -10,8 +10,11 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
-  <ItemGroup><Compile Include="../src/Integration/PhoneReceiveStage.cs" Link="PhoneReceiveStage.cs" /></ItemGroup>
+  <ItemGroup><Compile Include="../src/Integration/PhoneReceiveStage.cs" Link="PhoneReceiveStage.cs" /><Compile Include="../src/Integration/PhoneReceiveProtocol.cs" Link="PhoneReceiveProtocol.cs" /></ItemGroup>
+  <PropertyGroup Condition="'$(ConnectLoopbackProof)' == 'true'"><DefineConstants>$(DefineConstants);CONNECT_LOOPBACK_PROOF</DefineConstants></PropertyGroup>
+  <ItemGroup Condition="'$(ConnectLoopbackProof)' != 'true'"><Compile Remove="LoopbackProofWire.cs;LoopbackProofEntry.cs" /></ItemGroup>
   <!-- Core-only switch is solely an offline packaging comparison; no deployment route uses it. -->
+  <ItemGroup Condition="'$(MeasureCoreOnly)' == 'true'"><Compile Remove="LoopbackReceiveHost.cs" /></ItemGroup>
   <ItemGroup Condition="'$(MeasureCoreOnly)' != 'true'">
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>
