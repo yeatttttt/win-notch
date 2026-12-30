@@ -275,7 +275,7 @@ internal sealed class ParallelConnectReceivePage : StackPanel, IDisposable
     {
         if(view is not {} snapshot)return;
         bool idle=snapshot.State is ConnectReceiveState.Off or ConnectReceiveState.Error;
-        bool canRestart=idle&&snapshot.Error!="recovery-blocked";
+        bool canRestart=idle&&snapshot.Error is not("recovery-blocked" or "package-cleanup-blocked" or "package-cleanup-locked");
         bool receiving=snapshot.State==ConnectReceiveState.Receiving;
         bool stopped=snapshot.State==ConnectReceiveState.StoppedWithFiles;
         bool allowed=!closed&&!busy;
@@ -302,6 +302,10 @@ internal sealed class ParallelConnectReceivePage : StackPanel, IDisposable
         confirmDiscard.IsEnabled=allowed&&discardArmed&&hasReady;cancelDiscard.IsEnabled=allowed&&discardArmed;
         message.Text=snapshot.Error switch
         {
+            "package-cleanup-locked"=>T("Временный пакет помощника занят другим процессом. Приём заблокирован; ничего не удалено принудительно.",
+                "The temporary helper package is locked. Receiving is blocked; nothing was forcibly removed."),
+            "package-cleanup-blocked"=>T("Не удалось безопасно очистить временный пакет помощника. Новый приём заблокирован.",
+                "The temporary helper package could not be safely cleaned. New receiving is blocked."),
             "saved-source-retained"=>T("Файл сохранён, но временная копия осталась. Удалите её вручную после сохранения нужных файлов.",
                 "File saved; staging copy retained. Discard manually after saving the other files you need."),
             "recovery-blocked"=>T("Восстановление заблокировано. Временные файлы не удалены автоматически.",

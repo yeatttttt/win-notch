@@ -159,11 +159,36 @@ internal static class Program
         try
         {
             if(args.Length==8&&args[0]=="--death-parent"){await DeathParent(args);return 0;}
+            if(args.Length==5&&args[0]=="--idle-expiry"){await IdleExpiry(args[1],args[2],args[3],args[4]);Console.WriteLine("PASS idle expiry "+checks+" checks");return 0;}
             if(args.Length!=1||!Path.IsPathFullyQualified(args[0]))return 2;
             await Run(args[0]);Console.WriteLine("PASS integrated candidate "+checks+" checks");return 0;
         }
         catch(Exception e){Console.Error.WriteLine("FAIL integrated candidate "+e.GetType().Name+" (0x"+e.HResult.ToString("X8")+")");return 1;}
     }
+    static async Task IdleExpiry(string helperRoot,string manifest,string digest,string version)
+    {
+        string parent=NewParent();
+        try
+        {
+            await using(var c=new ConnectReceiveController(parent,helperRoot,manifest,digest,version,"loopback",leaseMs:3000))
+            {
+                await Start(c);
+                string wrapper=c.HelperPackageForProof!.StageRoot!;
+                await Until(()=>c.Snapshot.State is ConnectReceiveState.Off or ConnectReceiveState.Error,"natural idle lease reaches terminal without user Stop",20000);
+                Console.WriteLine("Idle terminal "+c.Snapshot.State+"/"+c.Snapshot.Error);
+                Check(c.Snapshot.State==ConnectReceiveState.Off&&c.HelperIdentityForProof==null&&!Directory.Exists(wrapper),
+                    "natural idle expiry closes actual helper and removes exact staged package");
+                await Start(c);
+                string second=c.HelperPackageForProof!.StageRoot!;
+                await Until(()=>c.Snapshot.State is ConnectReceiveState.Off or ConnectReceiveState.Error,"second natural idle lease terminal",20000);
+                Check(c.Snapshot.State==ConnectReceiveState.Off&&c.HelperIdentityForProof==null&&!Directory.Exists(second),
+                    "natural expiry permits a clean new receive and exact cleanup");
+            }
+            CleanupCandidate(parent);
+        }
+        finally{if(Directory.Exists(parent))Console.Error.WriteLine("Preserved synthetic idle fixture "+parent);}
+    }
+
     sealed class NonPumpingContext:SynchronizationContext
     {
         public override void Post(SendOrPostCallback d,object? state){}

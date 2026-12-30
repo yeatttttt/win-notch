@@ -17,6 +17,7 @@ namespace WinNotch.Integration.Connect;
 internal sealed class ConnectReceiveController : IConnectReceiveController,IAsyncDisposable
 {
     readonly string parent,helperRoot,manifestPath,manifestDigest,helperVersion,mode;
+    readonly int leaseMs;
     readonly object gate=new();
     readonly SemaphoreSlim operations=new(1);
     readonly CancellationTokenSource shuttingDown=new();
@@ -26,8 +27,8 @@ internal sealed class ConnectReceiveController : IConnectReceiveController,IAsyn
     CancellationTokenSource? activeSave;
     bool disposed;
     int stopPending,discardPending;
-    internal ConnectReceiveController(string parent,string helperRoot,string manifestPath,string manifestDigest,string helperVersion,string mode)
-    {this.parent=parent;this.helperRoot=helperRoot;this.manifestPath=manifestPath;this.manifestDigest=manifestDigest;this.helperVersion=helperVersion;this.mode=mode;}
+    internal ConnectReceiveController(string parent,string helperRoot,string manifestPath,string manifestDigest,string helperVersion,string mode,int leaseMs=120_000)
+    {if(leaseMs is <500 or >120_000)throw new ArgumentOutOfRangeException(nameof(leaseMs));this.parent=parent;this.helperRoot=helperRoot;this.manifestPath=manifestPath;this.manifestDigest=manifestDigest;this.helperVersion=helperVersion;this.mode=mode;this.leaseMs=leaseMs;}
     public ConnectSnapshot Snapshot{get{lock(gate)return snapshot;}}
     internal (int Pid,long StartTicks)? HelperIdentityForProof{get{lock(gate)return session?.Identity;}}
     internal HelperPackageManifest.Verified? HelperPackageForProof{get{lock(gate)return session?.Package;}}
@@ -55,6 +56,7 @@ internal sealed class ConnectReceiveController : IConnectReceiveController,IAsyn
             try{observer(next);}catch(Exception e) when(e is not OutOfMemoryException){}
     }
     void Error(string code)=>Publish(s=>s with{Error=code});
+    static bool RecoveryBlocked(string? code)=>code is "recovery-blocked" or "package-cleanup-blocked" or "package-cleanup-locked";
 
     public Task RefreshInterfacesAsync(CancellationToken cancel=default)=>Task.Run(()=>RefreshCoreAsync(cancel));
     async Task RefreshCoreAsync(CancellationToken cancel)
@@ -64,7 +66,7 @@ internal sealed class ConnectReceiveController : IConnectReceiveController,IAsyn
         await operations.WaitAsync(cancel);
         try
         {
-            if(disposed||nativeFactsBlocked||Snapshot.Error=="recovery-blocked"||Snapshot.State is not(ConnectReceiveState.Off or ConnectReceiveState.Error))return;
+            if(disposed||nativeFactsBlocked||RecoveryBlocked(Snapshot.Error)||Snapshot.State is not(ConnectReceiveState.Off or ConnectReceiveState.Error))return;
             IReadOnlyList<ConnectNicOption> options;
             if(mode=="loopback")options=[new("loopback","127.0.0.1","Local loopback test")];
             else
@@ -103,7 +105,7 @@ internal sealed class ConnectReceiveController : IConnectReceiveController,IAsyn
         try
         {
             if(disposed||nativeFactsBlocked||Volatile.Read(ref stopPending)!=0||Volatile.Read(ref discardPending)!=0||session!=null||Snapshot.Ready.Count!=0||!Snapshot.Interfaces.Contains(selected)||
-                Snapshot.State is not(ConnectReceiveState.Off or ConnectReceiveState.Error)||Snapshot.Error=="recovery-blocked")return;
+                Snapshot.State is not(ConnectReceiveState.Off or ConnectReceiveState.Error)||RecoveryBlocked(Snapshot.Error))return;
             Publish(s=>s with{State=ConnectReceiveState.Starting,Error=null,Offer=null});
             var config=await Task.Run(()=>{
                 cancel.ThrowIfCancellationRequested();
@@ -113,7 +115,7 @@ internal sealed class ConnectReceiveController : IConnectReceiveController,IAsyn
                 var staged=HelperPackageManifest.StageVerified(verified,parent);
                 return(verified:staged,paths);
             },cancel);
-            var child=await ChildSession.StartAsync(this,config.verified,config.paths,selected,mode,cancel);
+            var child=await ChildSession.StartAsync(this,config.verified,config.paths,selected,mode,leaseMs,cancel);
             lock(gate)session=child;
             Publish(s=>FromFrame(s,child.Ready) with{ExportFolder=config.paths.ExportRoot});
             child.StartReader();
@@ -190,8 +192,8 @@ internal sealed class ConnectReceiveController : IConnectReceiveController,IAsyn
                     if(!failed.ExitVerified)
                     {Publish(s=>s with{State=ConnectReceiveState.Stopping,Error="recovery-blocked",Offer=null,ReceiveEndpoint=null,ReceiverFingerprint=null,LeaseExpiresAt=null});return;}
                 }
-                if(failed==null&&Snapshot.State==ConnectReceiveState.Off)return;
-                Publish(s=>s with{State=ConnectReceiveState.Error,Error="recovery-blocked",Offer=null,ReceiveEndpoint=null,ReceiverFingerprint=null,LeaseExpiresAt=null});
+                if(failed==null&&(Snapshot.State==ConnectReceiveState.Off||RecoveryBlocked(Snapshot.Error)))return;
+                Publish(s=>s with{State=ConnectReceiveState.Error,Error=failed?.RecoveryError??"recovery-blocked",Offer=null,ReceiveEndpoint=null,ReceiverFingerprint=null,LeaseExpiresAt=null});
             }
             else Error(kind=="save"?"save-refused":"command-refused");
         }
@@ -229,7 +231,7 @@ internal sealed class ConnectReceiveController : IConnectReceiveController,IAsyn
         lock(gate){wasCurrent=ReferenceEquals(session,child);if(wasCurrent&&child.ExitVerified)session=null;}
         if(!wasCurrent)return;
         Publish(s=>s with{State=!child.ExitVerified?ConnectReceiveState.Stopping:child.TerminalOff&&child.ExitedCleanly?ConnectReceiveState.Off:ConnectReceiveState.Error,
-            Error=child.TerminalOff&&child.ExitedCleanly?s.Error:"recovery-blocked",Offer=null,Ready=[],ReceiveEndpoint=null,ReceiverFingerprint=null,LeaseExpiresAt=null});
+            Error=child.TerminalOff&&child.ExitedCleanly?s.Error:child.RecoveryError,Offer=null,Ready=[],ReceiveEndpoint=null,ReceiverFingerprint=null,LeaseExpiresAt=null});
     }
 
     public ValueTask DisposeAsync(){shuttingDown.Cancel();CancelSave();return new(Task.Run(DisposeCoreAsync));}
@@ -269,11 +271,13 @@ internal sealed class ConnectReceiveController : IConnectReceiveController,IAsyn
         internal bool ExitedCleanly{get;private set;}
         internal bool ExitVerified{get;private set;}
         internal bool PackageRemoved{get;private set;}
+        internal HelperPackageManifest.StageCleanupOutcome CleanupOutcome{get;private set;}=HelperPackageManifest.StageCleanupOutcome.NotOwned;
+        internal string RecoveryError=>!ExitVerified||PackageRemoved?"recovery-blocked":CleanupOutcome==HelperPackageManifest.StageCleanupOutcome.LockedBeforeMutation?"package-cleanup-locked":"package-cleanup-blocked";
         ChildSession(ConnectReceiveController owner,NamedPipeServerStream pipe,Process child,HelperPackageManifest.Verified package)
         {this.owner=owner;this.pipe=pipe;this.child=child;Package=package;}
 
         internal static async Task<ChildSession> StartAsync(ConnectReceiveController owner,HelperPackageManifest.Verified verified,
-            OwnedReceiveWorkspace.CandidatePaths paths,ConnectNicOption selected,string mode,CancellationToken cancel)
+            OwnedReceiveWorkspace.CandidatePaths paths,ConnectNicOption selected,string mode,int leaseMs,CancellationToken cancel)
         {
             NamedPipeServerStream? pipe=null;
             Process? child=null;
@@ -303,7 +307,7 @@ internal sealed class ConnectReceiveController : IConnectReceiveController,IAsyn
                 await pipe.WaitForConnectionAsync(deadline.Token);
                 if(!await ParentOwnedPipe.ParentHandshakeAsync(pipe,child.Id,deadline.Token))throw new InvalidOperationException("helper handshake");
                 await ConnectControlWire.WriteAsync(pipe,new("start",Root:paths.Root,Mode:mode,
-                    InterfaceId:selected.Id,Address:selected.Address,LeaseMs:120_000),deadline.Token);
+                    InterfaceId:selected.Id,Address:selected.Address,LeaseMs:leaseMs),deadline.Token);
                 current.Ready=await ConnectControlWire.ReadAsync(pipe,deadline.Token)??throw new InvalidDataException("receive not ready");
                 if(current.Ready.Kind!="ready"||current.Ready.Root!=paths.Root||current.Ready.State!="Receiving"||
                     current.Ready.Endpoint==null||current.Ready.Fingerprint==null)throw new InvalidDataException("invalid receiver readiness");
@@ -395,7 +399,8 @@ internal sealed class ConnectReceiveController : IConnectReceiveController,IAsyn
                     await child.WaitForExitAsync(killed.Token);
                 }
                 ExitVerified=child.HasExited;
-                PackageRemoved=ExitVerified&&HelperPackageManifest.CleanupStaged(Package)&&PackageAbsent(Package);
+                if(ExitVerified)CleanupOutcome=await HelperPackageManifest.CleanupStagedAfterExitAsync(Package);
+                PackageRemoved=ExitVerified&&CleanupOutcome==HelperPackageManifest.StageCleanupOutcome.Removed&&PackageAbsent(Package);
                 ExitedCleanly=ExitVerified&&child.ExitCode==0&&PackageRemoved;
             }
             finally{child.Dispose();lifetime.Dispose();}

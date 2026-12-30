@@ -6,6 +6,7 @@ using System.Linq;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Threading.Tasks;
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -184,31 +185,67 @@ internal static class HelperPackageManifest
     // Only the parent holding the original Verified instance may remove its own stage
     // after the exact child exited. No discovery, marker-based adoption, traversal of extras,
     // or recursive delete; altered/ambiguous state is intentionally retained.
-    internal static bool CleanupStaged(Verified staged)
+    internal enum StageCleanupOutcome { Removed, NotOwned, LockedBeforeMutation, VerificationRefused, DeletionRefused, PartialMutation }
+    internal static bool CleanupStaged(Verified staged)=>TryCleanupStaged(staged)==StageCleanupOutcome.Removed;
+
+    // Exact child has already exited. A scanner/runtime can briefly hold a file open after exit.
+    // Retry only recognized sharing/lock violation before the first deletion. Validate the entire
+    // pinned tree and exact ACL/file identities from scratch on every attempt; never retry a
+    // partial mutation, unknown ownership, modified content, or any other refusal.
+    internal static async Task<StageCleanupOutcome> CleanupStagedAfterExitAsync(Verified staged)
     {
-        if(staged==null||!Stages.TryGetValue(staged,out var ownership))return false;
+        int[] delays=[100,250,500,1000,1500];
+        for(int attempt=0;;attempt++)
+        {
+            var outcome=TryCleanupStaged(staged);
+            if(outcome!=StageCleanupOutcome.LockedBeforeMutation||attempt==delays.Length)return outcome;
+            await Task.Delay(delays[attempt]).ConfigureAwait(false);
+        }
+    }
+
+    static bool IsSharingOrLock(Exception error)
+    {
+        for(Exception? e=error;e!=null;e=e.InnerException)
+        {
+            if(e is System.ComponentModel.Win32Exception win32&&win32.NativeErrorCode is 32 or 33)return true;
+            if(e is IOException&&(e.HResult==unchecked((int)0x80070020)||e.HResult==unchecked((int)0x80070021)))return true;
+        }
+        return false;
+    }
+
+    internal static StageCleanupOutcome TryCleanupStaged(Verified staged)
+    {
+        if(staged==null||!Stages.TryGetValue(staged,out var ownership))return StageCleanupOutcome.NotOwned;
         lock(ownership)
         {
-            if(!Stages.TryGetValue(staged,out _))return false;
+            if(!Stages.TryGetValue(staged,out _))return StageCleanupOutcome.NotOwned;
+            bool validated=false,mutated=false;
             try
             {
                 var owner=ActualUser();
-                if(owner.Value!=ownership.OwnerSid)return false;
+                if(owner.Value!=ownership.OwnerSid)return StageCleanupOutcome.VerificationRefused;
                 var manifest=ValidateStaged(staged,ownership,owner);
+                validated=true;
                 // All known paths were validated before the first deletion. Validate each
                 // object again, then request deletion by the verified open object handle.
+                void Remove(string path,bool directory)
+                {DeleteExact(path,directory,ownership,owner);mutated=true;}
                 foreach(var entry in manifest.Files)
-                    DeleteExact(RelativeTarget(staged.Root,entry.RelativePath),false,ownership,owner);
+                    Remove(RelativeTarget(staged.Root,entry.RelativePath),false);
                 foreach(string relative in Directories(manifest).Reverse())
-                    DeleteExact(RelativeTarget(staged.Root,relative),true,ownership,owner);
-                DeleteExact(staged.Root,true,ownership,owner);
-                DeleteExact(staged.ManifestPath,false,ownership,owner);
-                DeleteExact(ownership.Wrapper,true,ownership,owner);
+                    Remove(RelativeTarget(staged.Root,relative),true);
+                Remove(staged.Root,true);
+                Remove(staged.ManifestPath,false);
+                Remove(ownership.Wrapper,true);
                 Stages.Remove(staged);
-                return true;
+                return StageCleanupOutcome.Removed;
             }
             catch(Exception e) when(e is IOException or UnauthorizedAccessException or InvalidDataException or CryptographicException or System.ComponentModel.Win32Exception or ArgumentException or NotSupportedException)
-            {return false;}
+            {
+                if(mutated)return StageCleanupOutcome.PartialMutation;
+                if(IsSharingOrLock(e))return StageCleanupOutcome.LockedBeforeMutation;
+                return validated?StageCleanupOutcome.DeletionRefused:StageCleanupOutcome.VerificationRefused;
+            }
         }
     }
 

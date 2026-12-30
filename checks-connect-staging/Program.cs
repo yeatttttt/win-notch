@@ -108,6 +108,28 @@ static class Program
             Check(HelperPackageManifest.CleanupStaged(second)&&!Directory.Exists(second.StageRoot),"second exact stage cleanup");
             Check(!HelperPackageManifest.CleanupStaged(second),"cleanup does not adopt absent stage");
             Check(File.Exists(srcExe)&&File.Exists(srcDll)&&File.Exists(srcData),"source preserved");
+            // Model a runtime/AV holding the first pinned object after exact process exit.
+            // A read-sharing handle allows full hash verification but refuses deletion.
+            var lockStage=HelperPackageManifest.StageVerified(original,parent);
+            using(var held=new FileStream(Path.Combine(lockStage.Root,"WinNotch.Connect.Helper.dll"),FileMode.Open,FileAccess.Read,FileShare.Read))
+            {
+                Check(HelperPackageManifest.TryCleanupStaged(lockStage)==HelperPackageManifest.StageCleanupOutcome.LockedBeforeMutation,
+                    "first exact deletion sharing violation is retryable before mutation");
+                Check(Directory.GetFiles(lockStage.Root,"*",SearchOption.AllDirectories).Length==3&&File.Exists(lockStage.ManifestPath),
+                    "transient lock before deletion preserves entire stage");
+                var release=Task.Run(async()=>{await Task.Delay(350);held.Dispose();});
+                Check(HelperPackageManifest.CleanupStagedAfterExitAsync(lockStage).GetAwaiter().GetResult()==HelperPackageManifest.StageCleanupOutcome.Removed&&
+                    !Directory.Exists(lockStage.StageRoot),"bounded exact retry after transient lock release removes package");
+                release.GetAwaiter().GetResult();
+            }
+            var hashLocked=HelperPackageManifest.StageVerified(original,parent);
+            using(var held=new FileStream(hashLocked.Exe,FileMode.Open,FileAccess.Read,FileShare.None))
+            {
+                Check(HelperPackageManifest.TryCleanupStaged(hashLocked)==HelperPackageManifest.StageCleanupOutcome.LockedBeforeMutation,
+                    "preflight read sharing violation is retryable before mutation");
+                Check(Directory.GetFiles(hashLocked.Root,"*",SearchOption.AllDirectories).Length==3,"preflight sharing violation does not delete");
+            }
+            Check(HelperPackageManifest.CleanupStaged(hashLocked)&&!Directory.Exists(hashLocked.StageRoot),"preflight lock release exact cleanup");
 
             string stagedData=Path.Combine(first.Root,"resources","synthetic.bin");
             File.WriteAllBytes(stagedData,[99]);
