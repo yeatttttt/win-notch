@@ -98,6 +98,7 @@ class Checks
     [STAThread] static int Main(string[] args)
     {
         System.IO.Directory.CreateDirectory("artifacts");
+        if(args.Contains("--phone-receive-protocol")){PhoneReceiveProtocolCheck.Run();return 0;}
         if(args.Contains("--phone-receive-stage")){PhoneReceiveStageCheck.Run();return 0;}
         if(args.Length==2&&args[0]=="--phone-receive-stage-reparse"){PhoneReceiveStageCheck.RunReparse(args[1]);return 0;}
         if(args.Contains("--onboarding-state")){OnboardingStateCheck.Run();return 0;}
