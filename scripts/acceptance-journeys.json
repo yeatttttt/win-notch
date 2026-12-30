@@ -305,12 +305,18 @@
         "explicit quick 30 sec preset starts actual timer",
         "timer route stopwatch-collapse-reopen-Timer fits without forced refit",
         "timer route one visible time field, no duplicated clock and mm:ss label",
-        "timer route single native editable 30s duration returns after mode change"
+        "timer route single native editable 30s duration returns after mode change",
+        "native duration paste rejects seconds outside 0-59 and accepts valid minute/second text",
+        "native typed replacement cannot produce seconds 60",
+        "rendered actual stopwatch shortcut has one unbroken accessible label",
+        "active stopwatch shortcut shows only its localized label and activity tint, not duplicate time",
+        "paused stopwatch shortcut retains same label without extra wrapping"
       ],
       "frames": [
         "section-shell-en-wide-top-parallel-tools-timer-100.png",
         "section-shell-timer-route-ru-portrait-150-returned.png",
-        "section-shell-timer-route-ru-portrait-150-stopwatch-reopened.png"
+        "section-shell-timer-route-ru-portrait-150-stopwatch-reopened.png",
+        "parallel-precise-timer-en-portrait-stopwatch-active-tile-150.png"
       ]
     },
     {
@@ -369,11 +375,22 @@
         "strict subsequent settings patch still rejects corrupted existing bytes",
         "both saved clipboard palettes project one canonical appearance without retired user choice",
         "unrelated checked settings patch retains raw retired palette for rollback",
-        "both saved palettes use the same compact row rail"
+        "both saved palettes use the same compact row rail",
+        "canonical additional details use branded track template rather than native white checkbox",
+        "canonical additional detail switches share one right axis",
+        "canonical additional detail visible localized label and native content lane",
+        "canonical surface measured controls, branded template and visible localized label ink: Appearance",
+        "canonical surface measured controls, branded template and visible localized label ink: Collapsed",
+        "canonical surface measured controls, branded template and visible localized label ink: Sections",
+        "canonical surface measured controls, branded template and visible localized label ink: Behavior",
+        "canonical surface measured controls, branded template and visible localized label ink: Game",
+        "canonical surface measured controls, branded template and visible localized label ink: Language",
+        "canonical surface measured controls, branded template and visible localized label ink: Updates"
       ],
       "frames": [
         "section-shell-canonical-mode-ru-False-False-150.png",
-        "live-polish-clipboard-ru-portrait-classic-150.png"
+        "live-polish-clipboard-ru-portrait-classic-150.png",
+        "section-shell-canonical-details-en-True-False-Right-portrait-150.png"
       ]
     },
     {
@@ -520,18 +537,25 @@
       ]
     },
     {
-      "id": "weather-wheel-artwork",
+      "id": "weather-hour-chart-glow",
       "scope": "weather,input,animation",
       "suite": "section-ui",
       "markers": [
-        "reduced-motion hover changes only frozen artwork, no layout or ambient background shift",
-        "detail navigation cancels all artwork clocks",
-        "actual routed wheel moves hourly rail only",
-        "both rapid wheel increments preserved",
-        "right boundary bubbles, reverse wheel can still move"
+        "reduced-motion hover requests outer glow only, static art and exact hitbox",
+        "detail navigation clears glow admission, clouds always static",
+        "hover brightens the existing outer radial brush only; exact static clouds and geometry, reduced motion immediate",
+        "actual chart chronology and known-only segments fit without clipped text lanes",
+        "no hourly horizontal scroll or its controls",
+        "all real values retained, adaptive actual 12/24 text lanes, unknown and midnight evidence",
+        "every visible time, date and temperature glyph lane fits its actual text without ellipsis",
+        "distinct UTC samples show repeated DST hour with actual offsets and no fictitious gap-fill"
       ],
       "frames": [
-        "parallel-weather-detail-hover-ru-portrait-150.png"
+        "section-shell-ru-wide-parallel-weather-hover-rest-100.png",
+        "section-shell-ru-wide-parallel-weather-hover-bright-100.png",
+        "parallel-weather-detail-hours-en-portrait-150.png",
+        "parallel-weather-detail-hours-en-wide-100.png",
+        "parallel-weather-detail-dst-ru-portrait-150.png"
       ]
     },
     {
@@ -688,6 +712,43 @@
         "publisher failure never retries as ordinary unprotected data"
       ],
       "frames": []
+    },
+    {
+      "id": "first-render-appearance",
+      "scope": "shell,startup,animation",
+      "suite": "section-ui",
+      "markers": [
+        "first appearance waits visibly at its initial opacity until the first rendering frame",
+        "actual first-frame fade has distinct initial, intermediate and fully visible pixels",
+        "reduced motion paints fully opaque immediately and never starts clock",
+        "hide cancels fade to full opacity without rearming first appearance"
+      ],
+      "frames": [
+        "live-polish-startup-ru-Top-100-first.png",
+        "live-polish-startup-ru-Top-100-middle.png",
+        "live-polish-startup-ru-Top-100-final.png"
+      ]
+    },
+    {
+      "id": "recording-elapsed-completion",
+      "scope": "recording,clock,shell,tools",
+      "suite": "section-ui",
+      "markers": [
+        "no invented recording duration before first accepted frame",
+        "measured elapsed alongside Stop, upright on side",
+        "passive game REC carries actual elapsed and does not offer a fake click",
+        "Stop freezes elapsed during file finalization",
+        "actual public completion remains actionable before five seconds",
+        "actual public completion expires at five seconds",
+        "expiry prevents stale reveal",
+        "hidden completion does not install stale action",
+        "actual pinned recording view reads the same elapsed"
+      ],
+      "frames": [
+        "section-shell-live-polish-recording-active-en-top-compact-100.png",
+        "section-shell-live-polish-recording-active-en-left-compact-150.png",
+        "section-shell-live-polish-recording-saved-en-top-compact-100.png"
+      ]
     }
   ]
 }
