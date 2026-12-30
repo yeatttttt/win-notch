@@ -123,7 +123,7 @@ public partial class Capsule
             return;
         }
         double center = Body.Width / 2;
-        double gap = style == CapsuleStyle.Notch ? 0 : 8;
+        double gap = StyleGap;
         double depth = height.Value + 2 * gap;
         if (Side && !Expanded)
         {

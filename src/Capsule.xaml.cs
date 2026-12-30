@@ -24,13 +24,7 @@ public partial class Capsule : Window
     internal CapsuleStyle CapsuleMode
     {
         get => style;
-        set
-        {
-            if (style == value) return;
-            style = value;
-            DrawMask();
-            UpdateShape();
-        }
+        set=>SetCapsuleMode(value,IsVisible&&SystemParameters.ClientAreaAnimation);
     }
     Widgets.ToolsPanel? tools;
     Grid? workspace;
@@ -845,8 +839,8 @@ public partial class Capsule : Window
         bool details = !banner && !column && !game && (StripPlayer && Playing || toast.IsEnabled);
         bool live = !banner && !column && !game && LiveVisible;
         Live.Visibility = live ? Visibility.Visible : Visibility.Collapsed;
-        Live.Margin = new(live && details ? 222 : 0, style == CapsuleStyle.Notch ? 6 : 14, 0, 0);
-        Mini.Margin = new(0, style == CapsuleStyle.Notch ? 6 : 14, live ? 114 : 0, 0);
+        Live.Margin = new(live && details ? 222 : 0, 6+StyleGap, 0, 0);
+        Mini.Margin = new(0, 6+StyleGap, live ? 114 : 0, 0);
         Mini.Width = live ? 200 : 228;
         bool notch = style == CapsuleStyle.Notch && !game && !Expanded;
         bool bar = readings != null && !game;
@@ -854,7 +848,7 @@ public partial class Capsule : Window
         if (readings != null)
         {
             readings.Visibility = banner || game || Expanded ? Visibility.Collapsed : Visibility.Visible;
-            double top = parallel&&!toast.IsEnabled?(style==CapsuleStyle.Notch?0:8):notch ? (toast.IsEnabled ? 9 : 1) : (style == CapsuleStyle.Notch ? 6 : 14) - (Side ? 2 : 0);
+            double top = ReadingStyleTop(parallel,game);
             readings.Height=parallel?(column?CollapsedLayout.SideDepth(sectionPreferences.Density):32):30;
             double leading = readings.LeadingWidth;
             double trailing = readings.TrailingWidth;
@@ -930,7 +924,7 @@ public partial class Capsule : Window
         {
             // The Parallel C silhouette includes upright content; the side
             // attachment's 12 DIP along-edge shoulders lie outside that content.
-            Panel.Margin=new Thickness(0,Side?12:style==CapsuleStyle.Island?8:0,0,0);
+            Panel.Margin=new Thickness(0,Side?12:StyleGap,0,0);
             if(Side)height.Target+=24;
         }
         else if (style == CapsuleStyle.Notch && Expanded) height.Target += 8;
@@ -958,21 +952,21 @@ public partial class Capsule : Window
                 width.Target=sideBanner?SavedClip.Width+12:228;
                 height.Target=sideBanner?SavedClip.Height+4:notch?34:40;
             }
-            SavedClip.Margin=new(0,sideBanner?(notch?2:10):Expanded?height.Target-40:notch?3:14,0,0);
+            SavedClip.Margin=new(0,SavedClipStyleTop(sideBanner),0,0);
         }
         GameHost.Margin=new(0,GameOverlayLayout.Inset,showRecording&&game?recordingSlot:0,0);
         if (showRecording)
         {
             width.Target += recordingSlot;
             var margin=new Thickness((Body.Width+width.Target)/2-recordingSlot-4,
-                (readings?.Margin.Top??(notch?2:8))+2,0,0);
+                (readings?.Margin.Top??(game?8:StyleLerp(2,8)))+2,0,0);
             if(passiveRecording)RecordingIndicator.Margin=game?new Thickness((Body.Width+width.Target)/2-recordingSlot,GameOverlayLayout.Inset+2,0,0):margin;
             else if(parallel)
             {
                 // Compact visible Stop with its whole 26 DIP hit target centered
                 // in the actual outer silhouette; no extra right/depth inset.
                 RecordingStop.Margin=new Thickness((Body.Width+width.Target)/2-recordingSlot+3,
-                    Math.Max(0,(height.Target-RecordingStop.Height)/2+(style==CapsuleStyle.Island?8:0)),0,0);
+                    Math.Max(0,(height.Target-RecordingStop.Height)/2+StyleGap),0,0);
             }
             else RecordingStop.Margin=margin;
             if(readings!=null)readings.Margin=readings.Margin with { Right=recordingSlot };
@@ -999,7 +993,7 @@ public partial class Capsule : Window
         ModeChanged?.Invoke();
         if (animating || !IsVisible) return;
         if (!DockAnimating && width.Value == width.Target && height.Value == height.Target && reveal.Value == reveal.Target
-            && radius.Value == radius.Target && compact.Value == compact.Target && attachment.Value == attachment.Target) return;
+            && radius.Value == radius.Target && compact.Value == compact.Target && attachment.Value == attachment.Target&&styleGap.Value==styleGap.Target) return;
         animating = true;
         lastDraw = TimeSpan.MinValue;
         time.Restart();
@@ -1014,14 +1008,7 @@ public partial class Capsule : Window
         lastDraw = stamp;
         var dt = SystemParameters.ClientAreaAnimation ? time.Elapsed.TotalSeconds : 2;
         time.Restart();
-        bool moving = width.Advance(dt) | height.Advance(dt) | radius.Advance(dt) |
-                      reveal.Advance(dt) | compact.Advance(dt) | attachment.Advance(dt);
-        if (!Morphing) DrawMask();
-        if (DockAnimating) moving |= AdvanceDockMotion();
-        AlignDock();
-        double restingHeight = SectionFirstMode&&!toast.IsEnabled?Side?CollapsedLayout.SideDepth(sectionPreferences.Density):32:style == CapsuleStyle.Notch ? (toast.IsEnabled ? 48 : 32) : Side && readings != null ? 38 : 42;
-        ((TranslateTransform)Mini.RenderTransform).Y = (Math.Min(height.Value, restingHeight + 10) - restingHeight) / 2;
-        UpdateReveal();
+        bool moving=AdvancePresentationFrame(dt);
         if (!moving)
         {
             if (compact.Target == 0) Mini.Visibility = Visibility.Collapsed;
@@ -1054,15 +1041,8 @@ public partial class Capsule : Window
             UpdateParallelAmbientInk();return;
         }
         GameFrame.Visibility=Visibility.Collapsed;
-        if (style == CapsuleStyle.Island)
-        {
-            Mask.Rect = new(x, 8, w, h);
-            Mask.RadiusX = Mask.RadiusY = r;
-            Body.Clip = Mask;
-            UpdateParallelAmbientInk();
-            return;
-        }
-        Mask.Rect = new(x,0,w,h);
+        double gap=StyleGap;
+        Mask.Rect = new(x,gap,w,h);
         Mask.RadiusX = Mask.RadiusY = r;
         if (attachment.Value <= .001)
         {
@@ -1075,12 +1055,16 @@ public partial class Capsule : Window
         if(SectionFirstMode&&Expanded&&Side&&(!PageOpen||InlineSectionDetail)&&h>24)
         {
             // Rotate the SHAPE only. Keep the actual WPF header/content upright.
-            var edge=AttachedNotch(12,h-24,w,r,1,attachment.Value).Clone();
+            // While the style spring opens the Island gap, also release the
+            // along-edge shoulders into the exact ordinary rounded outline.
+            // At rest in Notch the original 12 DIP inset is unchanged.
+            double inset=12*(1-gap/8);
+            var edge=AttachedNotch(inset,h-2*inset,w,r,1,attachment.Value).Clone();
             edge.Transform=new MatrixTransform(Position.Edge==DockEdge.Left
-                ?new Matrix(0,-1,1,0,x,h):new Matrix(0,1,-1,0,x+w,0));
+                ?new Matrix(0,-1,1,0,x,h+gap):new Matrix(0,1,-1,0,x+w,gap));
             edge.Freeze();Body.Clip=edge;
         }
-        else Body.Clip = AttachedNotch(x, w, h, r, reveal.Value, attachment.Value);
+        else Body.Clip = OffsetAttached(AttachedNotch(x,w,h,r,reveal.Value,attachment.Value),gap);
         UpdateParallelAmbientInk();
     }
 

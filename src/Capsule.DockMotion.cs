@@ -19,7 +19,7 @@ public partial class Capsule
     double initialAngle, progress;
     internal bool DockAnimating => dockClock.IsRunning;
 
-    Point BodyCenter => new(Body.Width / 2, height.Value / 2 + (style == CapsuleStyle.Island ? 8 : 0));
+    Point BodyCenter => new(Body.Width / 2,height.Value/2+StyleGap);
 
     void AnimateDock(Display screen, DockEdge edge, Vector velocity, double dpi)
     {
@@ -119,8 +119,8 @@ public partial class Capsule
             morphClip.Rect = new(center.X - length / 2, center.Y - height.Value / 2, length, height.Value);
             morphClip.RadiusX = radius.Value * stretch + rounding * (1 - stretch);
             morphClip.RadiusY = morphClip.RadiusX * height.Value / thickness;
-            if (style == CapsuleStyle.Notch && attachment.Value > .001)
-                Body.Clip = AttachedNotch(center.X - length / 2,length,height.Value,morphClip.RadiusX,0,attachment.Value);
+            if (attachment.Value > .001)
+                Body.Clip=OffsetAttached(AttachedNotch(center.X-length/2,length,height.Value,morphClip.RadiusX,0,attachment.Value),StyleGap);
             else if (Body.Clip != morphClip) Body.Clip = morphClip;
             SetStripOpacity(Smooth((phase - .3) / .62));
         }
