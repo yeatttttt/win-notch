@@ -683,7 +683,7 @@ public partial class Capsule
             _ => CreateInboxPage()
         };
         if(tab==CompactTab.Home && compactCustomize!=null) compactCustomize.ContextMenu=home?.WidgetMenu;
-        if (tab == CompactTab.Files){transfer!.SelectFiles(focusFiles);transfer.SetConnectAvailable(connectCloseCompletion.IsCompleted);}
+        if (tab == CompactTab.Files){transfer!.SelectFiles(focusFiles);transfer.SetConnectAvailable(connectCloseCompletion.IsCompletedSuccessfully);}
         if(remember)RememberSection(tab);
         if(!CurrentCompactHeader(header)||!ReferenceEquals(compactContent,host))return;
         if (animate && host.Child is FrameworkElement view) Transition(view, direction * 24);
@@ -691,21 +691,25 @@ public partial class Capsule
     }
     // Null in shipped mode; explicitly injected local candidate/fixture only.
     internal Func<IConnectReceiveController>? ConnectReceiveControllerFactory {get;set;}
+    internal Func<ConnectFile,string?>? ConnectSavePathFixture {get;set;}
     Task connectCloseCompletion=Task.CompletedTask;
     void RetainConnectClose(Task completion)
     {
-        connectCloseCompletion=completion;transfer?.SetConnectAvailable(completion.IsCompleted);
-        if(!completion.IsCompleted)_=EnableConnectWhenClosedAsync(completion);
+        connectCloseCompletion=completion;transfer?.SetConnectAvailable(completion.IsCompletedSuccessfully);
+        if(!completion.IsCompletedSuccessfully)_=EnableConnectWhenClosedAsync(completion);
     }
     async Task EnableConnectWhenClosedAsync(Task completion)
     {
-        try{await completion;}catch(Exception){}
+        try{await completion;}catch(Exception){return;}
         if(ReferenceEquals(connectCloseCompletion,completion))transfer?.SetConnectAvailable(true);
     }
     void OpenConnectReceive()
     {
-        if(!sectionFirst||compactTab!=CompactTab.Files||gameActive||sliding||!connectCloseCompletion.IsCompleted||ConnectReceiveControllerFactory is not {} factory)return;
-        var page=new ParallelConnectReceivePage(factory());
+        if(!Expanded||PageOpen||!sectionFirst||compactTab!=CompactTab.Files||gameActive||sliding||!connectCloseCompletion.IsCompletedSuccessfully||ConnectReceiveControllerFactory is not {} factory)return;
+        var controller=factory();
+        if(controller.Snapshot.State==ConnectReceiveState.Stopping)
+        {RetainConnectClose(ParallelConnectReceivePage.WaitForTerminalAsync(controller));return;}
+        var page=new ParallelConnectReceivePage(controller,ConnectSavePathFixture);
         OpenPage(Ui.Pick("Connect", "Connect"),page);
     }
     internal Func<bool,Task<List<MonitorBrightness.Entry>>>? ReadBrightness {get;set;}

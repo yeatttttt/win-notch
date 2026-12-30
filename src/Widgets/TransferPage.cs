@@ -35,7 +35,7 @@ internal sealed class TransferPage : DockPanel
         // supply this explicit receive entry point.
         if(parallel&&openConnect!=null)
         {
-            var connect=connectButton=new Button{Content=Ui.Pick("Получение с телефона","Receive from phone"),
+            var connect=connectButton=new Button{Tag="connect-receive-route",Content=Ui.Pick("Получение с телефона","Receive from phone"),
                 MinHeight=30,Margin=new(0,0,0,6),Padding=new(10,4,10,4),
                 Background=Parallel.Fill,Foreground=Parallel.Ink,BorderBrush=Brushes.Transparent};
             connect.SetResourceReference(FocusVisualStyleProperty,"SectionNavFocus");

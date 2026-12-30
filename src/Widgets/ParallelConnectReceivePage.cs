@@ -26,6 +26,9 @@ internal sealed class ParallelConnectReceivePage : StackPanel, IDisposable
     readonly StackPanel offerPanel=new(),offerFiles=new(),readyPanel=new(),readyFiles=new(),discardConfirm=new();
     readonly Dictionary<string,CheckBox> selections=new(StringComparer.Ordinal);
     readonly Dictionary<string,Button> saves=new(StringComparer.Ordinal);
+    readonly object readyGate=new();
+    ConnectFile[] observedReady=[];
+    long readyRevision;
     readonly DispatcherTimer countdown=new(){Interval=TimeSpan.FromSeconds(1)};
     ConnectSnapshot? view;
     ConnectOffer? shownOffer;
@@ -140,8 +143,9 @@ internal sealed class ParallelConnectReceivePage : StackPanel, IDisposable
 
     // Never call a focus API in response to a peer event. Coalesce queued
     // notifications and read the authoritative current immutable snapshot.
-    void Changed(ConnectSnapshot _)
+    void Changed(ConnectSnapshot next)
     {
+        ObserveReady(next);
         if(Interlocked.Exchange(ref refreshQueued,1)!=0)return;
         Dispatcher.BeginInvoke(new Action(()=>
         {
@@ -149,6 +153,15 @@ internal sealed class ParallelConnectReceivePage : StackPanel, IDisposable
             if(!closed)Render(controller.Snapshot);
         }),DispatcherPriority.Background);
     }
+    void ObserveReady(ConnectSnapshot snapshot)
+    {
+        lock(readyGate)
+        {
+            if(observedReady.SequenceEqual(snapshot.Ready))return;
+            observedReady=snapshot.Ready.ToArray();readyRevision++;
+        }
+    }
+    long ReadyRevision{get{lock(readyGate)return readyRevision;}}
     static bool SameOffer(ConnectOffer? a,ConnectOffer? b)=>
         a==null?b==null:b!=null&&a.OfferId==b.OfferId&&a.Alias==b.Alias&&a.Peer==b.Peer&&
         a.Fingerprint==b.Fingerprint&&a.Files.SequenceEqual(b.Files);
@@ -156,6 +169,7 @@ internal sealed class ParallelConnectReceivePage : StackPanel, IDisposable
     void Render(ConnectSnapshot snapshot)
     {
         if(closed)return;
+        ObserveReady(snapshot);
         rendering=true;
         try
         {
@@ -261,6 +275,7 @@ internal sealed class ParallelConnectReceivePage : StackPanel, IDisposable
     {
         if(view is not {} snapshot)return;
         bool idle=snapshot.State is ConnectReceiveState.Off or ConnectReceiveState.Error;
+        bool canRestart=idle&&snapshot.Error!="recovery-blocked";
         bool receiving=snapshot.State==ConnectReceiveState.Receiving;
         bool stopped=snapshot.State==ConnectReceiveState.StoppedWithFiles;
         bool allowed=!closed&&!busy;
@@ -269,10 +284,10 @@ internal sealed class ParallelConnectReceivePage : StackPanel, IDisposable
         var count=selections.Values.Count(b=>b.IsChecked==true);
         networkBox.Visibility=idle?Visibility.Visible:Visibility.Collapsed;
         networkPlaceholder.Visibility=networks.SelectedItem==null?Visibility.Visible:Visibility.Collapsed;
-        networks.IsEnabled=allowed&&idle;
-        refresh.Visibility=idle?Visibility.Visible:Visibility.Collapsed;refresh.IsEnabled=allowed&&idle;
+        networks.IsEnabled=allowed&&canRestart;
+        refresh.Visibility=idle?Visibility.Visible:Visibility.Collapsed;refresh.IsEnabled=allowed&&canRestart;
         start.Visibility=idle?Visibility.Visible:Visibility.Collapsed;
-        start.IsEnabled=allowed&&idle&&!hasReady&&networks.SelectedItem is ComboBoxItem{Tag:ConnectNicOption};
+        start.IsEnabled=allowed&&canRestart&&!hasReady&&networks.SelectedItem is ComboBoxItem{Tag:ConnectNicOption};
         stop.Visibility=receiving||snapshot.State==ConnectReceiveState.Starting?Visibility.Visible:Visibility.Collapsed;
         stop.IsEnabled=allowed&&(receiving||snapshot.State==ConnectReceiveState.Starting);
         ((Border)offerPanel.Parent).Visibility=hasOffer?Visibility.Visible:Visibility.Collapsed;
@@ -331,13 +346,19 @@ internal sealed class ParallelConnectReceivePage : StackPanel, IDisposable
     {
         if(!saves.TryGetValue(file.Id,out var b)||!b.IsEnabled||!controller.Snapshot.Ready.Contains(file))
             return Task.FromResult(false);
+        var revision=ReadyRevision;
         return RunAsync(async ()=>
         {
             string? path;
             pickerActive=true;
             try{path=choosePath(file);}
             finally{pickerActive=false;SectionHeightChanged?.Invoke();}
-            if(!closed&&path!=null&&controller.Snapshot.Ready.Contains(file))await controller.SaveAsync(file.Id,path);
+            if(closed||path==null)return;
+            if(ReadyRevision!=revision||!controller.Snapshot.Ready.Contains(file))
+            {
+                notice=T("Список полученных файлов изменился. Выберите файл заново.","Received files changed. Select the file again.");return;
+            }
+            await controller.SaveAsync(file.Id,path);
         });
     }
     internal Task<bool> DiscardAsync()
@@ -367,9 +388,9 @@ internal sealed class ParallelConnectReceivePage : StackPanel, IDisposable
         closed=true;controller.Changed-=Changed;countdown.Stop();SyncActions();
         // Leaving the detail ends listening; unsaved ready bytes remain
         // available on reopening. Do not block dispatcher or discard files.
-        CloseCompletion=StopOnCloseAsync(pending);
+        CloseCompletion=StopOnCloseAsync(controller,pending);
     }
-    async Task StopOnCloseAsync(Task? task)
+    static async Task StopOnCloseAsync(IConnectReceiveController controller,Task? task)
     {
         try
         {
@@ -377,6 +398,20 @@ internal sealed class ParallelConnectReceivePage : StackPanel, IDisposable
             if(controller.Snapshot.State is ConnectReceiveState.Receiving or ConnectReceiveState.Starting)
                 await controller.StopAsync();
         }
-        catch(Exception){} // the controller still owns the bounded lease
+        catch(Exception){} // a failed call is not proof of terminal state
+        await WaitForTerminalAsync(controller);
+    }
+    static bool Terminal(ConnectReceiveState state)=>state is ConnectReceiveState.Off or ConnectReceiveState.StoppedWithFiles or ConnectReceiveState.Error;
+    // An external Stop may already be in progress, or Stop may throw before
+    // authoritative child exit. Keep re-entry fail closed until the controller
+    // actually publishes a terminal state; this observer never opens a page.
+    internal static async Task WaitForTerminalAsync(IConnectReceiveController controller)
+    {
+        if(Terminal(controller.Snapshot.State))return;
+        var completed=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        void ChangedState(ConnectSnapshot _){if(Terminal(controller.Snapshot.State))completed.TrySetResult();}
+        controller.Changed+=ChangedState;
+        try{ChangedState(controller.Snapshot);await completed.Task;}
+        finally{controller.Changed-=ChangedState;}
     }
 }
