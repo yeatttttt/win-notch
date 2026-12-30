@@ -184,10 +184,11 @@ internal sealed class ParallelConnectReceivePage : StackPanel, IDisposable
         try
         {
             view=snapshot;
-            if(!shownNetworks.SequenceEqual(snapshot.Interfaces))
+            var eligible=snapshot.Error=="interfaces-restart-required"?Array.Empty<ConnectNicOption>():snapshot.Interfaces;
+            if(!shownNetworks.SequenceEqual(eligible))
             {
                 var old=(networks.SelectedItem as ComboBoxItem)?.Tag as ConnectNicOption;
-                shownNetworks=snapshot.Interfaces.ToArray();networks.Items.Clear();
+                shownNetworks=eligible.ToArray();networks.Items.Clear();
                 foreach(var option in shownNetworks)
                 {
                     var name=$"{option.Label}  ·  {option.Address}";
@@ -267,7 +268,8 @@ internal sealed class ParallelConnectReceivePage : StackPanel, IDisposable
         };
         status.Foreground=snapshot.State==ConnectReceiveState.Receiving?(LeaseExpired?Parallel.Warning:Parallel.Positive):
             snapshot.State==ConnectReceiveState.Error?Parallel.Danger:Parallel.Ink;
-        string next=snapshot.State switch
+        string next=snapshot.Error=="interfaces-restart-required"?
+            T("Обновление сети недоступно до перезапуска WinNotch.","Network refresh is unavailable until WinNotch is restarted."):snapshot.State switch
         {
             ConnectReceiveState.Receiving when LeaseExpired=>T("Дождитесь остановки или остановите приём вручную.","Wait for the receiver to stop, or stop it manually."),
             ConnectReceiveState.Receiving when snapshot.LeaseExpiresAt is {} expires=>
@@ -305,7 +307,7 @@ internal sealed class ParallelConnectReceivePage : StackPanel, IDisposable
     {
         if(view is not {} snapshot)return;
         bool idle=snapshot.State is ConnectReceiveState.Off or ConnectReceiveState.Error;
-        bool canRestart=idle&&snapshot.Error is not("recovery-blocked" or "package-cleanup-blocked" or "package-cleanup-locked");
+        bool canRestart=idle&&snapshot.Error is not("recovery-blocked" or "package-cleanup-blocked" or "package-cleanup-locked" or "interfaces-restart-required");
         bool receiving=snapshot.State==ConnectReceiveState.Receiving;
         bool stopped=snapshot.State==ConnectReceiveState.StoppedWithFiles;
         bool allowed=!closed&&!busy;
@@ -343,6 +345,8 @@ internal sealed class ParallelConnectReceivePage : StackPanel, IDisposable
         confirmDiscard.IsEnabled=allowed&&discardArmed&&hasReady;cancelDiscard.IsEnabled=allowed&&discardArmed;
         message.Text=snapshot.Error switch
         {
+            "interfaces-restart-required"=>T("Проверка сетевых интерфейсов Windows не завершилась. Перезапустите WinNotch перед повтором; прежние интерфейсы больше не считаются доступными.",
+                "The Windows network-interface check did not finish. Restart WinNotch before retrying; previously listed interfaces are no longer eligible."),
             "interfaces-unavailable"=>T("Не удалось прочитать список сетевых интерфейсов. Проверьте подключение и разрешения Windows; затем обновите список.",
                 "Could not read network interfaces. Check the connection and Windows permissions, then refresh."),
             "nic-not-private"=>T("Для этой сети не подтверждён частный профиль Windows. Выберите доверенную частную сеть.",
