@@ -133,6 +133,14 @@ internal static class FileDropCapsuleCheck
             var centerReceipt=both.Completion!.GetAwaiter().GetResult();
             Check(centerReceipt is {Saved:1,Failed:0}&&centerReceipt.Items[0].SavedPath==Path.Combine(destination.FullName,"center.txt")&&
                 File.ReadAllText(centerReceipt.Items[0].SavedPath!)=="synthetic center"&&File.Exists(centerPath),tag+" center creates exact second local copy");
+            Begin();var oldHover=shell.TryFileDropFormat(()=>{shell.CancelFileDragGesture();shell.ShowDropTarget();return true;},out _);
+            Check(!oldHover&&shell.FileDropActive,tag+" retired positive format query cannot modify replacement drag");
+            shell.CancelFileDragGesture();Begin();
+            var oldError=shell.TryFileDropFormat(()=>{shell.CancelFileDragGesture();shell.ShowDropTarget();throw new InvalidOperationException("synthetic format query");},out _);
+            Check(!oldError&&shell.FileDropActive,tag+" retired format query exception cannot cancel replacement drag");
+            shell.CancelFileDragGesture();Begin();
+            var currentError=shell.TryFileDropFormat(()=>throw new InvalidOperationException("synthetic format query"),out _);
+            Check(!currentError&&!shell.FileDropActive,tag+" current format query exception cancels own gesture");
             Begin();var old=shell.CommitFileDrop(true,true,Center(Bounds(Zone.Shelf)),()=>{shell.CancelFileDragGesture();shell.ShowDropTarget();return[leftPath];});
             Check(!old.Decision.Accepted&&old.Completion==null&&shell.FileDropActive,tag+" retired OLE payload callback cannot copy or cancel a replacement drag");
             shell.CancelFileDragGesture();

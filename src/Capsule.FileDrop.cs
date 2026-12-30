@@ -44,13 +44,25 @@ public partial class Capsule
     void DragFiles(object sender,DragEventArgs e)
     {
         if(FileDropExcluded){if(dragging)EndFileDrag(false);return;} // preserve OCR/editor/drag-out routes
-        bool format;
-        try{format=e.Data.GetDataPresent(DataFormats.FileDrop,false);}
-        catch(Exception ex) when(ex is not OutOfMemoryException){if(dragging)EndFileDrag(false);return;}
+        if(!TryFileDropFormat(()=>e.Data.GetDataPresent(DataFormats.FileDrop,false),out bool format))
+        {e.Effects=DragDropEffects.None;e.Handled=true;return;}
         bool copy=(e.AllowedEffects&DragDropEffects.Copy)!=0;
         if(!format)return;
         var decision=PreviewFileDrop(format,copy,e.GetPosition(Body));
         e.Effects=decision.Accepted?DragDropEffects.Copy:DragDropEffects.None;e.Handled=true;
+    }
+    // OLE format negotiation can pump the Dispatcher before payload access.
+    // A retired event must not open/close/rewrite the replacement gesture.
+    internal bool TryFileDropFormat(Func<bool> query,out bool format)
+    {
+        long entered=fileDropGeneration;format=false;
+        try{format=query();}
+        catch(Exception ex) when(ex is not OutOfMemoryException)
+        {
+            if(fileDropGeneration==entered&&dragging)EndFileDrag(false);
+            return false;
+        }
+        return fileDropGeneration==entered;
     }
     internal void ShowDropTarget()=>BeginFileDrop(true,true);
     bool BeginFileDrop(bool fileFormat,bool copyAllowed)
@@ -98,9 +110,8 @@ public partial class Capsule
     async void DropFiles(object sender,DragEventArgs e)
     {
         if(!dragging)return;
-        bool format;
-        try{format=e.Data.GetDataPresent(DataFormats.FileDrop,false);}
-        catch(Exception ex) when(ex is not OutOfMemoryException){EndFileDrag(false);e.Effects=DragDropEffects.None;e.Handled=true;return;}
+        if(!TryFileDropFormat(()=>e.Data.GetDataPresent(DataFormats.FileDrop,false),out bool format))
+        {e.Effects=DragDropEffects.None;e.Handled=true;return;}
         bool copy=(e.AllowedEffects&DragDropEffects.Copy)!=0;
         var result=CommitFileDrop(format,copy,e.GetPosition(Body),()=>e.Data.GetData(DataFormats.FileDrop,false) as string[]);
         e.Effects=result.Decision.Accepted?DragDropEffects.Copy:DragDropEffects.None;e.Handled=true;
