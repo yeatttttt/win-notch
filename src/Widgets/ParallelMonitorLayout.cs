@@ -11,7 +11,7 @@ namespace WinNotch.Widgets;
 
 // UI for the process-wide safe display transaction. The only native boundary
 // is an injected controller. The diagram and all edits are pure preview data.
-internal sealed class ParallelMonitorLayout : UserControl, IDisposable
+internal sealed partial class ParallelMonitorLayout : UserControl, IDisposable
 {
     readonly MonitorLayoutController controller;
     readonly Grid host=new(), panes=new();
@@ -58,9 +58,10 @@ internal sealed class ParallelMonitorLayout : UserControl, IDisposable
         DockPanel.SetDock(back,Dock.Left);heading.Children.Insert(1,back);
     }
 
-    internal ParallelMonitorLayout(MonitorLayoutController controller)
+    internal ParallelMonitorLayout(MonitorLayoutController controller,MonitorProfileStore? profileStore=null)
     {
         this.controller=controller??throw new ArgumentNullException(nameof(controller));
+        this.profileStore=profileStore;
         FontFamily=Parallel.Font;Foreground=Parallel.Ink;
         refresh=ActionButton(Ui.Pick("Обновить","Refresh"),()=>_=RefreshAsync());
         reset=ActionButton(Ui.Pick("Сброс","Reset"),ResetPreview);
@@ -68,7 +69,7 @@ internal sealed class ParallelMonitorLayout : UserControl, IDisposable
         revert=ActionButton(Ui.Pick("Вернуть","Revert"),()=>_=RevertAsync(),false,true);
         keep=ActionButton(Ui.Pick("Оставить","Keep changes"),()=>_=KeepAsync(),true);
         closeNotice=ActionButton(Ui.Pick("Закрыть","Close"),DismissNotice,false,true);
-        Build();
+        Build();BuildProfiles();
         scroll=Oled.Scroll(panes);scroll.HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled;
         host.Children.Add(scroll);host.Children.Add(overlay);Content=host;
         Loaded+=async (_,_)=>await InitializeAsync();
@@ -252,8 +253,8 @@ internal sealed class ParallelMonitorLayout : UserControl, IDisposable
 
     internal MonitorLayoutDraft? Draft=>draft;
     internal MonitorId? SelectedId=>selected;
-    internal bool IsBusy=>operating||reads>0;
-    internal bool BlocksNavigation=>operating||controller.LastResult.Pending;
+    internal bool IsBusy=>operating||reads>0||profileBusy;
+    internal bool BlocksNavigation=>operating||profileBusy||controller.LastResult.Pending;
     internal bool Split=>split;
     internal MonitorApplyResult? DisplayedResult=>observed;
     internal IReadOnlyDictionary<MonitorId,FrameworkElement> TileViews=>tileViews;
@@ -355,7 +356,7 @@ internal sealed class ParallelMonitorLayout : UserControl, IDisposable
             int y=(int)Math.Clamp(Math.Round(t.Bounds.Y+delta.Y/dragScale),-MonitorLayout.CoordinateLimit,MonitorLayout.CoordinateLimit);
             var next=dragBase.Move(id,x,y);
             if(draft!=null&&draft.Preview.SameLayout(next.Preview))return;
-            draft=next;previewError=null;RefreshDetails();DrawDiagram();UpdateActions();
+            ManualProfileEdit();draft=next;previewError=null;RefreshDetails();DrawDiagram();UpdateActions();
         }
         catch(InvalidOperationException){previewError=Ui.Pick("Недопустимое расположение.","Invalid arrangement.");UpdateStatus();}
     }
@@ -372,13 +373,13 @@ internal sealed class ParallelMonitorLayout : UserControl, IDisposable
     internal bool MovePreview(MonitorId id,int x,int y,bool refocus=false)
     {
         if(!CanEdit||draft==null)return false;
-        try{draft=draft.Move(id,x,y);previewError=null;Render(refocus);return true;}
+        try{var next=draft.Move(id,x,y);ManualProfileEdit();draft=next;previewError=null;Render(refocus);return true;}
         catch(Exception ex) when(ex is ArgumentException or InvalidOperationException){previewError=Ui.Pick("Недопустимое расположение.","Invalid arrangement.");UpdateStatus();return false;}
     }
     internal bool RotateNext()
     {
         if(!CanEdit||draft==null||Selection is not {CanRotate:true,Rotation:not null} tile)return false;
-        try{draft=draft.Rotate(tile.Id);previewError=null;Render();return true;}
+        try{var next=draft.Rotate(tile.Id);ManualProfileEdit();draft=next;previewError=null;Render();return true;}
         catch(InvalidOperationException){previewError=Ui.Pick("Поворот недоступен.","Rotation unavailable.");UpdateStatus();return false;}
     }
     void RotateTo(MonitorRotation angle)
@@ -387,13 +388,13 @@ internal sealed class ParallelMonitorLayout : UserControl, IDisposable
         try
         {
             var next=draft;for(int i=0;i<4;i++){var t=next.Tiles.First(x=>x.Id==tile.Id);if(t.Rotation==angle)break;next=next.Rotate(tile.Id);}
-            draft=next;previewError=null;Render();
+            ManualProfileEdit();draft=next;previewError=null;Render();
         }
         catch(InvalidOperationException){previewError=Ui.Pick("Поворот недоступен.","Rotation unavailable.");Render();}
     }
     internal void ResetPreview()
     {
-        if(!CanEdit||draft==null)return;draft=draft.Reset();previewError=null;transientResult=null;Render();
+        if(!CanEdit||draft==null)return;ClearNamedStage(false);SetProfileStatus("");draft=draft.Reset();previewError=null;transientResult=null;Render();
     }
 
     void RefreshDetails()
@@ -492,7 +493,7 @@ internal sealed class ParallelMonitorLayout : UserControl, IDisposable
         var real=controller.LastResult;
         keep.IsEnabled=CanKeepDisplayed(real);
         revert.IsEnabled=attached&&!disposed&&!IsBusy&&DisplayedTokenMatches(real);
-        UpdateStatus();
+        UpdateStatus();UpdateProfileActions();
     }
 
     void UpdateCountdown()
@@ -563,7 +564,7 @@ internal sealed class ParallelMonitorLayout : UserControl, IDisposable
     void Detach()
     {
         if(!attached)return;
-        attached=false;controller.Changed-=ControllerChanged;++readTicket;queuedRead=false;pulse.Stop();EndDrag(true);
+        attached=false;controller.Changed-=ControllerChanged;++readTicket;queuedRead=false;ProfilesDetached();pulse.Stop();EndDrag(true);
     }
     public void Dispose()
     {
@@ -581,7 +582,7 @@ internal sealed class ParallelMonitorLayout : UserControl, IDisposable
     {
         if(!attached||disposed)return;
         var latest=controller.LastResult;if(ReferenceEquals(observed,latest)){UpdateActions();return;}
-        var prior=observed; observed=latest;transientResult=null;previewError=null;EndDrag(true);
+        var prior=observed; observed=latest;transientResult=null;previewError=null;EndDrag(true);InvalidateProfileObservation();
         if(!latest.Pending&&latest.Status!=MonitorApplyStatus.Unchanged)
         {
             // Terminal outcome must use freshly read actual geometry, never
@@ -600,13 +601,13 @@ internal sealed class ParallelMonitorLayout : UserControl, IDisposable
 
     void KickRead()
     {
-        if(!attached||disposed||operating||reads>0||!queuedRead)return;
+        if(!attached||disposed||operating||reads>0||profileBusy||!queuedRead)return;
         queuedRead=false;_=ReadCoreAsync();
     }
     async Task ReadCoreAsync()
     {
         if(!attached||disposed)return;
-        if(operating||reads>0){queuedRead=true;return;}
+        if(operating||reads>0||profileBusy){queuedRead=true;return;}
         long ticket=++readTicket;var resultAtStart=controller.LastResult;
         reads++;readError=null;Render();
         try
@@ -638,7 +639,7 @@ internal sealed class ParallelMonitorLayout : UserControl, IDisposable
 
     async Task OperateAsync(Func<Task<MonitorApplyResult>> operation)
     {
-        if(!attached||disposed||operating||reads>0)return;
+        if(!attached||disposed||operating||reads>0||profileBusy)return;
         operating=true;++readTicket;transientResult=null;previewError=null;EndDrag(true);Render();
         MonitorApplyResult? result=null;
         try{result=await operation();}
@@ -654,7 +655,7 @@ internal sealed class ParallelMonitorLayout : UserControl, IDisposable
     internal Task ApplyPreviewAsync()
     {
         if(!CanEdit||draft is not {Dirty:true} current)return Task.CompletedTask;
-        return OperateAsync(()=>controller.ApplyAsync(current));
+        return profileStage is {} stage?ApplyNamedProfileAsync(stage,current):OperateAsync(()=>controller.ApplyAsync(current));
     }
     internal Task KeepAsync()
     {

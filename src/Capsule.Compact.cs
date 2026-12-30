@@ -690,6 +690,7 @@ public partial class Capsule
     }
     internal Func<bool,Task<List<MonitorBrightness.Entry>>>? ReadBrightness {get;set;}
     internal Func<MonitorLayoutController>? MonitorControllerFactory {get;set;}
+    internal Func<MonitorProfileStore>? MonitorProfileStoreFactory {get;set;}
     ScrollViewer CreateBrightnessPage()
     {
         var page=new BrightnessPanel(ReadBrightness,sectionFirst,sectionFirst?OpenMonitorLayout:null);
@@ -699,7 +700,8 @@ public partial class Capsule
     void OpenMonitorLayout()
     {
         if(!sectionFirst||compactTab!=CompactTab.Brightness||gameActive||sliding)return;
-        var page=new ParallelMonitorLayout(MonitorControllerFactory?.Invoke()??MonitorLayoutController.Shared);
+        var profiles=MonitorProfileStoreFactory?.Invoke()??(MonitorControllerFactory==null?MonitorProfileStore.ForUser():null);
+        var page=new ParallelMonitorLayout(MonitorControllerFactory?.Invoke()??MonitorLayoutController.Shared,profiles);
         OpenPage(Ui.Pick("Яркость","Brightness"),page);
     }
     SoundAndDisplay CreateSoundPage()=>new(parallel:sectionFirst,sony:sectionFirst?Sony:null,openSony:OpenSony,contentChanged:()=>{if(Expanded&&!PageOpen&&SelectedTab==CompactTab.Mixer)UpdateShape();});

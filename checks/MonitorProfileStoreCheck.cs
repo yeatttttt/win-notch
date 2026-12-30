@@ -54,7 +54,21 @@ internal static class MonitorProfileStoreCheck
             "exact profile staging keeps fresh native cookie and does not Arrange or write");
         Check(ReferenceEquals(fresh.Original,horizontal)&&!fresh.Dirty&&Fails<InvalidOperationException>(()=>fresh.StageExactProfile(profile.Plan(new(original),settled,false))),
             "profile staging is immutable and rejects plan computed against another layout");
-        FreshProof(original,horizontal,draft);var temp=Directory.CreateTempSubdirectory("WinNotch-profile-fixture-");
+        FreshProof(original,horizontal,draft);
+        // Two distinct changes in a three-display profile must be one full
+        // controller transaction, not successive per-screen writes.
+        var c=new MonitorTile(new(10,3,20,3,"fixture:C"),"C",new Rectangle(-1920,0,1920,1080),MonitorRotation.Landscape,false,"mode-C");
+        var threeCurrent=new MonitorTopology([a,horizontal.Tiles[1],c]);
+        var threeSaved=new MonitorTopology([a,b with{Bounds=new Rectangle(-1080,-240,1080,1920)},c with{Bounds=new Rectangle(2560,0,1920,1080)}]);
+        var multi=MonitorLayoutProfile.Capture(Guid.NewGuid(),"Three",new(threeSaved),settled,false).Profile!;
+        var clean=new MonitorLayoutDraft(threeCurrent);var multiPlan=multi.Plan(clean,settled,false);
+        var multiDraft=clean.StageExactProfile(multiPlan);var threeAdapter=new Fake(threeCurrent);var threeController=new MonitorLayoutController(threeAdapter);
+        var transaction=threeController.ApplyAsync(multiDraft).GetAwaiter().GetResult();
+        Check(multiPlan.Changes.Count==2&&transaction.Pending&&threeAdapter.Writes==1&&threeAdapter.Active.SameLayout(threeSaved),
+            "two changed displays are one exact temporary atomic full-layout transaction");
+        threeController.RevertAsync(transaction.Token!.Value).GetAwaiter().GetResult();
+        Check(threeAdapter.Writes==2&&threeAdapter.Active.SameLayout(threeCurrent),"multi-display revert restores all original geometry together");
+        var temp=Directory.CreateTempSubdirectory("WinNotch-profile-fixture-");
         try
         {
             var file=Path.Combine(temp.FullName,"profiles.json");var store=new MonitorProfileStore(file);
