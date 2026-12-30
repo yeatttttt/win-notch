@@ -8,7 +8,7 @@
    <Button x:Name="Record" DockPanel.Dock="Right" FontFamily="Segoe Fluent Icons" FontSize="18" Width="38" Height="36"
            Content="&#xE720;" ToolTip="{DynamicResource Ui.Record}" Click="RecordClick" IsEnabled="False"/>
    <StackPanel VerticalAlignment="Center" Margin="0,0,8,0">
-    <TextBlock x:Name="Mode" FontWeight="SemiBold"/>
+    <TextBlock x:Name="Mode" FontWeight="SemiBold" TextWrapping="Wrap"/>
     <TextBlock x:Name="Status" TextWrapping="Wrap" FontSize="12" Foreground="#C3C2CD" Text="{DynamicResource Ui.DownloadHint}"/>
    </StackPanel>
   </DockPanel>
@@ -23,10 +23,13 @@
     </Border.Background>
    </Border>
    <TextBox x:Name="Result" Margin="3" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True" VerticalScrollBarVisibility="Auto"
-            AutomationProperties.Name="{DynamicResource Ui.Transcript}"/>
+            VerticalContentAlignment="Stretch" AutomationProperties.Name="{DynamicResource Ui.Transcript}"/>
   </Grid>
-  <TextBlock x:Name="VaultCaption" FontSize="12" Foreground="#B6B6C5" Margin="0,7,0,3"/>
-  <TextBox x:Name="VaultPath" ToolTip="{DynamicResource Ui.VaultPath}"/>
-  <Button x:Name="Retry" Content="{DynamicResource Ui.RetrySave}" Click="RetryClick" Visibility="Collapsed" HorizontalAlignment="Left" Margin="0,5,0,0"/>
+  <TextBlock x:Name="VaultCaption" TextWrapping="Wrap" FontSize="12" Foreground="#B6B6C5" Margin="0,7,0,3"/>
+  <TextBox x:Name="VaultPath" MinHeight="34" AutomationProperties.Name="{DynamicResource Ui.VaultPath}" ToolTip="{DynamicResource Ui.VaultPath}"/>
+  <StackPanel Orientation="Horizontal">
+   <Button x:Name="Retry" Content="{DynamicResource Ui.RetrySave}" Click="RetryClick" Visibility="Collapsed" HorizontalAlignment="Left" Margin="0,5,0,0"/>
+   <Button x:Name="Discard" Click="DiscardClick" Visibility="Collapsed" HorizontalAlignment="Left" Margin="6,5,0,0"/>
+  </StackPanel>
  </StackPanel>
 </UserControl>

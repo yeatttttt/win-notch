@@ -11,7 +11,7 @@ namespace WinNotch;
 
 public partial class Capsule : Window
 {
-    readonly Spring width = new(104), height = new(30), radius = new(15), reveal = new(0), compact = new(0);
+    readonly Spring width = new(104), height = new(30), radius = new(15), reveal = new(0), compact = new(0), attachment = new(0);
     readonly Stopwatch time = new();
     readonly DispatcherTimer toast = new() { Interval = TimeSpan.FromSeconds(2) };
     readonly DispatcherTimer dwell = new() { Interval = TimeSpan.FromMilliseconds(240) };
@@ -24,13 +24,7 @@ public partial class Capsule : Window
     internal CapsuleStyle CapsuleMode
     {
         get => style;
-        set
-        {
-            if (style == value) return;
-            style = value;
-            DrawMask();
-            UpdateShape();
-        }
+        set=>SetCapsuleMode(value,IsVisible&&SystemParameters.ClientAreaAnimation);
     }
     Widgets.ToolsPanel? tools;
     Grid? workspace;
@@ -43,26 +37,44 @@ public partial class Capsule : Window
     internal bool FilesSelected => filesSelected;
     internal Widgets.ToolsPanel Tools => tools!;
     internal Widgets.FileShelf Shelf => shelf!;
-    bool LiveVisible => strip.HasFlag(StripWidgets.Timer) && tools?.Active == true && !toast.IsEnabled;
+    bool LiveVisible => strip.HasFlag(StripWidgets.Timer) && tools?.Active == true && (!toast.IsEnabled || CollapsedLayout.Adaptive(sectionPreferences));
     internal bool PageOpen => Page.Visibility == Visibility.Visible;
     internal bool HoverToOpen { get; set; }
     internal bool ShowingTools => PageOpen;
     internal event Action? SettingsRequested;
     internal event Action? RecordRequested;
-    readonly DispatcherTimer savedTimeout = new() { Interval = TimeSpan.FromSeconds(6) };
+    static readonly TimeSpan SavedDuration=TimeSpan.FromSeconds(5);
+    readonly DispatcherTimer savedTimeout = new() { Interval = SavedDuration };
+    readonly DispatcherTimer recordingTick = new() { Interval=TimeSpan.FromMilliseconds(250) };
+    readonly TimeProvider recordingClock;
+    readonly Func<bool> recordingVisible;
+    WinNotch.Integration.RecordingProgress? recordingProgress;
+    long savedAt;
+    string elapsedRecording="—:—";double recordingElapsedHeight;
     Action? revealClip;
+    static readonly Brush LegacyRecordingStopFill=Widgets.Oled.BrushFrom("#59202C"), LegacySavedClipFill=Widgets.Oled.BrushFrom("#20242B");
 
     internal void RecordingSaved(Action reveal)
     {
-        if (!IsVisible) return;
+        if (!recordingVisible() || recording) return;
         dwell.Stop();
         savedTimeout.Stop();
         revealClip = reveal;
+        savedAt=recordingClock.GetTimestamp();
         SavedClipLabel.Text = Ui.Pick("Запись завершена","Recording complete");
         SavedClip.ToolTip = Ui.Pick("Показать видео в Проводнике","Show video in File Explorer");
         System.Windows.Automation.AutomationProperties.SetName(SavedClip,SavedClipLabel.Text + " · " + SavedClip.ToolTip);
-        savedTimeout.Start();
+        savedTimeout.Interval=SavedDuration;savedTimeout.Start();
         UpdateShape();
+    }
+
+    // Monotonic lifetime; hover never silently restarts the five seconds.
+    internal bool ExpireSavedClip()
+    {
+        if(revealClip==null)return false;
+        var remaining=SavedDuration-recordingClock.GetElapsedTime(savedAt);
+        if(remaining>TimeSpan.Zero){savedTimeout.Interval=remaining;return false;}
+        ClearSavedClip();UpdateShape();return true;
     }
 
     void ClearSavedClip()
@@ -72,17 +84,20 @@ public partial class Capsule : Window
         SavedClip.Visibility = Visibility.Collapsed;
     }
 
-    bool recording;
-    internal void ShowRecording(bool active, bool shortcut)
+    bool recording,recordingShortcut;
+    internal void ShowRecording(bool active, bool shortcut,WinNotch.Integration.RecordingProgress? progress=null)
     {
         if (active) ClearSavedClip();
         recording = active;
+        recordingProgress=active?progress:null;
+        recordingShortcut=active&&shortcut;
+        elapsedRecording=recordingProgress?.Text??"—:—";
         RecordingStop.ToolTip = Ui.Pick("Остановить запись", "Stop recording") + (shortcut ? " · Ctrl+Shift+F9" : "");
         if (tools != null)
         {
             if (active)
             {
-                tools.ScreenRecord.Content = Ui.Pick("Стоп", "Stop");
+                tools.ScreenRecord.Content = Ui.Pick("Стоп", "Stop")+" "+elapsedRecording;
                 tools.ScreenRecord.ToolTip = RecordingStop.ToolTip;
                 tools.ScreenRecord.Background = new SolidColorBrush(Color.FromRgb(103, 27, 44));
             }
@@ -93,8 +108,31 @@ public partial class Capsule : Window
                 tools.ScreenRecord.ClearValue(Control.BackgroundProperty);
             }
             tools.ScreenRecord.Tag = active ? "\uE71A" : "\uE714";
+            tools.RefreshPinnedRecording();
         }
+        SyncRecordingClock();
         UpdateShape();
+    }
+    void SyncRecordingClock()
+    {
+        if(recording&&recordingVisible()){RefreshRecordingElapsed();recordingTick.Start();}
+        else recordingTick.Stop();
+    }
+    internal void RefreshRecordingElapsed()
+    {
+        if(!recording)return;
+        string elapsed=recordingProgress?.Text??"—:—";
+        bool changed=elapsed!=elapsedRecording;
+        elapsedRecording=elapsed;
+        if(tools!=null)
+        {
+            string label=Ui.Pick("Стоп","Stop")+" "+elapsed;
+            if(!Equals(tools.ScreenRecord.Content,label))tools.ScreenRecord.Content=label;
+            if(!Equals(tools.ScreenRecord.Tag,"\uE71A"))tools.ScreenRecord.Tag="\uE71A";
+            tools.ScreenRecord.ToolTip=RecordingStop.ToolTip;
+            if(tools.ActivePinnedView is Core.PinnedRecordingView pinned)pinned.Refresh(elapsed);
+        }
+        if(changed)UpdateShape();
     }
     internal bool Playing { get; set; }
     internal bool SystemNotice => toast.IsEnabled && MiniIcon.Text != "\uE8D6";
@@ -107,41 +145,85 @@ public partial class Capsule : Window
 
     public Capsule() : this(null) { }
 
-    internal Capsule(string? shelfStorage, bool dismissOnOutsideClick = true)
+    internal Capsule(string? shelfStorage, bool dismissOnOutsideClick = true, TimeProvider? recordingTimeProvider=null,Func<bool>? recordingVisibility=null)
     {
+        recordingClock=recordingTimeProvider??TimeProvider.System;
+        recordingVisible=recordingVisibility??(()=>IsVisible);
         this.shelfStorage = shelfStorage;
         agenda = new(shelfStorage == null ? null : System.IO.Path.Combine(shelfStorage, "calendar.json"));
         InitializeComponent();
+        Player.SectionHeightChanged+=()=>{if(SectionFirstMode&&Expanded&&SelectedTab==CompactTab.Player)UpdateShape();};
+        Player.SectionMetadataChanged+=()=>{if(SectionFirstMode&&SelectedTab==CompactTab.Player)UpdateCompactContext();};
+        Caption.SizeChanged+=(_,e)=>{if(e.WidthChanged)QueueCollapsedResize();};
+        MiniMeter.SizeChanged+=(_,e)=>{if(e.WidthChanged)QueueCollapsedResize();};
         Ui.Apply(Resources, false);
-        GameHost.Content = gameStrip;
+        GameHost.Content = gameStrip;gameStrip.LayoutChanged+=QueueCollapsedResize;
         Body.RenderTransform = new TransformGroup { Children = { edgeShift, placement } };
-        outside = new(this, p => Body.Clip.FillContains(TranslatePoint(p, Body)));
+        outside = new(this, p => Body.Clip.FillContains(TranslatePoint(p, Body)),()=>HasPopup(Panel)||HasPopup(Page));
         if (dismissOnOutsideClick) outside.Outside += CloseFromOutside;
-        outside.GameDoubleClick += () => { if (gameActive && !sliding) GameDismissed?.Invoke(); };
+
         AddHandler(ButtonBase.ClickEvent, new RoutedEventHandler(AnimateClick), true);
+        PageScroll.ScrollChanged += (_,e) =>
+        {
+            if(ReferenceEquals(e.OriginalSource,PageScroll) && Math.Abs(e.ExtentHeightChange)>.5)
+                RefitInlineTool();
+        };
+        PreviewMouseDown += (_,e) =>
+        {
+            if(CurrentWidget is Widgets.AgendaPage{IsDialogOpen:true} calendar&&!calendar.IsDialogSource(e.OriginalSource as DependencyObject)){e.Handled=true;return;}
+            if(shelf?.DialogOpen==true && !shelf.IsConfirmationSource(e.OriginalSource as DependencyObject))
+            { e.Handled=true;shelf.CancelDeletion(); }
+            else if(transfer?.Clipboard.ClearDialogOpen==true&&!transfer.Clipboard.IsClearConfirmationSource(e.OriginalSource as DependencyObject))
+            { e.Handled=true;transfer.Clipboard.CancelClear(); }
+            // Do not swallow successful native input: WPF must still receive
+            // the original mouse event for list selection/caret placement.
+            if(!e.Handled&&e.ChangedButton==MouseButton.Left)ActivatePointerEditor(e.OriginalSource as DependencyObject);
+        };
         PreviewKeyDown += (_, e) =>
         {
+            if(CurrentWidget is Widgets.AgendaPage{IsDialogOpen:true} calendar)
+            {if(e.Key==Key.Escape){e.Handled=true;calendar.TryCloseDialog();}else if(!calendar.IsDialogSource(e.OriginalSource as DependencyObject))e.Handled=true;return;}
+            if(shelf?.DialogOpen==true)
+            {
+                if(e.Key==Key.Escape) { e.Handled=true;shelf.CancelDeletion(); }
+                else if(!shelf.IsConfirmationSource(e.OriginalSource as DependencyObject))
+                { e.Handled=true;if(e.Key==Key.Enter)shelf.CancelDeletion(); }
+                return;
+            }
+            if(transfer?.Clipboard.ClearDialogOpen==true)
+            {
+                if(e.Key==Key.Escape){e.Handled=true;transfer.Clipboard.CancelClear();}
+                else if(!transfer.Clipboard.IsClearConfirmationSource(e.OriginalSource as DependencyObject)){e.Handled=true;if(e.Key==Key.Enter)transfer.Clipboard.CancelClear();}
+                return;
+            }
+            if(e.Key==Key.Escape&&ActiveUtilityView is Widgets.NoteBook{DeleteConfirmationOpen:true} noteBook)
+            {e.Handled=true;noteBook.CancelDeleteConfirmation();return;}
+            if(e.Key==Key.Escape&&ActiveDictationView is Voice.VoiceNote{CloseConfirmationOpen:true} activeDictation)
+            {e.Handled=true;activeDictation.CancelCloseConfirmation();return;}
+            if(e.Key==Key.Escape&&ActiveDictationView is Voice.VoiceNote{DiscardConfirmationOpen:true} dictation)
+            {e.Handled=true;dictation.CancelDiscardButton?.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));return;}
+            if(e.Key==Key.Escape&&!PageOpen&&CurrentWidget is Widgets.WeatherPage weatherPage&&weatherPage.TryCloseParallelDetailOrEdit()){e.Handled=true;return;}
             if (e.Key != Key.Escape || !PageOpen || HasPopup(Page)) return;
             e.Handled = true;
             BackTool();
         };
-        RecordingStop.Click += (_,_) => { if (recording) RecordRequested?.Invoke(); };
+        RecordingStop.Click += (_,_) => { if (recording && !gameActive && !sliding) RecordRequested?.Invoke(); };
         SavedClip.Click += (_,_) =>
         {
+            if(ExpireSavedClip())return;
             var reveal = revealClip;
             ClearSavedClip();
             UpdateShape();
             reveal?.Invoke();
         };
-        savedTimeout.Tick += (_,_) =>
-        {
-            if (SavedClip.IsMouseOver) return;
-            ClearSavedClip();
-            UpdateShape();
-        };
+        savedTimeout.Tick += (_,_) => ExpireSavedClip();
+        recordingTick.Tick += (_,_) => RefreshRecordingElapsed();
+        IsVisibleChanged += (_,_)=>SyncRecordingClock();
+        Closed+=(_,_)=>{recordingTick.Stop();ClearSavedClip();};
         RecordingStop.MouseEnter += (_,_) => dwell.Stop();
         dragLeave.Tick += (_,_) => { dragLeave.Stop(); EndFileDrag(false); };
         SourceInitialized += (_,_) => { Host.Configure(this); ConfigureClipboard(); SyncInput(); };
+        Deactivated+=(_,_)=>ReleaseAllKeyboardInput();
         toast.Tick += (_,_) => { toast.Stop(); UpdateShape(); };
         dwell.Tick += (_,_) =>
         {
@@ -158,18 +240,25 @@ public partial class Capsule : Window
             EnsureWorkspace();
             if (!IsVisible || dockStart != null || Expanded) return;
             preview = Expanded = true;
+            OpenStartupSection();
             UpdateShape();
         };
         leave.Tick += (_,_) =>
         {
             leave.Stop();
             if (hovering || !preview || dockStart != null) return;
-            if (!previewOrigin.IsEmpty && Host.PointerInside(previewOrigin)) leave.Start();
+            if (shelf?.DialogOpen==true || transfer?.Clipboard.ClearDialogOpen==true || CurrentWidget is Widgets.AgendaPage{IsDialogOpen:true} || HasPopup(Panel) || !previewOrigin.IsEmpty && Host.PointerInside(previewOrigin)) leave.Start();
             else Toggle();
         };
         IsVisibleChanged += (_,_) =>
         {
-            if (IsVisible) { SyncInput(); UpdateShape(); return; }
+            if (IsVisible)
+            {
+                BeginFirstAppearance(SectionFirstMode&&SystemParameters.ClientAreaAnimation);
+                SyncInput();UpdateShape();return;
+            }
+            ReleaseAllKeyboardInput();
+            EndFirstAppearance();
             if (Body.IsMouseCaptured) Body.ReleaseMouseCapture();
             dragLeave.Stop();
             EndFileDrag(false);
@@ -180,12 +269,13 @@ public partial class Capsule : Window
             hovering = false;
             outside.Stop();
             if (preview) preview = Expanded = false;
+            data.SetGameOverlayDemand(0);
             gameStrip.Run(0);
             StopDockMotion();
             RestorePageHost();
             EndFrames();
         };
-        Closed += (_,_) => { EndDock(); StopDockMotion(); EndFrames(); StopFeeds(); dragLeave.Stop(); gameStrip.Dispose(); devices?.Dispose(); inbox.Dispose(); outside.Dispose(); (PageScroll.Content as IDisposable)?.Dispose(); tools?.Dispose(); };
+        Closed += (_,_) => { EndFirstAppearance();ReleaseAllKeyboardInput();EndDock(); StopDockMotion(); EndFrames(); StopFeeds(); dragLeave.Stop(); gameStrip.Dispose(); devices?.Dispose(); inbox.Dispose(); outside.Dispose(); (PageScroll.Content as IDisposable)?.Dispose(); tools?.Dispose(); };
     }
 
     private void Enter(object sender, MouseEventArgs e)
@@ -207,8 +297,9 @@ public partial class Capsule : Window
 
     private void Pressed(object sender, MouseButtonEventArgs e)
     {
-        if (gameActive || sliding || PageOpen || dragging) return;
-        for (var node = e.OriginalSource as DependencyObject; node != null && node != Body; node = VisualTreeHelper.GetParent(node))
+        if (gameActive || sliding || PageOpen || dragging || shelf?.DialogOpen==true || transfer?.Clipboard.ClearDialogOpen==true || CurrentWidget is Widgets.AgendaPage{IsDialogOpen:true}) return;
+        if(PlanKeyboardPointer(e.OriginalSource as DependencyObject)?.Focus is Widgets.ParallelImageReader)return;
+        for (var node = e.OriginalSource as DependencyObject; node != null && node != Body; node = InputTree.Parent(node))
             if (node is ButtonBase or RangeBase or ListBoxItem or TextBox or ScrollBar) return;
         BeginDock(e);
     }
@@ -221,40 +312,108 @@ public partial class Capsule : Window
             ShowWorkspaceTab(false);
             return;
         }
-        if (preview) { preview = false; leave.Stop(); outside.Start(); }
+        if (preview) { preview = false; leave.Stop(); SyncInput(); }
         else Toggle();
+        if(Expanded)FocusPinnedKeyboardSurface();
     }
 
-    internal void Toggle()
+    internal void Toggle()=>ToggleCore(null);
+    internal void OpenCollapsedSection(CompactTab tab)=>ToggleCore(tab);
+    void ToggleCore(CompactTab? explicitTab)
     {
+        if(Expanded&&(CurrentWidget is Widgets.AgendaPage{IsDialogOpen:true}||PageScroll.Content is Options{BlocksNavigation:true}))return;
+        if(Expanded&&!AllowDictationNavigation(()=>ToggleCore(explicitTab)))return;
+        if(Expanded)ReleaseAllKeyboardInput(restorePrevious:true);
         if (Expanded && PageOpen) ClosePage();
+        if (Expanded){shelf?.CancelDeletion();transfer?.Clipboard.CancelClear();tools?.SuspendPinnedView();if(CurrentWidget is Widgets.WeatherPage weatherPage)weatherPage.TryCloseParallelDetailOrEdit();}
         toast.Stop();
         dwell.Stop();
         leave.Stop();
         preview = false;
         Expanded = !Expanded;
-        if (Expanded) EnsureWorkspace();
+        if (Expanded)
+        {
+            EnsureWorkspace();
+            if(SectionFirstMode)
+            {
+                if(explicitTab is CompactTab tab)Navigate(tab); else OpenStartupSection();
+            }
+        }
         SyncInput();
         UpdateShape();
     }
 
-    bool inlineTool, closingTool;
+    bool inlineTool, closingTool, inlineFitQueued;
+    FrameworkElement? inlineOwner;
+    bool InlineSony=>inlineTool&&PageScroll.Content is Widgets.SonyPage{ParallelPresentation:true};
+    bool InlineSettings=>inlineTool&&PageScroll.Content is Options{ParallelPresentation:true};
+    bool InlineNotes=>inlineTool&&PageScroll.Content is Widgets.NoteBook{ParallelPresentation:true};
+    bool InlineMonitor=>inlineTool&&PageScroll.Content is Widgets.ParallelMonitorLayout;
+    bool InlineSectionDetail=>InlineSony||InlineSettings||InlineNotes||InlineMonitor;
+    bool ParallelUtility(object? content)=>sectionFirst&&content is Widgets.ParallelQrPage or Widgets.ParallelImageReader or Widgets.PickerPreview or Widgets.SonyPage{ParallelPresentation:true} or Options{ParallelPresentation:true} or Voice.VoiceNote{ParallelPresentation:true} or Widgets.NoteBook{ParallelPresentation:true} or Widgets.ParallelCleanLinkPage or Widgets.ParallelMonitorLayout or Widgets.RecordingSetup{ParallelPresentation:true} or Widgets.ToolsPanel.TimerDetail;
+    bool SizeInlineUtility(object? content) =>
+        content is Widgets.NoteBook or Widgets.Toolbox.QrContent or Voice.VoiceNote || ParallelUtility(content);
+    Style? oldPageButtonStyle;
+
+    void RefitInlineTool()
+    {
+        if(!inlineTool || !SizeInlineUtility(PageScroll.Content) || inlineFitQueued) return;
+        inlineFitQueued=true;
+        Dispatcher.BeginInvoke(() =>
+        {
+            inlineFitQueued=false;
+            if(Expanded && PageOpen && inlineTool && SizeInlineUtility(PageScroll.Content)) UpdateShape();
+        },DispatcherPriority.Loaded);
+    }
     Point toolOrigin;
     internal void OpenPage(string title, FrameworkElement content) => OpenContent(title, content, false);
+    internal void OpenPage(string title, FrameworkElement content,Func<bool>? keyboardAdmission) => OpenContent(title, content, false,keyboardAdmission);
     internal void OpenTool(string title, FrameworkElement content) => OpenContent(title, content, true);
 
-    void OpenContent(string title, FrameworkElement content, bool utility)
+    internal void OpenRecordingSetup(Widgets.RecordingSetup setup)
     {
-        if (gameActive || sliding) return;
+        if(gameActive||sliding||CurrentWidget is Widgets.AgendaPage{IsDialogOpen:true}||PageScroll.Content is Options{BlocksNavigation:true}){setup.Dispose();return;}
+        if(!AllowDictationNavigation(()=>OpenRecordingSetup(setup),setup.Dispose))return;
+        if(setup.ParallelPresentation&&SectionFirstMode)
+        {
+            if(!Expanded)OpenCollapsedSection(CompactTab.Tools);else ShowCompactTab(CompactTab.Tools,false,explicitRoute:true);
+            if(!Expanded||compactTab!=CompactTab.Tools){setup.Dispose();return;}
+        }
+        OpenTool(Ui.Pick("Запись экрана","Screen recording"),setup);
+    }
+
+    void OpenContent(string title, FrameworkElement content, bool utility,Func<bool>? keyboardAdmission=null)
+    {
+        if(ReferenceEquals(PageScroll.Content,content)&&PageOpen)return;
+        void Abandon(){if(content is IDisposable disposable)disposable.Dispose();}
+        if (gameActive || sliding || CurrentWidget is Widgets.AgendaPage{IsDialogOpen:true} || PageScroll.Content is Options{BlocksNavigation:true}) {Abandon();return;}
+        if(!AllowDictationNavigation(()=>OpenContent(title,content,utility,keyboardAdmission),Abandon))return;
+        using var keyboardTransfer=BeginKeyboardRouteTransfer();
         if (PageOpen) ClosePage();
         if (!Expanded) Toggle();
+        tools?.SuspendPinnedView();
+        if(CurrentWidget is Widgets.WeatherPage weatherPage)weatherPage.TryCloseParallelDetailOrEdit();
         preview = false;
         leave.Stop();
-        if(IsVisible)outside.Start();
+        SyncInput();
 #pragma warning disable WPF0001
         if (ThemeMode != ThemeMode.Dark) ThemeMode = ThemeMode.Dark;
 #pragma warning restore WPF0001
-        inlineTool = utility && compactMode && compactTab == CompactTab.Tools && compactContent != null;
+        bool sonyDetail=sectionFirst&&content is Widgets.SonyPage{ParallelPresentation:true}&&compactTab is CompactTab.Mixer or CompactTab.Devices;
+        bool parallelSettings=sectionFirst&&content is Options{ParallelPresentation:true};
+        bool parallelNotes=sectionFirst&&content is Widgets.NoteBook{ParallelPresentation:true};
+        bool parallelMonitor=sectionFirst&&content is Widgets.ParallelMonitorLayout&&compactTab==CompactTab.Brightness;
+        bool parallelRecording=sectionFirst&&content is Widgets.RecordingSetup{ParallelPresentation:true}&&compactTab==CompactTab.Tools;
+        if(parallelNotes&&content is Widgets.NoteBook note){note.AttachBack(ClosePage);note.SectionHeightChanged+=RefitInlineTool;}
+        inlineTool = compactMode && compactContent!=null && (utility && compactTab==CompactTab.Tools||sonyDetail||parallelSettings||parallelMonitor);
+        if(parallelSettings&&content is Options draft){draft.SectionHeightChanged+=RefitInlineTool;draft.DraftChanged+=QueueDeferredDictationTransitions;}
+        if(parallelMonitor&&content is Widgets.ParallelMonitorLayout monitor)
+        {
+            monitor.AttachBack(ClosePage);
+            monitor.SectionHeightChanged+=()=>{if(ReferenceEquals(PageScroll.Content,monitor)){RefitInlineTool();QueueDeferredDictationTransitions();}};
+        }
+        if(parallelRecording&&content is Widgets.RecordingSetup recordingSetup){recordingSetup.AttachBack(ClosePage);recordingSetup.SectionHeightChanged+=RefitInlineTool;}
+        if(sectionFirst&&content is Voice.VoiceNote{ParallelPresentation:true} voice)voice.SectionHeightChanged+=()=>{RefitInlineTool();QueueDeferredDictationTransitions();};
         if (inlineTool)
         {
             var host = compactContent!;
@@ -264,31 +423,58 @@ public partial class Capsule : Window
             Body.Children.Remove(Page);
             Page.Margin = new(0);
             Page.Width = double.NaN;
-            Page.Height = 300;
+            Page.Height = double.NaN;
+            Page.VerticalAlignment = VerticalAlignment.Stretch;
             Page.HorizontalAlignment = HorizontalAlignment.Stretch;
-            host.Child = null;
+            inlineOwner=(FrameworkElement)host.Child;host.Child = null;
             var layer = new Grid { ClipToBounds = true };
-            layer.Children.Add(tools!);
+            if(ParallelUtility(content))inlineOwner.Visibility=Visibility.Hidden;
+            layer.Children.Add(inlineOwner);
             layer.Children.Add(Page);
             host.Child = layer;
         }
-        if(content is Widgets.SonyPage)SizeSonyPage();
+        if(content is Widgets.SonyPage&&!inlineTool)SizeSonyPage();
         PageTitle.Text = title;
-        PageScroll.VerticalScrollBarVisibility = content is Options or Widgets.SonyPage ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto;
+        bool settingsPage=content is Options;
+        bool parallelTool=inlineTool&&ParallelUtility(content);
+        SetNativeUtilityPageStyle(parallelTool);
+        Page.Children.OfType<DockPanel>().Single().Visibility=sonyDetail||parallelSettings||parallelNotes||parallelMonitor||parallelRecording?Visibility.Collapsed:Visibility.Visible;
+        Page.Children.OfType<Border>().Single().Visibility=sonyDetail||parallelSettings||parallelNotes||parallelMonitor||parallelRecording?Visibility.Collapsed:Visibility.Visible;
+        Page.RowDefinitions[0].Height=new(sonyDetail||parallelSettings||parallelNotes||parallelMonitor||parallelRecording?0:parallelTool?36:settingsPage?44:54);
+        PageScroll.Margin=parallelTool?new Thickness(0,0,0,8):settingsPage?new Thickness(8,0,8,7):new Thickness(14,0,14,17);
+        PageScroll.VerticalScrollBarVisibility = content is Options or Widgets.SonyPage or Widgets.ParallelMonitorLayout ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto;
         PageScroll.Content = content;
         PageScroll.ScrollToTop();
-        if (inlineTool) ZoomTool(false); else Transition(Page, 28);
+        if(parallelTool){Page.BeginAnimation(UIElement.OpacityProperty,null);Page.Opacity=1;Page.RenderTransform=Transform.Identity;}
+        else if (inlineTool) ZoomTool(false); else Transition(Page, 28);
         Page.Visibility = Visibility.Visible;
+        if(parallelSettings)RefreshCompactNavigation();
         Panel.Visibility = inlineTool ? Visibility.Visible : Visibility.Hidden;
-        Host.Input(this, true);
+        bool keyboard=(keyboardAdmission?.Invoke()??true)&&RequestKeyboardInput(content);
         UpdateShape();
-        Dispatcher.BeginInvoke(() =>
+        long ticket=KeyboardInputRevision;
+        if(keyboard)Dispatcher.BeginInvoke(() =>
         {
-            if (PageScroll.Content != content) return;
-            var editor = content is Options ? null : FindEditor(content);
-            if (editor != null) editor.Focus();
-            else { content.Focusable = true; content.Focus(); }
-        }, DispatcherPriority.Input);
+            if(PageScroll.Content!=content||HasPopup(Page)||!OwnsKeyboardInput(content,ticket))return;
+            var editor=content is Options?null:FindEditor(content);
+            if(editor!=null)FocusKeyboardTarget(content,editor);
+            else{content.Focusable=true;FocusKeyboardTarget(content,content);}
+        },DispatcherPriority.Input);
+    }
+
+
+    void SetNativeUtilityPageStyle(bool enabled)
+    {
+        if(oldPageButtonStyle==null&&Page.Resources.Contains(typeof(Button)))oldPageButtonStyle=Page.Resources[typeof(Button)] as Style;
+        if(enabled)Page.Resources.Remove(typeof(Button));else if(oldPageButtonStyle!=null)Page.Resources[typeof(Button)]=oldPageButtonStyle;
+        var header=Page.Children.OfType<DockPanel>().Single();
+        var rule=Page.Children.OfType<Border>().Single();
+        var back=header.Children.OfType<Button>().Single();
+        header.Margin=enabled?new(0,0,0,6):new(16,8,16,8);rule.Margin=enabled?new(0,0,0,4):new(14,0,14,4);
+        back.IsEnabled=true;back.Width=enabled?24:36;back.Height=enabled?24:double.NaN;back.Focusable=enabled;
+        if(enabled)back.SetResourceReference(FrameworkElement.StyleProperty,"LinearNav");else back.ClearValue(FrameworkElement.StyleProperty);
+        PageTitle.FontSize=enabled?15:17;PageTitle.Margin=enabled?new(7,0,0,0):new(10,0,10,0);
+        if(enabled)PageTitle.FontFamily=Widgets.Parallel.Font;else PageTitle.ClearValue(TextBlock.FontFamilyProperty);
     }
 
     internal static Size SonyPageSize(double availableWidth,double availableHeight) =>
@@ -315,7 +501,8 @@ public partial class Capsule : Window
     void RestorePageHost()
     {
         if(PageScroll.Content is Widgets.SonyPage||Body.Height<=376)return;
-        Body.Height=376;ResizePageHost();
+        double wanted = Math.Max(376,Expanded && compactMode && (!PageOpen||inlineTool) ? height.Target + 4 : 376);
+        if (Body.Height != wanted) { Body.Height = wanted; ResizePageHost(); }
     }
 
     static System.Windows.Controls.TextBox? FindEditor(DependencyObject root)
@@ -329,7 +516,7 @@ public partial class Capsule : Window
     void PageBack(object sender, RoutedEventArgs e) => BackTool();
     void BackTool()
     {
-        if (inlineTool && SystemParameters.ClientAreaAnimation) { if (!closingTool) ZoomTool(true); }
+        if (inlineTool && !ParallelUtility(PageScroll.Content) && SystemParameters.ClientAreaAnimation) { if (!closingTool) ZoomTool(true); }
         else ClosePage();
     }
 
@@ -352,9 +539,11 @@ public partial class Capsule : Window
 
     internal void ClosePage()
     {
-        if (!PageOpen) return;
+        if (!PageOpen || PageScroll.Content is Options{BlocksNavigation:true}) return;
+        if(!AllowDictationNavigation(ClosePage))return;
         if (PageScroll.Content is IDisposable disposable) disposable.Dispose();
         bool wide=PageScroll.Content is Widgets.SonyPage;
+        bool settings=InlineSettings;
         PageScroll.Content = null;
         if(wide){Page.Width=408;Page.Height=324;if(!IsVisible)RestorePageHost();}
         bool inline = inlineTool;
@@ -362,26 +551,32 @@ public partial class Capsule : Window
         {
             inlineTool = closingTool = false;
             ((Grid)Page.Parent).Children.Clear();
-            compactContent!.Child = tools;
+            if(inlineOwner!=null)inlineOwner.Visibility=Visibility.Visible;
+            compactContent!.Child = inlineOwner??tools;inlineOwner=null;
             Page.Width = 408;
             Page.Height = 324;
             Page.Margin = new(0,8,0,0);
             Page.HorizontalAlignment = HorizontalAlignment.Center;
+            Page.VerticalAlignment = VerticalAlignment.Top;
             Page.RenderTransformOrigin = new(0,0);
             Page.RenderTransform = Transform.Identity;
             Page.BeginAnimation(OpacityProperty,null);
             Body.Children.Add(Page);
         }
         Page.Visibility = Visibility.Collapsed;
+        if(settings)RefreshCompactNavigation();
+        QueueDeferredDictationTransitions();
         Panel.Visibility = Visibility.Visible;
         if (!inline) Transition(workspace!, -18);
-        Host.Input(this, false);
+        ReleaseAllKeyboardInput(restorePrevious:true);
         UpdateShape();
     }
 
     static void AnimateClick(object sender, RoutedEventArgs e)
     {
         if (!SystemParameters.ClientAreaAnimation || e.OriginalSource is not Button { IsVisible: true } button) return;
+        // Parallel navigation has a fixed visible hit target, not a scale pulse.
+        if(sender is Capsule { SectionFirstMode:true })return;
         var scale = new ScaleTransform();
         button.RenderTransformOrigin = new Point(.5, .5);
         button.RenderTransform = scale;
@@ -412,7 +607,7 @@ public partial class Capsule : Window
         if (Side && readings != null)
         {
             double previous = readings.SideLength;
-            readings.ArrangeColumn(Playing, LiveVisible, LiveTime.Text, MiniCover, CollapsedCodec);
+            readings.ArrangeColumn(Playing, LiveVisible, LiveTime.Text, MiniCover, CollapsedCodec,Caption.Text,LiveIcon.Text);
             if (previous != readings.SideLength) UpdateShape();
         }
         else if (LiveVisible != (Live.Visibility == Visibility.Visible)) UpdateShape();
@@ -420,13 +615,21 @@ public partial class Capsule : Window
 
     internal void CloseFromOutside()
     {
-        if (PageScroll.Content is Widgets.ImageReader or Widgets.PickerPreview || HasPopup(Panel) || shelf?.DialogOpen == true) return;
+        if(CurrentWidget is Widgets.AgendaPage{IsDialogOpen:true} calendar){calendar.TryCloseDialog();return;}
+        if(!PageOpen&&CurrentWidget is Widgets.WeatherPage weatherPage&&weatherPage.TryCloseParallelDetailOrEdit())return;
+        if(shelf?.DialogOpen==true){shelf.CancelDeletion();return;}
+        if(transfer?.Clipboard.ClearDialogOpen==true){transfer.Clipboard.CancelClear();return;}
+        if(ActiveUtilityView is Widgets.NoteBook{DeleteConfirmationOpen:true} noteBook){noteBook.CancelDeleteConfirmation();return;}
+        if(ActiveDictationView is Voice.VoiceNote{CloseConfirmationOpen:true} activeDictation){activeDictation.CancelCloseConfirmation();return;}
+        if(ActiveDictationView is Voice.VoiceNote{DiscardConfirmationOpen:true} dictation){dictation.CancelDiscardButton?.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));return;}
+        if (PageOpen&&PageScroll.Content is Widgets.ImageReader or Widgets.ParallelImageReader or Widgets.PickerPreview ||
+            ActiveUtilityView is Widgets.ParallelImageReader{IsBusy:true} or Widgets.PickerPreview{State:Widgets.PickerPreview.Stage.Picking} or Widgets.ParallelQrPage{IsBusy:true} || HasPopup(Panel)) return;
         if (Expanded && dockStart == null && !dragging && !preview && !HasPopup(Page)) Toggle();
     }
 
     static bool HasPopup(DependencyObject root)
     {
-        if (root is System.Windows.Controls.ComboBox { IsDropDownOpen: true }) return true;
+        if (root is FrameworkElement { ContextMenu.IsOpen: true } or System.Windows.Controls.ComboBox { IsDropDownOpen: true } or System.Windows.Controls.Primitives.Popup { IsOpen: true }) return true;
         for (int i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
             if (HasPopup(VisualTreeHelper.GetChild(root, i))) return true;
         return false;
@@ -437,17 +640,21 @@ public partial class Capsule : Window
         if (workspace != null) return;
         if (tools == null)
         {
-            tools = new() { Sony = Sony, OpenSony = OpenSony };
+            tools = new() { Sony = Sony, OpenSony = OpenSony, PinnedRecordingFactory = pinnedRecordingFactory };
             tools.CountdownChanged += Countdown;
+            tools.SectionHeightChanged+=QueueToolsRefit;
+            tools.PinnedViewChanged+=()=>{PruneKeyboardInput();QueueToolsRefit();QueueDeferredDictationTransitions();};
+            tools.KeyboardPinSelecting=BeginExplicitPinKeyboard;
+            tools.KeyboardPinCompleted=ticket=>FocusPinnedKeyboardSurface(ticket);
             tools.Settings += () => SettingsRequested?.Invoke();
             tools.Snipping += Toggle;
+            tools.SnippingAdmission=resume=>!gameActive&&!sliding&&PageScroll.Content is not Options{BlocksNavigation:true}&&AllowDictationNavigation(resume);
             tools.ScreenRecord.Click += (_,_) => RecordRequested?.Invoke();
             tools.Opened += OpenTool;
             tools.Picked += value => Notify(value, "\uE790");
             tools.Finished += () => Notify(Ui.Pick("Таймер завершён", "Timer finished"), "\uE823", true);
         }
-        tools.DevicesButton.Visibility = compactMode && VisibleTab(CompactTab.Devices) ? Visibility.Collapsed : Visibility.Visible;
-        tools.DisplayButton.Visibility = compactMode && VisibleTab(CompactTab.Brightness) ? Visibility.Collapsed : Visibility.Visible;
+        ConfigureToolsSection();
         calendar ??= new Widgets.MonthWidget();
 
 #pragma warning disable WPF0001
@@ -461,6 +668,7 @@ public partial class Capsule : Window
         workspace.ColumnDefinitions.Add(new ColumnDefinition());
 
         Card(0, calendar);
+        Player.Width = 416;
         playerHost = new Viewbox { Child = Player, Width = 350, StretchDirection = StretchDirection.DownOnly };
         Card(1, playerHost);
 
@@ -525,7 +733,7 @@ public partial class Capsule : Window
 
     void DragFiles(object sender, DragEventArgs e)
     {
-        if (PageScroll.Content is Widgets.ImageReader || shelf?.Exporting == true) return;
+        if (PageScroll.Content is Widgets.ImageReader || shelf?.Exporting == true || ProtectedPageBlocksImplicitClose) return;
         if (gameActive || sliding || !e.Data.GetDataPresent(DataFormats.FileDrop)) return;
         dragLeave.Stop();
         ShowDropTarget();
@@ -535,7 +743,7 @@ public partial class Capsule : Window
 
     internal void ShowDropTarget()
     {
-        if (dragging) return;
+        if (dragging||ProtectedPageBlocksImplicitClose) return;
         openedForDrop = !Expanded;
         dragging = true;
         dwell.Stop();
@@ -573,7 +781,7 @@ public partial class Capsule : Window
         {
             if (PageOpen) ClosePage();
             preview = false;
-            outside.Start();
+            SyncInput();
             ShowWorkspaceTab(true);
         }
         else if (openedForDrop || preview && !hovering) { preview = false; Expanded = false; }
@@ -592,21 +800,99 @@ public partial class Capsule : Window
         UpdateShape();
     }
 
+    bool collapsedResizeQueued;
+    void QueueCollapsedResize()
+    {
+        if(collapsedResizeQueued||Expanded||!IsVisible||!CollapsedLayout.Adaptive(sectionPreferences))return;
+        collapsedResizeQueued=true;
+        Dispatcher.BeginInvoke(()=>
+        {
+            collapsedResizeQueued=false;
+            if(!Expanded&&IsVisible)UpdateShape();
+        },DispatcherPriority.Background);
+    }
+
+    bool GameOverlayShape=>gameActive&&gameMetrics!=0&&!Expanded;
+
     internal void UpdateShape()
     {
         UpdateGame();
-        bool game = GameHost.Visibility == Visibility.Visible;
+        PruneKeyboardInput();
+        bool game = GameOverlayShape;
         bool saved = revealClip != null && !game && !dragging;
         bool banner = saved && !Expanded;
         SavedClip.Visibility = saved ? Visibility.Visible : Visibility.Collapsed;
         bool column = Side && readings != null && !game;
+        bool adaptive=CollapsedLayout.Adaptive(sectionPreferences);
+        bool parallel=SectionFirstMode;
+        var density=CollapsedLayout.For(sectionPreferences.Density,parallel);
+        bool showRecording=recording&&!Expanded;
+        // The game/slide HWND intentionally passes input through. A stop
+        // button cannot work there; show a passive, explicitly labelled route.
+        bool passiveRecording=showRecording&&(gameActive||sliding);
+        RecordingStop.Visibility=showRecording&&!passiveRecording?Visibility.Visible:Visibility.Collapsed;
+        RecordingStop.IsHitTestVisible=!passiveRecording;
+        RecordingStop.Background=parallel?Brushes.Transparent:LegacyRecordingStopFill;
+        SavedClip.Background=parallel?Brushes.Transparent:LegacySavedClipFill;
+        RecordingStopGlyph.Width=RecordingStopGlyph.Height=parallel?14:10;
+        RecordingIndicator.Visibility=passiveRecording?Visibility.Visible:Visibility.Collapsed;
+        double elapsedSlot=0,recordingSlot=showRecording?32:0;
+        RecordingElapsedLabel.Visibility=showRecording&&!passiveRecording?Visibility.Visible:Visibility.Collapsed;
+        if(showRecording&&!passiveRecording)
+        {
+            // Side capsules keep the elapsed text upright. Long captures split
+            // the hour from the minutes/seconds rather than widening the depth.
+            bool sideTime=column;
+            int separator=elapsedRecording.IndexOf(':');
+            RecordingElapsedLabel.Text=sideTime&&separator>=0&&elapsedRecording.Count(c=>c==':')==2
+                ?elapsedRecording[..separator]+":\n"+elapsedRecording[(separator+1)..]:elapsedRecording;
+            RecordingElapsedRotation.Angle=sideTime?CounterAngle:0;
+            RecordingElapsedLabel.FontSize=sideTime?10:11;
+            // Do not feed the previous placement margin back into slot measurement.
+            RecordingElapsedLabel.Margin=new(0);
+            RecordingElapsedLabel.Measure(new Size(double.PositiveInfinity,double.PositiveInfinity));
+            recordingElapsedHeight=RecordingElapsedLabel.DesiredSize.Height;elapsedSlot=Math.Ceiling(RecordingElapsedLabel.DesiredSize.Width)+6;
+            recordingSlot+=elapsedSlot;
+        }
+        if(passiveRecording)
+        {
+            RecordingIndicatorLabel.Text="REC "+elapsedRecording+" · "+(recordingShortcut?"Ctrl+Shift+F9":Ui.Pick("трей: Стоп","tray: Stop"));
+            string description=recordingShortcut
+                ? Ui.Pick("Запись экрана · остановить Ctrl+Shift+F9", "Screen recording · stop with Ctrl+Shift+F9")
+                : Ui.Pick("Запись экрана · остановить через меню WinNotch в трее", "Screen recording · stop from the WinNotch tray menu");
+            System.Windows.Automation.AutomationProperties.SetName(RecordingIndicatorLabel,description);
+            System.Windows.Automation.AutomationProperties.SetName(RecordingIndicator,description);
+            RecordingIndicator.Margin=new(0);
+            RecordingIndicator.Measure(new Size(double.PositiveInfinity,26));
+            recordingSlot=Math.Ceiling(RecordingIndicator.DesiredSize.Width)+6;
+        }
+        Mini.Tag=SectionFirstMode?(toast.IsEnabled?CompactTab.Notifications:CompactTab.Player):null;
+        Live.Tag=SectionFirstMode?CompactTab.Tools:null;
+        Caption.Visibility=!adaptive || toast.IsEnabled || sectionPreferences.CollapsedMediaTitle&&(!parallel||sectionPreferences.Density!=CollapsedDensity.Compact) ? Visibility.Visible:Visibility.Collapsed;
+        Caption.FontFamily=parallel?Widgets.Parallel.Font:new FontFamily("Segoe UI Variable Text, Segoe UI");
+        Caption.FontSize=parallel?11.5:12;
+        MiniArt.Width=MiniArt.Height=parallel?20:22;
+        MiniArt.CornerRadius=new CornerRadius(parallel?4:7);
+        LiveTime.FontFamily=Caption.FontFamily;LiveTime.FontSize=parallel?11.5:17;
+        LiveTime.Foreground=parallel?Widgets.Parallel.Ink:Widgets.Oled.BrushFrom("#FFAE42");
+        if(Live.Children[0] is Grid timerGlyph)
+        {
+            timerGlyph.Width=timerGlyph.Height=parallel?14:24;
+            timerGlyph.Children[0].Visibility=Ring.Visibility=parallel?Visibility.Collapsed:Visibility.Visible;
+        }
+        LiveIcon.FontSize=parallel?12:10;
+        Ring.StrokeThickness=3;Ring.Stroke=Widgets.Oled.BrushFrom("#FFAE42");
+        LiveIcon.Foreground=parallel?Widgets.Parallel.Warning:Widgets.Oled.BrushFrom("#FFAE42");
+        Caption.MaxWidth=adaptive&&!toast.IsEnabled?density.Title:double.PositiveInfinity;
+        Mini.ToolTip=Caption.Text;
+        System.Windows.Automation.AutomationProperties.SetName(Mini,Caption.Text);
         MiniCodec.Text = CollapsedCodec ?? "";
-        MiniCodec.Visibility = !SystemNotice && CollapsedCodec != null ? Visibility.Visible : Visibility.Collapsed;
+        MiniCodec.Visibility = !SystemNotice && CollapsedCodec != null && (!parallel||sectionPreferences.Density!=CollapsedDensity.Compact) ? Visibility.Visible : Visibility.Collapsed;
         bool details = !banner && !column && !game && (StripPlayer && Playing || toast.IsEnabled);
         bool live = !banner && !column && !game && LiveVisible;
         Live.Visibility = live ? Visibility.Visible : Visibility.Collapsed;
-        Live.Margin = new(live && details ? 222 : 0, style == CapsuleStyle.Notch ? 6 : 14, 0, 0);
-        Mini.Margin = new(0, style == CapsuleStyle.Notch ? 6 : 14, live ? 114 : 0, 0);
+        Live.Margin = new(live && details ? 222 : 0, 6+StyleGap, 0, 0);
+        Mini.Margin = new(0, 6+StyleGap, live ? 114 : 0, 0);
         Mini.Width = live ? 200 : 228;
         bool notch = style == CapsuleStyle.Notch && !game && !Expanded;
         bool bar = readings != null && !game;
@@ -614,69 +900,155 @@ public partial class Capsule : Window
         if (readings != null)
         {
             readings.Visibility = banner || game || Expanded ? Visibility.Collapsed : Visibility.Visible;
-            double top = notch ? (toast.IsEnabled ? 9 : 1) : (style == CapsuleStyle.Notch ? 6 : 14) - (Side ? 2 : 0);
+            double top = ReadingStyleTop(parallel,game);
+            readings.Height=parallel?(column?CollapsedLayout.SideDepth(sectionPreferences.Density):32):30;
             double leading = readings.LeadingWidth;
             double trailing = readings.TrailingWidth;
-            Mini.Width = toast.IsEnabled ? 228 : 180;
+            double gap=adaptive?density.Group:12;
+            if(adaptive&&!toast.IsEnabled)
+            {
+                Caption.Measure(new Size(double.PositiveInfinity,30));
+                MiniCodec.Measure(new Size(double.PositiveInfinity,30));
+                MiniMeter.Measure(new Size(double.PositiveInfinity,30));
+                double caption=Caption.Visibility==Visibility.Visible?Caption.DesiredSize.Width:0;
+                double codec=MiniCodec.Visibility==Visibility.Visible?MiniCodec.DesiredSize.Width:0;
+                double meter=MiniMeter.DesiredSize.Width;
+                MiniArt.Margin=new(0,0,caption+codec+meter>0?parallel?8:density.Inner+1:0,0);
+                Mini.Width=Math.Max(MiniArt.Width,MiniArt.Width+MiniArt.Margin.Right+caption+codec+meter+2);
+            }
+            else { Mini.Width=toast.IsEnabled?228:180; MiniArt.Margin=new(0,0,8,0); }
             double playerWidth = details ? Mini.Width : 0;
-            double timerWidth = live ? 104 : 0;
-            double before = leading > 0 && (details || live || trailing > 0) ? leading + 12 : leading;
-            double after = trailing > 0 && (details || live) ? trailing + 12 : trailing;
-            readings.Width = before + playerWidth + timerWidth + after;
+            LiveTime.Margin=new(adaptive?density.Inner+2:9,0,0,0);
+            LiveTime.Measure(new Size(double.PositiveInfinity,30));
+            double timerWidth = live ? (adaptive?(parallel?14:24)+LiveTime.DesiredSize.Width+2:104) : 0;
+            if(adaptive && !column)
+            {
+                var dpi=VisualTreeHelper.GetDpi(this);
+                double available=Math.Max(96,Math.Min(Body.Width-20,dockScreen is { } display?display.WorkArea.Width/dpi.DpiScaleX-28:952));
+                double used=CollapsedLayout.Span(density,leading,playerWidth,timerWidth,trailing)+density.Outer+recordingSlot;
+                double excess=Math.Max(0,used-available);
+                if(excess>0&&details&&!toast.IsEnabled&&Caption.Visibility==Visibility.Visible)
+                {
+                    double old=Caption.DesiredSize.Width;
+                    Caption.MaxWidth=Math.Max(0,old-excess);
+                    Caption.Measure(new Size(double.PositiveInfinity,30));
+                    double reduction=Math.Max(0,old-Caption.DesiredSize.Width);
+                    Mini.Width=Math.Max(MiniArt.Width,Mini.Width-reduction);
+                    playerWidth=Mini.Width; excess=Math.Max(0,excess-reduction);
+                }
+                if(parallel&&!Expanded)
+                {
+                    int externalGroups=(playerWidth>0?1:0)+(timerWidth>0?1:0);
+                    double budget=available-density.Outer-recordingSlot-playerWidth-timerWidth-externalGroups*density.Group;
+                    readings.FitTopDetails(budget,externalGroups);
+                    leading=readings.LeadingWidth;trailing=readings.TrailingWidth;gap=readings.TopGroupGap;
+                }
+                int groups=new[]{leading,playerWidth,timerWidth,trailing}.Count(v=>v>0);
+                if(excess>0&&groups>1&&!parallel)gap=Math.Max(2,gap-excess/(groups-1));
+            }
+            double before = leading > 0 && (details || live || trailing > 0) ? leading + gap : leading;
+            double after = trailing > 0 && (details || live) ? trailing + gap : trailing;
+            double between=adaptive&&details&&live?gap:0;
+            readings.Width = before + playerWidth + between + timerWidth + after;
             readings.Margin = new(0, top, 0, 0);
-            Mini.Margin = new(before, top, after + timerWidth, 0);
-            Live.Margin = new(before + playerWidth, top, after, 0);
+            readings.MediaLeading(parallel&&!column&&details&&leading>0?playerWidth+gap:0);
+            Mini.Margin = parallel&&!column?new(0,top,readings.Width-playerWidth,0):new(before, top, after + timerWidth + between, 0);
+            Live.Margin = new(before + playerWidth + between, top, after, 0);
             if (column)
             {
-                readings.ArrangeColumn(Playing, LiveVisible, LiveTime.Text, MiniCover, CollapsedCodec);
+                readings.ArrangeColumn(Playing, LiveVisible, LiveTime.Text, MiniCover, CollapsedCodec,Caption.Text,LiveIcon.Text);
                 readings.Width = readings.SideLength;
             }
-            stripWidth = Math.Max(72, readings.Width + 30);
+            stripWidth = Math.Max(parallel?64:adaptive?density.Outer+24:72, readings.Width + (parallel&&column?16:adaptive?density.Outer:30));
         }
         var extra = hovering && !Expanded;
+        var panelSize = compactMode ? FitCompact() : (Width: 942d, Height: 298d);
         DropZone.Width = compactMode ? 450 : 910;
-        width.Target = Expanded ? (dragging ? (compactMode ? 478 : 942) : PageOpen && !inlineTool ? 460 : compactMode ? CompactWidth : 942) : game ? gameStrip.StripWidth + 22 : bar ? stripWidth : (toast.IsEnabled ? 268 : live ? (details ? 352 : 144) : details ? 246 : style == CapsuleStyle.Notch ? 190 : 104) + (extra ? 12 : 0);
-        height.Target = Expanded ? (PageOpen && !inlineTool ? 342 : compactMode ? 332 : 298) : game ? 62 : (toast.IsEnabled ? 48 : bar || live || details ? 42 : 30) + (extra ? 4 : 0);
+        width.Target = Expanded ? (dragging ? (compactMode ? 478 : 942) : PageOpen && !inlineTool ? 460 : panelSize.Width) : game ? GameOverlayLayout.WidthFor(gameStrip.StripWidth,showRecording) : bar ? stripWidth : (toast.IsEnabled ? 268 : live ? (details ? 352 : 144) : details ? 246 : style == CapsuleStyle.Notch ? 190 : 104) + (extra ? 12 : 0);
+        height.Target = Expanded ? (PageOpen && !inlineTool ? 342 : panelSize.Height) : game ? GameOverlayLayout.Height : (toast.IsEnabled ? 48 : bar || live || details ? 42 : 30) + (extra ? 4 : 0);
         if(Expanded&&!dragging&&PageOpen&&!inlineTool&&PageScroll.Content is Widgets.SonyPage)
         {
             width.Target=Page.Width+44;
             height.Target=Page.Height+18;
         }
-        if (bar && Side && !Expanded) height.Target = extra ? 40 : 38;
-        if (style == CapsuleStyle.Notch && Expanded) height.Target += 8;
+        if (bar && Side && !Expanded) height.Target = parallel?CollapsedLayout.SideDepth(sectionPreferences.Density):extra ? 40 : 38;
+        if(SectionFirstMode&&Expanded&&(!PageOpen||InlineSectionDetail)&&!dragging)
+        {
+            // The Parallel C silhouette includes upright content; the side
+            // attachment's 12 DIP along-edge shoulders lie outside that content.
+            Panel.Margin=new Thickness(0,Side?12:StyleGap,0,0);
+            if(Side)height.Target+=24;
+        }
+        else if (style == CapsuleStyle.Notch && Expanded) height.Target += 8;
         if (notch)
         {
-            width.Target = Math.Max(200, width.Target);
-            height.Target = toast.IsEnabled ? 48 : 32;
+            width.Target = Math.Max(adaptive?density.Minimum:200, width.Target);
+            height.Target = parallel&&Side?CollapsedLayout.SideDepth(sectionPreferences.Density):toast.IsEnabled ? 48 : 32;
         }
-        if (banner)
-        {
-            width.Target = 228;
-            height.Target = notch ? 34 : 40;
-        }
+        if(parallel&&!Expanded&&!game&&!banner&&!column&&!toast.IsEnabled)height.Target=32;
         if (saved)
-            SavedClip.Margin = new(0,Expanded ? height.Target - 40 : (notch ? 3 : 14),0,0);
-        bool showStop = recording && bar && !Expanded;
-        RecordingStop.Visibility = showStop ? Visibility.Visible : Visibility.Collapsed;
-        if (showStop)
         {
-            width.Target += 32;
-            RecordingStop.Margin = new((Body.Width + width.Target) / 2 - 36, readings!.Margin.Top + 2, 0, 0);
-            readings.Margin = readings.Margin with { Right = 32 };
-            Mini.Margin = Mini.Margin with { Right = Mini.Margin.Right + 32 };
-            Live.Margin = Live.Margin with { Right = Live.Margin.Right + 32 };
+            bool sideBanner=parallel&&Side&&!Expanded;
+            bool labelFits=sectionPreferences.Density!=CollapsedDensity.Compact;
+            SavedClipContent.Orientation=sideBanner?Orientation.Vertical:Orientation.Horizontal;
+            SavedClipRotation.Angle=sideBanner?CounterAngle:0;
+            SavedClipLabel.Visibility=sideBanner&&!labelFits?Visibility.Collapsed:Visibility.Visible;
+            SavedClipLabel.Text=sideBanner?Ui.Pick("Готово","Saved"):Ui.Pick("Запись завершена","Recording complete");
+            SavedClipLabel.FontSize=sideBanner?10.5:13;
+            SavedClipLabel.Margin=sideBanner?new(0,4,0,4):new(9,0,12,0);
+            SavedClip.Padding=sideBanner?new(0):new(6,0,6,0);
+            SavedClip.Width=sideBanner?(labelFits?70:54):216;
+            SavedClip.Height=sideBanner?CollapsedLayout.SideDepth(sectionPreferences.Density)-4:28;
+            if(banner)
+            {
+                width.Target=sideBanner?SavedClip.Width+12:228;
+                height.Target=sideBanner?SavedClip.Height+4:notch?34:40;
+            }
+            SavedClip.Margin=new(0,SavedClipStyleTop(sideBanner),0,0);
+        }
+        GameHost.Margin=new(0,GameOverlayLayout.Inset,showRecording&&game?recordingSlot:0,0);
+        if (showRecording)
+        {
+            width.Target += recordingSlot;
+            var margin=new Thickness((Body.Width+width.Target)/2-recordingSlot-4,
+                (readings?.Margin.Top??(game?8:StyleLerp(2,8)))+2,0,0);
+            if(passiveRecording)RecordingIndicator.Margin=game?new Thickness((Body.Width+width.Target)/2-recordingSlot,GameOverlayLayout.Inset+2,0,0):margin;
+            else if(parallel)
+            {
+                // Compact visible Stop with its whole 26 DIP hit target centered
+                // in the actual outer silhouette; no extra right/depth inset.
+                RecordingStop.Margin=new Thickness((Body.Width+width.Target)/2-recordingSlot+elapsedSlot+3,
+                    Math.Max(0,(height.Target-RecordingStop.Height)/2+StyleGap),0,0);
+            }
+            else RecordingStop.Margin=margin with {Left=margin.Left+elapsedSlot};
+            if(!passiveRecording)
+                RecordingElapsedLabel.Margin=new Thickness((Body.Width+width.Target)/2-recordingSlot+3,
+                    Math.Max(0,(height.Target-recordingElapsedHeight)/2+StyleGap),0,0);
+            if(readings!=null)readings.Margin=readings.Margin with { Right=recordingSlot };
+            Mini.Margin=Mini.Margin with { Right=Mini.Margin.Right+recordingSlot };
+            Live.Margin=Live.Margin with { Right=Live.Margin.Right+recordingSlot };
         }
         LayoutDock();
+        if (Expanded && compactMode && (!PageOpen||inlineTool) && Body.Height < height.Target + 4)
+        {
+            Body.Height = height.Target + 4;
+            ResizePageHost();
+        }
         Live.Opacity = Math.Max(0, 1 - reveal.Value * 3);
         if (details) Mini.Visibility = Visibility.Visible;
-        radius.Target = style == CapsuleStyle.Notch ? (Expanded ? 18 : 10) : Expanded ? 32 : Side ? 13 : height.Target / 2;
+        radius.Target = game?GameOverlayLayout.Radius:SectionFirstMode&&!game&&(!PageOpen||InlineSectionDetail)?(Expanded?16:8):
+            style == CapsuleStyle.Notch ? (Expanded ? compactMode && !PageOpen ? NotchRadius : 18 : 10) : Expanded ? 32 : Side ? 13 : height.Target / 2;
+        attachment.Target = !game&&style == CapsuleStyle.Notch && !DockDragging && !DockAnimating &&
+            (Position.Edge == DockEdge.Top || Side && (!Expanded||SectionFirstMode&&(!PageOpen||InlineSectionDetail))) ? 1 : 0;
         reveal.Target = Expanded ? 1 : 0;
         compact.Target = details ? 1 : 0;
         UpdateReveal();
+        UpdateParallelAmbientInk();
+        SyncCompactClock();
         ModeChanged?.Invoke();
         if (animating || !IsVisible) return;
         if (!DockAnimating && width.Value == width.Target && height.Value == height.Target && reveal.Value == reveal.Target
-            && radius.Value == radius.Target && compact.Value == compact.Target) return;
+            && radius.Value == radius.Target && compact.Value == compact.Target && attachment.Value == attachment.Target&&styleGap.Value==styleGap.Target) return;
         animating = true;
         lastDraw = TimeSpan.MinValue;
         time.Restart();
@@ -691,14 +1063,7 @@ public partial class Capsule : Window
         lastDraw = stamp;
         var dt = SystemParameters.ClientAreaAnimation ? time.Elapsed.TotalSeconds : 2;
         time.Restart();
-        bool moving = width.Advance(dt) | height.Advance(dt) | radius.Advance(dt) |
-                      reveal.Advance(dt) | compact.Advance(dt);
-        if (!Morphing) DrawMask();
-        if (DockAnimating) moving |= AdvanceDockMotion();
-        AlignDock();
-        double restingHeight = style == CapsuleStyle.Notch ? (toast.IsEnabled ? 48 : 32) : Side && readings != null ? 38 : 42;
-        ((TranslateTransform)Mini.RenderTransform).Y = (Math.Min(height.Value, restingHeight + 10) - restingHeight) / 2;
-        UpdateReveal();
+        bool moving=AdvancePresentationFrame(dt);
         if (!moving)
         {
             if (compact.Target == 0) Mini.Visibility = Visibility.Collapsed;
@@ -722,29 +1087,67 @@ public partial class Capsule : Window
     void DrawMask()
     {
         double x = (952 - width.Value) / 2, w = width.Value, h = height.Value, r = radius.Value;
-        if (style == CapsuleStyle.Island || Expanded && Position.Edge != DockEdge.Top || Position.Edge == DockEdge.Bottom)
+        if(GameOverlayShape)
         {
-            Mask.Rect = new(x, style == CapsuleStyle.Island ? 8 : 0, w, h);
-            Mask.RadiusX = Mask.RadiusY = r;
+            w=Math.Max(0,w);h=Math.Max(0,h);r=Math.Clamp(r,0,Math.Min(w,h)/2);
+            Mask.Rect=new((Body.Width-w)/2,GameOverlayLayout.Inset,w,h);Mask.RadiusX=Mask.RadiusY=r;
+            Body.Clip=Mask;GameFrame.Width=w;GameFrame.Height=h;GameFrame.CornerRadius=new CornerRadius(r);
+            GameFrame.Visibility=w>1?Visibility.Visible:Visibility.Collapsed;
+            UpdateParallelAmbientInk();return;
+        }
+        GameFrame.Visibility=Visibility.Collapsed;
+        double gap=StyleGap;
+        Mask.Rect = new(x,gap,w,h);
+        Mask.RadiusX = Mask.RadiusY = r;
+        if (attachment.Value <= .001)
+        {
             Body.Clip = Mask;
+            UpdateParallelAmbientInk();
             return;
         }
-        r = Math.Min(r, h / 2);
-        double shoulder = Math.Min(r, 6);
+        // The signed upper edge offset interpolates from a concave shoulder to
+        // a normal convex rounded corner. No translated shoulder survives a drag.
+        if(SectionFirstMode&&Expanded&&Side&&(!PageOpen||InlineSectionDetail)&&h>24)
+        {
+            // Rotate the SHAPE only. Keep the actual WPF header/content upright.
+            // While the style spring opens the Island gap, also release the
+            // along-edge shoulders into the exact ordinary rounded outline.
+            // At rest in Notch the original 12 DIP inset is unchanged.
+            double inset=12*(1-gap/8);
+            var edge=AttachedNotch(inset,h-2*inset,w,r,1,attachment.Value).Clone();
+            edge.Transform=new MatrixTransform(Position.Edge==DockEdge.Left
+                ?new Matrix(0,-1,1,0,x,h+gap):new Matrix(0,1,-1,0,x+w,gap));
+            edge.Freeze();Body.Clip=edge;
+        }
+        else Body.Clip = OffsetAttached(AttachedNotch(x,w,h,r,reveal.Value,attachment.Value),gap);
+        UpdateParallelAmbientInk();
+    }
+
+    internal static Geometry AttachedNotch(double x, double w, double h, double r, double reveal, double attached = 1)
+    {
+        r = Math.Clamp(r, 0, Math.Min(w,h) / 2);
+        attached = Math.Clamp(attached,0,1);
+        double shoulder = Math.Min(Math.Max(0,x), Math.Min(6 + 6 * Math.Clamp(reveal,0,1),h * .20));
+        double shoulderDepth = Math.Min(h-r,shoulder * 1.05);
+        double topOffset = r * (1-attached) - shoulder * attached;
+        double topDepth = r * (1-attached) + shoulderDepth * attached;
+        const double curve = .5522847498;
         var shape = new StreamGeometry();
         using (var ctx = shape.Open())
         {
-            ctx.BeginFigure(new Point(x-shoulder, 0), true, true);
-            ctx.QuadraticBezierTo(new Point(x, 0), new Point(x, shoulder), true, false);
-            ctx.LineTo(new Point(x, h-r), true, false);
-            ctx.QuadraticBezierTo(new Point(x, h), new Point(x+r, h), true, false);
-            ctx.LineTo(new Point(x+w-r, h), true, false);
-            ctx.QuadraticBezierTo(new Point(x+w, h), new Point(x+w, h-r), true, false);
-            ctx.LineTo(new Point(x+w, shoulder), true, false);
-            ctx.QuadraticBezierTo(new Point(x+w, 0), new Point(x+w+shoulder, 0), true, false);
+            ctx.BeginFigure(new Point(x+topOffset, 0), true, true);
+            ctx.BezierTo(new Point(x+topOffset*(1-curve),0), new Point(x,topDepth*(1-curve)),
+                new Point(x,topDepth), true, false);
+            ctx.LineTo(new Point(x,h-r),true,false);
+            ctx.BezierTo(new Point(x,h-r*(1-curve)),new Point(x+r*(1-curve),h),new Point(x+r,h),true,false);
+            ctx.LineTo(new Point(x+w-r,h),true,false);
+            ctx.BezierTo(new Point(x+w-r*(1-curve),h),new Point(x+w,h-r*(1-curve)),new Point(x+w,h-r),true,false);
+            ctx.LineTo(new Point(x+w,topDepth),true,false);
+            ctx.BezierTo(new Point(x+w,topDepth*(1-curve)),new Point(x+w-topOffset*(1-curve),0),
+                new Point(x+w-topOffset,0),true,false);
         }
         shape.Freeze();
-        Body.Clip = shape;
+        return shape;
     }
 
     private void EndFrames()

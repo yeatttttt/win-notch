@@ -276,7 +276,7 @@ internal static class SonyCheck
             Check(slider.Cursor==System.Windows.Input.Cursors.Hand&&slider.ForceCursor,"slider uses hand cursor over its entire interactive area");
         player.Measure(new System.Windows.Size(392,400));
         player.Arrange(new Rect(0,0,392,player.DesiredSize.Height));
-        Check(player.Height>254 && player.SonyControl.Content is SonyQuick { Visibility:Visibility.Visible },"expanded player fits Sony controls");
+        Check(player.Height>218 && player.SonyControl.Content is SonyQuick { Visibility:Visibility.Visible },"expanded player fits Sony controls");
         using var data=new WinNotch.Integration.LiveData();
         var batteryDevices=new System.Collections.Generic.Dictionary<string,(string Name,int? Level)> {
             ["sony"]=("WH-1000XM6",100),["keyboard"]=("Wireless Keyboard",12),["mouse"]=("Wireless Mouse",20),
@@ -309,25 +309,39 @@ internal static class SonyCheck
         var reopenedSystem=new PerformancePage(data);reopenedSystem.Measure(new System.Windows.Size(400,248));reopenedSystem.Arrange(new Rect(0,0,400,248));reopenedSystem.Render();
         Check(reopenedSystem.CpuLabel=="37%"&&reopenedSystem.CpuPointCount==60,"reopened system page renders retained history plus background reading");
         using var tools=new WinNotch.Widgets.ToolsPanel();
-        var home=new WinNotch.Widgets.Home(data,tools,player,_=>{},()=>{},_=>{},provider,()=>{});
+        WinNotch.Capsule.CompactTab? route=null;
+        var home=new WinNotch.Widgets.Home(data,tools,player,tab=>route=tab,_=>{},provider,()=>{});
         home.ShowSonyCodec("AAC");
         foreach(var slider in new[]{home.Volume,home.Brightness})
-            Check(slider.Cursor==System.Windows.Input.Cursors.Hand&&slider.ForceCursor,"home slider uses hand cursor");
+        {
+            Check(!slider.IsEnabled && slider.Cursor==System.Windows.Input.Cursors.Arrow,"unavailable Home slider does not suggest interaction");
+            slider.IsEnabled=true;
+            Check(slider.Cursor==System.Windows.Input.Cursors.Hand&&slider.ForceCursor,"enabled Home slider uses hand cursor");
+            slider.IsEnabled=false;
+        }
         foreach(var card in new[]{home.Quota,home.Timer,home.Forecast})
         {
             card.ApplyTemplate();
+            if (!SystemParameters.ClientAreaAnimation) continue;
             var pressed=card.Template.Triggers.OfType<Trigger>().Single(t=>t.Property==System.Windows.Controls.Primitives.ButtonBase.IsPressedProperty);
             Check(card.ClickMode==ClickMode.Release && pressed.EnterActions.Count==1 && pressed.ExitActions.Count==1,"home card press and release animate, action on release");
         }
         var quotaFace=home.Quota.Content;
+        var petFace=home.PetButton.Content;
+        home.PetButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        Check(home.PetButton.Content!=petFace && home.Quota.Content==quotaFace && route==null,"pet toggles separately from the facts");
+        home.PetButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        Check(home.PetButton.Content==petFace,"pet toggles back immediately");
         home.Quota.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
-        Check(home.Quota.Content!=quotaFace,"quota card switches face on click without folding animation");
-        home.Quota.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
-        Check(home.Quota.Content==quotaFace,"quota card switches back immediately");
+        Check(route==WinNotch.Capsule.CompactTab.Codex && home.Quota.Content==quotaFace,"quota opens existing usage without shifting facts");
         home.Measure(new System.Windows.Size(450,304));
         home.Arrange(new Rect(0,0,450,304));
         Check(home.SonyControl.Content is SonyQuick { Visibility:Visibility.Visible } && home.HomeGrid.RowDefinitions[5].ActualHeight>=23,"home retains volume and brightness with Ambient controls");
-        Check(home.VolumeCaption.Visibility==Visibility.Visible&&home.BrightnessCaption.Visibility==Visibility.Visible&&home.VolumeCaption.Text.Length>0&&home.BrightnessCaption.Text.Length>0,"home separates system slider captions from transparency");
+        home.UpdateLayout();
+        var sonyBounds = new Rect(home.SonyBlock.TranslatePoint(new System.Windows.Point(),home),new System.Windows.Size(home.SonyBlock.ActualWidth,home.SonyBlock.ActualHeight));
+        var volumeBounds = new Rect(home.SoundRow.TranslatePoint(new System.Windows.Point(),home),new System.Windows.Size(home.SoundRow.ActualWidth,home.SoundRow.ActualHeight));
+        var lightBounds = new Rect(home.LightRow.TranslatePoint(new System.Windows.Point(),home),new System.Windows.Size(home.LightRow.ActualWidth,home.LightRow.ActualHeight));
+        Check(home.Mixer.ActualWidth>=24&&home.Light.ActualWidth>=24&&home.Mixer.ToolTip!=null&&home.Light.ToolTip!=null&&home.Volume.ActualWidth>50&&home.Brightness.ActualWidth>50&&volumeBounds.Top>=sonyBounds.Bottom-.5&&lightBounds.Top>=volumeBounds.Bottom-.5,"compact Home separates labeled system slider icons from the Sony control");
         // Screenshot the actual compact/player entry points with synthetic data,
         // along with the detached settings sections.
         void Capture(FrameworkElement element,string filename,int width,int height)
@@ -341,7 +355,13 @@ internal static class SonyCheck
         }
         player.ShowVolume(new WinNotch.Audio.VolumeState(.55f,false,true));
         home.UpdateVolume(new WinNotch.Audio.VolumeState(.55f,false,true));
-        Check(player.Toggle.Background is System.Windows.Media.SolidColorBrush playAccent&&home.Play.Background is System.Windows.Media.SolidColorBrush homeAccent&&playAccent.Color==homeAccent.Color&&playAccent.Color==((System.Windows.Media.SolidColorBrush)app.FindResource("Accent")).Color,"both players use the selected accent");
+                home.Play.ApplyTemplate();
+        var playFace=(System.Windows.Shapes.Ellipse)home.Play.Template.FindName("PlayFace",home.Play);
+        Check(player.Toggle.Foreground is System.Windows.Media.SolidColorBrush playAccent &&
+            home.PlayGlyph.Fill is System.Windows.Media.SolidColorBrush ink && ink.Color.R<32 &&
+            playFace.Fill is System.Windows.Media.SolidColorBrush face && face.Color.R>230 &&
+            playAccent.Color==((System.Windows.Media.SolidColorBrush)app.FindResource("Accent")).Color,
+            "Home has a dark play glyph on white circular control and Player retains selected accent");
         foreach(var slider in new[]{player.Volume,home.Volume})
         {
             slider.ApplyTemplate();slider.UpdateLayout();

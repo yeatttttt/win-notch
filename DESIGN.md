@@ -1,3 +1,13 @@
+# WinNotch — Parallel C (active)
+
+The owner selected **Parallel C**, including the distinct weather direction, on 2026-12-29. This is the current design direction for the separate WPF implementation. [docs/DESIGN_SYSTEM.md](docs/DESIGN_SYSTEM.md) contains the implementation contract. Treat earlier visual styles, sizes and Home directions in the historical portion below as superseded, not instructions to reintroduce them. Existing functionality, persistence and safety constraints remain in force.
+
+A design reference is not approval of a native build. No live WPF screenshot is approved merely by matching the reference. The active design is implemented and reviewed surface by surface, with actual WPF evidence and persistent previous working revisions.
+
+---
+
+## Historical design notes — superseded for Parallel C
+
 # Поведение и оформление
 Капсула чёрная. Сверху остаётся узкий зазор, по центру — ось симметрии. Фон вне силуэта полностью прозрачен. Для текста используется Segoe UI Variable, для команд — одноцветные пиктограммы. Светлый заголовок, приглушённый исполнитель, вторичные подписи и табличное время. Цвет даёт обложка.
 

@@ -9,7 +9,7 @@ internal static class Ui
     {
         English = english;
         resources["Ui.Appearance"] = Pick("Оформление", "Appearance");
-        resources["Ui.CompactTabs"] = Pick("Боковые вкладки вместо широкой панели", "Sidebar instead of wide dashboard");
+        resources["Ui.CompactTabs"] = Pick("Компактная панель с верхними вкладками", "Compact panel with top tabs");
         resources["Ui.AttachToEdge"] = Pick("Капсула вплотную к краю экрана", "Attach to the screen edge");
         resources["Ui.AccentColor"] = Pick("Акцент", "Accent color");
         resources["Ui.GameOverlay"] = Pick("Игровой виджет", "Game overlay");
@@ -22,7 +22,7 @@ internal static class Ui
         resources["Ui.Behavior"] = Pick("Поведение", "Behavior");
         resources["Ui.HideFullscreen"] = Pick("Скрывать в полноэкранном режиме", "Hide in full screen");
         resources["Ui.ExpandOnHover"] = Pick("Раскрывать при наведении", "Expand on hover");
-        resources["Ui.AudioAlerts"] = Pick("Показывать громкость и смену аудиовыхода", "Show volume and audio device changes");
+        resources["Ui.AudioAlerts"] = Pick("Уведомления об изменениях звука", "Audio change notifications");
         resources["Ui.Visualizer"] = Pick("Визуализатор звука", "Audio visualizer");
         resources["Ui.Startup"] = Pick("Запускать при входе в Windows", "Start when I sign in to Windows");
         resources["Ui.Cancel"] = Pick("Отмена", "Cancel");

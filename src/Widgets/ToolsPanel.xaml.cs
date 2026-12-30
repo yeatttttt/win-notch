@@ -5,6 +5,7 @@ namespace WinNotch.Widgets;
 public partial class ToolsPanel : System.Windows.Controls.UserControl, IDisposable
 {
     readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromSeconds(1) };
+    readonly Action timerFinishedSound;
     internal Toolbox Toolbox { get; } = new();
 
     TimeSpan duration = TimeSpan.FromMinutes(25), remaining = TimeSpan.FromMinutes(25);
@@ -18,6 +19,7 @@ public partial class ToolsPanel : System.Windows.Controls.UserControl, IDisposab
         countingUp = !countingUp;
         More.Visibility = Less.Visibility = countingUp ? Visibility.Collapsed : Visibility.Visible;
         ResetClick(sender, e);
+        NotifyToolsHeight();
     }
     internal bool Active { get; private set; }
     internal event Action? CountdownChanged;
@@ -35,37 +37,52 @@ public partial class ToolsPanel : System.Windows.Controls.UserControl, IDisposab
         if (Active) return;
         if (countingUp) SwitchClock(sender, e);
         var button = (System.Windows.Controls.Button)sender;
-        remaining = duration = TimeSpan.FromMinutes(int.Parse((string)button.CommandParameter));
+        remaining = duration = TimeSpan.FromMinutes(int.Parse((string)button.CommandParameter));ClearDurationDraft();
         TimerClick(sender, e);
     }
     internal event Action? Settings, Finished;
     internal event Action<string, FrameworkElement>? Opened;
     internal event Action<string>? Picked;
 
-    public ToolsPanel()
+    public ToolsPanel():this(()=>System.Media.SystemSounds.Asterisk.Play()) { }
+
+    internal ToolsPanel(Action timerFinishedSound)
     {
+        this.timerFinishedSound=timerFinishedSound;
         InitializeComponent();
+        ParallelImageReader.AttachPasteRoute(this,()=>ActivePinnedView as ParallelImageReader);
         Toolbox.Opened += (title, content) => Opened?.Invoke(title, content);
-        timer.Tick += (_, _) =>
+        timer.Tick += (_, _) => TimerTick();
+        Loaded+=(_,_)=>{if(IsVisible)EnsurePinnedView();};
+        Unloaded+=(_,_)=>SuspendPinnedView();
+        IsVisibleChanged+=(_,e)=>{if(e.NewValue is true)EnsurePinnedView();else SuspendPinnedView();};
+    }
+
+    internal void TimerTick()
+    {
+        if(!Running)return;
+        if(countingUp){RefreshTimer();return;}
+        remaining=Stopwatch.GetElapsedTime(Stopwatch.GetTimestamp(),deadline);
+        if(remaining<=TimeSpan.Zero)
         {
-            if (countingUp) { RefreshTimer(); return; }
-            remaining = Stopwatch.GetElapsedTime(Stopwatch.GetTimestamp(), deadline);
-            if (remaining <= TimeSpan.Zero)
-            {
-                Active = false;
-                remaining = TimeSpan.Zero;
-                timer.Stop();
-                Status.Text = "";
-                System.Media.SystemSounds.Asterisk.Play();
-                Finished?.Invoke();
-            }
-            RefreshTimer();
-        };
+            Active=false;remaining=TimeSpan.Zero;timer.Stop();Status.Text="";
+            try{timerFinishedSound();}catch(Exception ex){Trace.TraceWarning(ex.Message);}
+            Finished?.Invoke();
+        }
+        RefreshTimer();
+    }
+
+    internal void ConfigureSectionFirst(bool enabled)
+    {
+        DevicesButton.Visibility=DisplayButton.Visibility=SettingsButton.Visibility=enabled?Visibility.Collapsed:Visibility.Visible;
+        Toolbox.ParallelPresentation=enabled;
+        ConfigureParallelPresentation(enabled);
     }
 
     internal void RefreshLanguage()
     {
         Status.Text = "";
+        RefreshParallelLanguage();
         RefreshTimer();
     }
 
@@ -83,13 +100,16 @@ public partial class ToolsPanel : System.Windows.Controls.UserControl, IDisposab
             : remaining == TimeSpan.Zero ? Ui.Pick("Время вышло", "Time’s up")
             : Ui.Pick("Таймер", "Timer");
         if (Running) timer.Interval = TimeSpan.FromMilliseconds(countingUp ? 1000 - stopwatch.ElapsedMilliseconds % 1000 : Math.Clamp(remaining.TotalMilliseconds - (seconds-1)*1000, 16, 1000));
+        RefreshParallelTimer();
         CountdownChanged?.Invoke();
     }
 
     void Adjust(int minutes)
     {
         if (Running) remaining = Stopwatch.GetElapsedTime(Stopwatch.GetTimestamp(), deadline);
-        duration = TimeSpan.FromMinutes(Math.Clamp(duration.TotalMinutes + minutes, 1, 180));
+        if(!Active&&!countingUp&&parallelPresentation&&!CommitDurationInput())return;
+        duration = TimeSpan.FromSeconds(Math.Clamp(duration.TotalSeconds + minutes*60, 1, 10800));
+        ClearDurationDraft();
         remaining = Active
             ? TimeSpan.FromSeconds(Math.Clamp(remaining.TotalSeconds + minutes * 60, 1, 10800))
             : duration;
@@ -107,13 +127,14 @@ public partial class ToolsPanel : System.Windows.Controls.UserControl, IDisposab
         timer.Stop();
         Active = false;
         stopwatch.Reset();
-        remaining = duration;
+        remaining = duration;ClearDurationDraft();
         Status.Text = "";
         RefreshTimer();
     }
 
     void TimerClick(object sender, RoutedEventArgs e)
     {
+        if(!Active&&!countingUp&&parallelPresentation&&!CommitDurationInput())return;
         Active = true;
         if (countingUp)
         {
@@ -146,7 +167,11 @@ public partial class ToolsPanel : System.Windows.Controls.UserControl, IDisposab
 
     internal event Action? Snipping;
 
-    async void SnipClick(object sender, RoutedEventArgs e)
+    internal Func<Action,bool>? SnippingAdmission;
+    internal void RequestSnipping(Action action)
+    {if(SnippingAdmission==null||SnippingAdmission(action))action();}
+    void SnipClick(object sender,RoutedEventArgs e)=>RequestSnipping(()=>_=BeginSnipAsync());
+    async Task BeginSnipAsync()
     {
         Snipping?.Invoke();
         await Task.Delay(350);
@@ -158,19 +183,21 @@ public partial class ToolsPanel : System.Windows.Controls.UserControl, IDisposab
     void OcrClick(object sender, RoutedEventArgs e) => Toolbox.ShowImageTool();
     void ColorClick(object sender, RoutedEventArgs e)
     {
-        var view = new PickerPreview();
+        var view = new PickerPreview(Toolbox.ParallelPresentation);
         view.Finished += value => Picked?.Invoke(value);
         Opened?.Invoke(Ui.Pick("Пипетка","Color picker"), view);
     }
-    void VoiceClick(object sender, RoutedEventArgs e)
+    void VoiceClick(object sender, RoutedEventArgs e)=>ShowDictation();
+    internal void ShowDictation(Voice.VoiceNote? view=null,Action? openNotes=null)
     {
-        Opened?.Invoke(Ui.Pick("Диктовка", "Dictate"), new Voice.VoiceNote());
+        view??=new Voice.VoiceNote(Toolbox.ParallelPresentation);
+        view.OpenNotesRequested+=openNotes??Toolbox.ShowNotes;
+        Opened?.Invoke(Ui.Pick("Диктовка","Dictate"),view);
     }
 
     public void Dispose()
     {
-        timer.Stop();
-
+        toolsDisposed=true;timer.Stop();ReleasePinnedView(true);
         Toolbox.Dispose();
     }
 

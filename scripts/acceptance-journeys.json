@@ -1,0 +1,754 @@
+{
+  "schema": 1,
+  "policy": "All journeys required for every checked package; scopes index change risk, never allow a narrower package gate.",
+  "suites": [
+    "headless",
+    "note-shutdown",
+    "notes-versioned",
+    "calendar-spans",
+    "monitor-layout",
+    "audio-route",
+    "mixer-target",
+    "brightness-target",
+    "settings-patch",
+    "weather-detail",
+    "antigravity-usage",
+    "oled-ui",
+    "sony-ui",
+    "design-ui-synthetic",
+    "pages-ui",
+    "section-ui",
+    "lifecycle-retention-soak"
+  ],
+  "journeys": [
+    {
+      "id": "update-storage-isolation",
+      "scope": "updater,storage,background",
+      "suite": "headless",
+      "markers": [
+        "update restart portable guard rejection cannot launch in finally",
+        "update staging reparse staged WinNotch.Update.exe cannot be admitted",
+        "battery cache three simultaneous consumer reads share one held scan",
+        "monitor history all monitor publications and freshness preserved",
+        "pet demand default Parallel without a visible mascot performs no checks"
+      ],
+      "frames": []
+    },
+    {
+      "id": "voice-destination",
+      "scope": "voice,vault,notes",
+      "suite": "headless",
+      "markers": [
+        "dictation destination Parallel standalone actual second Start freezes B before fake capture sentinel",
+        "dictation destination Parallel pinned actual second Start freezes B before fake capture sentinel",
+        "dictation destination confirmed fallback performs no hidden global clear"
+      ],
+      "frames": []
+    },
+    {
+      "id": "note-shutdown",
+      "scope": "notes,shutdown",
+      "suite": "note-shutdown",
+      "markers": [
+        "notes shutdown closed failed draft survives later successful FIFO task; exit still refused",
+        "notes shutdown retry writes latest pending revision exactly once after path recovers"
+      ],
+      "frames": []
+    },
+    {
+      "id": "note-versioned-cas",
+      "scope": "notes,persistence",
+      "suite": "notes-versioned",
+      "markers": [
+        "versioned notes external same-generation byte edit changes revision, CAS rejects stale view"
+      ],
+      "frames": []
+    },
+    {
+      "id": "calendar-safe-data",
+      "scope": "calendar,persistence",
+      "suite": "calendar-spans",
+      "markers": [
+        "appearance reopens exact selected color without storing title plaintext",
+        "failed appearance stage preserves all files exactly",
+        "unmatched rollback core never acquires old appearance by guess"
+      ],
+      "frames": []
+    },
+    {
+      "id": "monitor-target-rollback",
+      "scope": "display,device,shutdown",
+      "suite": "monitor-layout",
+      "markers": [
+        "monitor layout rollback original portrait cookie blocked by known opposite live axis convention",
+        "monitor layout AMD native-axis fixture resolves actual portrait correctly"
+      ],
+      "frames": []
+    },
+    {
+      "id": "audio-target",
+      "scope": "audio,device",
+      "suite": "audio-route",
+      "markers": [
+        "audio route stale queued A volume/mute cannot change old A or replacement B",
+        "audio route dispose before queued callbacks/writes drains without native changes or stale UI update"
+      ],
+      "frames": []
+    },
+    {
+      "id": "mixer-target",
+      "scope": "audio,mixer",
+      "suite": "mixer-target",
+      "markers": [
+        "mixer target different endpoint rejected before setter",
+        "mixer target same endpoint writes intended scalar exactly once"
+      ],
+      "frames": []
+    },
+    {
+      "id": "brightness-target",
+      "scope": "display,device",
+      "suite": "brightness-target",
+      "markers": [
+        "brightness target clone/multiple paths per view rejected",
+        "brightness target duplicate interface identity aliases rejected"
+      ],
+      "frames": []
+    },
+    {
+      "id": "settings-cas",
+      "scope": "settings,persistence",
+      "suite": "settings-patch",
+      "markers": [
+        "Settings patches same-field concurrent conflict rejects entire write before altering durable bytes"
+      ],
+      "frames": []
+    },
+    {
+      "id": "weather-cache-city",
+      "scope": "weather,settings",
+      "suite": "weather-detail",
+      "markers": [
+        "Weather detail opening detail/projection is cache-only, zero additional provider requests",
+        "Weather detail only new generation actual forecast is published",
+        "Weather detail new city clears previous stale value rather than presenting it"
+      ],
+      "frames": []
+    },
+    {
+      "id": "unavailable-provider",
+      "scope": "ai,privacy",
+      "suite": "antigravity-usage",
+      "markers": [
+        "Antigravity default disabled no child",
+        "Antigravity version/path approval never substitutes exact noninteractive verification",
+        "Antigravity changed config discards all prior identity-unknown readings"
+      ],
+      "frames": []
+    },
+    {
+      "id": "fact-hover-layout",
+      "scope": "shell,controls,animation",
+      "suite": "oled-ui",
+      "markers": [
+        "actual rendered semantic hover pixels are tinted and reading pixels are neutral",
+        "hover has a real intermediate hue",
+        "reduced motion semantic hover uses immediate tint without animation clock",
+        "reduced motion leave restores neutral immediately without animation clock",
+        "detached fact motion policy restores actual OS choice"
+      ],
+      "frames": [
+        "oled-hover-en-codex-100.png",
+        "oled-hover-ru-weather-150.png",
+        "oled-hover-reduced-ru-codex-150.png"
+      ]
+    },
+    {
+      "id": "sony-disconnect",
+      "scope": "audio,device",
+      "suite": "sony-ui",
+      "markers": [
+        "Sony settings do not guess codec when disconnected",
+        "Sony quick controls after disconnect"
+      ],
+      "frames": [
+        "sony-page-wide.png"
+      ]
+    },
+    {
+      "id": "empty-data-design",
+      "scope": "settings,weather",
+      "suite": "design-ui-synthetic",
+      "markers": [
+        "settings WPF 508x340 DIP @ 150%",
+        "weather-empty WPF 508x120 DIP @ 150%"
+      ],
+      "frames": [
+        "design-review/settings-150.png"
+      ]
+    },
+    {
+      "id": "pages-legacy-data",
+      "scope": "calendar,notifications,devices",
+      "suite": "pages-ui",
+      "markers": [
+        "notification actual feed is readable",
+        "typed calendar fields persisted to isolated data file"
+      ],
+      "frames": [
+        "pages-review/devices-portrait-150.png"
+      ]
+    },
+    {
+      "id": "control-text-and-state",
+      "scope": "shared-controls,calendar,weather,voice",
+      "suite": "section-ui",
+      "markers": [
+        "actual full text line and caret viewport",
+        "placeholder and typed glyph pixel lanes match",
+        "actual white primary hover remains light",
+        "actual pointer release restores exact semantic fill"
+      ],
+      "frames": [
+        "parallel-controls-ru-after-150.png",
+        "parallel-controls-en-buttons-hover-100.png",
+        "section-shell-ru-portrait-right-parallel-calendar-picker-editor-150.png",
+        "section-shell-en-portrait-right-parallel-dictation-vault-input-150.png",
+        "section-shell-en-portrait-right-parallel-city-input-150.png"
+      ]
+    },
+    {
+      "id": "copy-stable",
+      "scope": "tools,clipboard",
+      "suite": "section-ui",
+      "markers": [
+        "HEX copy feedback does not change page height or move primary action",
+        "detached cached view releases row visuals and bitmap references without deleting history"
+      ],
+      "frames": [
+        "parallel-color-ru-portrait-copied-150.png",
+        "section-shell-en-wide-parallel-clipboard-confirm-100.png"
+      ]
+    },
+    {
+      "id": "pin-and-session",
+      "scope": "tools,voice,recording,shutdown",
+      "suite": "section-ui",
+      "markers": [
+        "eight pinnable options, screenshot excluded",
+        "actual mounted pinned dictation, no placeholder route",
+        "same timer still paused after all swaps",
+        "Stay never launches competing Screenshot overlay",
+        "source failure truthfully blocks capture",
+        "post-hide resize/refit and late feed never recreate hidden pin",
+        "second collapse retains zero owner/subscriber roots"
+      ],
+      "frames": [
+        "section-shell-en-wide-top-parallel-tools-recording-pin-100.png",
+        "section-shell-ru-portrait-right-parallel-tools-pin-failure-150.png"
+      ]
+    },
+    {
+      "id": "settings-apply-retry",
+      "scope": "settings,permissions,shutdown",
+      "suite": "section-ui",
+      "markers": [
+        "native auto-applied visual Settings ordinary footer has no manual buttons",
+        "runtime retry never re-enables externally revoked durable history capture or rewrites settings",
+        "independent city success updates forecast once; local vault preference untouched",
+        "ordinary destination editing does not expose distracting reload actions",
+        "explicit saved-path reread reports new confirmed baseline, retains user draft",
+        "explicit saved-city reread aligns runtime with confirmed durable value and retains user draft"
+      ],
+      "frames": [
+        "section-shell-en-portrait-right-parallel-settings-auto-failed-150.png",
+        "section-shell-ru-portrait-right-parallel-settings-destinations-150.png",
+        "section-shell-ru-portrait-right-parallel-settings-vault-recovery-150.png",
+        "section-shell-en-portrait-right-parallel-settings-city-recovery-150.png"
+      ]
+    },
+    {
+      "id": "calendar-picker",
+      "scope": "calendar,controls",
+      "suite": "section-ui",
+      "markers": [
+        "actual initial selected time row visible after deferred native reveal",
+        "whole calendar selector date/time including minute digits fits actual narrow control"
+      ],
+      "frames": [
+        "section-shell-ru-portrait-right-parallel-calendar-picker-time-150.png"
+      ]
+    },
+    {
+      "id": "quota-empty-heading",
+      "scope": "ai,shell",
+      "suite": "section-ui",
+      "markers": [
+        "empty provider overview has no unbound reset label or fake timer",
+        "reset ink and baseline alignment:",
+        "no all-active target overlaps on narrow monitor",
+        "automatic wide restoration without preference rewrite",
+        "wide Large uses approved 10-DIP module gaps; S/M remain 8 DIP"
+      ],
+      "frames": [
+        "section-shell-en-portrait-usage-absent-150.png",
+        "section-shell-quota-reset-alignment-ru-top-detailed-150.png",
+        "section-shell-quota-spacing-en-portrait-all-active-150.png",
+        "section-shell-quota-spacing-ru-detailed-150-restored.png"
+      ]
+    },
+    {
+      "id": "timer-precise",
+      "scope": "timer,tools",
+      "suite": "section-ui",
+      "markers": [
+        "explicit quick 30 sec preset starts actual timer",
+        "timer route stopwatch-collapse-reopen-Timer fits without forced refit",
+        "timer route one visible time field, no duplicated clock and mm:ss label",
+        "timer route single native editable 30s duration returns after mode change",
+        "native duration paste rejects seconds outside 0-59 and accepts valid minute/second text",
+        "native typed replacement cannot produce seconds 60",
+        "rendered actual stopwatch shortcut has one unbroken accessible label",
+        "active stopwatch shortcut shows only its localized label and activity tint, not duplicate time",
+        "paused stopwatch shortcut retains same label without extra wrapping"
+      ],
+      "frames": [
+        "section-shell-en-wide-top-parallel-tools-timer-100.png",
+        "section-shell-timer-route-ru-portrait-150-returned.png",
+        "section-shell-timer-route-ru-portrait-150-stopwatch-reopened.png",
+        "parallel-precise-timer-en-portrait-stopwatch-active-tile-150.png"
+      ]
+    },
+    {
+      "id": "overlay-shared-demand",
+      "scope": "game,telemetry,background,privacy",
+      "suite": "headless",
+      "markers": [
+        "fresh overlay off, core four metric choices and independent top-center anchor",
+        "ordinary auto-save cannot activate or change explicit game settings",
+        "one shared in-flight sample, VRAM-only detail, one shared battery read; no process/network details",
+        "hide immediately clears snapshot and schedules no further game work",
+        "late pre-hide completion cannot republish game or fabricate normal history"
+      ],
+      "frames": []
+    },
+    {
+      "id": "overlay-passive-settings-and-layout",
+      "scope": "game,settings,shell,device",
+      "suite": "section-ui",
+      "markers": [
+        "all game changes are explicit drafts; unrelated dock untouched",
+        "unsuccessful explicit persistence retains draft, never applies game settings",
+        "native game shell is real compact 360x30 and passive; ordinary side dock unchanged",
+        "missing actual values stay unknown with stable width",
+        "only actual low battery creates a compact identified badge"
+      ],
+      "frames": [
+        "compact-game-overlay-native-ru-150.png",
+        "compact-game-overlay-settings-draft-en-portrait-150.png",
+        "compact-game-overlay-settings-failed-ru-portrait-150.png"
+      ]
+    },
+    {
+      "id": "lifecycle-retention-soak",
+      "scope": "clipboard,pinned-tools,ocr,lifecycle,storage,bounded-retention",
+      "suite": "lifecycle-retention-soak",
+      "markers": [
+        "exact bounded mixed schedule including 10 warmup, alternate legacy and periodic rebuilds",
+        "temp group metadata and shelf source files preserved",
+        "final bounded history and zero retained pinned owners",
+        "soak measured=100 warmup=10",
+        "subscriptions=0"
+      ],
+      "frames": []
+    },
+    {
+      "id": "canonical-parallel-migration",
+      "scope": "settings,shell,migration",
+      "suite": "section-ui",
+      "markers": [
+        "old capsule combinations project only supported Parallel mode, preserve every other preference",
+        "normal migration is read-only and preserves unknown legacy bytes",
+        "actual user Settings has neither legacy mode toggle in its accessible visual tree",
+        "even stale hidden controls cannot restore legacy mode or create a write",
+        "actual migrated UI navigates directly to AI Usage without old header",
+        "strict subsequent settings patch still rejects corrupted existing bytes",
+        "both saved clipboard palettes project one canonical appearance without retired user choice",
+        "unrelated checked settings patch retains raw retired palette for rollback",
+        "both saved palettes use the same compact row rail",
+        "canonical additional details use branded track template rather than native white checkbox",
+        "canonical additional detail switches share one right axis",
+        "canonical additional detail visible localized label and native content lane",
+        "canonical surface measured controls, branded template and visible localized label ink: Appearance",
+        "canonical surface measured controls, branded template and visible localized label ink: Collapsed",
+        "canonical surface measured controls, branded template and visible localized label ink: Sections",
+        "canonical surface measured controls, branded template and visible localized label ink: Behavior",
+        "canonical surface measured controls, branded template and visible localized label ink: Game",
+        "canonical surface measured controls, branded template and visible localized label ink: Language",
+        "canonical surface measured controls, branded template and visible localized label ink: Updates"
+      ],
+      "frames": [
+        "section-shell-canonical-mode-ru-False-False-150.png",
+        "live-polish-clipboard-ru-portrait-classic-150.png",
+        "section-shell-canonical-details-en-True-False-Right-portrait-150.png"
+      ]
+    },
+    {
+      "id": "navigation-mode-lifecycle",
+      "scope": "settings,shell,navigation,rollback",
+      "suite": "section-ui",
+      "markers": [
+        "explicit opt-out then actual AI navigation succeeds",
+        "inline explicit opt-out to both flags OFF leaves no stale tab workspace",
+        "retired header and overflow callbacks cannot act on replacement workspace",
+        "synchronous reentrant Configure applies latest coherent preferences without retired route action",
+        "synchronous route callback can rebuild header without stale host use"
+      ],
+      "frames": []
+    },
+    {
+      "id": "pinned-notes-input",
+      "scope": "tools,notes,input,persistence",
+      "suite": "section-ui",
+      "markers": [
+        "pointer selection after an empty new note works without a keyboard-focus lease",
+        "shared watermark and typed caret use matching native text lane",
+        "nonempty unsaved draft restored exactly after selection change",
+        "durable synthetic file contains exactly preserved drafts",
+        "120 pinned Notes selected viewport checks (synthetic WPF after dispatcher layout)"
+      ],
+      "frames": [
+        "section-shell-pinned-notes-ru-portrait-150-new-empty.png",
+        "section-shell-pinned-notes-ru-portrait-150-draft-text.png",
+        "section-shell-pinned-notes-en-wide-100-return-draft.png",
+        "section-shell-pinned-notes-ru-portrait-150-return-draft.png"
+      ]
+    },
+    {
+      "id": "pinned-ocr-input",
+      "scope": "tools,ocr,input,clipboard",
+      "suite": "section-ui",
+      "markers": [
+        "actual pinned Tools Paste command reachable from shortcut focus",
+        "repeated Ctrl+V route accepts next image without copying or choosing",
+        "pending OCR prevents a duplicate Paste command",
+        "non-OCR pin cannot accidentally consume Paste",
+        "failing drag format probe declines without crashing or mutating previous OCR result",
+        "failing drop data read preserves result, reports error and starts no second OCR",
+        "failing pasted IDataObject cancels native command and preserves previous result",
+        "valid Paste after provider failure runs exactly one recognition"
+      ],
+      "frames": [
+        "section-shell-pinned-ocr-ru-portrait-150-result.png",
+        "section-shell-pinned-ocr-en-wide-100-reopen.png"
+      ]
+    },
+    {
+      "id": "utility-control-states",
+      "scope": "tools,controls,focus,accent",
+      "suite": "section-ui",
+      "markers": [
+        "Timer and Pin actions use shared keyboard-only focus without pointer border",
+        "Pin selection check uses chosen non-blue accent",
+        "timer refresh cannot overwrite hover tint while active",
+        "press feedback doesn't call action",
+        "leave restores semantic idle without stale clocks"
+      ],
+      "frames": [
+        "parallel-tools-ru-portrait-tile-hover-150.png",
+        "parallel-tools-en-wide-tile-pressed-100.png"
+      ]
+    },
+    {
+      "id": "calendar-editor-layout",
+      "scope": "calendar,controls,layout",
+      "suite": "section-ui",
+      "markers": [
+        "calendar editor layout selecting a different localized color never moves or resizes palette targets",
+        "calendar editor layout normal work area fully fits custom editor without phantom scroll",
+        "calendar editor layout short monitor scroll reaches actual Save control rather than clipping it",
+        "calendar editor layout invalid duration has readable status and reachable stable disabled Save"
+      ],
+      "frames": [
+        "section-shell-calendar-editor-layout-ru-right-150-duration.png",
+        "section-shell-calendar-editor-layout-en-left-150-allday.png"
+      ]
+    },
+    {
+      "id": "picker-primary-action",
+      "scope": "tools,picker,controls,focus",
+      "suite": "section-ui",
+      "markers": [
+        "Choose is visibly primary with high contrast on hover/press and keyboard focus",
+        "explicit Choose starts injected session and becomes neutral Cancel retains same nominal height",
+        "cancelled state restores discoverable Choose",
+        "mounted pinned color tool never automatically samples desktop"
+      ],
+      "frames": [
+        "parallel-color-en-wide-idle-100.png",
+        "parallel-color-ru-portrait-waiting-150.png"
+      ]
+    },
+    {
+      "id": "keyboard-input-lease",
+      "scope": "shell,input,focus,calendar,tools",
+      "suite": "section-ui",
+      "markers": [
+        "foreground refusal restores passive style and never grants logical ownership",
+        "actual Calendar Add editor command acquires scoped host before textbox focus (fake native adapter)",
+        "pinned Notes keyboard target now owns fake native foreground",
+        "late pin selection after external app switch cannot steal keyboard",
+        "old menu completion cannot transfer a newer same-owner keyboard lease",
+        "intentional collapse restores current original fake app; no stale hidden input",
+        "game/pass-through transition clears, never activates editor",
+        "programmatic collapsed Tools expansion remains passive",
+        "actual collapsed Tools dock click grants pinned editor lease without second click",
+        "actual Settings rebuild retains exact still-current lease",
+        "replacement Settings receives transfer without foreground flicker",
+        "rebuilt Settings close restores original foreground",
+        "async Settings save/reload after external focus change reopens passively"
+      ],
+      "frames": []
+    },
+    {
+      "id": "player-accent-feedback",
+      "scope": "player,media,accent,controls",
+      "suite": "section-ui",
+      "markers": [
+        "actual seek rail dynamically follows the chosen green accent without moving or resetting playback",
+        "actual seek rail dynamically follows the chosen blue accent without moving or resetting playback"
+      ],
+      "frames": [
+        "section-player-ru-portrait-accent-green-150.png"
+      ]
+    },
+    {
+      "id": "sony-confirmation-feedback",
+      "scope": "audio,device,sony,layout",
+      "suite": "section-ui",
+      "markers": [
+        "pending hardware state remains in fixed header and never shifts control, viewport, extent or scroll offset",
+        "failed confirmation retained in same accessible header with no layout jump",
+        "disconnect cancels pending ambient requests and hides stale command groups"
+      ],
+      "frames": [
+        "parallel-sony-ru-portrait-waiting-150.png",
+        "parallel-sony-ru-portrait-waiting-failed-150.png"
+      ]
+    },
+    {
+      "id": "weather-hour-chart-glow",
+      "scope": "weather,input,animation",
+      "suite": "section-ui",
+      "markers": [
+        "reduced-motion hover requests outer glow only, static art and exact hitbox",
+        "detail navigation clears glow admission, clouds always static",
+        "hover brightens the existing outer radial brush only; exact static clouds and geometry, reduced motion immediate",
+        "actual chart chronology and known-only segments fit without clipped text lanes",
+        "no hourly horizontal scroll or its controls",
+        "all real values retained, adaptive actual 12/24 text lanes, unknown and midnight evidence",
+        "every visible time, date and temperature glyph lane fits its actual text without ellipsis",
+        "distinct UTC samples show repeated DST hour with actual offsets and no fictitious gap-fill"
+      ],
+      "frames": [
+        "section-shell-ru-wide-parallel-weather-hover-rest-100.png",
+        "section-shell-ru-wide-parallel-weather-hover-bright-100.png",
+        "parallel-weather-detail-hours-en-portrait-150.png",
+        "parallel-weather-detail-hours-en-wide-100.png",
+        "parallel-weather-detail-dst-ru-portrait-150.png"
+      ]
+    },
+    {
+      "id": "dictation-feedback",
+      "scope": "voice,recording,animation",
+      "suite": "section-ui",
+      "markers": [
+        "blue and teal recording glow uses exact purpose-specific stops",
+        "whole genuine ASR revision replaces old partial, never appends simulated typing",
+        "other active session never shows a false own Stop or recording glow"
+      ],
+      "frames": [
+        "parallel-dictation-ru-portrait-partial-150.png"
+      ]
+    },
+    {
+      "id": "media-metadata-lifecycle",
+      "scope": "player,media,background,seek,bounded-retention",
+      "suite": "section-ui",
+      "markers": [
+        "same presentation keeps visible cover while native metadata thumbnail is pending",
+        "same title but changed album/track clears previous cover and advances content generation before art arrives",
+        "temporary missing thumbnail gets exactly one retry without blanking known cover",
+        "confirmed unavailable thumbnail eventually renders honest fallback, bounded retry",
+        "held provider read plus 500 events keeps one in-flight and one latest pending only",
+        "latest A replaces all queued B metadata; stale delayed response never publishes",
+        "seek beginning during cover decode also retains current cover until bounded readback",
+        "publication admitted before provider event linearizes entirely before event invalidation",
+        "provider event admitted first rejects older projection and publication across forced interleave",
+        "queued old-generation UI delivery is rejected immediately after provider invalidation",
+        "two successful wholly unidentified metadata replies settle to honest unavailable title and art",
+        "unidentified response followed by failed retry does not retain prior title indefinitely",
+        "anonymous verified thumbnail is usable without falsely inventing item title",
+        "blocked UI retains one dispatcher callback for 1000 updates",
+        "dispose cancels fake provider and suppresses late publication",
+        "actual WPF player retains cover while same presentation is pending",
+        "actual WPF player clears only proven different presentation before new cover",
+        "44 media metadata checks (synthetic provider and detached WPF; no actual media/transport)"
+      ],
+      "frames": [
+        "parallel-media-metadata-ru-held-same-150.png",
+        "parallel-media-metadata-en-changed-100.png"
+      ]
+    },
+    {
+      "id": "picker-sampler-lifetime",
+      "scope": "picker,tools,background,retention,input",
+      "suite": "section-ui",
+      "markers": [
+        "100 cursor updates coalesce into one pending latest point",
+        "exact mouse-up reserves final before dispatch, drops preview mailbox",
+        "one final request, no duplicate",
+        "old mouse-up continuation stamped before restart cannot select new session",
+        "read/cleanup failure retires final without false pick",
+        "cancel while one capture runs drops late completion and disposes once",
+        "1200-frame ownership: one worker, bounded buffers, fully retired resources",
+        "real Task.Run + Dispatcher serialized memory raster owns one GDI pair, 160 exact frames then retires",
+        "reused raster+buffer+image lower managed allocations on the same workload",
+        "30 color sampler checks (synthetic only)"
+      ],
+      "frames": []
+    },
+    {
+      "id": "shelf-import-outcome",
+      "scope": "file-shelf,storage,privacy,partial-failure",
+      "suite": "oled-ui",
+      "markers": [
+        "file import typed outcomes, sharing failure, partial retry and detached locale/DPI feedback",
+        "shelf failure basename strips Unicode line and paragraph separators as well as bidi formatting"
+      ],
+      "frames": [
+        "oled-shelf-import-ru-150.png",
+        "oled-shelf-import-en-100.png"
+      ]
+    },
+    {
+      "id": "hidden-ai-presentation-lifecycle",
+      "scope": "ai,usage,background,lifecycle,retention",
+      "suite": "section-ui",
+      "markers": [
+        "actual collapse retains the detached provider view without a native HWND",
+        "shared provider data and collapsed readings remain authoritative while page is hidden",
+        "hidden retained Usage does not rebuild cards or issue geometry callbacks",
+        "hidden routed Loaded leaves no presentation subscription or foreground polling demand",
+        "visible admission paints exactly one latest authoritative state, foreground demand restored",
+        "repeat visible and load-equivalent admission is idempotent",
+        "active visible provider publication paints exactly once",
+        "hide retires one subscription and late captured callback while hidden cannot paint",
+        "second reopen paints latest snapshot once with new presentation version",
+        "callback captured before hide stays retired after reopen",
+        "actual routed Unloaded retires demand idempotently; later shared update stays current, retired callbacks do not paint",
+        "disposed provider registry no longer relays a late publication to retained view",
+        "unload after provider disposal retires captured presentation callback"
+      ],
+      "frames": []
+    },
+    {
+      "id": "local-control-keyboard-focus",
+      "scope": "clipboard,sony,sound,controls,focus,accessibility",
+      "suite": "section-ui",
+      "markers": [
+        "Parallel local focus ru-150-clipboard pointer focus after release preserves exact resting pixels",
+        "Parallel local focus ru-150-clipboard actual keyboard focus adorner adds visible pixels",
+        "Parallel local focus ru-150-clipboard focus release returns exact resting pixels",
+        "Parallel local focus en-100-audio-slider pointer focus after release preserves exact resting pixels",
+        "Parallel local focus en-100-audio-slider actual shared keyboard-only focus style",
+        "Parallel local focus ru-150-sony-mode pointer focus after release preserves exact resting pixels",
+        "Parallel local focus ru-150-sony-mode focus never remeasures target",
+        "Parallel local focus ru-150-sony-mode actual keyboard focus adorner adds visible pixels",
+        "Parallel local focus en-125-sony-refresh no unconditional local focus trigger",
+        "Parallel local focus en-125-sony-refresh actual keyboard focus adorner adds visible pixels",
+        "Parallel local focus en-150- no hardware transport opened"
+      ],
+      "frames": [
+        "parallel-local-focus-ru-150-sony-mode-pointer-focus.png",
+        "parallel-local-focus-ru-150-sony-mode-keyboard-adorner.png"
+      ]
+    },
+    {
+      "id": "capsule-style-motion",
+      "scope": "shell,docking,animation,geometry,focus",
+      "suite": "section-ui",
+      "markers": [
+        "1520 style motion checks (actual detached WPF; no physical screen or pointer)",
+        "style assignment preserves actual current silhouette and offsets before first tick ru-left-expanded-150-to-island",
+        "bounded frame gap and same visual lane ru-left-expanded-150-to-island tick 5",
+        "actual current navigation/readings hit targets stay inside moving clip ru-left-collapsed-150-reversal",
+        "mid-flight reversal is continuous without restarting geometry ru-left-collapsed-150",
+        "smooth real transition reaches target without workspace, docking or input-route change ru-right-expanded-150-to-island",
+        "round trip restores exact original Notch silhouette, visual offsets and mounted controls ru-top-expanded-150",
+        "reduced-motion first frame settles without residual spring or second loop ru-left-expanded-150",
+        "no HWND, external input hook or new animation loop ru-bottom-expanded-150"
+      ],
+      "frames": [
+        "section-shell-style-motion-ru-left-expanded-150-to-island-tick5.png",
+        "section-shell-style-motion-ru-left-collapsed-150-reversal.png",
+        "section-shell-style-motion-ru-top-expanded-150-to-island-settled.png"
+      ]
+    },
+    {
+      "id": "clipboard-cloud-policy",
+      "scope": "clipboard,privacy,history,copy",
+      "suite": "section-ui",
+      "markers": [
+        "67 clipboard cloud policy checks (synthetic and detached OLE; no actual clipboard)",
+        "independent Windows local and cloud flags One/Zero",
+        "monitor exclusion cannot be overridden and reads no policy payload One/One",
+        "failed format registration refuses capture without policy payload One/One",
+        "no-cloud duplicate restricts even earlier row reference and preserves identity metadata",
+        "later unmarked duplicate never weakens no-cloud",
+        "protected text fake publish has actual native HGLOBAL DWORD zero",
+        "protected image fake publish has actual native HGLOBAL DWORD zero",
+        "malformed short cloud marker refuses protected publication",
+        "publisher failure never retries as ordinary unprotected data"
+      ],
+      "frames": []
+    },
+    {
+      "id": "first-render-appearance",
+      "scope": "shell,startup,animation",
+      "suite": "section-ui",
+      "markers": [
+        "first appearance waits visibly at its initial opacity until the first rendering frame",
+        "actual first-frame fade has distinct initial, intermediate and fully visible pixels",
+        "reduced motion paints fully opaque immediately and never starts clock",
+        "hide cancels fade to full opacity without rearming first appearance"
+      ],
+      "frames": [
+        "live-polish-startup-ru-Top-100-first.png",
+        "live-polish-startup-ru-Top-100-middle.png",
+        "live-polish-startup-ru-Top-100-final.png"
+      ]
+    },
+    {
+      "id": "recording-elapsed-completion",
+      "scope": "recording,clock,shell,tools",
+      "suite": "section-ui",
+      "markers": [
+        "no invented recording duration before first accepted frame",
+        "measured elapsed alongside Stop, upright on side",
+        "passive game REC carries actual elapsed and does not offer a fake click",
+        "Stop freezes elapsed during file finalization",
+        "actual public completion remains actionable before five seconds",
+        "actual public completion expires at five seconds",
+        "expiry prevents stale reveal",
+        "hidden completion does not install stale action",
+        "actual pinned recording view reads the same elapsed"
+      ],
+      "frames": [
+        "section-shell-live-polish-recording-active-en-top-compact-100.png",
+        "section-shell-live-polish-recording-active-en-left-compact-150.png",
+        "section-shell-live-polish-recording-saved-en-top-compact-100.png"
+      ]
+    }
+  ]
+}

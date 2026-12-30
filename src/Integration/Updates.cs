@@ -1,9 +1,12 @@
 using Microsoft.Win32;
+using System.Collections.Generic;
+using System.Linq;
 using System.IO;
 using System.IO.Compression;
 using System.Net.Http;
 using System.Net.Http.Json;
 using System.Reflection;
+using System.Reflection.PortableExecutable;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
@@ -20,15 +23,116 @@ internal sealed class Updates
     const string Installer = "WinNotch-x64.msi";
     const string Archive = "WinNotch-x64.zip";
     const long MaxPayload = 300_000_000;
+    const long MaxNotice = 4_000_000;
+    // Keep in sync with the ZIP manifest checked by build.ps1.
+    static readonly string[] PortableFiles =
+    [
+        "WinNotch.exe", "NOTICE.txt", "DOTNET-LICENSE.txt", "DOTNET-NOTICES.txt",
+        "ZXING-LICENSE.txt", "TINYASR-LICENSE.txt", "MONTSERRAT-OFL.txt"
+    ];
     static readonly Version Current = typeof(Updates).Assembly.GetName().Version!;
     static readonly HttpClient Client = new() { Timeout = TimeSpan.FromSeconds(30) };
-    static string Staging => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WinNotch", "Updates");
+    static string? Staging=>ResolveStagingRoot(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
+    internal static string? ResolveStagingRoot(string? localAppData)
+    {
+        var root=AbsolutePath(localAppData);
+        return root==null?null:Path.Combine(root,"WinNotch","Updates");
+    }
 
+    internal static string? ResolveStagingChild(string? root,string? candidate)
+    {
+        var staging=AbsolutePath(root);
+        var path=AbsolutePath(candidate);
+        if(staging==null||path==null)return null;
+        path=Path.TrimEndingDirectorySeparator(path);
+        return string.Equals(Path.GetDirectoryName(path),Path.TrimEndingDirectorySeparator(staging),StringComparison.OrdinalIgnoreCase)&&
+            Guid.TryParseExact(Path.GetFileName(path),"N",out _)?path:null;
+    }
+
+    // Lexical containment alone does not identify a real directory tree: any
+    // existing descendant of the drive/share root may redirect via reparse.
+    // This is a conservative static preflight, not a TOCTOU/privilege boundary.
+    static FileAttributes? PathAttributes(string path)
+    {
+        try{return File.GetAttributes(path);}
+        catch(FileNotFoundException){return null;}
+        catch(DirectoryNotFoundException){return null;}
+    }
+
+    internal static bool PlainDirectoryChain(string? candidate,Func<string,FileAttributes?> attributes,bool allowMissing=false)
+    {
+        var path=AbsolutePath(candidate);
+        if(path==null||path.StartsWith(@"\\?\",StringComparison.Ordinal))return false;
+        var volume=Path.GetPathRoot(path);
+        if(string.IsNullOrEmpty(volume))return false;
+        var chain=new Stack<string>();
+        path=Path.TrimEndingDirectorySeparator(path);
+        while(!string.Equals(path,Path.TrimEndingDirectorySeparator(volume),StringComparison.OrdinalIgnoreCase))
+        {
+            chain.Push(path);
+            var parent=Path.GetDirectoryName(path);
+            if(parent==null)return false;
+            path=Path.TrimEndingDirectorySeparator(parent);
+        }
+        // Do not probe a bare UNC share itself; inspect actual descendants in
+        // order and stop before traversing a redirected or unreadable ancestor.
+        try
+        {
+            foreach(var component in chain)
+            {
+                var attr=attributes(component);
+                if(attr==null){if(!allowMissing)return false;continue;}
+                if((attr.Value&FileAttributes.Directory)==0||(attr.Value&FileAttributes.ReparsePoint)!=0)return false;
+            }
+            return true;
+        }
+        catch(Exception ex) when(ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or System.Security.SecurityException){return false;}
+    }
+
+    internal static string? ResolvePlainStagingChild(string? root,string? candidate,Func<string,FileAttributes?> attributes,bool allowMissing=false)
+    {
+        var child=ResolveStagingChild(root,candidate);
+        return child!=null&&PlainDirectoryChain(child,attributes,allowMissing)?child:null;
+    }
+
+    internal static string? ResolvePlainStagedFile(string? root,string? candidate,string name,Func<string,FileAttributes?> attributes,bool allowMissing=false)
+    {
+        var child=ResolvePlainStagingChild(root,candidate,attributes);
+        if(child==null||string.IsNullOrWhiteSpace(name)||Path.GetFileName(name)!=name||name.IndexOfAny(Path.GetInvalidFileNameChars())>=0||name is "." or "..")return null;
+        return PlainFile(Path.Combine(child,name),attributes,allowMissing);
+    }
+
+    static string? PlainFile(string path,Func<string,FileAttributes?> attributes,bool allowMissing)
+    {
+        try
+        {
+            var attr=attributes(path);
+            if(attr==null)return allowMissing?path:null;
+            return (attr.Value&(FileAttributes.Directory|FileAttributes.ReparsePoint))==0?path:null;
+        }
+        catch(Exception ex) when(ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or System.Security.SecurityException){return null;}
+    }
+
+    static IOException UnsafeStaging()=>new(Ui.Pick("Папка обновления недоступна или перенаправлена. Текущая версия не изменена.","The update folder is unavailable or redirected. The current version was not changed."));
+    static string RequirePlainStagingChild(string? root,string candidate,bool allowMissing=false)=>
+        ResolvePlainStagingChild(root,candidate,PathAttributes,allowMissing)??throw UnsafeStaging();
+    static string RequirePlainStagedFile(string? root,string candidate,string name,bool allowMissing=false)=>
+        ResolvePlainStagedFile(root,candidate,name,PathAttributes,allowMissing)??throw UnsafeStaging();
+
+    internal static bool TryDiscardStagingChild(string? root,string candidate,Func<string,FileAttributes?> attributes,Action<string> delete)
+    {
+        var child=ResolvePlainStagingChild(root,candidate,attributes);
+        if(child==null)return false;
+        try{delete(child);return true;}
+        catch(IOException){return false;}
+        catch(UnauthorizedAccessException){return false;}
+    }
+    static void DiscardStaging(string? root,string candidate)=>TryDiscardStagingChild(root,candidate,PathAttributes,path=>Directory.Delete(path,true));
     readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromSeconds(45) };
     bool busy;
     Version? offered;
 
-    internal Func<Task>? BeforeShutdown { get; init; }
+    internal Func<Task<ShutdownPermit?>>? BeforeShutdown { get; init; }
 
     internal Updates()
     {
@@ -46,6 +150,7 @@ internal sealed class Updates
         if (busy) return;
         busy = true;
         bool installing = false;
+        bool portable = false;
         try
         {
             var update = await Task.Run(FindLatest);
@@ -56,7 +161,12 @@ internal sealed class Updates
             }
 
             if (!manual && update == offered) return;
-            if (MessageBox.Show(Ui.Pick($"Доступна версия {update.ToString(3)}. Скачать и установить её? WinNotch перезапустится после загрузки.", $"Download and install version {update.ToString(3)}? WinNotch will restart after the download."),
+            var target = Environment.ProcessPath!;
+            portable = !IsInstalled(target);
+            var prompt = portable
+                ? Ui.Pick($"Доступна версия {update.ToString(3)}. Скачать и проверить полный портативный ZIP? Распаковка вручную; текущая версия останется запущенной.", $"Download and verify the complete portable ZIP for {update.ToString(3)}? Manual extraction is required; the current version stays running.")
+                : Ui.Pick($"Доступна версия {update.ToString(3)}. Скачать и установить её? WinNotch перезапустится после загрузки.", $"Download and install version {update.ToString(3)}? WinNotch will restart after the download.");
+            if (MessageBox.Show(prompt,
                 Ui.Pick("Обновление WinNotch", "WinNotch update"), MessageBoxButton.YesNo, MessageBoxImage.Information) != MessageBoxResult.Yes)
             {
                 offered = update;
@@ -64,11 +174,30 @@ internal sealed class Updates
             }
 
             installing = true;
-            var target = Environment.ProcessPath!;
-            var staging = await Task.Run(() => Download(update, target));
+            var staging = await Task.Run(() => Download(update, target, !portable));
+            if (portable)
+            {
+                // A portable directory may also contain arbitrary user files.
+                // No partial in-place replacement, updater process or shutdown.
+                offered = update;
+                ShowPortableReady(Path.Combine(staging, Archive));
+                return;
+            }
+            ShutdownPermit? permit=null;
             try
             {
-                using var process = Process.Start(new ProcessStartInfo(Path.Combine(staging, Worker))
+                // Retain monitor, recording and dictation admission gates until
+                // updater start and the ordinary shutdown handoff succeed.
+                // A declined/failed preparation must not launch the updater.
+                permit=BeforeShutdown==null?null:await BeforeShutdown();
+                if(permit==null||!permit.ReadyToHandoff())
+                {
+                    permit?.Dispose();
+                    DiscardStaging(Staging,staging);
+                    return;
+                }
+                var worker=RequirePlainStagedFile(Staging,staging,Worker);
+                using var process = Process.Start(new ProcessStartInfo(worker)
                 {
                     UseShellExecute = false,
                     ArgumentList = { "--apply-update", Environment.ProcessId.ToString(), target, update.ToString(3) }
@@ -76,17 +205,27 @@ internal sealed class Updates
             }
             catch
             {
-                Directory.Delete(staging, true);
+                permit?.Dispose();
+                DiscardStaging(Staging,staging);
                 throw;
             }
-            if (BeforeShutdown != null) await BeforeShutdown();
-            Application.Current.Shutdown();
+            // Do not clean staging after a successful updater launch, even if
+            // the subsequent application shutdown throws. The existing updater
+            // owns that staged payload; a failed handoff still releases the gate.
+            using(permit)
+            {
+                if(!permit.ReadyToHandoff())return;
+                Application.Current.Shutdown();
+                permit.Commit();
+            }
         }
         catch (Exception ex)
         {
             Trace.TraceWarning(ex.ToString());
             if (manual || installing)
-                Show(Ui.Pick("Не удалось обновить WinNotch. Проверьте подключение и повторите попытку через меню в трее.", "Could not update WinNotch. Check your connection and try again from the tray menu."));
+                Show(portable
+                    ? Ui.Pick("Не удалось скачать или проверить полный ZIP. Текущая версия не изменена. Повторите попытку через трей или скачайте полный ZIP и SHA256SUMS.txt из официального релиза WinNotch.", "Could not download or validate the complete ZIP. The current version was not changed. Retry from the tray or obtain the complete ZIP and SHA256SUMS.txt from the official WinNotch release.")
+                    : Ui.Pick("Не удалось обновить WinNotch. Проверьте подключение и повторите попытку через меню в трее.", "Could not update WinNotch. Check your connection and try again from the tray menu."));
         }
         finally { busy = false; }
     }
@@ -113,32 +252,52 @@ internal sealed class Updates
     static bool IsInstalled(string target)
     {
         using var key = Registry.CurrentUser.OpenSubKey(@"Software\WinNotch");
-        return key?.GetValue("InstallDir") is string folder &&
-            string.Equals(Path.GetFullPath(target), Path.GetFullPath(Path.Combine(folder, "WinNotch.exe")), StringComparison.OrdinalIgnoreCase);
+        return MatchesInstallDirectory(target,key?.GetValue("InstallDir") as string);
     }
 
-    static async Task<string> Download(Version version, string target)
+    internal static string? AbsolutePath(string? path)
     {
-        var staging = Directory.CreateDirectory(Path.Combine(Staging, Guid.NewGuid().ToString("N"))).FullName;
+        if(string.IsNullOrWhiteSpace(path)||!Path.IsPathFullyQualified(path)||path.StartsWith(@"\\.\",StringComparison.Ordinal))return null;
+        try{return Path.GetFullPath(path);}
+        catch(Exception ex) when(ex is ArgumentException or NotSupportedException or IOException){return null;}
+    }
+
+    internal static bool MatchesInstallDirectory(string target,string? folder)
+    {
+        var executable=AbsolutePath(target);
+        var directory=AbsolutePath(folder);
+        return executable!=null&&directory!=null&&string.Equals(executable,Path.Combine(directory,"WinNotch.exe"),StringComparison.OrdinalIgnoreCase);
+    }
+
+    static async Task<string> Download(Version version, string target, bool installed)
+    {
+        var root=Staging??throw new IOException(Ui.Pick("Локальная папка обновлений недоступна.","Local update folder unavailable."));
+        var staging=RequirePlainStagingChild(root,Path.Combine(root,Guid.NewGuid().ToString("N")),allowMissing:true);
+        // A newly generated staging directory must not already be owned by
+        // another operation. Recheck after creation before touching its files.
+        if(PathAttributes(staging)!=null)throw UnsafeStaging();
+        Directory.CreateDirectory(staging);
         try
         {
+            RequirePlainStagingChild(root,staging);
             var baseUrl = Releases + "v" + version.ToString(3) + "/";
-            var name = IsInstalled(target) ? Installer : Archive;
+            var name = installed ? Installer : Archive;
             using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(10));
-            var checksums = Path.Combine(staging, "SHA256SUMS.txt");
-            await Fetch(baseUrl + "SHA256SUMS.txt", checksums, 4096, timeout.Token);
-            var expected = ReadHash(File.ReadAllLines(checksums), name);
-            var payload = Path.Combine(staging, name);
-            await Fetch(baseUrl + name, payload, MaxPayload, timeout.Token);
-            using (var file = File.OpenRead(payload))
-                if (!SHA256.HashData(file).AsSpan().SequenceEqual(expected))
-                    throw new InvalidDataException(Ui.Pick("Контрольная сумма пакета не совпадает.", "Package checksum mismatch."));
-            File.Copy(target, Path.Combine(staging, Worker));
+            await Fetch(baseUrl+"SHA256SUMS.txt",root,staging,"SHA256SUMS.txt",4096,timeout.Token);
+            var checksums=RequirePlainStagedFile(root,staging,"SHA256SUMS.txt");
+            var expected=ReadHash(File.ReadAllLines(checksums),name);
+            await Fetch(baseUrl+name,root,staging,name,MaxPayload,timeout.Token);
+            var payload=RequirePlainStagedFile(root,staging,name);
+            VerifyHash(payload,expected);
+            if (installed)
+                File.Copy(target,RequirePlainStagedFile(root,staging,Worker,allowMissing:true));
+            else
+                VerifyPortablePackage(payload, version);
             return staging;
         }
         catch
         {
-            Directory.Delete(staging, true);
+            DiscardStaging(root,staging);
             throw;
         }
     }
@@ -149,13 +308,14 @@ internal sealed class Updates
         return line == null ? throw new InvalidDataException(Ui.Pick("Контрольная сумма отсутствует.", "Missing checksum.")) : Convert.FromHexString(line[..64]);
     }
 
-    static async Task Fetch(string url, string path, long limit, CancellationToken token)
+    static async Task Fetch(string url,string root,string staging,string name,long limit,CancellationToken token)
     {
         using var response = await Client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, token);
         response.EnsureSuccessStatusCode();
         if (response.Content.Headers.ContentLength > limit) throw new InvalidDataException(Ui.Pick("Пакет слишком большой.", "The package is too large."));
         await using var input = await response.Content.ReadAsStreamAsync(token);
-        await using var output = File.Create(path);
+        var path=RequirePlainStagedFile(root,staging,name,allowMissing:true);
+        await using var output = new FileStream(path,FileMode.CreateNew,FileAccess.Write,FileShare.None);
         var buffer = new byte[64 * 1024];
         int read;
         while ((read = await input.ReadAsync(buffer, token)) > 0)
@@ -172,12 +332,14 @@ internal sealed class Updates
             !string.Equals(Path.GetFileName(Environment.ProcessPath), Worker, StringComparison.OrdinalIgnoreCase))
             return 1;
 
-        var target = Path.GetFullPath(args[2]);
-        var staging = AppContext.BaseDirectory;
-        if (!string.Equals(Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(staging)), Staging, StringComparison.OrdinalIgnoreCase))
+        var target=AbsolutePath(args[2]);
+        if(target==null)return 1;
+        var stagingRoot=Staging;
+        var staging=ResolvePlainStagingChild(stagingRoot,AppContext.BaseDirectory,PathAttributes);
+        if(stagingRoot==null||staging==null)
             return 1;
 
-        bool canRestart = false;
+        var restart = new RestartAdmission();
         try
         {
             try
@@ -196,20 +358,20 @@ internal sealed class Updates
 
             try
             {
-                canRestart = true;
-                var installed = IsInstalled(target);
-                var name = installed ? Installer : Archive;
-                var payload = Path.Combine(staging, name);
-                var hash = ReadHash(File.ReadAllLines(Path.Combine(staging, "SHA256SUMS.txt")), name);
-                using (var file = File.OpenRead(payload))
-                    if (!SHA256.HashData(file).AsSpan().SequenceEqual(hash))
-                        throw new InvalidDataException(Ui.Pick("Контрольная сумма пакета не совпадает.", "Package checksum mismatch."));
+                // A stale or directly invoked worker must also refuse portable
+                // changes. Only the installed MSI path may mutate this target.
+                RequirePlainStagingChild(stagingRoot,staging);
+                restart.Authorize(target,IsInstalled);
+                var payload=RequirePlainStagedFile(stagingRoot,staging,Installer);
+                var checksumFile=RequirePlainStagedFile(stagingRoot,staging,"SHA256SUMS.txt");
+                var hash=ReadHash(File.ReadAllLines(checksumFile),Installer);
+                VerifyHash(payload, hash);
 
-                if (installed)
                 {
                     // Windows Installer runs outside this process's redirected filesystem.
                     string physicalPayload = PhysicalPath(payload);
-                    string log = Path.Combine(Path.GetDirectoryName(physicalPayload)!, "install.log");
+                    var logPath=RequirePlainStagedFile(stagingRoot,staging,"install.log",allowMissing:true);
+                    string log=Path.Combine(Path.GetDirectoryName(physicalPayload)!,Path.GetFileName(logPath));
                     using var msi = Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "msiexec.exe"))
                     {
                         UseShellExecute = false,
@@ -220,22 +382,22 @@ internal sealed class Updates
                         throw new IOException(Ui.Pick($"Windows Installer завершился с кодом {msi.ExitCode}. Журнал: {log}", $"Windows Installer exited with code {msi.ExitCode}. Log: {log}"));
                     if (msi.ExitCode == 3010)
                     {
-                        canRestart = false;
+                        restart.Suppress();
                         Show(Ui.Pick("Чтобы завершить обновление WinNotch, перезагрузите Windows.", "Restart Windows to finish updating WinNotch."));
                         return 0;
                     }
                     VerifyVersion(target, expected);
-                }
-                else
-                {
-                    ReplacePortable(payload, target, expected);
                 }
             }
             finally { mutex.ReleaseMutex(); }
         }
         catch (Exception ex)
         {
-            try { File.AppendAllText(Path.Combine(Staging, "errors.log"), $"{DateTimeOffset.Now:O} {ex}{Environment.NewLine}"); }
+            try
+            {
+                var log=PlainDirectoryChain(stagingRoot,PathAttributes)?PlainFile(Path.Combine(stagingRoot,"errors.log"),PathAttributes,true):null;
+                if(log!=null)File.AppendAllText(log,$"{DateTimeOffset.Now:O} {ex}{Environment.NewLine}");
+            }
             catch (IOException) { }
             catch (UnauthorizedAccessException) { }
             Show(Ui.Pick($"Не удалось установить обновление. {ex.Message}", $"Update failed. {ex.Message}"));
@@ -243,11 +405,8 @@ internal sealed class Updates
         }
         finally
         {
-            if (canRestart && File.Exists(target))
-            {
-                try { Process.Start(new ProcessStartInfo(target) { WorkingDirectory = Path.GetDirectoryName(target)! }); }
-                catch (Exception ex) { Show(Ui.Pick($"Запустите WinNotch вручную. {ex.Message}", $"Start WinNotch manually. {ex.Message}")); }
-            }
+            try { restart.LaunchIfAuthorized(IsInstalled,File.Exists,path=>Process.Start(new ProcessStartInfo(path) { WorkingDirectory=Path.GetDirectoryName(path)! })?.Dispose()); }
+            catch(Exception ex){Show(Ui.Pick($"Запустите WinNotch вручную. {ex.Message}",$"Start WinNotch manually. {ex.Message}"));}
         }
         return 0;
     }
@@ -258,7 +417,7 @@ internal sealed class Updates
         var buffer = new StringBuilder(32768);
         uint length = GetFinalPathNameByHandleW(file.SafeFileHandle, buffer, (uint)buffer.Capacity, 0);
         if (length == 0 || length >= buffer.Capacity)
-            throw new IOException(Ui.Pick("Не удалось определить фактический путь к пакету MSI.", "Could not resolve the MSI package path."));
+            throw new IOException(Ui.Pick("Не удалось определить фактический путь к пакету.", "Could not resolve the package path."));
         string physical = buffer.ToString();
         return physical.StartsWith(@"\\?\UNC\", StringComparison.OrdinalIgnoreCase) ? @"\\" + physical[8..]
             : physical.StartsWith(@"\\?\", StringComparison.Ordinal) ? physical[4..] : physical;
@@ -268,20 +427,144 @@ internal sealed class Updates
     static extern uint GetFinalPathNameByHandleW(Microsoft.Win32.SafeHandles.SafeFileHandle file,
         StringBuilder path, uint capacity, uint flags);
 
-    internal static void ReplacePortable(string archivePath, string target, Version expected)
+    // Own a single candidate restart. The worker itself owns the parent/mutex
+    // and installation lifecycle; these delegates permit deterministic tests
+    // without process, registry, installer or filesystem operations.
+    internal sealed class RestartAdmission
     {
-        var folder = Path.GetDirectoryName(target)!;
-        var replacement = Path.Combine(folder, $".WinNotch-{Guid.NewGuid():N}.exe");
+        string? target;
+        internal void Authorize(string path,Func<string,bool> registered)
+        {
+            target=null;
+            var candidate=AbsolutePath(path);
+            RequireInstalledUpdate(candidate!=null&&registered(candidate));
+            // No restart capability exists until the MSI-target guard succeeds.
+            target=candidate;
+        }
+        internal void Suppress()=>target=null;
+        internal void LaunchIfAuthorized(Func<string,bool> registered,Func<string,bool> exists,Action<string> launch)
+        {
+            var path=target;
+            target=null; // consume even if the recheck or launch fails
+            if(path==null||!registered(path)||!exists(path))return;
+            launch(path);
+        }
+    }
+
+    internal static void RequireInstalledUpdate(bool installed)
+    {
+        if (!installed)
+            throw new InvalidOperationException(Ui.Pick("Портативную версию нужно обновлять полной распаковкой проверенного ZIP в новую пустую папку. Текущие файлы не изменены.", "Portable updates require extracting a verified complete ZIP into a new empty folder. Existing files are unchanged."));
+    }
+
+    internal static void VerifyHash(string path, byte[] expected)
+    {
+        using var file = File.OpenRead(path);
+        if (!SHA256.HashData(file).AsSpan().SequenceEqual(expected))
+            throw new InvalidDataException(Ui.Pick("Контрольная сумма пакета не совпадает.", "Package checksum mismatch."));
+    }
+
+    // Validate the full distribution, including notices. Read every entry in
+    // bounded chunks; only a uniquely owned temporary EXE is extracted for
+    // version inspection, never to the existing portable application folder.
+    internal static void VerifyPortablePackage(string archivePath, Version expected)
+    {
+        var folder = Path.GetDirectoryName(Path.GetFullPath(archivePath))!;
+        var probe = Path.Combine(folder, $".verify-{Guid.NewGuid():N}.exe");
+        bool owned = false;
         try
         {
             using var archive = ZipFile.OpenRead(archivePath);
-            var exe = archive.GetEntry("WinNotch.exe") ?? throw new InvalidDataException(Ui.Pick("В архиве отсутствует WinNotch.exe.", "WinNotch.exe is missing from the archive."));
-            if (exe.Length is <= 0 or > MaxPayload) throw new InvalidDataException(Ui.Pick("Недопустимый размер файла обновления.", "Invalid update file size."));
-            exe.ExtractToFile(replacement);
-            VerifyVersion(replacement, expected);
-            File.Replace(replacement, target, null);
+            var entries = new Dictionary<string, ZipArchiveEntry>(StringComparer.Ordinal);
+            if (archive.Entries.Count != PortableFiles.Length) throw InvalidPortable();
+            long total = 0;
+            foreach (var entry in archive.Entries)
+            {
+                // Exact root names reject case variants, aliases, directory
+                // entries, path traversal/ADS and duplicate files.
+                uint attributes = unchecked((uint)entry.ExternalAttributes);
+                uint unixType = (attributes >> 16) & 0xF000;
+                var dos = (FileAttributes)(attributes & 0xFFFF);
+                if (!PortableFiles.Contains(entry.FullName, StringComparer.Ordinal) ||
+                    !entries.TryAdd(entry.FullName, entry) ||
+                    (unixType != 0 && unixType != 0x8000) ||
+                    (dos & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
+                    throw InvalidPortable();
+                long limit = entry.FullName == "WinNotch.exe" ? MaxPayload : MaxNotice;
+                if (entry.Length <= 0 || entry.Length > limit || entry.Length > MaxPayload - total)
+                    throw InvalidPortable();
+                total += entry.Length;
+            }
+            if (PortableFiles.Any(name => !entries.ContainsKey(name))) throw InvalidPortable();
+
+            using (var output = new FileStream(probe, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                owned = true;
+                CopyEntry(entries["WinNotch.exe"], output);
+            }
+            try
+            {
+                using var image = File.OpenRead(probe);
+                using var pe = new PEReader(image);
+                var headers = pe.PEHeaders;
+                // The distributed single-file apphost is native, not a
+                // framework-dependent managed .dll with an entry point.
+                if (headers.CorHeader != null || headers.PEHeader?.Magic != PEMagic.PE32Plus ||
+                    headers.CoffHeader.Machine != Machine.Amd64 ||
+                    !headers.CoffHeader.Characteristics.HasFlag(Characteristics.ExecutableImage) ||
+                    headers.CoffHeader.Characteristics.HasFlag(Characteristics.Dll))
+                    throw InvalidPortable();
+            }
+            catch (BadImageFormatException) { throw InvalidPortable(); }
+            VerifyVersion(probe, expected);
+            foreach (string name in PortableFiles.Skip(1))
+                CopyEntry(entries[name], Stream.Null);
         }
-        finally { File.Delete(replacement); }
+        finally
+        {
+            if (owned) File.Delete(probe);
+        }
+    }
+
+    static void CopyEntry(ZipArchiveEntry entry, Stream destination)
+    {
+        using var input = entry.Open();
+        byte[] buffer = new byte[64 * 1024];
+        long readTotal = 0;
+        int read;
+        while ((read = input.Read(buffer, 0, buffer.Length)) > 0)
+        {
+            if (read > entry.Length - readTotal) throw InvalidPortable();
+            destination.Write(buffer, 0, read);
+            readTotal += read;
+        }
+        if (readTotal != entry.Length) throw InvalidPortable();
+    }
+
+    static InvalidDataException InvalidPortable() => new(Ui.Pick(
+        "ZIP не содержит полный и допустимый набор файлов WinNotch и лицензий.",
+        "The ZIP does not contain the complete, valid WinNotch and license files."));
+
+    static void ShowPortableReady(string archivePath)
+    {
+        // The archive remains in the existing update staging area. Only an
+        // explicit user action opens its folder; no extraction or restart.
+        string text = Ui.Pick(
+            $"Полный ZIP проверен по SHA-256 и составу:\n{archivePath}\n\nСкопируйте ZIP в удобное место (старые загрузки очищаются при следующем запуске спустя сутки). Распакуйте ВСЕ файлы в новую пустую папку, завершите текущую версию через трей и запустите WinNotch.exe из новой папки. Для отката сохраните прежнюю папку.\n\nОткрыть папку загрузки?",
+            $"The complete ZIP passed SHA-256 and package checks:\n{archivePath}\n\nCopy it to a permanent location (old downloads are cleaned on startup after one day). Extract ALL files into a new empty folder, quit the current version from the tray, and run WinNotch.exe from the new folder. Keep the old folder for rollback.\n\nOpen the download folder?");
+        if (MessageBox.Show(text, "WinNotch", MessageBoxButton.YesNo, MessageBoxImage.Information) == MessageBoxResult.Yes)
+        {
+            try
+            {
+                var verified=RequirePlainStagedFile(Staging,Path.GetDirectoryName(archivePath)!,Archive);
+                Process.Start(new ProcessStartInfo(Path.GetDirectoryName(PhysicalPath(verified))!) { UseShellExecute = true })?.Dispose();
+            }
+            catch (Exception ex)
+            {
+                Trace.TraceWarning(ex.ToString());
+                Show(Ui.Pick($"Откройте папку вручную: {Path.GetDirectoryName(archivePath)}", $"Open the folder manually: {Path.GetDirectoryName(archivePath)}"));
+            }
+        }
     }
 
     static void VerifyVersion(string path, Version expected)
@@ -291,19 +574,26 @@ internal sealed class Updates
             throw new InvalidDataException(Ui.Pick($"Ожидалась версия {expected.ToString(3)}, на диске осталась {info.FileVersion}.", $"Expected version {expected.ToString(3)}, found {info.FileVersion}."));
     }
 
-    static void CleanUp()
+    static void CleanUp()=>CleanUpFromLocalAppData(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        Directory.Exists,Directory.EnumerateDirectories,Directory.GetLastWriteTimeUtc,path=>Directory.Delete(path,true),DateTime.UtcNow,PathAttributes);
+
+    internal static void CleanUpFromLocalAppData(string? localAppData,Func<string,bool> exists,
+        Func<string,IEnumerable<string>> directories,Func<string,DateTime> lastWrite,Action<string> delete,DateTime now,Func<string,FileAttributes?> attributes)
     {
-        if (!Directory.Exists(Staging)) return;
-        foreach (var dir in Directory.EnumerateDirectories(Staging))
+        var root=ResolveStagingRoot(localAppData);
+        if(root==null||!PlainDirectoryChain(root,attributes)||!exists(root))return;
+        foreach(var entry in directories(root))
         {
-            if (!Guid.TryParseExact(Path.GetFileName(dir), "N", out _)) continue;
+            // Refuse a relative, out-of-root or nested candidate before any
+            // metadata read or deletion callback. Only direct GUID children.
+            var dir=ResolvePlainStagingChild(root,entry,attributes);
+            if(dir==null)continue;
             try
             {
-                if (DateTime.UtcNow - Directory.GetLastWriteTimeUtc(dir) > TimeSpan.FromDays(1))
-                    Directory.Delete(dir, true);
+                if(now-lastWrite(dir)>TimeSpan.FromDays(1))TryDiscardStagingChild(root,dir,attributes,delete);
             }
-            catch (IOException) { }
-            catch (UnauthorizedAccessException) { }
+            catch(IOException){}
+            catch(UnauthorizedAccessException){}
         }
     }
 

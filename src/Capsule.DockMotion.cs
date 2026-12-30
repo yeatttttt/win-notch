@@ -19,7 +19,7 @@ public partial class Capsule
     double initialAngle, progress;
     internal bool DockAnimating => dockClock.IsRunning;
 
-    Point BodyCenter => new(Body.Width / 2, height.Value / 2 + (style == CapsuleStyle.Island ? 8 : 0));
+    Point BodyCenter => new(Body.Width / 2,height.Value/2+StyleGap);
 
     void AnimateDock(Display screen, DockEdge edge, Vector velocity, double dpi)
     {
@@ -53,17 +53,18 @@ public partial class Capsule
         if (progress < 1 && SystemParameters.ClientAreaAnimation) return true;
         StopDockMotion();
         if (dockScreen != null) PlaceDock(dockScreen);
-        return false;
+        return attachment.Value != attachment.Target;
     }
 
     void StopDockMotion()
     {
         if (!DockAnimating) return;
         dockClock.Reset();
-        Height = Side ? 952 : 376;
+        Height = Side ? Math.Max(952,Body.Height) : Body.Height;
         SetStripOpacity(1);
         readings?.Orient(CounterAngle);
         RotateIndicators(CounterAngle);
+        UpdateShape();
         DrawMask();
         AlignDock();
     }
@@ -72,7 +73,7 @@ public partial class Capsule
     {
         stripOpacity = value;
         if (readings != null) readings.Opacity = value;
-        RecordingStop.Opacity = value;
+        RecordingStop.Opacity = value;RecordingElapsedLabel.Opacity=value;
     }
 
     static double Smooth(double p)
@@ -118,7 +119,9 @@ public partial class Capsule
             morphClip.Rect = new(center.X - length / 2, center.Y - height.Value / 2, length, height.Value);
             morphClip.RadiusX = radius.Value * stretch + rounding * (1 - stretch);
             morphClip.RadiusY = morphClip.RadiusX * height.Value / thickness;
-            if (Body.Clip != morphClip) Body.Clip = morphClip;
+            if (attachment.Value > .001)
+                Body.Clip=OffsetAttached(AttachedNotch(center.X-length/2,length,height.Value,morphClip.RadiusX,0,attachment.Value),StyleGap);
+            else if (Body.Clip != morphClip) Body.Clip = morphClip;
             SetStripOpacity(Smooth((phase - .3) / .62));
         }
         // Animate inside the final HWND whenever possible. Move the native window

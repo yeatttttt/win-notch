@@ -4,11 +4,12 @@ using WinNotch.Settings;
 
 namespace WinNotch.Widgets;
 
-internal sealed class RecordingSetup : StackPanel
+internal sealed partial class RecordingSetup : StackPanel,IDisposable
 {
     internal event Action<Windows.Graphics.Capture.GraphicsCaptureItem,bool,bool,int,int,int>? Start;
-    internal RecordingSetup(Preferences current)
+    internal RecordingSetup(Preferences current,bool parallel=false,RecordingSourceOperations? operations=null)
     {
+        if(parallel){BuildParallel(current,operations??RecordingSourceOperations.Native());return;}
         Margin = new(3,0,3,0);
         int height = current.VideoHeight is 720 or 1080 or 1440 or 2160 ? current.VideoHeight : 1080;
         int fps = current.VideoFps is 24 or 30 or 60 ? current.VideoFps : 60;

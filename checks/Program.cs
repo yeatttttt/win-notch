@@ -98,9 +98,64 @@ class Checks
     [STAThread] static int Main(string[] args)
     {
         System.IO.Directory.CreateDirectory("artifacts");
+        if (args.Contains("--parallel-game-overlay-ui")) { ParallelGameOverlayCheck.Run(); return 0; }
+        if (args.Contains("--game-overlay-core")) { GameOverlayCoreCheck.Run(); return 0; }
+        if (args.Contains("--lifecycle-retention-soak")) { LifecycleRetentionSoakCheck.Run(); return 0; }
+        if (args.Contains("--lifecycle-retention-soak-long")) { LifecycleRetentionSoakCheck.Run(200); return 0; }
+        if (args.Contains("--recording-feedback")) { SectionCoreCheck.Run(ParallelLivePolishCheck.RunRecordingFeedback); return 0; }
+        if (args.Contains("--pinned-lifecycle")) { PinnedLifecycleCheck.Run(); return 0; }
+        if (args.Contains("--keyboard-input-core")) { KeyboardInputCheck.Run(); return 0; }
+        if (args.Contains("--color-sampler")) { ColorSamplerCheck.Run(); return 0; }
+        if (args.Contains("--clipboard-cloud-policy")) { ClipboardCloudPolicyCheck.Run(); return 0; }
+        if (args.Contains("--keyboard-native-opt-in")) return KeyboardNativeOptInCheck.Run();
+        if (args.Contains("--mixer-target")) { MixerTargetCheck.Run(); return 0; }
+        if(args.Contains("--settings-patch")){SettingsPatchCheck.Run();return 0;}
+        if(args.Contains("--settings-destinations-ui")){SectionShellCheck.RunSettingsDestinations();return 0;}
+        if(args.Contains("--media-metadata")){MediaMetadataCheck.Run();return 0;}
+        if(args.Contains("--startup-appearance-ui")){ParallelLivePolishCheck.FirstAppearance();return 0;}
+        if(args.Contains("--precise-timer-ui")){PreciseTimerCheck.Run();return 0;}
+        if(args.Contains("--parallel-tools-ui")){ParallelToolsCheck.Run();return 0;}
+        if(args.Contains("--local-interaction-focus")){ParallelDictationCheck.Run();ParallelMonitorLayoutCheck.Run();return 0;}
+        if(args.Contains("--canonical-mode")){SectionShellCheck.RunCanonicalMode();return 0;}
+        if(args.Contains("--settings-auto-ui")){SectionShellCheck.RunSettingsAuto();return 0;}
+        if(args.Contains("--settings-shell")){SectionShellCheck.RunSettings();return 0;}
+        if(args.Contains("--controls-ui")){ParallelControlCheck.Run();return 0;}
+        if(args.Contains("--collapsed-spacing-option")){SectionShellCheck.RunCollapsedSpacing(true);return 0;}
+        if(args.Contains("--collapsed-spacing")){SectionShellCheck.RunCollapsedSpacing();return 0;}
+        if(args.Contains("--collapsed-quota-alignment")){SectionShellCheck.RunCollapsedQuotaAlignment();return 0;}
+        if(args.Contains("--capsule-style-motion")){CapsuleStyleMotionCheck.Run();return 0;}
+        if(args.Contains("--tools-pin-shell")){SectionShellCheck.RunToolsPin();return 0;}
+        if(args.Contains("--recording-shell")){SectionShellCheck.RunRecording();return 0;}
+        if(args.Contains("--display-shell")){SectionShellCheck.RunDisplays();return 0;}
+        if (args.Contains("--weather-detail")) { WeatherDetailCheck.Run(); return 0; }
+        if (args.Contains("--parallel-weather-ui")) { ParallelWeatherDetailCheck.Run(); return 0; }
+        if (args.Contains("--brightness-target")) { BrightnessTargetCheck.Run(); return 0; }
+        if (args.Contains("--calendar-spans")) { CalendarSpansCheck.Run(); return 0; }
+        if (args.Contains("--calendar-presentation")) { CalendarPresentationCheck.Run(); return 0; }
+        if (args.Contains("--calendar-picker-shell")) { SectionShellCheck.RunCalendarPickers(); return 0; }
+        if(args.Contains("--update-restart-safety")){try{UpdateRestartSafetyCheck.Run();return 0;}catch(Exception ex){Console.Error.WriteLine(ex.Message);return 1;}}
+        if(args.Contains("--update-staging-safety")){try{UpdateStagingSafetyCheck.Run();return 0;}catch(Exception ex){Console.Error.WriteLine(ex.Message);return 1;}}
+        if (args.Contains("--monitor-history-retention")) { MonitorHistoryRetentionCheck.Run(); return 0; }
+        if(args.Contains("--antigravity-usage")){AntigravityUsageCheck.Run();return 0;}
+        if (args.Contains("--navigation-mode-ui")) { NavigationModeCheck.Run(); return 0; }
+        if (args.Contains("--ocr-input-boundary")) { ParallelOcrInputBoundaryCheck.Run(); return 0; }
+        if (args.Contains("--section-core")) { SectionCoreCheck.Run(); return 0; }
+        if (args.Contains("--section-ui")) { SectionCoreCheck.Run(SectionShellCheck.Run,SectionOptionsCheck.Run,SectionPlayerCheck.Run,ClipboardGroupMetadataCheck.RunUi,ClipboardCloudPolicyCheck.Run,ParallelInboxCheck.Run,CalendarPresentationCheck.Run,ParallelQrCheck.Run,ParallelOcrCheck.Run,ParallelColorCheck.Run,ParallelSonyCheck.Run,ParallelToolsCheck.Run,PinnedLifecycleCheck.Run,ParallelDictationCheck.Run,DictationNavigationCheck.Run,ParallelNotesCheck.Run,ParallelMonitorLayoutCheck.Run,ParallelRecordingCheck.Run,ParallelControlCheck.Run,ParallelLivePolishCheck.Run,PreciseTimerCheck.Run,ParallelWeatherDetailCheck.Run,SectionShellCheck.RunCollapsedQuotaAlignment,SectionShellCheck.RunCollapsedSpacing,SectionShellCheck.RunCanonicalMode,ParallelGameOverlayCheck.Run,NavigationModeCheck.Run,KeyboardInputCheck.Run,MediaMetadataCheck.Run,ColorSamplerCheck.Run,CapsuleStyleMotionCheck.Run); return 0; }
+        if(args.Contains("--monitor-layout")){MonitorLayoutCheck.Run();return 0;}
+        if(args.Contains("--monitor-discover")){MonitorLayoutCheck.Discover();return 0;}
+        if(args.Contains("--monitor-geometry")){foreach(var row in WindowsMonitorLayoutAdapter.GeometryDiagnostic())Console.WriteLine(row);return 0;}
+        if(args.Length==3 && args[0]=="--voice-stream")return VoiceStreamingCheck.Paced(args[1],args[2]).GetAwaiter().GetResult();
+        if (args.Contains("--note-shutdown")) { NoteShutdownCheck.Run(); return 0; }
+        if (args.Contains("--notes-versioned")) { VersionedNotesCheck.Run(); return 0; }
+        if (args.Contains("--audio-route")) { AudioRouteCheck.Run(); return 0; }
+        if (args.Contains("--note-storage")) { VoiceCheck.TestNotes(); return 0; }
         if (args.Contains("--sony-watch")) return SonyCheck.Watch();
         if (args.Contains("--sony-probe")) return SonyCheck.Probe().GetAwaiter().GetResult();
         if (args.Contains("--sony-ui")) { SonyCheck.UiCheck(); return 0; }
+        if (args.Contains("--pages-ui")) { PagesCheck.Run(); return 0; }
+        if (args.Contains("--design-ui-synthetic")) { DesignSystemCheck.Run(liveSensor: false); return 0; }
+        if (args.Contains("--design-ui")) { DesignSystemCheck.Run(); return 0; }
+        if (args.Contains("--oled-ui")) { OledCheck.Run(); return 0; }
         if (args.Contains("--sony")) { SonyCheck.Run().GetAwaiter().GetResult(); return 0; }
         if (args.Length==0 || args.Contains("--headless")) SonyCheck.Run().GetAwaiter().GetResult();
         if (args.Contains("--brightness"))
@@ -163,6 +218,10 @@ class Checks
         RedesignCheck.Storage();
         Check(WinNotch.Integration.RadioBattery.ParseVoltage([0,2,7,0,6,0x85,0,0xf0,0x0f]) == 4080 &&
               WinNotch.Integration.RadioBattery.ParseVoltage([0,2,7,0,6,0x81,0,0xf0,0x0f]) == null, "G435 battery reply");
+        BatteryCacheCheck.Run().GetAwaiter().GetResult();
+        PetDemandCheck.Run().GetAwaiter().GetResult();
+        MonitorHistoryRetentionCheck.Run();
+        GameOverlayCoreCheck.Run();
         var clips = new List<WinNotch.Widgets.ClipBoardPage.Snippet>();
         clips.Add(new("star", 2, true));
         for (int i = 0; i < 53; i++) WinNotch.Widgets.ClipBoardPage.Remember(clips, $"item{i}");
@@ -187,11 +246,11 @@ class Checks
         }
         using (var forecast = System.Text.Json.JsonDocument.Parse("""
             {"current":{"temperature_2m":3,"weather_code":1,"wind_speed_10m":10,"relative_humidity_2m":50},
-            "daily":{"time":["2026-03-01","2026-03-02","2026-03-03","2026-03-04"],"temperature_2m_min":[-2,0,1,3],"temperature_2m_max":[3,4,7,10],"weather_code":[1,2,3,4]}}
+            "daily":{"time":["2026-03-01","2026-03-02","2026-03-03","2026-03-04","2026-03-05"],"temperature_2m_min":[-2,0,1,3,4],"temperature_2m_max":[3,4,7,10,11],"weather_code":[1,2,3,4,5]}}
             """))
         {
             var result = WinNotch.Integration.Forecast.Parse("test", forecast.RootElement);
-            Check(result.Days.Length == 4 && result.Days[0].Low == -2 && result.Days[3].High == 10, "weather response");
+            Check(result.Days.Length == 5 && result.Days[0].Low == -2 && result.Days[4].High == 11, "weather response");
         }
         var instant = DateTimeOffset.FromUnixTimeSeconds(1700000000);
         Check(Codex.Countdown(instant.AddMinutes(65), instant) == "1ч 05м" &&
@@ -221,7 +280,7 @@ class Checks
         if (args.Contains("--forecast"))
         {
             var result = WinNotch.Integration.Forecast.Read("Berlin", default).GetAwaiter().GetResult();
-            Check(result.Days.Length == 4, "live Open-Meteo forecast");
+            Check(result.Days.Length == 5, "live Open-Meteo forecast");
             return 0;
         }
         if (args.Contains("--voice")) return VoiceCheck.Transcribe().GetAwaiter().GetResult();
@@ -293,7 +352,7 @@ class Checks
                 {
                     await CheckLimitsNotification();
                     w.HoverToOpen = false;
-                    w.Configure(new(Compact:true,AutoClipboard:false));
+                    w.Configure(new(SectionFirst:false,Compact:true,AutoClipboard:false));
                     w.StartFeeds();
                     try
                     {
@@ -326,7 +385,7 @@ class Checks
                 }
                 if (args.Contains("--codex-strip"))
                 {
-                    var prefs = new Preferences(Compact: true, AutoClipboard: false, Strip: StripWidgets.Codex);
+                    var prefs = new Preferences(SectionFirst:false,Compact: true, AutoClipboard: false, Strip: StripWidgets.Codex);
                     w.HoverToOpen = false;
                     w.Configure(prefs);
                     w.StartFeeds();
@@ -360,7 +419,7 @@ class Checks
                 }
                 if (args.Contains("--widgets"))
                 {
-                    var all = new Preferences(Compact: true, AutoClipboard: false);
+                    var all = new Preferences(SectionFirst:false,Compact: true, AutoClipboard: false);
                     w.Configure(all);
                     w.StartFeeds();
                     w.Player.Display(new(Toggle: true, SessionId: 7, Playing: true));
@@ -403,7 +462,7 @@ class Checks
                 }
                 if (args.Contains("--dock") || args.Contains("--dock-input"))
                 {
-                    w.Configure(new(Compact: true, AutoClipboard: false));
+                    w.Configure(new(SectionFirst:false,Compact: true, AutoClipboard: false));
                     using var desktop = new WinNotch.Windowing.Desktop(w);
                     w.DockChanged += p => desktop.Apply(p.Monitor, false, false);
                     desktop.Apply("", false, false);
@@ -492,7 +551,7 @@ class Checks
                 }
                 if (args.Contains("--dashboard"))
                 {
-                    w.Configure(new(Compact: true, AutoClipboard: false, City: "Berlin", Theme: 2));
+                    w.Configure(new(SectionFirst:false,Compact: true, AutoClipboard: false, City: "Berlin", Theme: 2));
                     w.StartFeeds();
                     w.Player.Display(new(Toggle: true, SessionId: 7, Playing: true));
                     w.Playing = true;
@@ -520,10 +579,10 @@ class Checks
                 {
                     var foreground = Host.GetForegroundWindow();
                     Check(Hit(0,22), "island receives hits on the desktop");
-                    w.Configure(new(GameOverlay: true));
+                    w.Configure(new(SectionFirst:false,GameOverlay: true));
                     w.SetGameActive(true);
                     await Task.Delay(750);
-                    Check(w.GameVisible && w.OutsideHookActive && !Hit(0,22), "native game click-through");
+                    Check(w.GameVisible && !w.OutsideHookActive && !Hit(0,22), "native game click-through without mouse observer");
                     Check(Host.GetForegroundWindow() == foreground, "game widget preserves the foreground window");
 
                     w.SetDesktopVisibility(false);
@@ -551,10 +610,10 @@ class Checks
                 }
                 if (args.Contains("--compact"))
                 {
-                    w.Configure(new(Compact: true, GameOverlay: true));
+                    w.Configure(new(SectionFirst:false,Compact: true, GameOverlay: true));
                     w.Toggle();
                     await Task.Delay(850);
-                    Check(w.Mask.Rect.Width == 644 && w.SelectedTab == Capsule.CompactTab.Home, "home first");
+                    Check(w.Mask.Rect.Width == WinNotch.Capsule.CompactWidth && w.SelectedTab == Capsule.CompactTab.Home, "home first");
                     CompactShot("home");
                     w.ShowCompactTab(Capsule.CompactTab.Player);
                     await Task.Delay(400);
@@ -567,15 +626,15 @@ class Checks
                     Check(w.Player.NowPlaying.IsVisible && !w.Player.Toggle.IsEnabled, "empty player");
                     w.ShowCompactTab(Capsule.CompactTab.Calendar);
                     await Task.Delay(650);
-                    Check(w.Mask.Rect.Width == 644 && !w.PlayerVisible, "fixed navigation across tabs");
+                    Check(w.Mask.Rect.Width == WinNotch.Capsule.CompactWidth && !w.PlayerVisible, "fixed navigation across tabs");
                     CompactShot("compact-calendar");
-                    w.Configure(new(Compact: true, Theme: 2, HiddenTabs: 1 << (int)Capsule.CompactTab.Files));
+                    w.Configure(new(SectionFirst:false,Compact: true, Theme: 2, HiddenTabs: 1 << (int)Capsule.CompactTab.Files));
                     w.ShowCompactTab(Capsule.CompactTab.System);
                     await Task.Delay(6000);
                     CompactShot("system");
-                    w.Configure(new(Compact: true, HiddenTabs: 1 << (int)Capsule.CompactTab.System));
+                    w.Configure(new(SectionFirst:false,Compact: true, HiddenTabs: 1 << (int)Capsule.CompactTab.System));
                     Check(w.SelectedTab == Capsule.CompactTab.Home, "hidden current tab falls back to home");
-                    w.Configure(new(Compact: true));
+                    w.Configure(new(SectionFirst:false,Compact: true));
                     w.ShowCompactTab(Capsule.CompactTab.Clipboard);
                     await Task.Delay(450);
                     CompactShot("clipboard");
@@ -593,17 +652,17 @@ class Checks
                     w.ShowCompactTab(Capsule.CompactTab.Tools);
                     await Task.Delay(650);
                     CompactShot("compact-tools");
-                    w.Configure(new(Compact: true, English: true));
+                    w.Configure(new(SectionFirst:false,Compact: true, English: true));
                     await Task.Delay(350);
                     Check(w.Tools.TimerButton.Content as string == "Start", "English timer");
                     CompactShot("english-tools");
                     var preset = (System.Windows.Controls.Button)w.Tools.Presets.Children[0];
                     preset.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
                     Check(w.Tools.Running && w.LiveTime.Text == "05:00", "English timer preset");
-                    w.Configure(new(Compact: true));
+                    w.Configure(new(SectionFirst:false,Compact: true));
                     Check(w.Tools.Running && w.Tools.TimerButton.Content as string == "Пауза", "language preserves countdown");
                     w.Tools.ResetButton.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
-                    w.Configure(new(Compact: true, GameOverlay: true));
+                    w.Configure(new(SectionFirst:false,Compact: true, GameOverlay: true));
                     Check(w.Tools.TimerButton.Content as string == "Старт", "Russian timer");
                     w.ShowCompactTab(Capsule.CompactTab.Files);
                     await Task.Delay(650);
@@ -619,7 +678,7 @@ class Checks
                     w.ShowCompactTab(Capsule.CompactTab.Notifications);
                     await Task.Delay(700);
                     CompactShot("compact-notifications");
-                    w.OpenPage("Настройки", new WinNotch.Settings.Options(new(Compact: true, GameOverlay: true)));
+                    w.OpenPage("Настройки", new WinNotch.Settings.Options(new(SectionFirst:false,Compact: true, GameOverlay: true)));
                     await Task.Delay(700);
                     CompactShot("compact-settings");
                     w.ClosePage();
@@ -632,10 +691,10 @@ class Checks
                     Check(!string.IsNullOrWhiteSpace(charge.Details), $"peripheral charge: {charge.Label}");
                     w.SetGameActive(false);
                     w.Toggle();
-                    w.Configure(new());
+                    w.Configure(new(SectionFirst:false));
                     await Task.Delay(650);
                     Check(w.Mask.Rect.Width > 900, "return to wide workspace");
-                    w.Configure(new(Compact: true));
+                    w.Configure(new(SectionFirst:false,Compact: true));
                     w.ShowCompactTab(Capsule.CompactTab.Calendar);
                     Check(w.CompactMode && w.SelectedTab == Capsule.CompactTab.Calendar, "restore compact calendar");
                     app.Shutdown(0);

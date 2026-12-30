@@ -26,7 +26,8 @@ internal sealed class ScreenRecorder(bool system = false, bool microphone = fals
     Exception? failure;
     internal bool Resized { get; private set; }
 
-    internal void Stop() { audio?.End(); frames.Writer.TryComplete(); }
+    internal RecordingProgress Progress { get; }=new();
+    internal void Stop() { Progress.Stop(); audio?.End(); frames.Writer.TryComplete(); }
 
     internal async Task<string> Record(GraphicsCaptureItem item, string folder)
     {
@@ -91,6 +92,7 @@ internal sealed class ScreenRecorder(bool system = false, bool microphone = fals
                     Stop();
                 }
                 else if (!frames.Writer.TryWrite(frame)) frame.Dispose();
+                else Progress.FirstFrame();
             }
             catch (Exception ex) { failure = ex; Stop(); }
         }

@@ -10,12 +10,15 @@ public partial class Capsule
     int visibilityGeneration;
 
     internal bool Sliding => sliding;
-    internal event Action? GameDismissed;
+
 
     internal void SetDesktopVisibility(bool visible, bool animate = true)
     {
+        if(ProtectedPageBlocksImplicitClose){deferredDictationVisibility=(visible,animate);return;}
+        deferredDictationVisibility=null;
         if (visible == wantsVisible && (sliding ? animate : IsVisible == visible)) return;
         wantsVisible = visible;
+        if(!visible)ReleaseAllKeyboardInput();
         int generation = ++visibilityGeneration;
         double from = IsVisible ? edgeShift.Y : -Body.Height;
         edgeShift.BeginAnimation(TranslateTransform.YProperty, null);
@@ -28,7 +31,7 @@ public partial class Capsule
             leave.Stop();
             outside.Stop();
         }
-        if (!visible && !IsVisible) { sliding = false; return; }
+        if (!visible && !IsVisible) { sliding = false; SyncGameDemand(); return; }
         if (visible && !IsVisible)
         {
             changingVisibility = true;
@@ -45,7 +48,7 @@ public partial class Capsule
 
         // The resting position is just past the silhouette, so the window exits through the edge.
         double pastEdge = -Math.Max(30, Body.Clip.Bounds.Bottom + 4);
-        bool bottom = Position.Edge == Settings.DockEdge.Bottom;
+        bool bottom = !GameOverlayShape&&Position.Edge == Settings.DockEdge.Bottom;
         if (bottom) pastEdge = -pastEdge;
         double end = visible ? 0 : pastEdge;
         if (visible && from <= -Body.Height) from = pastEdge;
@@ -72,9 +75,8 @@ public partial class Capsule
     void SyncInput()
     {
         Host.PassMouseThrough(this, gameActive || sliding);
-        if (!IsVisible || sliding || changingVisibility) outside.Stop();
-        else if (gameActive) outside.Start(true);
-        else if (Expanded && !preview) outside.Start();
+        SyncGameDemand();
+        if (Integration.GameOverlayDemand.OutsideObserver(IsVisible,sliding,changingVisibility,gameActive,Expanded,preview))outside.Start();
         else outside.Stop();
     }
 }

@@ -15,19 +15,24 @@ internal static class PeripheralCharge
     internal static Reading[] Low(IEnumerable<Reading> devices,int threshold)
         => devices.Where(d=>d.Level<Math.Clamp(threshold,0,100)).OrderBy(d=>d.Level).ThenBy(d=>d.Id,StringComparer.Ordinal).ToArray();
 
-    internal static async Task<Summary> Read()
+    internal static Task<Summary> Read() => ReadSnapshot(null, Controllers, DeviceCard.Load);
+
+    // Same production summary route for the shared collectors; dependencies
+    // may be synthetic in the deterministic checks (no XInput or settings).
+    internal static async Task<Summary> ReadSnapshot(Integration.BatterySnapshotCache? source,
+        Func<List<(int Slot,string Level)>> controllers, Func<Dictionary<string,int>> types)
     {
-        var devices = await Batteries.Collect();
+        var devices = await Batteries.Collect(source:source);
         var levels = devices.Where(pair => pair.Key != "pc" && pair.Value.Level.HasValue)
             .Select(pair => pair.Value).OrderBy(entry => entry.Level).ToArray();
-        var controllerLevels = Controllers();
+        var controllerLevels = controllers();
         var details = devices.Values.Select(entry => entry.Name + (entry.Level.HasValue ? $" · {entry.Level}%" : " · —"))
             .Concat(controllerLevels.Select(entry => Ui.Pick($"Геймпад {entry.Slot} · {entry.Level}", $"Controller {entry.Slot} · {entry.Level}"))).ToArray();
         string label = levels.Length > 0 ? (levels[0].Name.Contains("≈") ? "≈" : "") + $"{levels[0].Level}%"
             : controllerLevels.Count > 0 ? controllerLevels[0].Level : devices.TryGetValue("pc", out var pc) ? $"{pc.Level}%" : "—";
         return new(label, details.Length > 0 ? string.Join(Environment.NewLine, details)
             : Ui.Pick("Подключённые устройства не сообщили уровень заряда.", "No battery data from connected devices."),
-            Known(devices,DeviceCard.Load()));
+            Known(devices,types()));
     }
 
     static List<(int Slot, string Level)> Controllers()

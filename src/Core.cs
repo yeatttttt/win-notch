@@ -17,6 +17,7 @@ internal sealed partial class Core : IDisposable
     VolumeState lastVolume;
     readonly AudioService audio = new(Dispatcher.CurrentDispatcher);
     Meter mini = null!, full = null!;
+    System.Windows.Controls.ContentControl? fullMeterHost;
     bool connected, listening;
     Preferences preferences = new();
     Tray tray = null!;
@@ -26,17 +27,59 @@ internal sealed partial class Core : IDisposable
 
     internal void Settings()
     {
-        if (desktop.GameActive) return;
+        if (quitting||System.Threading.Volatile.Read(ref settingsShutdownAdmission)!=0||desktop.GameActive||window.PageScroll.Content is Options) return;
         if (tray.Hidden) tray.Toggle();
         window.SetDesktopVisibility(true, false);
-        var options = new Options(preferences, window.Feeds);
-        options.Cancelled += window.ClosePage;
-        options.Saved += value => { preferences = value; Apply(); window.ClosePage(); };
-        window.OpenPage(Ui.Pick("Настройки", "Settings"), options);
+        OpenSettings();
+    }
+
+    void OpenSettings(Options.ReopenState? reopen=null,Exception? reloadWarning=null,Func<bool>? keyboardAdmission=null)
+    {
+        if(quitting||window.PageScroll.Content is Options)return;
+        var baseline=preferences;
+        long lockRevisionAtSave=dockLockRevision;
+        var options=new Options(baseline,window.Feeds,autoApply:true,cityReader:ReloadForecastCityAsync,cityPersist:CommitForecastCityAsync,canonicalUserMode:true);
+        options.Saving+=()=>lockRevisionAtSave=dockLockRevision;
+        options.Cancelled+=window.ClosePage;
+        options.Saved+=value=>{preferences=Preferences.MergeOptions(preferences,baseline,value,dockLockRevision==lockRevisionAtSave);window.ClosePage();Apply();};
+        options.Applied+=(before,edited)=>
+        {
+            var state=options.CaptureReopenState();
+            // Durable field patch already succeeded. Preserve newer runtime
+            // position/recording/pin/last-section fields during application.
+            preferences=Preferences.MergeOptions(preferences,before,edited,dockLockRevision==lockRevisionAtSave);
+            var keyboard=window.BeginSettingsKeyboardReopen(options);using var keyboardScope=keyboard.Scope;
+            Apply();
+            // Locale and some layout changes rebuild the workspace. Reopen the
+            // same category with only uncommitted explicit drafts, never old
+            // persisted ordinary values or a stale full snapshot.
+            if(!ReferenceEquals(window.PageScroll.Content,options)&&window.Expanded&&!quitting)OpenSettings(state,keyboardAdmission:keyboard.Admission);
+        };
+        options.ReloadRequested+=async state=>
+        {
+            options.BeginReload();Exception? warning=null;
+            try
+            {
+                var latest=await Preferences.ReadCurrentStrictAsync();
+                // Discard means accepting the current durable ordinary/explicit
+                // settings, not restoring stale values over a newer writer.
+                preferences=Preferences.MergeOptions(preferences,preferences,latest);
+            }
+            catch(Exception ex){warning=ex;Trace.TraceWarning(ex.Message);}
+            finally{options.EndReload();}
+            if(!ReferenceEquals(window.PageScroll.Content,options))return;
+            var keyboard=window.BeginSettingsKeyboardReopen(options);using var keyboardScope=keyboard.Scope;
+            window.ClosePage();try{Apply();}catch(Exception ex){warning=ex;Trace.TraceWarning(ex.Message);}
+            if(!quitting&&window.Expanded)OpenSettings(state,warning,keyboard.Admission);
+        };
+        if(reopen!=null)options.RestoreReopenState(reopen);
+        if(reloadWarning!=null)options.ShowReloadWarning(reloadWarning);
+        window.OpenPage(Ui.Pick("Настройки","Settings"),options,reopen==null?null:keyboardAdmission??(()=>false));
     }
 
     void Apply()
     {
+        preferences=preferences.RuntimeProjection();
         window.Configure(preferences);
         window.HoverToOpen = preferences.HoverToOpen;
         window.CapsuleMode = preferences.Style;
@@ -48,25 +91,38 @@ internal sealed partial class Core : IDisposable
 
     internal void Start(Preferences initial, Func<Task>? checkUpdates = null)
     {
-        preferences = initial;
+        preferences = initial.RuntimeProjection();
         desktop = new(window);
-        tray = new(Settings, Apply, checkUpdates, ToggleRecording, StopRecordingAsync);
+        tray = new(Settings, Apply, checkUpdates, ToggleRecording, PrepareForShutdownAsync);
         window.RecordRequested += ToggleRecording;
         recordHotkey.Pressed += StopRecording;
         desktop.Resumed += () => { connected = false; audio.Start(); media.Start(); };
-        window.SetMaster += level => audio.SetLevel(level);
+        window.SetMaster += audio.SetLevel;
         window.DockChanged += OnDockChanged;
-        window.CitySelected += async city =>
-        {
-            var next = preferences with { City = city };
-            await Task.Run(next.SaveOnly);
-            preferences = next;
-        };
+        window.CommitForecastCity=CommitForecastCityAsync;
         window.SettingsRequested += Settings;
+        window.SectionChanged += tab =>
+        {
+            preferences=preferences with { LastSection=tab };
+            ObserveSave(Preferences.SaveLastSectionAsync(tab));
+        };
+        window.PinnedRecordingFactory=CreatePinnedRecording;
+        window.PersistUtilityPin=async pin=>
+        {
+            if(!Widgets.ToolsPanel.IsPinnable(pin))return false;
+            try{await Preferences.SavePinnedUtilityAsync(pin);preferences=Preferences.PatchPinnedUtility(preferences,pin);return true;}
+            catch(Exception ex){Trace.TraceWarning(ex.Message);return false;}
+        };
+        window.HomePinsChanged += pins =>
+        {
+            preferences = preferences with { PinnedHome = pins };
+            ObserveSave(Preferences.SaveHomePinsAsync(pins));
+        };
         window.Player.Bind(media);
         window.Player.BindAudio(audio);
-        window.Player.Meter.Content = full = new Meter(audio);
-        window.MouseRightButtonUp += (_,_) => Settings();
+        fullMeterHost = window.Player.Meter;
+        fullMeterHost.Content = full = new Meter(audio);
+
         window.MiniMeter.Content = mini = new Meter(audio) { Margin = new(8,0,0,0) };
         audio.Changed += state =>
         {
@@ -120,33 +176,61 @@ internal sealed partial class Core : IDisposable
         track=value;
         window.Playing=value.Playing||value.SessionId!=0&&value.Toggle;
         window.Player.Display(value);
-        // Keep the normal collapsed width instead of expanding a title toast.
+        window.RefreshHomeMedia();
+        // Measure the actual current track before recomputing the adaptive strip.
+        Update();
         window.UpdateShape();
     }
 
-    Task dockWrite = Task.CompletedTask;
+    long dockLockRevision;
+    readonly System.Threading.SemaphoreSlim cityCommitGate=new(1,1);
+    async Task<string> CommitForecastCityAsync(string expected,string desired)
+    {
+        await cityCommitGate.WaitAsync();
+        try
+        {
+            var merged=await Preferences.SaveCityIfUnchangedAsync(expected,desired);
+            preferences=preferences with{City=merged.City};window.ApplyForecastCity(merged.City);return merged.City;
+        }
+        finally{cityCommitGate.Release();}
+    }
+    async Task<string> ReloadForecastCityAsync()
+    {
+        await cityCommitGate.WaitAsync();
+        try{var latest=await Preferences.ReadCurrentStrictAsync();preferences=preferences with{City=latest.City};window.ApplyForecastCity(latest.City);return latest.City;}
+        finally{cityCommitGate.Release();}
+    }
+    static async void ObserveSave(Task task)
+    {
+        try { await task; } catch(Exception ex){Trace.TraceWarning(ex.Message);}
+    }
     void OnDockChanged(DockPosition position)
     {
-        preferences = preferences with { Position = position };
+        var previous=preferences.Position??new();
+        bool moved=preferences.Position==null||previous.Monitor!=position.Monitor||previous.Edge!=position.Edge;
+        bool locked=previous.Locked!=position.Locked;
+        if(locked)dockLockRevision++;
+        preferences=Preferences.PatchPosition(preferences,position,moved,locked);
         desktop.Apply(position.Monitor, preferences.Fullscreen, tray.Hidden);
-        dockWrite = SavePosition(dockWrite, position);
-    }
-
-    async Task SavePosition(Task previous, DockPosition position)
-    {
-        await previous;
-        try { await Task.Run(() => Preferences.SavePosition(position)); }
-        catch (Exception ex) { Trace.TraceWarning(ex.Message); }
+        if(moved||locked)ObserveSave(Preferences.SavePositionAsync(position,moved,locked));
     }
 
     void Update()
     {
         bool enabled = preferences.Visualizer && window.IsVisible && track.Playing &&
-            !window.SystemNotice && !window.GameVisible && (window.Expanded ? window.PlayerVisible : window.StripPlayer);
+            !window.SystemNotice && !window.GameVisible && (window.Expanded ? window.PlayerVisible || window.HomeVisible : window.StripPlayer);
         if (enabled != listening) audio.Listen(listening = enabled);
         mini.Run(enabled && !window.Expanded);
+        var meterHost = window.HomeVisible && window.HomeSignal is { } homeSignal ? homeSignal : window.Player.Meter;
+        if (meterHost != fullMeterHost)
+        {
+            if (fullMeterHost != null) fullMeterHost.Content = null;
+            fullMeterHost = meterHost;
+            full.SetHomeLayout(meterHost == window.HomeSignal);
+            fullMeterHost.Content = full;
+        }
         full.Run(enabled && window.Expanded);
-        window.Player.RunProgress(window.Expanded && window.PlayerVisible && window.IsVisible);
+        window.Player.RunProgress(window.Expanded && (window.PlayerVisible || window.HomeVisible) && window.IsVisible);
         if (!window.SystemNotice)
         {
             window.MiniIcon.Text = "\uE8D6";
@@ -158,6 +242,8 @@ internal sealed partial class Core : IDisposable
     public void Dispose()
     {
         trackGrace.Stop();
+        // Only shutdown waits briefly for the ordered preference writes; never block render or input.
+        try { if(!Preferences.FlushWrites().Wait(TimeSpan.FromMilliseconds(500))) Trace.TraceWarning("Preference save still pending during shutdown"); } catch (Exception ex) { Trace.TraceWarning(ex.Message); }
         window.RecordRequested -= ToggleRecording;
         recordHotkey.Pressed -= StopRecording;
         recordHotkey.Dispose();

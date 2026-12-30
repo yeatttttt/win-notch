@@ -18,10 +18,16 @@ internal sealed class Toolbox : IDisposable
     internal event Action<string, FrameworkElement>? Opened;
     internal static string Note => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WinNotch", "note.txt");
 
-    void Open(string title, Action<StackPanel, TextBlock> build)
+    internal class QrContent : StackPanel { }
+    internal bool ParallelPresentation {get;set;}
+
+    void Open(string title, Action<StackPanel, TextBlock> build, StackPanel? content=null)
     {
-        var body = new StackPanel { Margin = new(6) };
-        var status = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new(0,8,0,0) };
+        var body = content ?? new StackPanel();
+        body.Margin = new(6);
+        var status = Oled.Label("", "LinearCaption");
+        status.TextWrapping = TextWrapping.Wrap;
+        status.Margin = new(0,8,0,0);
         build(body, status);
         body.Children.Add(status);
         body.PreviewKeyDown += async (_, e) =>
@@ -40,7 +46,7 @@ internal sealed class Toolbox : IDisposable
 
     static Button AsyncButton(Panel parent, string label, Func<Task> click, TextBlock status)
     {
-        var button = new Button { Content = label, Margin = new(0,7,0,0), Padding = new(10,8,10,8) };
+        var button = new Button { Content = label, Margin = new(0,7,0,0), Padding = new(10,4,10,4) };
         button.Click += async (_, _) =>
         {
             button.IsEnabled = false;
@@ -52,7 +58,9 @@ internal sealed class Toolbox : IDisposable
         return button;
     }
 
-    internal void ShowNotes() => Opened?.Invoke(Ui.Pick("Заметки", "Notes"), new NoteBook());
+    internal void ShowNotes()=>OpenNotes(null);
+    internal void ShowNotes(string syntheticStorage)=>OpenNotes(syntheticStorage);
+    void OpenNotes(string? storage)=>Opened?.Invoke(Ui.Pick("Заметки","Notes"),new NoteBook(storage,ParallelPresentation));
 
     static readonly HashSet<string> Tracking = new(StringComparer.OrdinalIgnoreCase)
         { "fbclid", "gclid", "dclid", "msclkid", "igshid", "mc_cid", "mc_eid" };
@@ -75,7 +83,12 @@ internal sealed class Toolbox : IDisposable
         return text[..query] + (result.Length > 0 ? "?" + result : "") + text[end..];
     }
 
-    internal void ShowLink() => Open(Ui.Pick("Очистить ссылку от меток", "Remove tracking tags"), (body, status) =>
+    internal void ShowLink(ParallelLinkOperations? operations=null)
+    {
+        if(ParallelPresentation||operations!=null){Opened?.Invoke(Ui.Pick("Очистка ссылки","Clean Link"),new ParallelCleanLinkPage(operations));return;}
+        ShowLegacyLink();
+    }
+    void ShowLegacyLink() => Open(Ui.Pick("Очистить ссылку от меток", "Remove tracking tags"), (body, status) =>
     {
         var hint = Oled.Text(Ui.Pick("Убирает рекламные метки utm_*, gclid и fbclid. Другие параметры и раздел страницы сохраняются.",
             "Removes tracking tags such as utm_*, gclid and fbclid. Other parameters and the page fragment stay intact."), 12);
@@ -182,10 +195,20 @@ internal sealed class Toolbox : IDisposable
             image.PixelHeight, RGBLuminanceSource.BitmapFormat.BGRA32))?.Text;
     }
 
-    internal void ShowQr() => Open(Ui.Pick("QR-код", "QR code"), (body, status) =>
+    internal void ShowQr(Func<BitmapSource,Task>? copyImage=null,ParallelQrOperations? operations=null)
+    {
+        if(ParallelPresentation&&(copyImage==null||operations!=null))
+        {
+            Opened?.Invoke(Ui.Pick("QR-код","QR code"),new ParallelQrPage(operations??ParallelQrOperations.Native(copyImage)));
+            return;
+        }
+        ShowLegacyQr(copyImage);
+    }
+    void ShowLegacyQr(Func<BitmapSource,Task>? copyImage) => Open(Ui.Pick("QR-код", "QR code"), (body, status) =>
     {
         body.Children.Add(Oled.Text(Ui.Pick("Ссылка для QR-кода","Link for QR code")));
-        var editor = new TextBox { MaxLength = 1000, Margin = new(0,5,0,0), ToolTip = "https://…" };
+        var editor = new TextBox { MaxLength = 1000, MinHeight=34, Margin = new(0,5,0,0), ToolTip = "https://…" };
+        System.Windows.Automation.AutomationProperties.SetName(editor,Ui.Pick("Текст или ссылка для QR-кода","Text or link for QR code"));
         body.Children.Add(editor);
         body.Tag = (Func<BitmapSource, Task>)(async image =>
         {
@@ -195,21 +218,25 @@ internal sealed class Toolbox : IDisposable
             status.Text = Ui.Pick("QR-код прочитан", "QR code scanned");
         });
         var preview = new Image { Width = 134, Height = 134, Visibility = Visibility.Collapsed, Margin = new(0,10,0,0) };
-        body.Children.Add(preview);
         editor.TextChanged += (_,_) => { preview.Source = null; preview.Visibility = Visibility.Collapsed; };
         AsyncButton(body, Ui.Pick("Создать QR-код и скопировать", "Create and copy QR code"), async () =>
         {
             var text = editor.Text;
             var image = await Task.Run(() => EncodeQr(text));
-            if (!editor.IsVisible || text != editor.Text) return;
+            // Navigation removes this actual page from the host. A late QR job
+            // may never write the clipboard after its owner has been closed.
+            if (body.Parent==null || body.IsLoaded&&!editor.IsVisible || text != editor.Text) return;
             preview.Source = image;
             preview.Visibility = Visibility.Visible;
-            await ClipBoardPage.OnSta(() => { Clipboard.SetImage(image); return true; });
+            if(copyImage!=null) await copyImage(image);
+            else await ClipBoardPage.OnSta(() => { Clipboard.SetImage(image); return true; });
             status.Text = Ui.Pick("QR-код скопирован", "QR code copied");
         }, status);
-    });
+        // Keep the action ahead of the optional preview, even on a short screen.
+        body.Children.Add(preview);
+    },new QrContent());
 
-    internal void ShowImageTool() => Opened?.Invoke(Ui.Pick("Текст с фото","Image to text"), new ImageReader());
+    internal void ShowImageTool(ParallelOcrOperations? operations=null) => Opened?.Invoke(Ui.Pick("Текст с фото","Image to text"), ParallelPresentation ? new ParallelImageReader(operations??ParallelOcrOperations.Native()) : new ImageReader());
 
     internal static async Task<string> Recognize(BitmapSource source)
     {

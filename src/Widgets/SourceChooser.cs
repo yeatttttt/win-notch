@@ -3,7 +3,7 @@ using WinNotch.Integration;
 
 namespace WinNotch.Widgets;
 
-internal sealed class SourceChooser : DockPanel
+internal sealed partial class SourceChooser : DockPanel
 {
     readonly Button screens = new() { Content = Ui.Pick("Экраны","Displays") };
     readonly Button windows = new() { Content = Ui.Pick("Окна","Windows") };

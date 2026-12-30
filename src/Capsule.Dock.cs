@@ -93,9 +93,11 @@ public partial class Capsule
     {
         dockScreen = screen;
         if (DockAnimating) return;
-        if(PageOpen&&PageScroll.Content is Widgets.SonyPage){SizeSonyPage();UpdateShape();}
+        if(PageOpen&&!inlineTool&&PageScroll.Content is Widgets.SonyPage){SizeSonyPage();UpdateShape();}
+        else if(PageOpen&&inlineTool&&SizeInlineUtility(PageScroll.Content))UpdateShape();
         AlignDock();
-        Host.Place(this, screen, Position.Edge);
+        if(GameOverlayShape)Host.PlaceGameOverlay(this,screen,sectionPreferences.GameAnchor);
+        else Host.Place(this, screen, Position.Edge);
     }
 
     void ToggleLock(object sender, RoutedEventArgs args)
@@ -106,21 +108,22 @@ public partial class Capsule
 
     void LayoutDock()
     {
-        bool show = Expanded && (!PageOpen || inlineTool) && !dragging;
-        DockBar.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
-        if (show)
-        {
-            DockBar.Margin = new(0, height.Target - (style == CapsuleStyle.Notch ? 12 : 4), 0, 0);
-            height.Target += 24;
-        }
+        DockBar.Visibility = Visibility.Collapsed;
         AlignDock();
     }
 
     void AlignDock()
     {
         var matrix = Matrix.Identity;
+        if(GameOverlayShape)
+        {
+            var dpi=VisualTreeHelper.GetDpi(this);
+            double available=dockScreen is { } monitor?monitor.WorkArea.Width/dpi.DpiScaleX:Body.Width;
+            placement.Matrix=GameOverlayLayout.Placement(Body.Width,width.Value,available,sectionPreferences.GameAnchor);
+            return;
+        }
         double center = Body.Width / 2;
-        double gap = style == CapsuleStyle.Notch ? 0 : 8;
+        double gap = StyleGap;
         double depth = height.Value + 2 * gap;
         if (Side && !Expanded)
         {
@@ -163,7 +166,7 @@ public partial class Capsule
         }
         e.Handled = true;
         if (Expanded) return;
-        for (var item = e.OriginalSource as DependencyObject; item != null && item != Body; item = VisualTreeHelper.GetParent(item))
+        for (var item = e.OriginalSource as DependencyObject; item != null && item != Body; item = InputTree.Parent(item))
         {
             if (item is not FrameworkElement { Tag: CompactTab tab }) continue;
             pressedTab = tab;
@@ -205,6 +208,7 @@ public partial class Capsule
             leave.Stop();
             dwell.Stop();
             Body.Cursor = Cursors.SizeAll;
+            UpdateShape();
         }
         if (lastPointer == cursor) return;
         lastPointer = cursor;
@@ -254,11 +258,18 @@ public partial class Capsule
         {
             if (pressedTab is CompactTab tab)
             {
-                Toggle();
-                if (compactMode) Navigate(tab);
+                ClickCollapsedTab(tab);
             }
             else ClickBody();
         }
+    }
+
+    // The real dock click is deliberate; programmatic/startup expansion is not.
+    internal void ClickCollapsedTab(CompactTab tab)
+    {
+        if(SectionFirstMode)OpenCollapsedSection(tab);
+        else { Toggle(); if(compactMode)Navigate(tab); }
+        if(tab==CompactTab.Tools&&Expanded&&!PageOpen&&compactMode&&compactTab==CompactTab.Tools)FocusPinnedKeyboardSurface();
     }
 
     void DockLost(object sender, MouseEventArgs e)
@@ -285,6 +296,7 @@ public partial class Capsule
     void RestoreDock()
     {
         SyncInput();
+        UpdateShape();
         var screens = Display.All();
         if ((screens.Find(s => s.DeviceName == Position.Monitor) ?? screens.Find(s => s.Primary)) is { } screen)
             PlaceDock(screen);

@@ -35,8 +35,13 @@ internal sealed class PetView : FrameworkElement
             InvalidateVisual();
             Schedule();
         };
+        // Track the actual visual consumer, not a feature flag or the existence
+        // of a PetView object in a hidden/detached template.
+        Loaded += (_,_) => pets.SetViewVisible(this,IsVisible);
+        Unloaded += (_,_) => pets.SetViewVisible(this,false);
         IsVisibleChanged += (_,_) =>
         {
+            pets.SetViewVisible(this,IsLoaded&&IsVisible);
             pets.Changed -= Reset;
             if (IsVisible) { pets.Changed += Reset; Reset(); }
             else { timer.Stop(); reaction = null; }

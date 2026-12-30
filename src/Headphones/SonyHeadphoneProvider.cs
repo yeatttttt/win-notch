@@ -32,7 +32,9 @@ internal sealed class SonyHeadphoneProvider : HeadphoneProvider
     string? selected;
     string? adapter;
     string output = "";
-    bool disposed, startPending, busy, autoAttempted;
+    bool disposed, startPending, busy, autoAttempted, lastPaired;
+    // Live paired endpoint inventory, not the persisted ever-seen marker.
+    internal bool HasPairedDevice => devices.Count>0;
     SonyState current = new();
     internal override SonyState State => current;
     internal override event Action? Changed;
@@ -100,7 +102,8 @@ internal sealed class SonyHeadphoneProvider : HeadphoneProvider
     {
         var next = devices.Values.FirstOrDefault(d => d.Id == selected && Connected(d))
             ?? devices.Values.FirstOrDefault(Connected);
-        bool seen = current.Seen || devices.Count > 0;
+        bool pairedChanged=lastPaired!=HasPairedDevice; lastPaired=HasPairedDevice;
+        bool seen = current.Seen || HasPairedDevice;
         bool first = seen && !current.Seen;
         if (next?.Id != selected)
         {
@@ -110,6 +113,7 @@ internal sealed class SonyHeadphoneProvider : HeadphoneProvider
             Set(new(Seen: seen, Connected: next != null));
         }
         else if (current.Seen != seen) Set(current with { Seen = seen });
+        else if(pairedChanged) Changed?.Invoke();
         if (first)
         {
             Discovered?.Invoke();

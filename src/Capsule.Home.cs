@@ -14,7 +14,17 @@ public partial class Capsule
     void OpenSony()
     {
         if (gameActive || sliding) return;
-        OpenPage(Ui.Pick("Управление наушниками", "Headphone controls"),new SonyPage(Sony));
+        OpenSonyDetail(new SonyPage(Sony,sectionFirst));
+    }
+    internal void OpenSonyDetail(SonyPage page)
+    {
+        if(gameActive||sliding){page.Dispose();return;}
+        if(page.ParallelPresentation&&compactMode&&compactTab is CompactTab.Mixer or CompactTab.Devices)
+        {
+            page.AttachBack(SectionTabName(compactTab),ClosePage);
+            page.SectionHeightChanged+=RefitInlineTool;
+        }
+        OpenPage(Ui.Pick("Управление наушниками","Headphone controls"),page);
     }
     void RenderSony()
     {
@@ -27,10 +37,18 @@ public partial class Capsule
     Settings.StripWidgets AvailableStrip => data.CodexInstalled == true ? strip : strip & ~Settings.StripWidgets.Codex;
     ClipListener? clipboard;
     Home? home;
+    Settings.HomeWidgets pinnedHome = Settings.HomeWidgets.Default;
+    internal event Action<Settings.HomeWidgets>? HomePinsChanged;
+    internal bool HomeVisible => !sectionFirst && !PageOpen && !dragging && compactMode && compactTab == CompactTab.Home && pinnedHome.HasFlag(Settings.HomeWidgets.Music);
+    internal void RefreshHomeMedia()
+    {
+        if (home?.IsVisible == true) home.RenderMedia();
+    }
+    internal ContentControl? HomeSignal => home?.Signal;
     Readings? readings;
     VolumeState volume;
-    internal event Action<float>? SetMaster;
-    internal event Func<string, Task>? CitySelected;
+    internal event Action<AudioVolumeIntent>? SetMaster;
+    internal Func<string,string,Task<string>>? CommitForecastCity {get;set;}
 
     internal void UpdateVolume(VolumeState value)
     {
@@ -43,17 +61,19 @@ public partial class Capsule
     internal void StartFeeds()
     {
         readings = new Readings(data) { Height = 30, VerticalAlignment = VerticalAlignment.Top };
-        readings.Configure(AvailableStrip);
+        readings.Configure(AvailableStrip,sectionPreferences);
         data.CodexInstallationChanged += RefreshCodex;
         readings.Orient(CounterAngle);
         readings.WidthChanged += UpdateShape;
         Body.Children.Insert(0, readings);
         data.NeedMetrics = () => !gameActive;
+        data.GameOverlayChanged+=RenderGameOverlay;
+        data.NeedCharge = () => BatterySnapshotCache.BackgroundDemand(IsVisible,gameActive,strip,data.BatteryThreshold,sectionFirst,pinnedHome);
         IsVisibleChanged += FeedVisibilityChanged;
         data.SetActive(IsVisible);
         Player.BindSony(Sony, OpenSony);
         Sony.Changed += RenderSony;
-        Sony.Discovered += () => Notify(Ui.Pick("Sony WH-1000XM6: настройки в Устройствах", "Sony WH-1000XM6: controls in Devices"), "\uE7F6", true);
+        Sony.Discovered += () => Notify(SectionFirstMode?Ui.Pick("Sony WH-1000XM6: настройки в Звуке", "Sony WH-1000XM6: controls in Sound"):Ui.Pick("Sony WH-1000XM6: настройки в Устройствах", "Sony WH-1000XM6: controls in Devices"), "\uE7F6", true);
         Sony.Start();
         ConfigureClipboard();
         UpdateShape();
@@ -63,20 +83,14 @@ public partial class Capsule
 
     void RefreshCodex()
     {
-        readings?.Configure(AvailableStrip);
+        readings?.Configure(AvailableStrip,sectionPreferences);
         if (compactMode && compactContent != null)
         {
-            if (!VisibleTab(compactTab)) ShowCompactTab(CompactTab.Home, false);
-            var tabs = Enum.GetValues<CompactTab>();
-            rowHeight = Math.Min(38, workspace!.Height / Array.FindAll(tabs, VisibleTab).Length);
-            foreach (var tab in tabs)
+            if (!VisibleTab(compactTab) && compactTab==CompactTab.Codex)
             {
-                var button = compactButtons[(int)tab];
-                button.Visibility = VisibleTab(tab) ? Visibility.Visible : Visibility.Collapsed;
-                button.Height = rowHeight;
+                if(sectionFirst)OpenStartupSection(); else ShowCompactTab(CompactTab.Home,false);
             }
-            indicator!.BeginAnimation(TranslateTransform.YProperty, null);
-            indicator.Y = MarkerPosition(compactTab);
+            RefreshCompactNavigation();
         }
         UpdateShape();
     }
@@ -88,7 +102,7 @@ public partial class Capsule
         if (captureText && clipboard == null)
             clipboard = new ClipListener(this, text =>
             {
-                if (ClipBoardPage.Remember(clips, text) && CurrentWidget is ClipBoardPage page) page.Render();
+                if (ClipBoardPage.Remember(clips, text) && CurrentWidget is TransferPage page) page.Clipboard.Render();
             });
         if (!captureText && clipboard != null) { clipboard.Dispose(); clipboard = null; }
     }
@@ -99,6 +113,7 @@ public partial class Capsule
     {
         IsVisibleChanged -= FeedVisibilityChanged;
         data.CodexInstallationChanged -= RefreshCodex;
+        data.GameOverlayChanged-=RenderGameOverlay;
         clipboard?.Dispose();
         clipboard = null;
         if (readings != null) readings.WidthChanged -= UpdateShape;
@@ -109,7 +124,10 @@ public partial class Capsule
 
     Home CreateHome()
     {
-        var result = new Home(data, tools!, Player, Navigate, () => SettingsRequested?.Invoke(), level => SetMaster?.Invoke(level), Sony, OpenSony);
+        var result = new Home(data, tools!, Player, Navigate, intent => SetMaster?.Invoke(intent), Sony, OpenSony);
+        result.SetPinned(pinnedHome);
+        result.PinsChanged += pins => { pinnedHome = pins; HomePinsChanged?.Invoke(pins); UpdateShape(); };
+        result.LayoutRequested += UpdateShape;
         result.UpdateVolume(volume);
         result.ShowSonyCodec(Sony.OutputCodec);
         return result;
@@ -117,6 +135,11 @@ public partial class Capsule
 
     void Navigate(CompactTab tab)
     {
+        if(SectionFirstMode)
+        {
+            ShowCompactTab(tab==CompactTab.Home?CompactTab.Calendar:tab,explicitRoute:true);
+            return;
+        }
         if (tab == CompactTab.Codex && data.CodexInstalled != true) return;
         if (tab == CompactTab.Weather && data.City.Length == 0)
         {
@@ -139,7 +162,9 @@ public partial class Capsule
 
     void EditCity()
     {
-        var box = new TextBox { Text = data.City, MaxLength = 100, Margin = new(0,10,0,10) };
+        string expected=data.City;
+        var box = new TextBox { Text = expected, MaxLength = 100, Margin = new(0,10,0,10) };
+        InputField.SetPlaceholder(box,Ui.Pick("Город и страна","City and country"));
         var panel = new StackPanel();
         panel.Children.Add(Oled.Text(Ui.Pick("Город и страна, например Казань, Россия", "City and country, e.g. Berlin, Germany")));
         panel.Children.Add(box);
@@ -155,9 +180,8 @@ public partial class Capsule
             apply.IsEnabled = false;
             try
             {
-                if (CitySelected != null) await CitySelected(value);
-                city = value;
-                data.SetCity(value);
+                if(CommitForecastCity!=null)await CommitForecastCity(expected,value);
+                else ApplyForecastCity(value);
                 if (panel.IsVisible) ClosePage();
             }
             catch { hint.Text = Ui.Pick("Не удалось сохранить город.", "Could not save city."); apply.IsEnabled = true; }

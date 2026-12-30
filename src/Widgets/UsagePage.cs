@@ -1,4 +1,7 @@
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Linq;
+using System.Collections.Generic;
 using WinNotch.Integration;
 
 namespace WinNotch.Widgets;
@@ -6,27 +9,61 @@ namespace WinNotch.Widgets;
 internal sealed class UsagePage : DockPanel
 {
     readonly StackPanel rows = new();
-    readonly TextBlock status = Oled.Text("",12);
-    readonly TextBlock name = Oled.Text("",14);
+    readonly TextBlock status = Oled.Label("", "LinearCaption");
+    readonly TextBlock name = Oled.Label("", "LinearBody");
     readonly LiveData source;
+    readonly bool sectionFirst;
+    readonly StackPanel providerHeader=new();
+    readonly Grid providerCards=new();
+    int providerColumns;
+    ScrollViewer? providerScroll;
+    readonly Dictionary<string,AiUsageProviderState> states=new(StringComparer.Ordinal);
+    internal event Action? SectionHeightChanged,AmbientGeometryChanged;
+    internal bool FourColumns=>providerColumns==4;
 
-    internal UsagePage(LiveData data)
+    // Real visible quota groups only. A stale/failed/unknown snapshot keeps
+    // its honest labels, but cannot leave a colored light under that column.
+    internal (string Id,Rect Bounds)[] AmbientGroups(Visual ancestor)
+    {
+        if(!sectionFirst||providerScroll==null||providerScroll.ActualHeight<=0)return [];
+        Rect viewport;
+        try{viewport=providerScroll.TransformToAncestor(ancestor).TransformBounds(new Rect(new Point(),providerScroll.RenderSize));}
+        catch(InvalidOperationException){return [];}
+        var result=new List<(string,Rect)>();
+        foreach(var card in providerCards.Children.OfType<Border>())
+        {
+            if(card.Tag is not string id||!states.TryGetValue(id,out var state)||state.Status!=AiUsageStatus.Ready||
+                state.Updated==null||!state.Provider.Capabilities.HasFlag(AiUsageCapability.QuotaWindows)||
+                !state.Windows.Any(window=>window.RemainingPercent is >=0 and <=100)||card.ActualWidth<=0||card.ActualHeight<=0)continue;
+            try
+            {
+                var bounds=card.TransformToAncestor(ancestor).TransformBounds(new Rect(new Point(),card.RenderSize));
+                if(bounds.IntersectsWith(viewport))result.Add((id,bounds));
+            }
+            catch(InvalidOperationException){}
+        }
+        return result.ToArray();
+    }
+
+    internal UsagePage(LiveData data,bool sectionFirst=false)
     {
         source = data;
-        Margin = new(8,12,8,8);
-        var title = Oled.Text("Codex",23);
+        this.sectionFirst=sectionFirst;
+        if(sectionFirst){BuildProviderView();return;}
+        Margin = new(8);
+        var title = Oled.Label("Codex", "LinearTitle");
         SetDock(title,Dock.Top);
         Children.Add(title);
-        status.Margin = new(0,10,0,0);
-        status.Foreground = Brushes.Silver;
+        status.Margin = new(0,8,0,0);
+        status.TextWrapping = TextWrapping.Wrap;
         SetDock(status,Dock.Bottom);
         Children.Add(status);
 
         var portrait = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        var pet = new PetView(data.Pets,130) { HorizontalAlignment = HorizontalAlignment.Center };
+        var pet = new PetView(data.Pets,80) { HorizontalAlignment = HorizontalAlignment.Center };
         portrait.Children.Add(pet);
         name.HorizontalAlignment = HorizontalAlignment.Center;
-        name.MaxWidth = 124;
+        name.MaxWidth = 104;
         name.TextTrimming = TextTrimming.CharacterEllipsis;
         name.TextWrapping = TextWrapping.NoWrap;
         name.Margin = new(0,8,0,0);
@@ -34,18 +71,21 @@ internal sealed class UsagePage : DockPanel
         portrait.Children.Add(name);
         var change = new Button
         {
-            Width = 164, Margin = new(0,14,12,0), Content = portrait, Padding = new(0),
-            Background = new LinearGradientBrush(Color.FromRgb(53,41,85),Color.FromRgb(23,20,37),90),
+            Width = 112, Margin = new(0,8,12,0), Content = portrait, Padding = new(0),
+            BorderThickness = new(0),
             ToolTip = Ui.Pick("Нажмите, чтобы питомец подпрыгнул","Click to make your pet jump")
         };
+        change.SetResourceReference(Control.BackgroundProperty, "LinearSurface");
         change.Click += async (_,_) =>
         {
             if (data.Pets.Current.Jump is { Length: > 0 }) pet.Jump();
             else await data.Pets.Load(true);
         };
+        SetDock(change,Dock.Left);
         Children.Add(change);
-        rows.VerticalAlignment = VerticalAlignment.Center;
-        Children.Add(rows);
+        rows.VerticalAlignment = VerticalAlignment.Top;
+        rows.Margin = new(0,4,0,0);
+        Children.Add(Oled.Scroll(rows));
         IsVisibleChanged += (_,_) => source.SetLimitsVisible(IsVisible);
         Loaded += (_,_) =>
         {
@@ -57,12 +97,190 @@ internal sealed class UsagePage : DockPanel
         Unloaded += (_,_) => { source.LimitsChanged -= Render; source.Pets.Changed -= Rename; };
     }
 
+    void BuildProviderView()
+    {
+        System.Windows.Documents.TextElement.SetFontFamily(this,Parallel.Font);
+        Parallel.ApplyHeader(Resources);
+        Margin=new(0,0,0,0);
+        var heading=new DockPanel{Margin=new(0,0,0,4)};
+        heading.Children.Add(Parallel.Text(Ui.Pick("Остаток лимитов","Remaining allowance"),10.5,Parallel.Muted));
+        providerHeader.Children.Add(heading);SetDock(providerHeader,Dock.Top);Children.Add(providerHeader);
+        rows.Children.Add(providerCards);providerScroll=Oled.Scroll(rows);Children.Add(providerScroll);
+        providerCards.SizeChanged+=(_,_)=>AmbientGeometryChanged?.Invoke();
+        providerScroll.ScrollChanged+=(_,e)=>{if(e.VerticalChange!=0||e.ViewportHeightChange!=0)AmbientGeometryChanged?.Invoke();};
+        SizeChanged+=(_,e)=>{if(e.WidthChanged)FitProviderColumns(e.NewSize.Width);};
+        IsVisibleChanged+=(_,_)=>{if(IsLoaded)SetProviderPresentation(IsVisible);};
+        Loaded+=(_,_)=>SetProviderPresentation(IsVisible);
+        Unloaded+=(_,_)=>SetProviderPresentation(false);
+        RefreshProvider();
+    }
+
+    // The capsule often keeps this view loaded while its panel is hidden.
+    // Shared provider collection still owns the latest data. Only an actually
+    // visible presentation subscribes/rebuilds; reopening paints once from
+    // the authoritative snapshot, not any captured intermediate update.
+    Action? providerRefresh;
+    long providerPresentationVersion;
+    void SetProviderPresentation(bool show)
+    {
+        if(show==(providerRefresh!=null))return;
+        long version=++providerPresentationVersion;
+        if(!show)
+        {
+            var retired=providerRefresh;
+            providerRefresh=null;
+            if(retired!=null)source.AiUsageChanged-=retired;
+            source.SetAiUsageVisible(AiUsageProviders.Codex,false);
+            return;
+        }
+        Action refresh=()=>{if(version==providerPresentationVersion&&providerRefresh!=null)RefreshProvider();};
+        providerRefresh=refresh;
+        // Demand can publish synchronously. Read the resulting authoritative
+        // latest state once, after admission, rather than painting twice.
+        source.SetAiUsageVisible(AiUsageProviders.Codex,true);
+        if(!ReferenceEquals(providerRefresh,refresh))return;
+        source.AiUsageChanged+=refresh;
+        refresh();
+    }
+
+    void RefreshProvider()
+    {
+        foreach(var snapshot in source.AiUsage)states[snapshot.Provider.Id]=snapshot;
+        RebuildProviders();
+    }
+    void FitProviderColumns(double width)
+    {
+        int count=width>=640?4:width>=278?2:1;
+        int rows=(providerCards.Children.Count+count-1)/count;
+        if(providerColumns==count&&providerCards.RowDefinitions.Count==rows)return;
+        providerColumns=count;providerCards.ColumnDefinitions.Clear();providerCards.RowDefinitions.Clear();
+        for(int i=0;i<count;i++)providerCards.ColumnDefinitions.Add(new ColumnDefinition());
+        for(int i=0;i<rows;i++)providerCards.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
+        for(int i=0;i<providerCards.Children.Count;i++)
+        {
+            Grid.SetRow(providerCards.Children[i],i/count);Grid.SetColumn(providerCards.Children[i],i%count);
+            if(providerCards.Children[i] is Border card)
+            {card.Padding=new(i%count==0?0:10,2,10,6);card.BorderThickness=new(0,0,i%count==count-1?0:1,0);}
+        }
+    }
+    internal double HeightAt(double width)
+    {
+        double room=Math.Max(1,width-Margin.Left-Margin.Right);FitProviderColumns(room);
+        var size=new Size(room,double.PositiveInfinity);providerHeader.Measure(size);rows.Measure(size);
+        return Margin.Top+Margin.Bottom+providerHeader.DesiredSize.Height+rows.DesiredSize.Height;
+    }
+    // Fixtures and the native collector share the same rendering entrypoint. A
+    // partial update changes only the matching provider, never fabricates others.
+    internal void RenderProvider(AiUsageProviderState value)
+    {
+        if(!sectionFirst)return;
+        states[value.Provider.Id]=value;RebuildProviders();
+    }
+    void RebuildProviders()
+    {
+        providerCards.Children.Clear();
+        foreach(var value in states.Values)
+        {
+            var card=ProviderColumn(value);card.SizeChanged+=(_,_)=>AmbientGeometryChanged?.Invoke();
+            providerCards.Children.Add(card);
+        }
+        providerColumns=0;
+        FitProviderColumns(ActualWidth);
+        SectionHeightChanged?.Invoke();AmbientGeometryChanged?.Invoke();
+    }
+    FrameworkElement ProviderColumn(AiUsageProviderState value)
+    {
+        var panel=new StackPanel();
+        var header=new DockPanel{Margin=new(0,0,0,8)};
+        var rail=new Border{Width=2,Height=14,Margin=new(0,0,6,0),VerticalAlignment=VerticalAlignment.Center,Background=Parallel.Provider(value.Provider.Id)};
+        SetDock(rail,Dock.Left);header.Children.Add(rail);
+        var title=Parallel.Text(value.Provider.DisplayName,15,Parallel.Ink,true);
+        title.VerticalAlignment=VerticalAlignment.Center;header.Children.Add(title);panel.Children.Add(header);
+        if(value.Provider.Capabilities.HasFlag(AiUsageCapability.QuotaWindows)&&value.Windows.Count>0)
+        {
+            var quotas=new UniformGrid{Columns=2};
+            // The canonical Codex horizons occupy fixed lanes even when a
+            // collector reports only one. Unknown is not 0%, and has no reset
+            // or colored gauge. Preserve any other real windows after the pair.
+            var entries=value.Windows;
+            if(value.Provider.Id==AiUsageProviders.Codex)
+            {
+                foreach(int horizon in new[]{300,10080})
+                {
+                    var entry=entries.FirstOrDefault(e=>e.DurationMinutes==horizon);
+                    quotas.Children.Add(QuotaRow(value.Provider.DisplayName,value.Provider.Id,horizon,entry?.RemainingPercent,entry?.Reset));
+                }
+                entries=entries.Where(e=>e.DurationMinutes is not (300 or 10080)).ToArray();
+            }
+            foreach(var entry in entries)quotas.Children.Add(QuotaRow(value.Provider.DisplayName,value.Provider.Id,entry.DurationMinutes,entry.RemainingPercent,entry.Reset));
+            panel.Children.Add(quotas);
+            panel.Children.Add(new Border{Height=1,Background=Parallel.Hairline,Margin=new(0,6,0,5)});
+            string updated=value.Updated is { } time?Ui.Pick("Обновлено ","Updated ")+time.ToString("HH:mm:ss"):"";
+            var timestamp=Parallel.Text(updated,10,Parallel.Muted);timestamp.ToolTip=updated;panel.Children.Add(timestamp);
+            if(value.Status==AiUsageStatus.Unavailable)
+            {
+                var stale=Parallel.Text(Ui.Pick("Данные устарели","Data is stale"),10,Parallel.Warning);stale.TextWrapping=TextWrapping.Wrap;panel.Children.Add(stale);
+            }
+        }
+        else
+        {
+            string message=value.Status switch
+            {
+                AiUsageStatus.NotConfigured=>Ui.Pick("Интеграция планируется","Integration planned"),
+                AiUsageStatus.NotInstalled=>Ui.Pick("Установите Codex CLI","Install Codex CLI"),
+                AiUsageStatus.Detecting=>Ui.Pick("Проверка…","Checking…"),
+                AiUsageStatus.Loading=>Ui.Pick("Получаем лимиты…","Checking limits…"),
+                AiUsageStatus.Unavailable=>Ui.Pick("Проверьте вход в CLI","Check CLI sign-in"),
+                _=>Ui.Pick("Нет данных","No data")
+            };
+            var empty=Parallel.Text(message,11,Parallel.Muted);
+            empty.TextWrapping=TextWrapping.Wrap;empty.TextTrimming=TextTrimming.None;
+            empty.ToolTip=value.Status==AiUsageStatus.NotConfigured
+                ?Ui.Pick("Источник пока не поддерживается. Данные не собираются.","Source not supported yet. No data is collected."):message;
+            panel.Children.Add(empty);
+        }
+        var card=new Border{Tag=value.Provider.Id,Child=panel,Padding=new(10,2,10,2),
+            BorderBrush=Parallel.Hairline,BorderThickness=new(0,0,1,0)};
+        return card;
+    }
+    FrameworkElement QuotaRow(string provider,string id,int? minutes,int? remaining,DateTimeOffset? reset)
+    {
+        var info=new StackPanel{Margin=new(0,0,6,0)};
+        string duration=minutes switch{10080=>Ui.Pick("Неделя","Weekly"),int m when m%60==0=>m/60+Ui.Pick(" ч","-hour"),int m=>m+Ui.Pick(" мин"," min"),_=>provider};
+        var label=Parallel.Text(duration,10.5,Parallel.Muted);label.ToolTip=duration;info.Children.Add(label);
+        var ink=remaining==null?Parallel.Subtle:remaining<=15?Parallel.Warning:Parallel.Ink;
+        var percent=Parallel.Text(remaining is int actual?$"{actual}%":"—",21,ink,true);info.Children.Add(percent);
+        if(remaining is null)
+        {
+            var empty=new Border{Tag="quota-missing-window",Child=info,ToolTip=duration+" · "+Ui.Pick("Нет данных","No data")};
+            System.Windows.Automation.AutomationProperties.SetName(empty,empty.ToolTip.ToString());
+            return empty;
+        }
+        int known=remaining.Value;
+        var gauge=new Grid{Height=4,Margin=new(0,3,0,3)};
+        gauge.ColumnDefinitions.Add(new ColumnDefinition{Width=new(Math.Clamp(known,0,100),GridUnitType.Star)});
+        gauge.ColumnDefinitions.Add(new ColumnDefinition{Width=new(100-Math.Clamp(known,0,100),GridUnitType.Star)});
+        var track=new Border{CornerRadius=new(2),Background=Parallel.Track};Grid.SetColumnSpan(track,2);gauge.Children.Add(track);
+        if(known>0)gauge.Children.Add(new Border{CornerRadius=new(2),Background=remaining<=15?Parallel.Warning:Parallel.Provider(id)});
+        info.Children.Add(gauge);
+        if(reset is { } at)
+        {
+            string relative=CodexLimits.Countdown(at,DateTimeOffset.Now);
+            var timer=Parallel.Text(relative.Length>0?"↻ "+relative:Ui.Pick("Сброс","Reset"),10,Parallel.Muted);
+            timer.ToolTip=Ui.Pick("Сброс ","Resets ")+at.ToLocalTime().ToString("dd.MM · HH:mm");info.Children.Add(timer);
+        }
+        var card=new Border{Tag="quota-window",Child=info,ToolTip=duration+" · "+remaining+"%"+(reset is { } when?" · "+when.ToLocalTime().ToString("dd.MM HH:mm"):"")};
+        System.Windows.Automation.AutomationProperties.SetName(card,card.ToolTip.ToString());
+        return card;
+    }
+
     void Rename() => name.Text = source.Pets.Current.Name;
 
     void Render() => RenderLimits(source.Limits,source.Updated,source.LimitsFailed);
 
     internal void RenderLimits(CodexLimits.Window[] limits, DateTime? updated, bool failed)
     {
+        if(sectionFirst){RenderProvider(AiUsageProviders.CodexSnapshot(true,limits,updated,failed));return;}
         rows.Children.Clear();
         foreach (var entry in limits)
         {
@@ -73,25 +291,34 @@ internal sealed class UsagePage : DockPanel
                 int m => m + Ui.Pick(" мин"," min"),
                 _ => "Codex"
             };
-            var line = new DockPanel();
-            var gauge = new Gauge(46, entry.Remaining <= 15 ? "#FFA663" :
-                entry.Minutes == 10080 ? "#64DCC1" : "#BD9AFF")
-                { Margin = new(0,0,12,0), VerticalAlignment = VerticalAlignment.Center };
-            gauge.Set(entry.Remaining);
-            line.Children.Add(gauge);
             var info = new StackPanel();
-            var label = Oled.Text(title,12);
-            label.Foreground = Brushes.Silver;
-            info.Children.Add(label);
-            var percent = Oled.Text($"{entry.Remaining}%" + Ui.Pick(" осталось"," left"),16);
-            percent.FontWeight = FontWeights.SemiBold;
-            info.Children.Add(percent);
+            var line = new DockPanel();
+            var percent = Oled.Label($"{entry.Remaining}%", "LinearValue");
+            SetDock(percent, Dock.Right);
+            line.Children.Add(percent);
+            var label = Oled.Label(title + Ui.Pick(" · осталось", " · remaining"), "LinearCaption");
+            label.VerticalAlignment = VerticalAlignment.Center;
+            line.Children.Add(label);
+            info.Children.Add(line);
+            var gauge = new Grid { Height = 5, Margin = new(0,4,0,4) };
+            gauge.ColumnDefinitions.Add(new ColumnDefinition { Width = new(Math.Clamp(entry.Remaining,0,100),GridUnitType.Star) });
+            gauge.ColumnDefinitions.Add(new ColumnDefinition { Width = new(100-Math.Clamp(entry.Remaining,0,100),GridUnitType.Star) });
+            var rail = new Border { CornerRadius = new(2.5) };
+            rail.SetResourceReference(Border.BackgroundProperty, "LinearBorder");
+            Grid.SetColumnSpan(rail,2);
+            gauge.Children.Add(rail);
+            if (entry.Remaining > 0) {
+                var bar = new Border { CornerRadius = new(2.5) };
+                if (entry.Remaining <= 15) bar.Background = Oled.BrushFrom("#F1AD72");
+                else bar.SetResourceReference(Border.BackgroundProperty, entry.Minutes == 10080 ? "LinearRam" : "Accent");
+                gauge.Children.Add(bar);
+            }
+            info.Children.Add(gauge);
             if (entry.Reset is { } reset)
-                info.Children.Add(new TextBlock { Foreground = Brushes.Silver, FontSize = 11,
-                    Margin = new(0,4,0,0), Text = Ui.Pick("Сброс ", "Resets ") + reset.ToString("dd.MM · HH:mm") });
-            line.Children.Add(info);
-            rows.Children.Add(new Border { Background = Oled.BrushFrom("#18181F"), CornerRadius = new(14),
-                Padding = new(13,12,9,12), Margin = new(0,10,0,0), Child = line });
+                info.Children.Add(Oled.Label(Ui.Pick("Сброс ", "Resets ") + reset.ToString("dd.MM · HH:mm"), "LinearCaption"));
+            var row = new Border { BorderThickness = new(0,0,0,1), Padding = new(0,4,0,8), Child = info };
+            row.SetResourceReference(Border.BorderBrushProperty, "LinearBorder");
+            rows.Children.Add(row);
         }
         status.Text = failed ? Ui.Pick("Проверьте вход в Codex CLI. Повторим через минуту.", "Check Codex CLI sign-in. Retrying in a minute.")
             : updated is { } at ? Ui.Pick("Обновлено ", "Updated ") + at.ToString("HH:mm:ss")

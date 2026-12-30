@@ -1,29 +1,114 @@
 <UserControl x:Class="WinNotch.Settings.Options"
  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Background="Black" Foreground="#F7F7FB" FontSize="13">
- <DockPanel Margin="8,0,8,6">
-  <StackPanel DockPanel.Dock="Bottom">
-   <TextBlock x:Name="Error" TextWrapping="Wrap" Foreground="#FFA59D"/>
-   <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,6,0,0">
-    <Button Content="{DynamicResource Ui.Cancel}" Click="Cancel" MinWidth="80" Margin="0,0,8,0"/>
-    <Button Content="{DynamicResource Ui.Save}" x:Name="Save" IsEnabled="False" Click="Apply" MinWidth="100"
+ <UserControl.Resources>
+  <Style x:Key="LocaleFocusCue" TargetType="Control">
+   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Control">
+    <Rectangle Margin="1" RadiusX="6" RadiusY="6" Stroke="{DynamicResource LinearNavFocus}" StrokeThickness="1" StrokeDashArray="2,2" IsHitTestVisible="False"/>
+   </ControlTemplate></Setter.Value></Setter>
+  </Style>
+  <!-- Full visible field is the interactive toggle; keep the presentation inside it. -->
+  <Style x:Key="OptionsLocaleSelect" TargetType="ComboBox">
+   <Setter Property="FocusVisualStyle" Value="{StaticResource LocaleFocusCue}"/>
+   <Setter Property="Foreground" Value="{DynamicResource LinearText}"/><Setter Property="Cursor" Value="Hand"/><Setter Property="MinHeight" Value="30"/>
+   <Setter Property="ItemContainerStyle"><Setter.Value><Style TargetType="ComboBoxItem">
+    <Setter Property="Foreground" Value="{DynamicResource LinearText}"/><Setter Property="FocusVisualStyle" Value="{StaticResource LocaleFocusCue}"/>
+    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ComboBoxItem">
+          <Border x:Name="Row" Background="Transparent" CornerRadius="5" Padding="8,5">
+      <DockPanel>
+       <TextBlock x:Name="SelectedMark" Text="✓" Foreground="{DynamicResource Accent}" FontWeight="SemiBold" DockPanel.Dock="Right" Width="14" TextAlignment="Center" Visibility="Hidden"/>
+       <ContentPresenter TextElement.Foreground="{DynamicResource LinearText}"/>
+      </DockPanel>
+     </Border>
+     <ControlTemplate.Triggers>
+      <Trigger Property="IsSelected" Value="True"><Setter TargetName="SelectedMark" Property="Visibility" Value="Visible"/><Setter TargetName="Row" Property="Background" Value="{DynamicResource LinearPressed}"/></Trigger>
+      <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="Row" Property="Background" Value="{DynamicResource LinearHover}"/></Trigger>
+     </ControlTemplate.Triggers>
+    </ControlTemplate></Setter.Value></Setter>
+   </Style></Setter.Value></Setter>
+   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ComboBox">
+    <Grid>
+     <ToggleButton x:Name="LocaleToggle" ClickMode="Press" Focusable="False" FocusVisualStyle="{x:Null}" Foreground="{DynamicResource LinearText}"
+       IsChecked="{Binding IsDropDownOpen, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}">
+      <ToggleButton.Template><ControlTemplate TargetType="ToggleButton">
+       <Border x:Name="Field" Background="{DynamicResource LinearSurface}" BorderBrush="{DynamicResource LinearBorder}" BorderThickness="1" CornerRadius="7" Padding="9,4">
+        <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Stretch"/>
+       </Border>
+       <ControlTemplate.Triggers>
+        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Field" Property="Background" Value="{DynamicResource LinearHover}"/></Trigger>
+        <Trigger Property="IsChecked" Value="True"><Setter TargetName="Field" Property="Background" Value="{DynamicResource LinearPressed}"/></Trigger>
+        
+       </ControlTemplate.Triggers>
+      </ControlTemplate></ToggleButton.Template>
+      <DockPanel IsHitTestVisible="False" TextElement.Foreground="{DynamicResource LinearText}">
+       <TextBlock Text="&#xE70D;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="10" DockPanel.Dock="Right" VerticalAlignment="Center" Foreground="{DynamicResource LinearMuted}"/>
+       <ContentPresenter VerticalAlignment="Center" TextElement.Foreground="{DynamicResource LinearText}" Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"/>
+      </DockPanel>
+     </ToggleButton>
+     
+     <Popup x:Name="PART_Popup" IsOpen="{Binding IsDropDownOpen, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}"
+       PlacementTarget="{Binding ElementName=LocaleToggle}" Placement="Bottom" AllowsTransparency="True" Focusable="False">
+      <Border MinWidth="{TemplateBinding ActualWidth}" Background="{DynamicResource LinearSurface}" BorderBrush="{DynamicResource LinearBorder}" BorderThickness="1" CornerRadius="7" Padding="3">
+       <ScrollViewer Style="{DynamicResource OledScroll}" MaxHeight="224" VerticalScrollBarVisibility="Auto"><ItemsPresenter/></ScrollViewer>
+      </Border>
+     </Popup>
+    </Grid>
+    <ControlTemplate.Triggers>
+     
+     <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".45"/></Trigger>
+    </ControlTemplate.Triggers>
+   </ControlTemplate></Setter.Value></Setter>
+  </Style>
+  <Style x:Key="DensityRadio" TargetType="RadioButton">
+   <Setter Property="Foreground" Value="{DynamicResource LinearMuted}"/>
+   <Setter Property="Height" Value="32"/><Setter Property="Margin" Value="0,0,4,0"/>
+   <Setter Property="Cursor" Value="Hand"/><Setter Property="FocusVisualStyle" Value="{StaticResource LocaleFocusCue}"/><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="RadioButton">
+    <Border x:Name="Face" Background="{DynamicResource LinearSurface}" BorderBrush="{DynamicResource LinearBorder}" BorderThickness="1" CornerRadius="6" Padding="5,2">
+     <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center" TextElement.Foreground="{TemplateBinding Foreground}"/>
+    </Border>
+    <ControlTemplate.Triggers>
+     <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Face" Property="Background" Value="{DynamicResource LinearHover}"/></Trigger>
+     <Trigger Property="IsChecked" Value="True"><Setter TargetName="Face" Property="BorderBrush" Value="{DynamicResource Accent}"/><Setter Property="Foreground" Value="{DynamicResource LinearText}"/></Trigger>
+
+     <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".45"/></Trigger>
+    </ControlTemplate.Triggers>
+   </ControlTemplate></Setter.Value></Setter>
+  </Style>
+ </UserControl.Resources>
+ <DockPanel Margin="4,0,4,0">
+  <StackPanel x:Name="Footer" DockPanel.Dock="Bottom">
+   <TextBlock x:Name="Error" TextWrapping="Wrap" Foreground="#FFA59D"><TextBlock.Style><Style TargetType="TextBlock"><Style.Triggers><Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed"/></Trigger></Style.Triggers></Style></TextBlock.Style></TextBlock>
+   <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,4,0,0">
+    <Button x:Name="CancelChanges" Content="{DynamicResource Ui.Cancel}" Click="Cancel" MinWidth="64" Height="28" Padding="8,3" Margin="0,0,6,0"/>
+    <Button Content="{DynamicResource Ui.Save}" x:Name="Save" IsEnabled="False" Click="Apply" MinWidth="80" Height="28" Padding="8,3"
             Foreground="Black" Background="{DynamicResource Accent}"/>
    </StackPanel>
   </StackPanel>
   <ScrollViewer Style="{DynamicResource OledScroll}" VerticalScrollBarVisibility="Auto">
   <StackPanel>
   <DockPanel Margin="0,0,0,12">
-   <ComboBox x:Name="Locale" Width="140" DockPanel.Dock="Right" AutomationProperties.Name="Language">
+   <ComboBox x:Name="Locale" Style="{StaticResource OptionsLocaleSelect}" Width="140" DockPanel.Dock="Right" AutomationProperties.Name="Language">
     <ComboBoxItem Content="Русский"/><ComboBoxItem Content="English"/>
    </ComboBox>
    <TextBlock Text="Язык / Language" VerticalAlignment="Center"/>
   </DockPanel>
   <TextBlock x:Name="StripTitle" FontSize="16" FontWeight="SemiBold"/>
+  <StackPanel x:Name="CollapsedDensityControls" Margin="0,6,0,7">
+   <TextBlock x:Name="DensityTitle" FontWeight="SemiBold" Margin="0,0,0,4"/>
+   <UniformGrid x:Name="DensityChoices" Columns="3" Rows="1"/>
+   <TextBlock x:Name="DensityHint" Foreground="{DynamicResource LinearMuted}" TextWrapping="Wrap" FontSize="11" Margin="0,4,0,6"/>
+   <TextBlock x:Name="WidgetChoiceTitle" FontWeight="SemiBold"/>
+  </StackPanel>
   <DockPanel x:Name="CodexInstall" Visibility="Collapsed" Margin="0,6,0,4">
    <Button x:Name="DownloadCodex" DockPanel.Dock="Right" Padding="12,5" Click="OpenCodex"/>
    <TextBlock x:Name="MissingCodex" VerticalAlignment="Center" Foreground="#C5C5CD"/>
   </DockPanel>
   <WrapPanel x:Name="StripChoices" Margin="0,5,0,4"/>
+  <StackPanel x:Name="CollapsedDetailControls" Margin="0,4,0,5">
+   <TextBlock x:Name="DetailTitle" FontWeight="SemiBold" Margin="0,0,0,2"/>
+   <TextBlock x:Name="DetailHint" Foreground="{DynamicResource LinearMuted}" TextWrapping="Wrap" FontSize="11" Margin="0,0,0,4"/>
+   <WrapPanel x:Name="DetailChoices"/>
+  </StackPanel>
   <CheckBox x:Name="CollapsedCodec" Content="{DynamicResource Ui.CollapsedCodec}" Margin="0,0,0,7"/>
   <TextBlock x:Name="BatteryThresholdTitle" FontWeight="SemiBold" Margin="0,0,0,3"/>
   <DockPanel Margin="0,0,0,2">
@@ -31,32 +116,52 @@
    <Slider x:Name="BatteryThreshold" Minimum="0" Maximum="100" TickFrequency="1" IsSnapToTickEnabled="True"/>
   </DockPanel>
   <TextBlock x:Name="BatteryThresholdHint" Foreground="#A6A6B6" TextWrapping="Wrap" FontSize="11" Margin="0,0,0,12"/>
+  <Border Height="1" Background="{DynamicResource LinearBorder}" Margin="0,3,0,11"/>
   <TextBlock Text="{DynamicResource Ui.Appearance}" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,6"/>
   <CheckBox x:Name="Compact" Content="{DynamicResource Ui.CompactTabs}"/>
+  <CheckBox x:Name="SectionFirstMode"/>
   <CheckBox x:Name="AutoClipboard"/>
   <TextBlock x:Name="ThemeTitle" Margin="0,4,0,4"/>
   <StackPanel x:Name="Themes" Orientation="Horizontal" Margin="0,0,0,6"/>
+    <TextBlock x:Name="VisualPaletteTitle" Margin="0,4,0,4"/>
+    <WrapPanel x:Name="VisualPaletteChoices" Margin="0,0,0,6"/>
   <CheckBox x:Name="Notch" Content="{DynamicResource Ui.AttachToEdge}"/>
   <TextBlock Text="{DynamicResource Ui.AccentColor}" Margin="0,8,0,5"/>
   <StackPanel x:Name="Palette" Orientation="Horizontal" Margin="0,0,0,15"/>
+  <Border Height="1" Background="{DynamicResource LinearBorder}" Margin="0,2,0,11"/>
   <TextBlock x:Name="TabsTitle" FontSize="16" FontWeight="SemiBold"/>
+  <StackPanel x:Name="StartupSectionControls" Margin="0,6,0,4">
+   <DockPanel LastChildFill="True">
+    <ComboBox x:Name="StartupSectionChoice" Style="{StaticResource OptionsLocaleSelect}" Width="176" DockPanel.Dock="Right" Margin="8,0,0,0"/>
+    <TextBlock x:Name="StartupSectionLabel" VerticalAlignment="Center" TextWrapping="Wrap"/>
+   </DockPanel>
+   <TextBlock x:Name="StartupSectionHint" Foreground="{DynamicResource LinearMuted}" FontSize="11" TextWrapping="Wrap" Margin="0,4,0,6"/>
+   <TextBlock x:Name="TabChoiceTitle" FontWeight="SemiBold"/>
+  </StackPanel>
   <WrapPanel x:Name="TabChoices" Margin="0,5,0,12"/>
+  <Border Height="1" Background="{DynamicResource LinearBorder}" Margin="0,1,0,11"/>
   <TextBlock Text="{DynamicResource Ui.GameOverlay}" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,5"/>
   <CheckBox x:Name="GameOverlay" Content="{DynamicResource Ui.ShowInGames}"/>
-  <StackPanel Orientation="Horizontal">
+  <WrapPanel>
    <CheckBox x:Name="Cpu" Content="CPU" Margin="0,4,12,4"/>
    <CheckBox x:Name="Gpu" Content="GPU" Margin="0,4,12,4"/>
    <CheckBox x:Name="Ram" Content="RAM" Margin="0,4,12,4"/>
+   <CheckBox x:Name="Vram" Margin="0,4,12,4"/>
    <CheckBox x:Name="Clock" Content="{DynamicResource Ui.CpuClock}"/>
-  </StackPanel>
+  </WrapPanel>
   <CheckBox x:Name="Battery" Content="{DynamicResource Ui.WirelessBattery}"/>
+  <DockPanel Margin="0,4,0,6">
+   <ComboBox x:Name="GameAnchorChoice" Width="140" DockPanel.Dock="Right" Style="{StaticResource OptionsLocaleSelect}"/>
+   <TextBlock x:Name="GamePositionTitle" VerticalAlignment="Center"/>
+  </DockPanel>
   <TextBlock Text="{DynamicResource Ui.ToggleInGames}" Margin="0,0,0,3"/>
   <TextBox x:Name="Shortcut" MaxLength="32" AutomationProperties.Name="{DynamicResource Ui.GameShortcut}" Margin="0,0,0,3"/>
   <TextBlock Text="{DynamicResource Ui.ShortcutHint}"
     Foreground="#A6A6B6" TextWrapping="Wrap" FontSize="11" Margin="0,0,0,12"/>
+  <Border Height="1" Background="{DynamicResource LinearBorder}" Margin="0,1,0,11"/>
   <TextBlock Text="{DynamicResource Ui.Behavior}" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,5"/>
   <CheckBox x:Name="Fullscreen" Content="{DynamicResource Ui.HideFullscreen}"/>
-  <CheckBox x:Name="Hover" Content="{DynamicResource Ui.ExpandOnHover}"/>
+  <CheckBox x:Name="Hover" Content="{DynamicResource Ui.ExpandOnHover}"/><CheckBox x:Name="LockPosition"/>
   <CheckBox x:Name="Alerts" Content="{DynamicResource Ui.AudioAlerts}"/>
   <CheckBox x:Name="Visualizer" Content="{DynamicResource Ui.Visualizer}"/>
   <CheckBox x:Name="Startup" IsEnabled="False" Content="{DynamicResource Ui.Startup}"/>
