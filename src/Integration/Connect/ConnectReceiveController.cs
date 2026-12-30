@@ -32,6 +32,7 @@ internal sealed class ConnectReceiveController : IConnectReceiveController,IAsyn
     public ConnectSnapshot Snapshot{get{lock(gate)return snapshot;}}
     internal (int Pid,long StartTicks)? HelperIdentityForProof{get{lock(gate)return session?.Identity;}}
     internal HelperPackageManifest.Verified? HelperPackageForProof{get{lock(gate)return session?.Package;}}
+    internal string? LastCleanupForProof{get;private set;}
     public event Action<ConnectSnapshot>? Changed;
 
     internal static ConnectReceiveController? FromExplicitEnvironment()
@@ -228,7 +229,7 @@ internal sealed class ConnectReceiveController : IConnectReceiveController,IAsyn
     void Ended(ChildSession child)
     {
         bool wasCurrent;
-        lock(gate){wasCurrent=ReferenceEquals(session,child);if(wasCurrent&&child.ExitVerified)session=null;}
+        lock(gate){wasCurrent=ReferenceEquals(session,child);if(wasCurrent){LastCleanupForProof=$"exit={child.ExitCodeForProof};off={child.TerminalOff};cleanup={child.CleanupOutcome};detail={child.CleanupDetailForProof}";if(child.ExitVerified)session=null;}}
         if(!wasCurrent)return;
         Publish(s=>s with{State=!child.ExitVerified?ConnectReceiveState.Stopping:child.TerminalOff&&child.ExitedCleanly?ConnectReceiveState.Off:ConnectReceiveState.Error,
             Error=child.TerminalOff&&child.ExitedCleanly?s.Error:child.RecoveryError,Offer=null,Ready=[],ReceiveEndpoint=null,ReceiverFingerprint=null,LeaseExpiresAt=null});
@@ -271,6 +272,8 @@ internal sealed class ConnectReceiveController : IConnectReceiveController,IAsyn
         internal bool ExitedCleanly{get;private set;}
         internal bool ExitVerified{get;private set;}
         internal bool PackageRemoved{get;private set;}
+        internal int? ExitCodeForProof{get;private set;}
+        internal string? CleanupDetailForProof{get;private set;}
         internal HelperPackageManifest.StageCleanupOutcome CleanupOutcome{get;private set;}=HelperPackageManifest.StageCleanupOutcome.NotOwned;
         internal string RecoveryError=>!ExitVerified||PackageRemoved?"recovery-blocked":CleanupOutcome==HelperPackageManifest.StageCleanupOutcome.LockedBeforeMutation?"package-cleanup-locked":"package-cleanup-blocked";
         ChildSession(ConnectReceiveController owner,NamedPipeServerStream pipe,Process child,HelperPackageManifest.Verified package)
@@ -399,7 +402,7 @@ internal sealed class ConnectReceiveController : IConnectReceiveController,IAsyn
                     await child.WaitForExitAsync(killed.Token);
                 }
                 ExitVerified=child.HasExited;
-                if(ExitVerified)CleanupOutcome=await HelperPackageManifest.CleanupStagedAfterExitAsync(Package);
+                if(ExitVerified){ExitCodeForProof=child.ExitCode;CleanupOutcome=await HelperPackageManifest.CleanupStagedAfterExitAsync(Package,detail=>CleanupDetailForProof=detail);}
                 PackageRemoved=ExitVerified&&CleanupOutcome==HelperPackageManifest.StageCleanupOutcome.Removed&&PackageAbsent(Package);
                 ExitedCleanly=ExitVerified&&child.ExitCode==0&&PackageRemoved;
             }

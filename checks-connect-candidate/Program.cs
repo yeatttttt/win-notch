@@ -4,6 +4,8 @@ using System.Net.Security;
 using System.Reflection;
 using System.Security.Authentication;
 using System.Security.Cryptography;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.Json;
@@ -159,30 +161,42 @@ internal static class Program
         try
         {
             if(args.Length==8&&args[0]=="--death-parent"){await DeathParent(args);return 0;}
-            if(args.Length==5&&args[0]=="--idle-expiry"){await IdleExpiry(args[1],args[2],args[3],args[4]);Console.WriteLine("PASS idle expiry "+checks+" checks");return 0;}
+            if(args.Length==5&&args[0] is "--idle-expiry" or "--idle-expiry-benign"){await IdleExpiry(args[1],args[2],args[3],args[4],args[0]=="--idle-expiry-benign");Console.WriteLine("PASS idle expiry "+checks+" checks");return 0;}
             if(args.Length!=1||!Path.IsPathFullyQualified(args[0]))return 2;
             await Run(args[0]);Console.WriteLine("PASS integrated candidate "+checks+" checks");return 0;
         }
         catch(Exception e){Console.Error.WriteLine("FAIL integrated candidate "+e.GetType().Name+" (0x"+e.HResult.ToString("X8")+")");return 1;}
     }
-    static async Task IdleExpiry(string helperRoot,string manifest,string digest,string version)
+    static async Task IdleExpiry(string helperRoot,string manifest,string digest,string version,bool benignOuter)
     {
         string parent=NewParent();
         try
         {
+            if(benignOuter)
+            {
+                _=Workspace.PrepareSyntheticCandidateRootLocally(parent);
+                var dir=new DirectoryInfo(parent);var acl=dir.GetAccessControl();
+                if(acl.GetAccessRules(true,true,typeof(SecurityIdentifier)).Count==2)
+                {
+                    acl.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier(WellKnownSidType.WorldSid,null),
+                        FileSystemRights.ReadAndExecute|FileSystemRights.Synchronize,InheritanceFlags.ContainerInherit|InheritanceFlags.ObjectInherit,
+                        PropagationFlags.None,AccessControlType.Allow));
+                    dir.SetAccessControl(acl); // new synthetic test fixture only, never actual candidate
+                }
+                Check(dir.GetAccessControl().GetAccessRules(true,true,typeof(SecurityIdentifier)).Count==3,"synthetic outer grants exactly one benign read/traverse ACE");
+                HelperPackageManifest.ValidateCandidateContainer(parent);
+            }
             await using(var c=new ConnectReceiveController(parent,helperRoot,manifest,digest,version,"loopback",leaseMs:3000))
             {
-                await Start(c);
-                string wrapper=c.HelperPackageForProof!.StageRoot!;
-                await Until(()=>c.Snapshot.State is ConnectReceiveState.Off or ConnectReceiveState.Error,"natural idle lease reaches terminal without user Stop",20000);
-                Console.WriteLine("Idle terminal "+c.Snapshot.State+"/"+c.Snapshot.Error);
-                Check(c.Snapshot.State==ConnectReceiveState.Off&&c.HelperIdentityForProof==null&&!Directory.Exists(wrapper),
-                    "natural idle expiry closes actual helper and removes exact staged package");
-                await Start(c);
-                string second=c.HelperPackageForProof!.StageRoot!;
-                await Until(()=>c.Snapshot.State is ConnectReceiveState.Off or ConnectReceiveState.Error,"second natural idle lease terminal",20000);
-                Check(c.Snapshot.State==ConnectReceiveState.Off&&c.HelperIdentityForProof==null&&!Directory.Exists(second),
-                    "natural expiry permits a clean new receive and exact cleanup");
+                for(int attempt=0;attempt<(benignOuter?2:4);attempt++)
+                {
+                    await Start(c);
+                    string wrapper=c.HelperPackageForProof!.StageRoot!;
+                    await Until(()=>c.Snapshot.State is ConnectReceiveState.Off or ConnectReceiveState.Error,"natural idle lease reaches terminal without user Stop",25000);
+                    Console.WriteLine("Idle "+attempt+" terminal "+c.Snapshot.State+"/"+c.Snapshot.Error+" "+c.LastCleanupForProof);
+                    Check(c.Snapshot.State==ConnectReceiveState.Off&&c.HelperIdentityForProof==null&&!Directory.Exists(wrapper),
+                        "natural idle expiry permits clean restart and exact package removal");
+                }
             }
             CleanupCandidate(parent);
         }

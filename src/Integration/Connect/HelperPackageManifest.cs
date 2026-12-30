@@ -192,12 +192,12 @@ internal static class HelperPackageManifest
     // Retry only recognized sharing/lock violation before the first deletion. Validate the entire
     // pinned tree and exact ACL/file identities from scratch on every attempt; never retry a
     // partial mutation, unknown ownership, modified content, or any other refusal.
-    internal static async Task<StageCleanupOutcome> CleanupStagedAfterExitAsync(Verified staged)
+    internal static async Task<StageCleanupOutcome> CleanupStagedAfterExitAsync(Verified staged,Action<string>? diagnostic=null)
     {
         int[] delays=[100,250,500,1000,1500];
         for(int attempt=0;;attempt++)
         {
-            var outcome=TryCleanupStaged(staged);
+            var outcome=TryCleanupStaged(staged,diagnostic);
             if(outcome!=StageCleanupOutcome.LockedBeforeMutation||attempt==delays.Length)return outcome;
             await Task.Delay(delays[attempt]).ConfigureAwait(false);
         }
@@ -213,18 +213,18 @@ internal static class HelperPackageManifest
         return false;
     }
 
-    internal static StageCleanupOutcome TryCleanupStaged(Verified staged)
+    internal static StageCleanupOutcome TryCleanupStaged(Verified staged,Action<string>? diagnostic=null)
     {
         if(staged==null||!Stages.TryGetValue(staged,out var ownership))return StageCleanupOutcome.NotOwned;
         lock(ownership)
         {
             if(!Stages.TryGetValue(staged,out _))return StageCleanupOutcome.NotOwned;
-            bool validated=false,mutated=false;
+            bool validated=false,mutated=false;string preflight="owner";
             try
             {
                 var owner=ActualUser();
                 if(owner.Value!=ownership.OwnerSid)return StageCleanupOutcome.VerificationRefused;
-                var manifest=ValidateStaged(staged,ownership,owner);
+                var manifest=ValidateStaged(staged,ownership,owner,phase=>preflight=phase);
                 validated=true;
                 // All known paths were validated before the first deletion. Validate each
                 // object again, then request deletion by the verified open object handle.
@@ -242,6 +242,22 @@ internal static class HelperPackageManifest
             }
             catch(Exception e) when(e is IOException or UnauthorizedAccessException or InvalidDataException or CryptographicException or System.ComponentModel.Win32Exception or ArgumentException or NotSupportedException)
             {
+                // Safe diagnostic only: fixed operation phase, exception type and numeric codes;
+                // never include exception message, paths, file data or payload.
+                try
+                {
+                    var native=e;
+                    while(native is not System.ComponentModel.Win32Exception&&native.InnerException!=null)native=native.InnerException;
+                    string safeReason=e is UnauthorizedAccessException?e.Message switch
+                    {
+                        "actual user SID unavailable"=>"user-sid", "untrusted staging ancestor owner or DACL"=>"ancestor-owner-dacl", "unknown ancestor ACE"=>"ancestor-ace",
+                        "untrusted ancestor replacement rights"=>"ancestor-rights", "staging ACL owner/protection mismatch"=>"owner-protection",
+                        "staging ACL structure mismatch"=>"acl-structure", "staging ACL rules mismatch"=>"acl-rules",_=>"os-access-denied"
+                    }:"";
+                    diagnostic?.Invoke((mutated?"partial":validated?"first-delete":"preflight-"+preflight)+"/"+e.GetType().Name+
+                        "/"+e.HResult.ToString("X8")+(native is System.ComponentModel.Win32Exception w?"/win32:"+w.NativeErrorCode:"")+(safeReason.Length>0?"/"+safeReason:""));
+                }
+                catch(Exception observerError) when(observerError is not OutOfMemoryException){}
                 if(mutated)return StageCleanupOutcome.PartialMutation;
                 if(IsSharingOrLock(e))return StageCleanupOutcome.LockedBeforeMutation;
                 return validated?StageCleanupOutcome.DeletionRefused:StageCleanupOutcome.VerificationRefused;
@@ -249,28 +265,28 @@ internal static class HelperPackageManifest
         }
     }
 
-    static Manifest ValidateStaged(Verified staged,StageOwnership ownership,SecurityIdentifier owner)
+    static Manifest ValidateStaged(Verified staged,StageOwnership ownership,SecurityIdentifier owner,Action<string>? phase=null)
     {
         if(staged.StageRoot!=ownership.Wrapper||Path.GetDirectoryName(ownership.Wrapper)!=ownership.Parent||
            staged.Root!=Path.Combine(ownership.Wrapper,PayloadName)||staged.ManifestPath!=Path.Combine(ownership.Wrapper,ManifestName)||
            staged.Exe!=Path.Combine(staged.Root,"WinNotch.Connect.Helper.exe")||owner.Value!=ownership.OwnerSid)
             throw new InvalidDataException("staged ownership mismatch");
-        ValidateProtectedParent(ownership.Parent,owner);
-        CheckOwnedObject(ownership.Wrapper,true,ownership,owner);
-        CheckOwnedObject(staged.Root,true,ownership,owner);
-        CheckOwnedObject(staged.ManifestPath,false,ownership,owner);
-        var wrapperChildren=Directory.EnumerateFileSystemEntries(ownership.Wrapper).ToArray();
+        phase?.Invoke("parent-acl");ValidateProtectedParent(ownership.Parent,owner);
+        phase?.Invoke("wrapper-acl-id");CheckOwnedObject(ownership.Wrapper,true,ownership,owner);
+        phase?.Invoke("payload-acl-id");CheckOwnedObject(staged.Root,true,ownership,owner);
+        phase?.Invoke("manifest-acl-id");CheckOwnedObject(staged.ManifestPath,false,ownership,owner);
+        phase?.Invoke("wrapper-layout");var wrapperChildren=Directory.EnumerateFileSystemEntries(ownership.Wrapper).ToArray();
         if(wrapperChildren.Length!=2||!wrapperChildren.Contains(staged.Root,StringComparer.Ordinal)||
            !wrapperChildren.Contains(staged.ManifestPath,StringComparer.Ordinal))
             throw new InvalidDataException("unexpected staged wrapper member");
-        var verified=Verify(staged.Root,staged.ManifestPath,staged.Digest,staged.Version);
+        phase?.Invoke("content");var verified=Verify(staged.Root,staged.ManifestPath,staged.Digest,staged.Version);
         if(verified.Exe!=staged.Exe)throw new InvalidDataException("staged executable mismatch");
-        var manifest=JsonSerializer.Deserialize<Manifest>(ReadPinnedManifest(staged.ManifestPath,staged.Digest),Json)
+        phase?.Invoke("manifest-content");var manifest=JsonSerializer.Deserialize<Manifest>(ReadPinnedManifest(staged.ManifestPath,staged.Digest),Json)
             ??throw new InvalidDataException("manifest invalid");
         var dirs=Directories(manifest).ToArray();
         if(ownership.Identities.Count!=3+dirs.Length+manifest.Files.Length)throw new InvalidDataException("staged identity count");
-        foreach(string dir in dirs)CheckOwnedObject(RelativeTarget(staged.Root,dir),true,ownership,owner);
-        foreach(var entry in manifest.Files)CheckOwnedObject(RelativeTarget(staged.Root,entry.RelativePath),false,ownership,owner);
+        phase?.Invoke("directory-acl-id");foreach(string dir in dirs)CheckOwnedObject(RelativeTarget(staged.Root,dir),true,ownership,owner);
+        phase?.Invoke("file-acl-id");foreach(var entry in manifest.Files)CheckOwnedObject(RelativeTarget(staged.Root,entry.RelativePath),false,ownership,owner);
         return manifest;
     }
 
@@ -315,8 +331,60 @@ internal static class HelperPackageManifest
     static bool Privileged(SecurityIdentifier sid,SecurityIdentifier owner)
         =>sid.Equals(owner)||sid.Equals(SystemSid)||sid.Equals(Administrators)||sid.Equals(TrustedInstaller);
 
+    // The outer candidate container contains only names of separately protected child objects.
+    // Windows may add an inheritable read/traverse ACE to this container. Do not edit ACLs or
+    // relax any child object: owner/NETWORK rules stay exact, and any extra is bounded to one
+    // noncallback explicit read/execute allow with the observed inheritance flags. No mutation
+    // or replacement right is tolerated. Only the exact direct-profile candidate namespace.
+    internal static bool IsCandidateContainerPath(string path)
+    {
+        if(string.IsNullOrEmpty(path)||!Path.IsPathFullyQualified(path)||Path.GetFullPath(path)!=path)return false;
+        string profile=Path.GetFullPath(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)).TrimEnd(Path.DirectorySeparatorChar);
+        string name=Path.GetFileName(path);
+        const string prefix="wnc-candidate-";
+        return string.Equals(Path.GetDirectoryName(path),profile,StringComparison.OrdinalIgnoreCase)&&
+            name.StartsWith(prefix,StringComparison.Ordinal)&&Guid.TryParseExact(name[prefix.Length..],"N",out _);
+    }
+    internal static void ValidateCandidateContainer(string path)
+    {
+        if(!IsCandidateContainerPath(path))throw new InvalidDataException("exact candidate container required");
+        var owner=ActualUser();
+        ValidateDirectory(path);
+        ValidateSafeAncestorTree(Path.GetDirectoryName(path)!,owner);
+        ValidateCandidateContainerAcl(new DirectoryInfo(path).GetAccessControl(),owner);
+    }
+    internal static void ValidateCandidateContainerAcl(FileSystemSecurity acl,SecurityIdentifier owner)
+    {
+        if(!owner.Equals(acl.GetOwner(typeof(SecurityIdentifier)))||!acl.AreAccessRulesProtected)
+            throw new UnauthorizedAccessException("candidate container ACL owner/protection mismatch");
+        var descriptor=new RawSecurityDescriptor(acl.GetSecurityDescriptorBinaryForm(),0);
+        if(descriptor.DiscretionaryAcl==null||(descriptor.ControlFlags&ControlFlags.DiscretionaryAclPresent)==0||
+           descriptor.DiscretionaryAcl.Count is <2 or >3||
+           descriptor.DiscretionaryAcl.Cast<GenericAce>().Any(a=>a is not CommonAce c||c.IsCallback||
+               c.AceQualifier is not(AceQualifier.AccessAllowed or AceQualifier.AccessDenied)))
+            throw new UnauthorizedAccessException("candidate container ACL shape mismatch");
+        const InheritanceFlags inherit=InheritanceFlags.ContainerInherit|InheritanceFlags.ObjectInherit;
+        const AceFlags rawFlags=AceFlags.ContainerInherit|AceFlags.ObjectInherit;
+        var denied=new FileSystemAccessRule(Network,FileSystemRights.FullControl,inherit,PropagationFlags.None,AccessControlType.Deny).FileSystemRights;
+        var rules=acl.GetAccessRules(true,true,typeof(SecurityIdentifier)).Cast<FileSystemAccessRule>().ToArray();
+        if(rules.Length!=descriptor.DiscretionaryAcl.Count||rules.Any(r=>r.IsInherited||r.InheritanceFlags!=inherit||r.PropagationFlags!=PropagationFlags.None)||
+           rules.Count(r=>r.IdentityReference.Equals(owner))!=1||rules.Count(r=>r.IdentityReference.Equals(Network))!=1||
+           rules.Count(r=>r.IdentityReference.Equals(owner)&&r.AccessControlType==AccessControlType.Allow&&r.FileSystemRights==FileSystemRights.FullControl)!=1||
+           rules.Count(r=>r.IdentityReference.Equals(Network)&&r.AccessControlType==AccessControlType.Deny&&r.FileSystemRights==denied)!=1)
+            throw new UnauthorizedAccessException("candidate container ACL base rules mismatch");
+        const int benign=(int)(FileSystemRights.ReadAndExecute|FileSystemRights.Synchronize);
+        foreach(CommonAce ace in descriptor.DiscretionaryAcl)
+        {
+            if(ace.AceFlags!=rawFlags)throw new UnauthorizedAccessException("candidate container ACL flags mismatch");
+            if(ace.SecurityIdentifier.Equals(owner)||ace.SecurityIdentifier.Equals(Network))continue;
+            if(ace.AceQualifier!=AceQualifier.AccessAllowed||ace.AccessMask==0||(ace.AccessMask&~benign)!=0)
+                throw new UnauthorizedAccessException("candidate container additional write/unknown right");
+        }
+    }
+
     static void ValidateProtectedParent(string path,SecurityIdentifier owner)
     {
+        if(IsCandidateContainerPath(path)){ValidateCandidateContainer(path);return;}
         ValidatePrivateDirectory(path,owner);
         string ancestor=Path.GetDirectoryName(path)??throw new InvalidDataException("staging parent cannot be a volume root");
         ValidateSafeAncestorTree(ancestor,owner);
@@ -390,7 +458,8 @@ internal static class HelperPackageManifest
     static extern bool CreateDirectoryW(string path,ref SecurityAttributes security);
     static void CreatePrivateDirectory(string path,SecurityIdentifier owner)
     {
-        ValidatePrivateDirectory(Path.GetDirectoryName(path)!,owner);
+        string parent=Path.GetDirectoryName(path)!;
+        if(IsCandidateContainerPath(parent))ValidateCandidateContainer(parent);else ValidatePrivateDirectory(parent,owner);
         CreatePrivateDirectoryCore(path,owner);
     }
     static void CreatePrivateDirectoryCore(string path,SecurityIdentifier owner)

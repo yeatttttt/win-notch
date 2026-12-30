@@ -30,6 +30,13 @@ static class Program
             inheritableOnly?PropagationFlags.InheritOnly:PropagationFlags.None,AccessControlType.Allow));
         return acl;
     }
+    static DirectorySecurity OuterAcl(FileSystemRights rights)
+    {
+        var acl=Acl();
+        acl.AddAccessRule(new FileSystemAccessRule(Everyone,rights,
+            InheritanceFlags.ContainerInherit|InheritanceFlags.ObjectInherit,PropagationFlags.None,AccessControlType.Allow));
+        return acl;
+    }
     static void PrivateDir(string path)=>new DirectoryInfo(path).Create(Acl());
     static void PrivateFile(string path,byte[] content)
     {
@@ -89,6 +96,49 @@ static class Program
             File.WriteAllBytes(manifest,raw);string digest=Convert.ToHexString(SHA256.HashData(raw));
             var original=HelperPackageManifest.Verify(source,manifest,digest,version);
             Check(original.Root==source&&original.StageRoot==null,"verified source is not staged");
+            // Only the explicit outer candidate namespace may tolerate one benign read/traverse ACE.
+            HelperPackageManifest.ValidateCandidateContainerAcl(OuterAcl(FileSystemRights.ReadAndExecute|FileSystemRights.Synchronize),Owner());
+            Check(true,"observed extra outer read/traverse ACE passes pure policy");
+            foreach(var right in new[]{FileSystemRights.WriteData,FileSystemRights.AppendData,FileSystemRights.Delete,
+                FileSystemRights.DeleteSubdirectoriesAndFiles,FileSystemRights.ChangePermissions,FileSystemRights.TakeOwnership,
+                FileSystemRights.WriteAttributes,FileSystemRights.WriteExtendedAttributes})
+                Check(Refused(()=>HelperPackageManifest.ValidateCandidateContainerAcl(OuterAcl(right),Owner())),"outer additional mutation right denied: "+right);
+            Check(Refused(()=>HelperPackageManifest.ValidateCandidateContainerAcl(Acl(FileSystemRights.ReadData,true),Owner())),
+                "outer unexpected inheritance-only ACE denied");
+            var noNetwork=Acl();
+            noNetwork.RemoveAccessRuleSpecific(new FileSystemAccessRule(Network,FileSystemRights.FullControl,
+                InheritanceFlags.ContainerInherit|InheritanceFlags.ObjectInherit,PropagationFlags.None,AccessControlType.Deny));
+            Check(Refused(()=>HelperPackageManifest.ValidateCandidateContainerAcl(noNetwork,Owner())),"outer missing NETWORK deny rejected");
+            var wrongOwner=Acl();wrongOwner.SetOwner(Everyone);
+            Check(Refused(()=>HelperPackageManifest.ValidateCandidateContainerAcl(wrongOwner,Owner())),"outer foreign owner rejected");
+            foreach(int generic in new[]{unchecked((int)0x40000000),unchecked((int)0x10000000)})
+            {
+                var rawAcl=Acl();var desc=new RawSecurityDescriptor(rawAcl.GetSecurityDescriptorBinaryForm(),0);
+                desc.DiscretionaryAcl!.InsertAce(desc.DiscretionaryAcl.Count,new CommonAce(AceFlags.ContainerInherit|AceFlags.ObjectInherit,
+                    AceQualifier.AccessAllowed,generic,Everyone,false,null));
+                byte[] blob=new byte[desc.BinaryLength];desc.GetBinaryForm(blob,0);
+                rawAcl.SetSecurityDescriptorBinaryForm(blob);
+                Check(Refused(()=>HelperPackageManifest.ValidateCandidateContainerAcl(rawAcl,Owner())),"outer raw generic write/all denied");
+            }
+            var twoExtras=OuterAcl(FileSystemRights.ReadAndExecute);
+            twoExtras.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier(WellKnownSidType.AuthenticatedUserSid,null),
+                FileSystemRights.ReadAndExecute,InheritanceFlags.ContainerInherit|InheritanceFlags.ObjectInherit,PropagationFlags.None,AccessControlType.Allow));
+            Check(Refused(()=>HelperPackageManifest.ValidateCandidateContainerAcl(twoExtras,Owner())),"more than one outer extra ACE denied");
+            string outer=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),"wnc-candidate-"+Guid.NewGuid().ToString("N"));
+            PrivateDir(outer);
+            var benignAcl=OuterAcl(FileSystemRights.ReadAndExecute|FileSystemRights.Synchronize);
+            new DirectoryInfo(outer).SetAccessControl(benignAcl); // synthetic owned fixture only
+            HelperPackageManifest.ValidateCandidateContainer(outer);
+            var outerStage=HelperPackageManifest.StageVerified(original,outer);
+            ExactAcl(outerStage.StageRoot!,true);ExactAcl(outerStage.Root,true);ExactAcl(outerStage.Exe,false);
+            var childAcl=OuterAcl(FileSystemRights.ReadAndExecute|FileSystemRights.Synchronize);
+            new DirectoryInfo(outerStage.StageRoot!).SetAccessControl(childAcl);
+            Check(!HelperPackageManifest.CleanupStaged(outerStage)&&File.Exists(outerStage.Exe),
+                "identical added read ACE on child remains strict refusal");
+            new DirectoryInfo(outerStage.StageRoot!).SetAccessControl(Acl());
+            Check(HelperPackageManifest.CleanupStaged(outerStage)&&!Directory.Exists(outerStage.StageRoot),"benign outer ACE permits exact child cleanup");
+            HelperPackageManifest.ValidateCandidateContainer(outer);
+            Directory.Delete(outer,false);
             Check(!HelperPackageManifest.CleanupStaged(original),"source cleanup denied");
 
             Check(!HelperPackageManifest.CleanupProtectedStagingParent(fixture),"nonempty owned parent preserved");

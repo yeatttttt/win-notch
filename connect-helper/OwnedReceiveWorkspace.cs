@@ -95,7 +95,7 @@ internal sealed class OwnedReceiveWorkspace : IDisposable
         string parentRecord="WinNotch.Connect.Candidate/v1\n"+owner.Value+"\n"+Path.GetFileName(parent)+"\n";
         if(!Present(parent))
         {CreateDirectory(parent,owner);WriteRecord(Path.Combine(parent,"candidate.marker"),parentRecord,owner);}
-        else{ValidateDirectory(parent,owner);ReadExact(Path.Combine(parent,"candidate.marker"),parentRecord,owner);}
+        else{WinNotch.Integration.Connect.HelperPackageManifest.ValidateCandidateContainer(parent);ReadExact(Path.Combine(parent,"candidate.marker"),parentRecord,owner);}
         string exports=Path.Combine(parent,"exports");
         if(!Present(exports))CreateDirectory(exports,owner);else ValidateDirectory(exports,owner);
         string pointer=Path.Combine(parent,"root.pointer");
@@ -123,7 +123,7 @@ internal sealed class OwnedReceiveWorkspace : IDisposable
     {
         string parent=Path.GetDirectoryName(exactRoot)??throw new InvalidDataException("candidate parent required");
         ValidateCandidateParentName(parent);
-        var owner=CurrentUser();ValidateDirectory(parent,owner);
+        var owner=CurrentUser();WinNotch.Integration.Connect.HelperPackageManifest.ValidateCandidateContainer(parent);
         ReadExact(Path.Combine(parent,"candidate.marker"),"WinNotch.Connect.Candidate/v1\n"+owner.Value+"\n"+Path.GetFileName(parent)+"\n",owner);
         string rootName=Path.GetFileName(exactRoot);
         if(!rootName.StartsWith(RootPrefix,StringComparison.Ordinal)||!IsId(rootName[RootPrefix.Length..]))throw new InvalidDataException("candidate root invalid");
@@ -382,7 +382,7 @@ internal sealed class OwnedReceiveWorkspace : IDisposable
         var acl=new DirectorySecurity();
         ConfigureAcl(acl,owner,true);
         new DirectoryInfo(path).Create(acl);
-        ValidateDirectory(path,owner);
+        if(WinNotch.Integration.Connect.HelperPackageManifest.IsCandidateContainerPath(path))WinNotch.Integration.Connect.HelperPackageManifest.ValidateCandidateContainer(path);else ValidateDirectory(path,owner);
     }
     static void ConfigureAcl(FileSystemSecurity acl,SecurityIdentifier owner,bool directory)
     {
@@ -397,9 +397,17 @@ internal sealed class OwnedReceiveWorkspace : IDisposable
         ExistingDirectory(path);
         ValidateAcl(new DirectoryInfo(path).GetAccessControl(),owner,true);
     }
+    static void ValidateRecordParent(string path,SecurityIdentifier owner)
+    {
+        string parent=Path.GetDirectoryName(path)!;
+        if((Path.GetFileName(path) is "candidate.marker" or "root.pointer")&&
+            WinNotch.Integration.Connect.HelperPackageManifest.IsCandidateContainerPath(parent))
+            WinNotch.Integration.Connect.HelperPackageManifest.ValidateCandidateContainer(parent);
+        else ValidateDirectory(parent,owner);
+    }
     static void ValidateFile(string path,SecurityIdentifier owner)
     {
-        ValidateDirectory(Path.GetDirectoryName(path)!,owner);
+        ValidateRecordParent(path,owner);
         if((File.GetAttributes(path)&(FileAttributes.ReparsePoint|FileAttributes.Directory))!=0)
             throw new InvalidDataException("unsafe record file");
         ValidateAcl(new FileInfo(path).GetAccessControl(),owner,false);
@@ -419,7 +427,7 @@ internal sealed class OwnedReceiveWorkspace : IDisposable
     }
     internal static void WriteRecord(string path,string content,SecurityIdentifier owner)
     {
-        ValidateDirectory(Path.GetDirectoryName(path)!,owner);
+        ValidateRecordParent(path,owner);
         byte[] bytes=Utf8.GetBytes(content);
         if(bytes.Length>MaxRecordBytes)throw new InvalidDataException("record too large");
         var acl=new FileSecurity();
