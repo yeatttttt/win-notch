@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Linq;
 
 using WinNotch.Integration;
+using WinNotch.Integration.Connect;
 using WinNotch.Settings;
 using WinNotch.Widgets;
 using WinNotch.Windowing;
@@ -501,7 +502,7 @@ public partial class Capsule
         double availableHeight = dockScreen is { } screen ? screen.WorkArea.Height / dpi.DpiScaleY - 64 : 540;
         if(sectionFirst&&Side)availableHeight=Math.Max(136,availableHeight-24);
         if(sectionFirst&&inlineTool&&PageOpen&&ParallelUtility(PageScroll.Content))
-        {double nativeWidth=PageScroll.Content is Options settings?settings.SettingsWidth:PageScroll.Content is SonyPage sonyDetail?sonyDetail.ConnectedSnapshot?760:620:PageScroll.Content is ParallelQrPage or ParallelCleanLinkPage?520:PageScroll.Content is ParallelImageReader or NoteBook or ParallelMonitorLayout or RecordingSetup or ParallelOnboardingPage?620:460;availableWidth=Math.Min(availableWidth,nativeWidth-(Side?0:24));}
+        {double nativeWidth=PageScroll.Content is Options settings?settings.SettingsWidth:PageScroll.Content is SonyPage sonyDetail?sonyDetail.ConnectedSnapshot?760:620:PageScroll.Content is ParallelQrPage or ParallelCleanLinkPage?520:PageScroll.Content is ParallelImageReader or NoteBook or ParallelMonitorLayout or RecordingSetup or ParallelOnboardingPage or ParallelConnectReceivePage?620:460;availableWidth=Math.Min(availableWidth,nativeWidth-(Side?0:24));}
         if(sectionFirst&&!InlineSettings&&!InlineGuide&&compactTab==CompactTab.Player)availableWidth=Math.Min(availableWidth,Side?440:416);
         if(sectionFirst&&!InlineSettings&&!InlineGuide&&compactTab==CompactTab.Notifications)availableWidth=Math.Min(availableWidth,Side?620:596);
         if(sectionFirst&&!PageOpen&&compactTab==CompactTab.Brightness)availableWidth=Math.Min(availableWidth,Side?460:436);
@@ -677,16 +678,35 @@ public partial class Capsule
             CompactTab.Weather => weather ??= CreateWeatherPage(),
             CompactTab.Tools => tools,
             CompactTab.Files => transfer ??= new TransferPage(new ClipBoardPage(clips, captureText, clipGroups,ImpulsePaletteActive,parallel:sectionFirst),
-                shelf ??= new FileShelf(shelfStorage), VisibleTab(CompactTab.Clipboard),ImpulsePaletteActive,parallel:sectionFirst),
+                shelf ??= new FileShelf(shelfStorage), VisibleTab(CompactTab.Clipboard),ImpulsePaletteActive,parallel:sectionFirst,openConnect:sectionFirst&&ConnectReceiveControllerFactory!=null?OpenConnectReceive:null),
             CompactTab.Mixer => CreateSoundPage(),
             _ => CreateInboxPage()
         };
         if(tab==CompactTab.Home && compactCustomize!=null) compactCustomize.ContextMenu=home?.WidgetMenu;
-        if (tab == CompactTab.Files) transfer!.SelectFiles(focusFiles);
+        if (tab == CompactTab.Files){transfer!.SelectFiles(focusFiles);transfer.SetConnectAvailable(connectCloseCompletion.IsCompleted);}
         if(remember)RememberSection(tab);
         if(!CurrentCompactHeader(header)||!ReferenceEquals(compactContent,host))return;
         if (animate && host.Child is FrameworkElement view) Transition(view, direction * 24);
         UpdateShape();
+    }
+    // Null in shipped mode; explicitly injected local candidate/fixture only.
+    internal Func<IConnectReceiveController>? ConnectReceiveControllerFactory {get;set;}
+    Task connectCloseCompletion=Task.CompletedTask;
+    void RetainConnectClose(Task completion)
+    {
+        connectCloseCompletion=completion;transfer?.SetConnectAvailable(completion.IsCompleted);
+        if(!completion.IsCompleted)_=EnableConnectWhenClosedAsync(completion);
+    }
+    async Task EnableConnectWhenClosedAsync(Task completion)
+    {
+        try{await completion;}catch(Exception){}
+        if(ReferenceEquals(connectCloseCompletion,completion))transfer?.SetConnectAvailable(true);
+    }
+    void OpenConnectReceive()
+    {
+        if(!sectionFirst||compactTab!=CompactTab.Files||gameActive||sliding||!connectCloseCompletion.IsCompleted||ConnectReceiveControllerFactory is not {} factory)return;
+        var page=new ParallelConnectReceivePage(factory());
+        OpenPage(Ui.Pick("Connect", "Connect"),page);
     }
     internal Func<bool,Task<List<MonitorBrightness.Entry>>>? ReadBrightness {get;set;}
     internal Func<MonitorLayoutController>? MonitorControllerFactory {get;set;}
