@@ -85,22 +85,25 @@ internal static class AiUsageProviderCheck
                 using var data=new LiveData();
                 var view=new WinNotch.Widgets.UsagePage(data,sectionFirst:true);
                 string orphan=english?"Reset in":"До сброса";
-                string timePrefix=english?"Resets ":"Сброс ";
+                string timePrefix=english?"Estimated reset for this window":"Расчётное время сброса этого периода";
                 string[] Texts()=>Labels(view).Select(t=>t.Text).ToArray();
-                int Timers()=>Labels(view).Count(t=>t.Text.StartsWith("↻ ",StringComparison.Ordinal)&&
-                    t.ToolTip is string text&&text.StartsWith(timePrefix,StringComparison.Ordinal));
+                int Timers()=>Labels(view).Count(t=>t.Text.StartsWith("≈ ",StringComparison.Ordinal)&&
+                    Equals(t.Tag,"quota-reset-estimate")&&t.ToolTip is string text&&text.StartsWith(timePrefix,StringComparison.Ordinal));
+                bool TimerFor(string percent,DateTimeOffset at)=>Labels(view).Count(t=>
+                    Equals(t.Tag,"quota-reset-estimate")&&t.ToolTip is string text&&text.Contains(at.ToLocalTime().ToString("dd.MM · HH:mm"),StringComparison.Ordinal)&&
+                    t.Parent is System.Windows.Controls.StackPanel row&&row.Children.OfType<System.Windows.Controls.TextBlock>().Any(label=>label.Text==percent))==1;
                 Check(!Texts().Contains(orphan)&&Timers()==0,
                     "detached "+(english?"EN":"RU")+" empty provider overview has no unbound reset label or fake timer");
                 var reset=DateTimeOffset.Now.AddHours(2);
                 var updated=DateTime.Now;
                 view.RenderLimits([new(35,300,reset),new(60,10080,null)],updated,false);
-                Check(!Texts().Contains(orphan)&&Texts().Contains("35%")&&Texts().Contains("60%")&&Timers()==1,
+                Check(!Texts().Contains(orphan)&&Texts().Contains("35%")&&Texts().Contains("60%")&&Timers()==1&&TimerFor("35%",reset),
                     "real individual horizon timer appears only for its reported timestamp");
                 view.RenderLimits([new(60,10080,null)],updated,false);
                 Check(!Texts().Contains(orphan)&&Timers()==0&&Texts().Contains("60%")&&Texts().Contains("—"),
                     "missing reset and missing primary horizon do not fabricate timing");
                 view.RenderLimits([new(35,300,reset),new(60,10080,reset.AddDays(2))],updated,true);
-                Check(!Texts().Contains(orphan)&&Timers()==2&&
+                Check(!Texts().Contains(orphan)&&Timers()==2&&TimerFor("35%",reset)&&TimerFor("60%",reset.AddDays(2))&&!Labels(view).Any(t=>Equals(t.Tag,"quota-reset-imminent"))&&
                     Texts().Contains(english?"Data is stale":"Данные устарели"),
                     "stale snapshot retains two genuine window timers and visible stale warning");
             }
