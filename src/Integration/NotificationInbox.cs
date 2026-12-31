@@ -10,6 +10,8 @@ internal sealed class NotificationInbox : IDisposable
     internal sealed record Entry(string Source, string Title, string Body, DateTimeOffset Time);
     readonly Dispatcher dispatcher;
     readonly List<Entry> local = [];
+    readonly HashSet<CodexRecoveryWatch.Notice> codexRecoveries=[];
+    readonly Queue<CodexRecoveryWatch.Notice> codexRecoveryOrder=new();
     readonly Dictionary<(uint Id, DateTimeOffset Created), Entry> system = [];
     UserNotificationListener? listener;
     bool refreshPending, refreshing, disposed;
@@ -29,6 +31,19 @@ internal sealed class NotificationInbox : IDisposable
         local.Insert(0, new Entry("WinNotch", title, "", DateTimeOffset.Now));
         if (local.Count > 50) local.RemoveAt(local.Count - 1);
         Changed?.Invoke();
+    }
+
+    // Only the already-admitted one-shot watch event reaches this path.
+    // Distinct real transitions may share title/time; do not dedup by wording.
+    // The opaque in-memory event identity contains no account or credential data.
+    internal bool AddConfirmedCodexRecovery(CodexRecoveryWatch.Notice notice,string title)
+    {
+        if(disposed||string.IsNullOrWhiteSpace(title)||!codexRecoveries.Add(notice))return false;
+        codexRecoveryOrder.Enqueue(notice);
+        if(codexRecoveryOrder.Count>50)codexRecoveries.Remove(codexRecoveryOrder.Dequeue());
+        local.Insert(0,new Entry("WinNotch",title,"",notice.Observed));
+        if(local.Count>50)local.RemoveAt(local.Count-1);
+        Changed?.Invoke();return true;
     }
 
     internal async Task Start(bool request)
@@ -100,6 +115,7 @@ internal sealed class NotificationInbox : IDisposable
     public void Dispose()
     {
         disposed = true;
+        codexRecoveries.Clear();codexRecoveryOrder.Clear();
         if (listener is { } source) source.NotificationChanged -= NotificationChanged;
         listener = null;
     }

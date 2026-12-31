@@ -7,13 +7,14 @@ public partial class Capsule
     // Only the pure clipboard gate is touched from that event thread.
     internal void ClipboardTemplateSessionChanged(Microsoft.Win32.SessionSwitchReason reason)
     {
+        data.CodexWatchSessionChanged(reason);
         if(reason==Microsoft.Win32.SessionSwitchReason.SessionLock)clipboardTemplateSession.CopyGate.SessionEvent(true);
         else if(reason==Microsoft.Win32.SessionSwitchReason.SessionUnlock)clipboardTemplateSession.CopyGate.SessionEvent(false);
     }
     internal void SetClipboardSessionLocked(bool locked)
     {
         if(locked)clipboardTemplateSession.CopyGate.BlockUi();
-        if(ClipboardSessionLocked==locked){clipboardTemplateSession.CopyGate.ApplySessionState(locked);return;}
+        if(ClipboardSessionLocked==locked){clipboardTemplateSession.CopyGate.ApplySessionState(locked);data.ApplyCodexWatchSessionState(locked);return;}
         ClipboardSessionLocked=locked;
         if(locked)
         {
@@ -26,5 +27,6 @@ public partial class Capsule
             page.RestoreSearchAfterPage();
         // Re-arm only after the actual UI retirement for the latest lock.
         clipboardTemplateSession.CopyGate.ApplySessionState(locked);
+        data.ApplyCodexWatchSessionState(locked);
     }
 }

@@ -156,6 +156,7 @@ public partial class Capsule : Window
         this.shelfStorage = shelfStorage;
         agenda = new(shelfStorage == null ? null : System.IO.Path.Combine(shelfStorage, "calendar.json"));
         InitializeComponent();InitializeFileDropZones();
+        data.CodexRecoveryReady+=NotifyCodexRecovery;
         Player.SectionHeightChanged+=()=>{if(SectionFirstMode&&Expanded&&SelectedTab==CompactTab.Player)UpdateShape();};
         Player.SectionMetadataChanged+=()=>{if(SectionFirstMode&&SelectedTab==CompactTab.Player)UpdateCompactContext();};
         Caption.SizeChanged+=(_,e)=>{if(e.WidthChanged)QueueCollapsedResize();};

@@ -124,6 +124,31 @@ internal sealed class LiveData : IDisposable
     long weatherRevision;
     readonly Func<string,CancellationToken,Task<Forecast>> readForecast;
     readonly AiUsageProviderRegistry aiUsage;
+    readonly CodexRecoveryWatch codexRecovery=new();
+    internal CodexRecoveryWatch.Presentation CodexWatch=>codexRecovery.Snapshot;
+    internal event Action? CodexWatchChanged;
+    internal event Action<CodexRecoveryWatch.Notice>? CodexRecoveryReady;
+    internal void SetCodexWatch(bool enable)
+    {
+        if(disposed)return;
+        codexRecovery.SetEnabled(enable);CodexWatchChanged?.Invoke();
+        // No scheduling change here: only the next existing quota read observes opt-in.
+    }
+    internal void CodexWatchSessionChanged(Microsoft.Win32.SessionSwitchReason reason)
+    {
+        if(reason==Microsoft.Win32.SessionSwitchReason.SessionLock)codexRecovery.SessionEvent(true);
+        else if(reason==Microsoft.Win32.SessionSwitchReason.SessionUnlock)codexRecovery.SessionEvent(false);
+    }
+    internal void ApplyCodexWatchSessionState(bool locked)
+    {codexRecovery.ApplySessionState(locked);if(!disposed)CodexWatchChanged?.Invoke();}
+    internal void PublishCodexWatch(CodexRecoveryWatch.Notice? notice)
+    {
+        if(disposed)return;
+        if(notice!=null&&codexRecovery.AdmitNotice(notice))CodexRecoveryReady?.Invoke(notice);
+        CodexWatchChanged?.Invoke();
+    }
+    void InvalidateCodexWatch(bool unavailable=false)
+    {codexRecovery.Invalidate(unavailable);if(!disposed&&CodexWatch.Enabled)CodexWatchChanged?.Invoke();}
     internal IReadOnlyList<AiUsageProviderState> AiUsage=>aiUsage.Snapshots;
     internal event Action? AiUsageChanged{add=>aiUsage.Changed+=value;remove=>aiUsage.Changed-=value;}
     internal void SetAiUsageVisible(string providerId,bool visible)=>aiUsage.SetVisible(providerId,visible);
@@ -205,7 +230,7 @@ internal sealed class LiveData : IDisposable
         // while the capsule is hidden. Network and peripheral feeds stay paused.
         if(first)timer.Start();
         if(visible && limitsVisible)nextLimits=0;
-        if(!visible)limitsRequest?.Cancel();
+        if(!visible){InvalidateCodexWatch();limitsRequest?.Cancel();}
         Tick(null,EventArgs.Empty);
     }
 
@@ -226,7 +251,7 @@ internal sealed class LiveData : IDisposable
         if (disposed || limitsVisible == visible) return;
         limitsVisible = visible;
         if (visible && !LimitsFailed) nextLimits = 0;
-        if (!visible) limitsRequest?.Cancel();
+        if (!visible&&limitsRequest!=null){InvalidateCodexWatch();limitsRequest.Cancel();}
         if (visible && active && limitsRequest == null && Environment.TickCount64 >= nextLimits)
             _ = FetchLimits();
     }
@@ -296,6 +321,7 @@ internal sealed class LiveData : IDisposable
         Pets.SetAutomaticRefresh(active&&installed);
         if (!installed)
         {
+            InvalidateCodexWatch(unavailable:true);
             Limits = [];
             Updated = null;
             LimitsFailed = false;
@@ -332,7 +358,7 @@ internal sealed class LiveData : IDisposable
             var executable = await Task.Run(CodexLimits.FindExecutable);
             if (request.IsCancellationRequested) return;
             SetCodexInstalled(executable != null);
-            if (executable == null) return;
+            if (executable == null){if(CodexWatch.Enabled)InvalidateCodexWatch(unavailable:true);return;}
 
             live = limitsVisible;
             var progress = live ? new Progress<CodexLimits.Window[]>(snapshot =>
@@ -340,12 +366,19 @@ internal sealed class LiveData : IDisposable
                 if (limitsRequest == request && !request.IsCancellationRequested)
                     PublishLimits(snapshot);
             }) : null;
-            var result = await Task.Run(() => CodexLimits.Read(request.Token,executable,progress));
+            var watchProgress=new Progress<CodexRecoveryWatch.Notice?>(notice=>
+            {
+                // The watch admission is independently generation-scoped; an
+                // ordinary one-shot may finish before the queued UI callback.
+                if(!request.IsCancellationRequested)PublishCodexWatch(notice);
+            });
+            var result = await Task.Run(() => CodexLimits.Read(request.Token,executable,progress,codexRecovery,watchProgress));
             if (!request.IsCancellationRequested) PublishLimits(result);
         }
-        catch (Exception) when (request.IsCancellationRequested) { }
+        catch (Exception) when (request.IsCancellationRequested) { InvalidateCodexWatch(); }
         catch
         {
+            InvalidateCodexWatch(unavailable:true);
             LimitsFailed = true;
             nextLimits = Environment.TickCount64 + 60000;
             LimitsChanged?.Invoke();
@@ -448,6 +481,7 @@ internal sealed class LiveData : IDisposable
     {
         if (disposed) return;
         disposed = true;
+        codexRecovery.Dispose();
         AttachedRecorder?.Dispose();
         Pets.SetAutomaticRefresh(false);
         aiUsage.Dispose();

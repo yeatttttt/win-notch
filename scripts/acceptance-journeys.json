@@ -298,6 +298,29 @@
       ]
     },
     {
+      "id": "codex-ordinary-recovery-opt-in",
+      "scope": "ai,quota,private-identity,notification,session",
+      "suite": "section-ui",
+      "markers": [
+        "actual Exchange emits only authorized RPC methods on existing pipe",
+        "same-identity false to true commits exactly one notice",
+        "account updated mid-RPC invalidates identity proof and notification",
+        "abnormal one-shot teardown suppresses notice and retires watch arm",
+        "explicit session watch toggle does not start detached collector",
+        "real local Inbox receives exactly one recovery notice with no identity data",
+        "physical lock before queued UI commit suppresses pending actual Inbox notice",
+        "unknown protocol status exposed honestly",
+        "hidden AI Usage does not repaint but distinct same-title local notice works",
+        "existing real quota values fit actual scroller before/after watch header",
+        "distinct same-timestamp recovery identities retained, repeated token rejected"
+      ],
+      "frames": [
+        "section-shell-codex-watch-en-portrait-150-unavailable.png",
+        "section-shell-codex-watch-ru-portrait-125-blocked.png",
+        "section-shell-codex-watch-ru-wide-100-allowed.png"
+      ]
+    },
+    {
       "id": "timer-precise",
       "scope": "timer,tools",
       "suite": "section-ui",

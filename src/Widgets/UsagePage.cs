@@ -103,8 +103,13 @@ internal sealed class UsagePage : DockPanel
         Parallel.ApplyHeader(Resources);
         Margin=new(0,0,0,0);
         var heading=new DockPanel{Margin=new(0,0,0,4)};
+        watchButton=new Button{Tag="codex-watch-toggle",MinHeight=23,MinWidth=104,FontSize=11,Padding=new(8,2,8,2),Margin=new(5,0,0,0)};
+        watchButton.SetResourceReference(FocusVisualStyleProperty,"SectionNavFocus");SetDock(watchButton,Dock.Right);heading.Children.Add(watchButton);
+        watchButton.Click+=(_,_)=>{if(providerRefresh!=null)source.SetCodexWatch(!source.CodexWatch.Enabled);};
         heading.Children.Add(Parallel.Text(Ui.Pick("Остаток лимитов","Remaining allowance"),10.5,Parallel.Muted));
-        providerHeader.Children.Add(heading);SetDock(providerHeader,Dock.Top);Children.Add(providerHeader);
+        watchStatus=Parallel.Text("",10.5,Parallel.Muted);watchStatus.Tag="codex-watch-status";watchStatus.TextWrapping=TextWrapping.Wrap;watchStatus.Margin=new(0,0,0,3);
+        providerHeader.Children.Add(heading);providerHeader.Children.Add(watchStatus);SetDock(providerHeader,Dock.Top);Children.Add(providerHeader);
+        RefreshWatch();
         rows.Children.Add(providerCards);providerScroll=Oled.Scroll(rows);Children.Add(providerScroll);
         providerCards.SizeChanged+=(_,_)=>AmbientGeometryChanged?.Invoke();
         providerScroll.ScrollChanged+=(_,e)=>{if(e.VerticalChange!=0||e.ViewportHeightChange!=0)AmbientGeometryChanged?.Invoke();};
@@ -119,7 +124,9 @@ internal sealed class UsagePage : DockPanel
     // Shared provider collection still owns the latest data. Only an actually
     // visible presentation subscribes/rebuilds; reopening paints once from
     // the authoritative snapshot, not any captured intermediate update.
-    Action? providerRefresh;
+    Action? providerRefresh,watchRefresh;
+    Button? watchButton;
+    TextBlock? watchStatus;
     long providerPresentationVersion;
     void SetProviderPresentation(bool show)
     {
@@ -127,9 +134,10 @@ internal sealed class UsagePage : DockPanel
         long version=++providerPresentationVersion;
         if(!show)
         {
-            var retired=providerRefresh;
-            providerRefresh=null;
+            var retired=providerRefresh;var retiredWatch=watchRefresh;
+            providerRefresh=null;watchRefresh=null;
             if(retired!=null)source.AiUsageChanged-=retired;
+            if(retiredWatch!=null)source.CodexWatchChanged-=retiredWatch;
             source.SetAiUsageVisible(AiUsageProviders.Codex,false);
             return;
         }
@@ -140,7 +148,31 @@ internal sealed class UsagePage : DockPanel
         source.SetAiUsageVisible(AiUsageProviders.Codex,true);
         if(!ReferenceEquals(providerRefresh,refresh))return;
         source.AiUsageChanged+=refresh;
-        refresh();
+        Action statusRefresh=()=>{if(version==providerPresentationVersion&&watchRefresh!=null)RefreshWatch();};
+        watchRefresh=statusRefresh;source.CodexWatchChanged+=statusRefresh;
+        RefreshWatch();refresh();
+    }
+
+    void RefreshWatch()
+    {
+        if(watchButton==null||watchStatus==null)return;
+        var snapshot=source.CodexWatch;
+        var old=watchStatus.Visibility;string oldText=watchStatus.Text;
+        watchButton.Content=snapshot.Enabled?Ui.Pick("Остановить","Stop watch"):Ui.Pick("Ждать квоту","Watch recovery");
+        watchButton.ToolTip=Ui.Pick("До выхода: уведомление о подтверждённом сервером переходе обычной квоты Codex из недоступной в доступную. Не прогноз полного сброса.","This session: notify only when the server confirms ordinary Codex usage changes from blocked to allowed. Not a full-reset prediction.");
+        System.Windows.Automation.AutomationProperties.SetName(watchButton,watchButton.Content.ToString());
+        System.Windows.Automation.AutomationProperties.SetItemStatus(watchButton,snapshot.Enabled?Ui.Pick("Включено","Enabled"):Ui.Pick("Выключено","Disabled"));
+        watchStatus.Visibility=snapshot.Enabled?Visibility.Visible:Visibility.Collapsed;
+        watchStatus.Text=snapshot.State switch
+        {
+            CodexRecoveryState.Waiting=>Ui.Pick("Уведомление включено до выхода. Ждём проверку.","Watch on for this session. Waiting for a read."),
+            CodexRecoveryState.Unavailable=>Ui.Pick("Подтверждение обычной квоты недоступно.","Ordinary usage confirmation unavailable."),
+            CodexRecoveryState.Blocked=>Ui.Pick("Обычная квота заблокирована. Ждём восстановления.","Ordinary usage blocked. Waiting for recovery."),
+            CodexRecoveryState.Allowed=>Ui.Pick("Сервер подтвердил доступность обычной квоты.","Server reports ordinary usage allowed."),
+            _=>""
+        };
+        // Hidden usage pages do not repaint or resize on watch publications.
+        if(providerRefresh!=null&&(old!=watchStatus.Visibility||oldText!=watchStatus.Text))SectionHeightChanged?.Invoke();
     }
 
     void RefreshProvider()
@@ -162,6 +194,10 @@ internal sealed class UsagePage : DockPanel
             if(providerCards.Children[i] is Border card)
             {card.Padding=new(i%count==0?0:10,2,10,6);card.BorderThickness=new(0,0,i%count==count-1?0:1,0);}
         }
+        // A quota group mounted while the window has no width can be measured
+        // as a one-column placeholder. Refresh the actual grid/scroll extent
+        // once columns change, so the watch header never hides quota values.
+        providerCards.InvalidateMeasure();this.rows.InvalidateMeasure();
     }
     internal double HeightAt(double width)
     {
