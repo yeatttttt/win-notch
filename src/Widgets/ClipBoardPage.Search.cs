@@ -22,7 +22,8 @@ internal sealed partial class ClipBoardPage
     internal Action<DataObject>? ClipboardPublisherFixture{get;set;}
     internal Task LastCopyCompletion{get;private set;}=Task.CompletedTask;
 
-    bool SearchRouteCurrent=>!detached&&!searchRetired&&
+    bool SearchRouteCurrent=>!TemplateOpen&&DetachedClipboardRouteCurrent;
+    bool DetachedClipboardRouteCurrent=>!detached&&!searchRetired&&
         (Window.GetWindow(this) is not Capsule owner||owner.Expanded&&!owner.PageOpen&&!owner.ClipboardSessionLocked&&owner.CurrentWidget is TransferPage page&&ReferenceEquals(page.Clipboard,this));
     bool CurrentSearchMenu(long epoch)=>!parallel||epoch==searchMenuEpoch&&SearchRouteCurrent;
     bool CurrentSearchRow(Snippet clip,long epoch,long captureRevision)=>!parallel||
@@ -95,6 +96,7 @@ internal sealed partial class ClipBoardPage
     }
     internal bool TryCloseSearch()
     {
+        if(TryCloseTemplates())return true;
         if(!searchOpen)return false;CloseSearch();return true;
     }
     void CloseSearch(bool release=true,bool render=true)
@@ -111,12 +113,14 @@ internal sealed partial class ClipBoardPage
     internal void ResetSearchOnDeactivation()
     {
         if(!parallel||searchRetired)return;
+        CloseTemplates(release:false);
         if(searchOpen||SearchBlocksBulkClear)CloseSearch(release:false);
         else InvalidateSearchMenus();
     }
     internal void RetireSearchSurface()
     {
         if(!parallel||searchRetired)return;
+        CloseTemplates(release:false,render:false);
         searchRetired=true;
         bool wasOpen=searchOpen||SearchBlocksBulkClear;
         CloseSearch(render:false);if(!wasOpen)InvalidateSearchMenus();

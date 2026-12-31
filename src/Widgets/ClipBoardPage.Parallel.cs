@@ -116,7 +116,7 @@ internal sealed partial class ClipBoardPage
         if(parallelOverlay==null||parallelPrompt==null||parallelExplanation==null||parallelConfirm==null)return;
         bool open=ClearDialogOpen;
         parallelOverlay.Visibility=open?Visibility.Visible:Visibility.Collapsed;
-        if(parallelHeader!=null)parallelHeader.IsEnabled=!open;
+        if(parallelHeader!=null)parallelHeader.IsEnabled=!open&&!TemplateOpen;
         if(parallelRows!=null)parallelRows.IsEnabled=!open;RefreshSearchChrome();
         if(open)
         {

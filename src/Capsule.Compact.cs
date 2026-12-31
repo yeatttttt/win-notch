@@ -40,6 +40,7 @@ public partial class Capsule
     internal void LoadClipGroups(ClipboardGroupCatalog catalog)=>clipGroups=catalog;
     internal Task FlushClipGroups()=>clipGroups.FlushAsync();
     readonly List<ClipBoardPage.Snippet> clips = [];
+    readonly ClipboardTemplateSession clipboardTemplateSession=new();
     readonly Agenda agenda;
     int hiddenTabs;
     bool showPlayerTab, showCodexTab, sectionFirst;
@@ -680,7 +681,7 @@ public partial class Capsule
             },parallel:sectionFirst)),
             CompactTab.Weather => weather ??= CreateWeatherPage(),
             CompactTab.Tools => tools,
-            CompactTab.Files => transfer ??= new TransferPage(new ClipBoardPage(clips, captureText, clipGroups,ImpulsePaletteActive,parallel:sectionFirst),
+            CompactTab.Files => transfer ??= new TransferPage(new ClipBoardPage(clips, captureText, clipGroups,ImpulsePaletteActive,parallel:sectionFirst,templates:clipboardTemplateSession),
                 shelf ??= new FileShelf(shelfStorage), VisibleTab(CompactTab.Clipboard),ImpulsePaletteActive,parallel:sectionFirst,openConnect:sectionFirst&&ConnectReceiveControllerFactory!=null?OpenConnectReceive:null,openQueueStatus:sectionFirst&&PhoneQueueStatusProof!=null?OpenPhoneQueueStatusProof:null),
             CompactTab.Mixer => CreateSoundPage(),
             _ => CreateInboxPage()

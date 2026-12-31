@@ -778,6 +778,24 @@
       ]
     },
     {
+      "id": "clipboard-template-session",
+      "scope": "clipboard,private-copy,session,layout",
+      "suite": "section-ui",
+      "markers": [
+        "actual Clipboard route opens inline session template list",
+        "actual repeated-name preview before explicit copy",
+        "explicit copy uses BOTH verified private OLE DWORD-zero flags, then clears fields without history insertion",
+        "session lock retires editor and releases scoped focus",
+        "leaving Clipboard route scrubs all ephemeral values",
+        "return retains original clipboard and favorites"
+      ],
+      "frames": [
+        "section-shell-clipboard-template-en-portrait-150-filled.png",
+        "section-shell-clipboard-template-ru-portrait-125-filled.png",
+        "section-shell-clipboard-template-ru-wide-100-filled.png"
+      ]
+    },
+    {
       "id": "first-use-guide-admission",
       "scope": "startup,onboarding,storage",
       "suite": "section-ui",
