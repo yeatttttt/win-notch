@@ -16,6 +16,7 @@ internal sealed class LiveData : IDisposable
     readonly Func<bool,MonitorDetails.Snapshot> readMonitor;
     readonly Func<VideoMemory.Measurement> readVideoMemory;
     readonly Func<Task<PeripheralCharge.Summary>> readCharge;
+    readonly FlightRecorderFeed? flightRecorderProof;
     GameMetrics gameDemand;
     long gameRevision,nextGameVram;
     internal GameOverlaySnapshot GameOverlay {get;private set;}
@@ -162,8 +163,14 @@ internal sealed class LiveData : IDisposable
     internal Func<bool>? NeedMetrics, NeedCharge;
     internal LiveData(Func<string,CancellationToken,Task<Forecast>>? readForecast=null,
         Func<GameMetrics,PerformanceSample.Values>? readMetrics=null,Func<bool,MonitorDetails.Snapshot>? readMonitor=null,
-        Func<VideoMemory.Measurement>? readVideoMemory=null,Func<Task<PeripheralCharge.Summary>>? readCharge=null)
+        Func<VideoMemory.Measurement>? readVideoMemory=null,Func<Task<PeripheralCharge.Summary>>? readCharge=null,
+        FlightRecorderFeed? flightRecorderProof=null)
     {
+        // A recorder owner is admitted ONLY by an explicit detached test
+        // construction supplying all producers. Production constructs none.
+        if(flightRecorderProof!=null&&(readForecast==null||readMetrics==null||readMonitor==null||readVideoMemory==null||readCharge==null||!flightRecorderProof.Attach()))
+            throw new InvalidOperationException("Flight recorder proof requires one detached producer set");
+        this.flightRecorderProof=flightRecorderProof;
         this.readForecast=readForecast??Forecast.Read;
         this.readMetrics=readMetrics??metrics.Read;
         this.readMonitor=readMonitor??monitorDetails.Read;
@@ -176,6 +183,7 @@ internal sealed class LiveData : IDisposable
     internal void SetActive(bool visible)
     {
         if(disposed)return;
+        if(flightRecorderProof!=null)throw new InvalidOperationException("Detached recorder proof cannot start shared timer");
         bool first=!timer.IsEnabled;
         if(!first&&active==visible)return;
         active=visible;
@@ -242,7 +250,12 @@ internal sealed class LiveData : IDisposable
         if(disposed)return;
         bool normal=NeedMetrics?.Invoke()==true;
         var demand=GameOverlayDemand.For(normal,active,gameDemand,active&&NeedCharge?.Invoke()==true,BatteryThreshold);
-        if(demand.SampleMetrics!=0&&!sampling&&now>=nextSample)_=Sample(demand.SampleMetrics,normal);
+        if(!sampling&&now>=nextSample)
+        {
+            var recorderAdmission=flightRecorderProof?.CaptureAdmission();
+            var flags=demand.SampleMetrics|(recorderAdmission!=null?GameOverlayDemand.Basic:GameMetrics.None);
+            if(flags!=0)_=Sample(flags,normal,recorderAdmission);
+        }
         if(!detailSampling)
         {
             if(demand.NormalDetails&&now>=nextDetail)_=SampleMonitor();
@@ -397,19 +410,22 @@ internal sealed class LiveData : IDisposable
         }
     }
 
-    async Task Sample(GameMetrics flags,bool normal)
+    async Task Sample(GameMetrics flags,bool normal,FlightRecorderTimeline.Generation? recorderAdmission)
     {
         sampling=true;
         long revision=gameRevision;
         nextSample=Environment.TickCount64+950;
+        bool observed=false;
         try
         {
-            var sample=await Task.Run(()=>readMetrics(flags));
+            var sample=await Task.Run(()=>readMetrics(flags));observed=true;
+            flightRecorderProof?.Publish(recorderAdmission,sample);
             if(normal)RecordMetrics(sample);
             if(CurrentGame(revision))PublishGame(GameOverlay.WithLoad(sample));
         }
         catch(Exception ex)
         {
+            if(!observed)flightRecorderProof?.Publish(recorderAdmission,default);
             if(CurrentGame(revision))PublishGame(GameOverlay.WithLoad(default));
             Trace.TraceWarning(ex.GetType().Name);
         }
@@ -420,6 +436,7 @@ internal sealed class LiveData : IDisposable
     {
         if (disposed) return;
         disposed = true;
+        flightRecorderProof?.Dispose();
         Pets.SetAutomaticRefresh(false);
         aiUsage.Dispose();
         timer.Stop();
