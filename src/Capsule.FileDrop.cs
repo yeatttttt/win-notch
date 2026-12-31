@@ -62,7 +62,13 @@ public partial class Capsule
             if(fileDropGeneration==entered&&dragging)EndFileDrag(false);
             return false;
         }
-        return fileDropGeneration==entered;
+        if(fileDropGeneration!=entered)return false;
+        // If this exact active gesture stops advertising FileDrop, letting
+        // PreviewDragOver return early would leave its old hover/mask active.
+        // Retire only this generation; an unrelated non-file event with no
+        // active drag still falls through to its ordinary routed handler.
+        if(!format&&dragging){EndFileDrag(false);return false;}
+        return true;
     }
     internal void ShowDropTarget()=>BeginFileDrop(true,true);
     bool BeginFileDrop(bool fileFormat,bool copyAllowed)

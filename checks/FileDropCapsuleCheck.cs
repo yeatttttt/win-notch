@@ -32,6 +32,20 @@ internal static class FileDropCapsuleCheck
         while(!done()&&watch.Elapsed<TimeSpan.FromSeconds(5)){Pump();Thread.Sleep(1);}
         Check(done(),name);
     }
+    // Synthetic routed keyboard event, no HwndSource, no physical input and
+    // no attachment to the desktop input manager's presentation tree.
+    sealed class DetachedKeySource:PresentationSource
+    {
+        public override Visual RootVisual{get;set;}=new DrawingVisual();
+        public override bool IsDisposed=>false;
+        protected override CompositionTarget GetCompositionTargetCore()=>null!;
+    }
+    static bool Escape(Capsule shell)
+    {
+        var e=new System.Windows.Input.KeyEventArgs(System.Windows.Input.Keyboard.PrimaryDevice,new DetachedKeySource(),
+            Environment.TickCount,System.Windows.Input.Key.Escape){RoutedEvent=System.Windows.Input.Keyboard.PreviewKeyDownEvent};
+        shell.RaiseEvent(e);return e.Handled;
+    }
     static Point Center(Rect rect)=>new(rect.Left+rect.Width/2,rect.Top+rect.Height/2);
     static void RunRoute(bool en,bool portrait,double dpi)
     {
@@ -113,6 +127,13 @@ internal static class FileDropCapsuleCheck
             _=shell.PreviewFileDrop(true,true,Center(Bounds(Zone.Shelf)));Check(!timer.IsEnabled&&shell.FileDropActive,tag+" re-enter cancels pending leave");
             shell.QueueFileDragLeave();Await(()=>!shell.FileDropActive,tag+" actual leave timer restores original collapsed state");Check(!shell.Expanded,tag+" no copy on leave");
             shell.AdvancePresentationFrame(2);Layout("leave");
+            Check(shell.TryFileDropFormat(()=>false,out bool unrelated)&&!unrelated&&!shell.FileDropActive&&!shell.Expanded,
+                tag+" unrelated non-file format event with no active gesture remains unconsumed");
+            Begin();_=shell.PreviewFileDrop(true,true,Center(Bounds(Zone.Shelf)));shell.QueueFileDragLeave();
+            Check(!shell.TryFileDropFormat(()=>false,out bool vanished)&&!vanished&&!shell.FileDropActive&&!shell.Expanded&&
+                shell.FileDropHover==Zone.None&&!timer.IsEnabled&&reads==0,tag+" current native FileDrop format flip immediately cancels collapsed-origin gesture, hover and leave timer without reading paths");
+            Begin();Check(Escape(shell)&&!shell.FileDropActive&&!shell.Expanded&&reads==0,tag+" actual routed Escape cancels collapsed-origin gesture without native input");
+            shell.AdvancePresentationFrame(2);Layout("format-cancelled");
 
             Begin();var result=shell.CommitFileDrop(true,true,Center(Bounds(Zone.Shelf)),()=>{reads++;return[leftPath];});
             Check(result.Decision.Route==Route.ShelfOnly&&result.Completion!=null&&reads==1&&shell.Expanded&&shell.SelectedTab==Capsule.CompactTab.Files,
@@ -136,6 +157,9 @@ internal static class FileDropCapsuleCheck
             Begin();var oldHover=shell.TryFileDropFormat(()=>{shell.CancelFileDragGesture();shell.ShowDropTarget();return true;},out _);
             Check(!oldHover&&shell.FileDropActive,tag+" retired positive format query cannot modify replacement drag");
             shell.CancelFileDragGesture();Begin();
+            var retiredAbsent=shell.TryFileDropFormat(()=>{shell.CancelFileDragGesture();shell.ShowDropTarget();return false;},out bool retiredFormat);
+            Check(!retiredAbsent&&!retiredFormat&&shell.FileDropActive,tag+" retired absent-format callback cannot cancel replacement generation");
+            shell.CancelFileDragGesture();Begin();
             var oldError=shell.TryFileDropFormat(()=>{shell.CancelFileDragGesture();shell.ShowDropTarget();throw new InvalidOperationException("synthetic format query");},out _);
             Check(!oldError&&shell.FileDropActive,tag+" retired format query exception cannot cancel replacement drag");
             shell.CancelFileDragGesture();Begin();
@@ -147,8 +171,11 @@ internal static class FileDropCapsuleCheck
             Begin();var empty=shell.CommitFileDrop(true,true,Center(Bounds(Zone.Shelf)),()=>{reads++;return[];});
             Check(!empty.Decision.Accepted&&empty.Completion==null&&shell.Expanded&&shell.SelectedTab==Capsule.CompactTab.Files,
                 tag+" empty payload rejects and preserves prior expanded Shelf state");
-            Begin();shell.CancelFileDragGesture();Check(shell.Expanded&&shell.SelectedTab==Capsule.CompactTab.Files&&!shell.FileDropActive,
-                tag+" Escape cancellation path restores prior expanded route");
+            Begin();shell.QueueFileDragLeave();int readCount=reads;
+            Check(!shell.TryFileDropFormat(()=>false,out _)&&shell.Expanded&&shell.SelectedTab==Capsule.CompactTab.Files&&!shell.FileDropActive&&
+                !timer.IsEnabled&&shell.FileDropHover==Zone.None&&reads==readCount,tag+" current format disappearance restores prior expanded Shelf, clears hover/timer and does not import");
+            Begin();Check(Escape(shell)&&shell.Expanded&&shell.SelectedTab==Capsule.CompactTab.Files&&!shell.FileDropActive&&reads==readCount,
+                tag+" routed Escape restores prior expanded Shelf without reading paths");
 
             var shelf=shell.Shelf;var busy=typeof(FileShelf).GetField("busy",Hidden)!;busy.SetValue(shelf,true);
             try
