@@ -172,7 +172,7 @@ public partial class Capsule : Window
         MiniMeter.SizeChanged+=(_,e)=>{if(e.WidthChanged)QueueCollapsedResize();};
         Ui.Apply(Resources, false);
         GameHost.Content = gameStrip;gameStrip.LayoutChanged+=QueueCollapsedResize;
-        Body.RenderTransform = new TransformGroup { Children = { edgeShift, placement } };
+        Body.RenderTransform = new TransformGroup { Children = { firstAppearanceScale, edgeShift, placement } };
         outside = new(this, p => Body.Clip.FillContains(TranslatePoint(p, Body)),()=>HasPopup(Panel)||HasPopup(Page));
         if (dismissOnOutsideClick) outside.Outside += CloseFromOutside;
 
@@ -182,8 +182,11 @@ public partial class Capsule : Window
             if(ReferenceEquals(e.OriginalSource,PageScroll) && Math.Abs(e.ExtentHeightChange)>.5)
                 RefitInlineTool();
         };
+        PreviewMouseWheel += (_,_)=>EndFirstAppearance();
+        PreviewTouchDown += (_,_)=>EndFirstAppearance();
         PreviewMouseDown += (_,e) =>
         {
+            EndFirstAppearance();
             if(CurrentWidget is Widgets.AgendaPage{IsDialogOpen:true} calendar&&!calendar.IsDialogSource(e.OriginalSource as DependencyObject)){e.Handled=true;return;}
             if(shelf?.DialogOpen==true && !shelf.IsConfirmationSource(e.OriginalSource as DependencyObject))
             { e.Handled=true;shelf.CancelDeletion(); }
@@ -195,6 +198,7 @@ public partial class Capsule : Window
         };
         PreviewKeyDown += (_, e) =>
         {
+            EndFirstAppearance();
             if(dragging&&e.Key==Key.Escape){e.Handled=true;CancelFileDragGesture();return;}
             if(CurrentWidget is Widgets.AgendaPage{IsDialogOpen:true} calendar)
             {if(e.Key==Key.Escape){e.Handled=true;calendar.TryCloseDialog();}else if(!calendar.IsDialogSource(e.OriginalSource as DependencyObject))e.Handled=true;return;}
@@ -255,6 +259,7 @@ public partial class Capsule : Window
             }
             EnsureWorkspace();
             if (!IsVisible || dockStart != null || Expanded) return;
+            EndFirstAppearance();
             preview = Expanded = true;
             OpenStartupSection();
             UpdateShape();
@@ -270,7 +275,7 @@ public partial class Capsule : Window
         {
             if (IsVisible)
             {
-                BeginFirstAppearance(SectionFirstMode&&SystemParameters.ClientAreaAnimation);
+                BeginFirstAppearance(SectionFirstMode&&SystemParameters.ClientAreaAnimation&&!sliding&&!gameActive);
                 SyncInput();UpdateShape();return;
             }
             ReleaseAllKeyboardInput();transfer?.Clipboard.RetireSearchSurface();
@@ -340,6 +345,7 @@ public partial class Capsule : Window
         if(dragging){CancelFileDragGesture();return;}
         if(Expanded&&(ConnectChoosingPath||CurrentWidget is Widgets.AgendaPage{IsDialogOpen:true}||PageScroll.Content is Options{BlocksNavigation:true}))return;
         if(Expanded&&!AllowDictationNavigation(()=>ToggleCore(explicitTab)))return;
+        EndFirstAppearance();
         if(Expanded){InvalidateFileDropReceipt();ReleaseAllKeyboardInput(restorePrevious:true);}
         if (Expanded && PageOpen) ClosePage();
         if (Expanded){shelf?.CancelDeletion();transfer?.Clipboard.CancelClear();transfer?.Clipboard.RetireSearchSurface();tools?.SuspendPinnedView();if(CurrentWidget is Widgets.WeatherPage weatherPage)weatherPage.TryCloseParallelDetailOrEdit();}
@@ -407,6 +413,7 @@ public partial class Capsule : Window
         if(dragging){CancelFileDragGesture();Abandon();return;}
         if (gameActive || sliding || CurrentWidget is Widgets.AgendaPage{IsDialogOpen:true} || PageScroll.Content is Options{BlocksNavigation:true}) {Abandon();return;}
         if(!AllowDictationNavigation(()=>OpenContent(title,content,utility,keyboardAdmission),Abandon))return;
+        EndFirstAppearance();
         InvalidateFileDropReceipt();
         using var keyboardTransfer=BeginKeyboardRouteTransfer();
         if (PageOpen) ClosePage();
@@ -1068,7 +1075,7 @@ public partial class Capsule : Window
             Mask.Rect=new((Body.Width-w)/2,GameOverlayLayout.Inset,w,h);Mask.RadiusX=Mask.RadiusY=r;
             Body.Clip=Mask;GameFrame.Width=w;GameFrame.Height=h;GameFrame.CornerRadius=new CornerRadius(r);
             GameFrame.Visibility=w>1?Visibility.Visible:Visibility.Collapsed;
-            UpdateParallelAmbientInk();return;
+            AnchorFirstAppearance();UpdateParallelAmbientInk();return;
         }
         GameFrame.Visibility=Visibility.Collapsed;
         double gap=StyleGap;
@@ -1077,6 +1084,7 @@ public partial class Capsule : Window
         if (attachment.Value <= .001)
         {
             Body.Clip = Mask;
+            AnchorFirstAppearance();
             UpdateParallelAmbientInk();
             return;
         }
@@ -1095,6 +1103,7 @@ public partial class Capsule : Window
             edge.Freeze();Body.Clip=edge;
         }
         else Body.Clip = OffsetAttached(AttachedNotch(x,w,h,r,reveal.Value,attachment.Value),gap);
+        AnchorFirstAppearance();
         UpdateParallelAmbientInk();
     }
 

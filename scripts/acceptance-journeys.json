@@ -747,11 +747,17 @@
       "markers": [
         "first appearance waits visibly at its initial opacity until the first rendering frame",
         "actual first-frame fade has distinct initial, intermediate and fully visible pixels",
+        "edge-facing anchor stays fixed while capsule grows inward at actual DPI",
+        "completed native timeline detaches all clocks and restores exact scale and opacity",
+        "first real preview input cancels pending or active motion without consuming input or rearming",
         "reduced motion paints fully opaque immediately and never starts clock",
-        "hide cancels fade to full opacity without rearming first appearance"
+        "ordinary hidden workspace warmup does not cancel the one startup animation",
+        "hide cancels fade to full opacity without rearming first appearance",
+        "window close detaches startup animation clocks and cannot rearm"
       ],
       "frames": [
         "live-polish-startup-ru-Top-100-first.png",
+        "live-polish-startup-ru-Top-100-early.png",
         "live-polish-startup-ru-Top-100-middle.png",
         "live-polish-startup-ru-Top-100-final.png"
       ]

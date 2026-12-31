@@ -221,6 +221,7 @@ public partial class Capsule
         if(ProtectedPageBlocksImplicitClose){deferredDictationGame=active;return;}
         deferredDictationGame=null;
         if (gameActive == active) return;
+        EndFirstAppearance();
         gameActive = active;
         if (active)
         {
@@ -633,6 +634,7 @@ public partial class Capsule
         if(sectionFirst&&tab!=CompactTab.Calendar&&CurrentWidget is AgendaPage{IsDialogOpen:true})return;
         if(tab==CompactTab.Tools&&compactTab==tab&&!PageOpen&&compactContent?.Child==tools)return;
         if(!AllowDictationNavigation(()=>ShowCompactTab(tab,animate,explicitRoute,remember)))return;
+        if(Expanded||explicitRoute)EndFirstAppearance();
         bool focusFiles = tab == CompactTab.Files;
         if (tab == CompactTab.Clipboard) tab = CompactTab.Files;
         if(PageScroll.Content is Options{BlocksNavigation:true})return;

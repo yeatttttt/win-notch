@@ -77,6 +77,7 @@ public partial class Capsule
         if(!current.HasFileFormat||!current.CopyAllowed||current.Blocked)return false;
         dragLeave.Stop();
         if(dragging)return true;
+        EndFirstAppearance();
         InvalidateFileDropReceipt();
         openedForDrop=!Expanded;
         fileDropPageOpacity=Page.Opacity;
