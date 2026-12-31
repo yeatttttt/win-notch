@@ -14,6 +14,7 @@ internal sealed class PrivateSendRouteAuthority
     readonly IConnectNicFacts facts;
     readonly IConnectNetworkChangeSource changes;
     readonly TimeSpan factTimeout;
+    readonly string? expectedNetworkId;
     readonly CancellationTokenSource stop;
     readonly CancellationToken token;
     readonly CancellationTokenSource deadline;
@@ -25,13 +26,15 @@ internal sealed class PrivateSendRouteAuthority
     Task? cleanup;
     bool started,ready,checking;
     internal CancellationToken Token=>token;
-    internal bool OwnsNativeScope(Send.PeerScope exact)=>peer==exact&&facts is WindowsConnectNicFacts&&ReferenceEquals(facts,changes);
+#if CONNECT_SEND_PRIVATE_CANDIDATE
+    internal bool OwnsNativeScope(Send.PeerScope exact,string networkId)=>peer==exact&&expectedNetworkId==networkId&&facts is WindowsConnectNicFacts&&ReferenceEquals(facts,changes);
+#endif
     private PrivateSendRouteAuthority(Send.PeerScope peer,IConnectNicFacts facts,IConnectNetworkChangeSource changes,
-        TimeSpan lifetime,CancellationToken cancel,TimeSpan factTimeout)
+        TimeSpan lifetime,CancellationToken cancel,TimeSpan factTimeout,string? expectedNetworkId=null)
     {
         if(lifetime<=TimeSpan.Zero||lifetime>Send.MaximumLifetime||factTimeout<=TimeSpan.Zero||factTimeout>TimeSpan.FromSeconds(2))
             throw new InvalidDataException("outbound authority bounds");
-        this.peer=peer;this.facts=facts;this.changes=changes;this.factTimeout=factTimeout;
+        this.peer=peer;this.facts=facts;this.changes=changes;this.factTimeout=factTimeout;this.expectedNetworkId=expectedNetworkId;
         stop=new CancellationTokenSource();token=stop.Token;
         externalRegistration=cancel.Register(Revoke);
         deadline=new CancellationTokenSource(lifetime);deadlineRegistration=deadline.Token.Register(Revoke);
@@ -39,14 +42,35 @@ internal sealed class PrivateSendRouteAuthority
 
     // Only the exact native implementation for the future candidate; no caller-
     // supplied facts under this factory. The proof executable never calls this.
-    internal static PrivateSendRouteAuthority Native(Send.PeerScope peer,TimeSpan lifetime,CancellationToken cancel)
+#if CONNECT_SEND_PRIVATE_CANDIDATE
+    internal static PrivateSendRouteAuthority Native(Send.PeerScope peer,string networkId,TimeSpan lifetime,CancellationToken cancel)
     {
+        if(!Guid.TryParseExact(networkId,"D",out var id)||id==Guid.Empty||id.ToString("D")!=networkId)throw new InvalidDataException("exact NLM identity required");
         var native=new WindowsConnectNicFacts();
-        return new(peer,native,native,lifetime,cancel,TimeSpan.FromSeconds(2));
+        return new(peer,native,native,lifetime,cancel,TimeSpan.FromSeconds(2),networkId);
     }
+#endif
     internal static PrivateSendRouteAuthority Synthetic(Send.PeerScope peer,IConnectNicFacts facts,IConnectNetworkChangeSource changes,
         TimeSpan lifetime,CancellationToken cancel,TimeSpan timeout)=>new(peer,facts,changes,lifetime,cancel,timeout);
 
+    SendEndpointPlan FreshPlan(Send.PeerScope current)
+    {
+#if CONNECT_SEND_PRIVATE_CANDIDATE
+        if(facts is WindowsConnectNicFacts native)
+        {
+            if(expectedNetworkId==null||!System.Net.IPAddress.TryParse(current.LocalAddress,out var address))
+                throw new InvalidDataException("exact NLM scope unavailable");
+            var selected=native.ReadSelectedNetwork(current.InterfaceId,address,current.PrefixLength);
+            if(selected==null||selected.NetworkId!=expectedNetworkId)
+                throw new InvalidDataException("selected NLM identity changed");
+            return SendEndpointPlan.Private(current,selected.Facts);
+        }
+#endif
+        // Synthetic only in this proof executable; real Native branch above
+        // can never downgrade to caller facts in a candidate build.
+        if(expectedNetworkId!=null)throw new InvalidDataException("native NLM authority unavailable");
+        return SendEndpointPlan.Private(current,facts.Read());
+    }
     void Revoke()
     {
         // OS event callback must never block on a transport callback or native cleanup.
@@ -77,7 +101,7 @@ internal sealed class PrivateSendRouteAuthority
                 watcher=changes.Watch(Revoke);
                 if(watcher==null)throw new InvalidDataException("watch unavailable");
                 token.ThrowIfCancellationRequested();
-                return SendEndpointPlan.Private(peer,facts.Read());
+                return FreshPlan(peer);
             });work=start;
         }
         var result=await Bounded(start).ConfigureAwait(false);
@@ -96,7 +120,7 @@ internal sealed class PrivateSendRouteAuthority
             checking=true;
             var read=Task.Run(()=>{
                 token.ThrowIfCancellationRequested();
-                return SendEndpointPlan.Private(current,facts.Read());
+                return FreshPlan(current);
             });work=read;
             return FinishRead(read);
         }

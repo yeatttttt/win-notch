@@ -200,6 +200,46 @@ internal sealed class WindowsConnectNicFacts : IConnectNicFacts,IConnectNetworkC
         {return Array.Empty<Discovery.NicSnapshot>();}
     }
 
+#if CONNECT_SEND_PRIVATE_CANDIDATE
+    // Exact outbound NLM identity seam, using the same read-only NetworkFact
+    // snapshot already used by the receive policy. No friendly names/SSIDs.
+    internal sealed record SelectedNetwork(string NetworkId,IReadOnlyList<Discovery.NicSnapshot> Facts);
+    internal static SelectedNetwork? BindSelectedNetwork(IReadOnlyList<Discovery.NicSnapshot> facts,
+        IReadOnlyList<ConnectNicPolicy.NetworkFact> before,IReadOnlyList<ConnectNicPolicy.NetworkFact> after,
+        string selectedId,IPAddress address,int prefix)
+    {
+        if(!Guid.TryParseExact(selectedId,"D",out var id)||id==Guid.Empty||before==null||after==null||
+           before.Count is <1 or >128||after.Count is <1 or >128)return null;
+        try
+        {
+            var route=Discovery.SelectPrivate(facts,selectedId,address);
+            if(route.PrefixLength!=prefix)return null;
+            var first=before.Where(n=>n.AdapterId==id&&n.Connected).ToArray();
+            var last=after.Where(n=>n.AdapterId==id&&n.Connected).ToArray();
+            if(first.Length!=1||last.Length!=1||first[0]!=last[0]||
+               first[0].NetworkId==Guid.Empty||first[0].Category!=Discovery.NicCategory.Private)return null;
+            // Do not export the NLM rows or any other adapter's identity.
+            // Route facts remain bounded in owner memory for exact endpoint policy.
+            return new(first[0].NetworkId.ToString("D"),Array.AsReadOnly(facts.ToArray()));
+        }
+        catch(Exception e) when(e is InvalidDataException or ArgumentException or NullReferenceException){return null;}
+    }
+    internal SelectedNetwork? ReadSelectedNetwork(string selectedId,IPAddress address,int prefix)
+    {
+        if(!OperatingSystem.IsWindows())return null;
+        try
+        {
+            // NLM identity brackets the same fresh authoritative physical NIC,
+            // address, route and strong-host checks. Existing watcher detects any
+            // observable change; a switched private network with same IP fails.
+            var before=ReadCategories();
+            var facts=ConnectNicPolicy.Evaluate(ReadAdapters(),before,ReadHardware(),ReadRoutes(),ReadHostModes());
+            var after=ReadCategories();
+            return BindSelectedNetwork(facts,before,after,selectedId,address,prefix);
+        }
+        catch(Exception e) when(e is not OutOfMemoryException){return null;}
+    }
+#endif
     public IDisposable Watch(Action stop)=>new WindowsWatch(stop);
 
     static List<ConnectNicPolicy.AdapterFact> ReadAdapters()

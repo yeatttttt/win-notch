@@ -25,6 +25,9 @@ internal sealed class PinnedLoopbackSendClient : IDisposable
     readonly PrivateSendRouteAuthority? authority;
     readonly Queue? queueOwner;
     readonly Queue.Attempt? exactAttempt;
+#if CONNECT_SEND_PRIVATE_CANDIDATE
+    readonly string? networkId;
+#endif
     readonly CancellationTokenRegistration routeRevocation;
     readonly X509Certificate2 sender;
     readonly byte[] expectedPin;
@@ -47,11 +50,11 @@ internal sealed class PinnedLoopbackSendClient : IDisposable
     // The owner must start its watch and retain it over the whole selected attempt.
     internal PinnedLoopbackSendClient(Send.PeerScope peer,X509Certificate2 sender,PrivateSendRouteAuthority nativeAuthority,Queue coordinator,Queue.Attempt exact,Queue.Fresh fresh)
     {
-        if(!nativeAuthority.OwnsNativeScope(peer)||peer.RemotePort!=53317||
+        if(!nativeAuthority.OwnsNativeScope(peer,fresh.Scope.NetworkId)||peer.RemotePort!=53317||
            !sender.HasPrivateKey||!string.Equals(Pin(sender),peer.SenderFingerprint,StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("native candidate scope refused");
         loopback=null;authority=nativeAuthority;this.peer=peer;this.sender=sender;
-        queueOwner=coordinator;exactAttempt=exact;
+        queueOwner=coordinator;exactAttempt=exact;networkId=fresh.Scope.NetworkId;
         expectedPin=Convert.FromHexString(peer.RemoteFingerprint);
         if(expectedPin.Length!=32)throw new InvalidDataException("receiver pin bound");
         origin=new UriBuilder("https",peer.RemoteAddress,peer.RemotePort).Uri;
@@ -64,7 +67,7 @@ internal sealed class PinnedLoopbackSendClient : IDisposable
         cancel.ThrowIfCancellationRequested();
         if(loopback is {IsLoopback:true})return loopback;
 #if CONNECT_SEND_PRIVATE_CANDIDATE
-        if(authority!=null&&authority.OwnsNativeScope(peer))
+        if(authority!=null&&networkId!=null&&authority.OwnsNativeScope(peer,networkId))
         {
             var fresh=await authority.BeforeRequestAsync(peer).ConfigureAwait(false);
             cancel.ThrowIfCancellationRequested();
@@ -248,7 +251,7 @@ internal sealed class PinnedLoopbackSendClient : IDisposable
     }
     internal async Task<bool> QueuePrepare(Queue coordinator,Queue.Attempt exact,Queue.Fresh fresh)
     {
-        if(authority==null||!ReferenceEquals(queueOwner,coordinator)||!ReferenceEquals(exactAttempt,exact)||fresh.Peer!=peer)return false;
+        if(authority==null||!ReferenceEquals(queueOwner,coordinator)||!ReferenceEquals(exactAttempt,exact)||fresh.Peer!=peer||fresh.Scope.NetworkId!=networkId)return false;
         using var cancel=OperationToken(exact.Stop);
         // Stop is bound to this exact coordinator attempt; invalidation retires
         // locally before the network can continue. No advisory HTTP cancel here.
@@ -302,7 +305,7 @@ internal sealed class PinnedLoopbackSendClient : IDisposable
     }
     internal async Task<bool> QueueUpload(Queue coordinator,Queue.Attempt exact,string id,Queue.Fresh fresh,FileStream held)
     {
-        if(authority==null||!ReferenceEquals(queueOwner,coordinator)||!ReferenceEquals(exactAttempt,exact)||fresh.Peer!=peer)return false;
+        if(authority==null||!ReferenceEquals(queueOwner,coordinator)||!ReferenceEquals(exactAttempt,exact)||fresh.Peer!=peer||fresh.Scope.NetworkId!=networkId)return false;
         using var cancel=OperationToken(exact.Stop);
         Queue.Upload? permit=null;ExactContent? content=null;
         try

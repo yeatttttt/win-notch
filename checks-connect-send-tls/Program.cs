@@ -198,7 +198,7 @@ internal static class Program
         {
             var pending=client.Upload(expiring,"a",held);
             try{await host.UploadRead.Task.WaitAsync(TimeSpan.FromSeconds(3));
-                Check(!await pending.WaitAsync(TimeSpan.FromSeconds(5))&&expiring.State.State==Phase.Expired&&State(expiring,"a")==ItemState.Uncertain,"monotonic lease cancels actual in-flight upload, no acknowledgement");}
+                Check(!await pending.WaitAsync(TimeSpan.FromSeconds(5))&&(expiring.State.State is Phase.Expired or Phase.Failed)&&State(expiring,"a")==ItemState.Uncertain,"lease timer cancels actual in-flight upload, uncertain and terminal without acknowledgement");}
             finally{host.ReleaseUpload.TrySetResult();}
         }
         Check(host.Unexpected==0,"only explicit v2 routes, no redirects or other endpoints");
@@ -209,6 +209,30 @@ internal static class Program
     [System.Runtime.InteropServices.DllImport("kernel32.dll",SetLastError=true,ExactSpelling=true)]
     [return:System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
     static extern bool GetFileInformationByHandleEx(Microsoft.Win32.SafeHandles.SafeFileHandle h,int kind,out FixtureFileId id,uint size);
+    static void NlmIdentityProof()
+    {
+        Guid nic=Guid.NewGuid(),net=Guid.NewGuid(),other=Guid.NewGuid();var ip=IPAddress.Parse("192.168.10.2");
+        var selected=new LocalSendDiscovery.NicSnapshot(nic.ToString("D"),ip,24,LocalSendDiscovery.NicCategory.Private,LocalSendDiscovery.NicKind.Wifi,true,false,false);
+        var row=new ConnectNicPolicy.NetworkFact(nic,net,true,LocalSendDiscovery.NicCategory.Private);
+        var unrelated=new ConnectNicPolicy.NetworkFact(other,Guid.NewGuid(),true,LocalSendDiscovery.NicCategory.Public);
+        WindowsConnectNicFacts.SelectedNetwork? Bind(ConnectNicPolicy.NetworkFact[] before,ConnectNicPolicy.NetworkFact[] after,
+            LocalSendDiscovery.NicSnapshot[]? facts=null,int prefix=24,string? selectedId=null)=>
+            WindowsConnectNicFacts.BindSelectedNetwork(facts??[selected],before,after,selectedId??nic.ToString("D"),ip,prefix);
+        var exact=Bind([row,unrelated],[row,unrelated]);
+        Check(exact?.NetworkId==net.ToString("D")&&exact.Facts.Count==1,"same exact private NLM network GUID corroborates selected source");
+        Check(Bind([row,unrelated],[row,unrelated with{NetworkId=Guid.NewGuid()}])?.NetworkId==net.ToString("D"),"unrelated NLM identity not substituted for selected NIC");
+        Check(Bind([row],[row with{NetworkId=Guid.NewGuid()}])==null,"same IP on changed private NLM network refused");
+        Check(Bind([row,row],[row])==null&&Bind([row],[row,row])==null,"duplicate connected NLM rows refused both sides");
+        Check(Bind([row],[row with{Connected=false}])==null&&Bind([unrelated],[row])==null,"missing/disconnected exact NLM row refused");
+        Check(Bind([row],[row with{Category=LocalSendDiscovery.NicCategory.Public}])==null&&
+            Bind([row with{Category=LocalSendDiscovery.NicCategory.Domain}],[row with{Category=LocalSendDiscovery.NicCategory.Domain}])==null,
+            "non-private NLM identity refused");
+        Check(Bind([row with{NetworkId=Guid.Empty}],[row with{NetworkId=Guid.Empty}])==null,"empty NLM identity refused");
+        Check(Bind([row],[row],prefix:25)==null&&Bind([row],[row],selectedId:other.ToString("D"))==null,"changed prefix or adapter identity refused");
+        Check(Bind([row],[row],[selected with{VirtualOrVpn=true}])==null&&Bind([row],[row],[selected with{RouteAmbiguous=true}])==null,
+            "NLM private category cannot override VPN or ambiguous route");
+        Check(Bind([row],[row],[selected,selected])==null,"ambiguous selected route refused despite matching NLM");
+    }
     static void HeldCandidateProof(string syntheticPath)
     {
         using var held=File.Open(syntheticPath,FileMode.Open,FileAccess.Read,FileShare.Read);
@@ -263,7 +287,7 @@ internal static class Program
             using var c2=new Queue();var p2=c2.Propose(receipt.Manifest,approved.Scope,origin,TimeSpan.FromMinutes(1))!;
             Check(c2.Approve(p2,receipt.Manifest,origin,approved.Scope,fresh.Facts),"second explicit fixture consent");
             var a2=c2.TryBegin(p2,fresh,TimeSpan.FromSeconds(30))!;
-            var native=PrivateSendRouteAuthority.Native(peer,TimeSpan.FromSeconds(30),CancellationToken.None);
+            var native=PrivateSendRouteAuthority.Native(peer,approved.Scope.NetworkId,TimeSpan.FromSeconds(30),CancellationToken.None);
             // Real native authority deliberately unstarted. Candidate's exact
             // protected stage + queue can never send to the synthetic private IP.
             using var client=new PinnedLoopbackSendClient(peer,sender,native,c2,a2,fresh);
@@ -302,7 +326,7 @@ internal static class Program
         var facts=new RouteProvider(row);
         var fake=PrivateSendRouteAuthority.Synthetic(peer,facts,facts,TimeSpan.FromSeconds(30),CancellationToken.None,TimeSpan.FromSeconds(1));
 
-        var native=PrivateSendRouteAuthority.Native(peer,TimeSpan.FromSeconds(30),CancellationToken.None);
+
         // Deliberately never StartAsync: no actual WMI/NLM/watch or real LAN socket.
 
         using var c=new Queue();
@@ -311,11 +335,15 @@ internal static class Program
         var manifest=M.Create(batch,M.StageKind.Shelf,root,[path],_=>fact);
         var scope=new Q.VerifiedScope(Guid.NewGuid().ToString("D"),nic,peer.LocalAddress,24,peer.RemoteAddress,53317,peer.RemoteFingerprint);
         var fresh=new Queue.Fresh(scope,peer,[fact]);var origin=new Queue.Origin(Guid.NewGuid(),0);
+        var native=PrivateSendRouteAuthority.Native(peer,scope.NetworkId,TimeSpan.FromSeconds(30),CancellationToken.None);
         var offer=c.Propose(manifest,scope,origin,TimeSpan.FromMinutes(1))!;
         if(!c.Approve(offer,manifest,origin,scope,[fact]))throw new InvalidOperationException("synthetic exact consent");
         var attempt=c.TryBegin(offer,fresh,TimeSpan.FromSeconds(30))!;
         bool refused=false;try{_=new PinnedLoopbackSendClient(peer,sender,fake,c,attempt,fresh);}catch(InvalidDataException){refused=true;}
         Check(refused&&facts.Watches==0&&facts.Reads==0&&await fake.StopAsync(),"private candidate refuses synthetic route authority before any native work");
+        var wrongNetwork=PrivateSendRouteAuthority.Native(peer,Guid.NewGuid().ToString("D"),TimeSpan.FromSeconds(30),CancellationToken.None);
+        bool networkRefused=false;try{_=new PinnedLoopbackSendClient(peer,sender,wrongNetwork,c,attempt,fresh);}catch(InvalidDataException){networkRefused=true;}
+        Check(networkRefused&&await wrongNetwork.StopAsync(),"native candidate refuses mismatched queue NLM GUID before socket or watcher");
         using var candidate=new PinnedLoopbackSendClient(peer,sender,native,c,attempt,fresh);
         Check(!await candidate.Register()&&candidate.SocketAttempts==0,"private candidate cannot bypass consent with proof register");
         var gate=Gate(peer,A);
@@ -327,7 +355,7 @@ internal static class Program
         using var c2=new Queue();var offer2=c2.Propose(manifest,scope,origin,TimeSpan.FromMinutes(1))!;
         if(!c2.Approve(offer2,manifest,origin,scope,[fact]))throw new InvalidOperationException("synthetic second consent");
         var attempt2=c2.TryBegin(offer2,fresh,TimeSpan.FromSeconds(30))!;
-        var native2=PrivateSendRouteAuthority.Native(peer,TimeSpan.FromSeconds(30),CancellationToken.None);
+        var native2=PrivateSendRouteAuthority.Native(peer,scope.NetworkId,TimeSpan.FromSeconds(30),CancellationToken.None);
         using var candidate2=new PinnedLoopbackSendClient(peer,sender,native2,c2,attempt2,fresh);
         var foreign=new Queue.Attempt();
         try{Check(!await candidate2.QueuePrepare(c2,foreign,fresh)&&candidate2.SocketAttempts==0&&!attempt2.Stop.IsCancellationRequested,
@@ -460,8 +488,34 @@ internal static class Program
         provider=new(row);owner=Owner(provider,cancel:cancel.Token);Check(await owner.StartAsync(),"external cancellation proof fixture");
         cancel.Cancel();Check(owner.Token.IsCancellationRequested&&await owner.BeforeRequestAsync(peer)==null&&await owner.StopAsync(),"external lease cancellation reaches owner without extra read");
     }
+    sealed class BoundaryClock:TimeProvider
+    {
+        internal long Now;
+        public override long TimestampFrequency=>1000;
+        public override long GetTimestamp()=>Now;
+    }
+    static void LeaseBoundaryProof()
+    {
+        var peer=new Send.PeerScope(new string('F',64),Guid.NewGuid().ToString("D"),"192.168.10.2",24,"192.168.10.3",53317,
+            new string('A',64),Alias,new string('B',64),53317);
+        foreach(var delta in new[]{1999L,2000L})
+        {
+            var clock=new BoundaryClock();var gate=new Send(peer,[A],TimeSpan.FromSeconds(2),clock);
+            var p=gate.BeginPrepare(Approve(gate,"a"),peer)!;
+            if(!gate.ApplyPrepareResponse(p,peer,200,JsonSerializer.SerializeToUtf8Bytes(new{sessionId="synthetic",files=new Dictionary<string,string>{{"a","opaque-token"}}})))
+                throw new InvalidOperationException("deterministic lease fixture");
+            var u=gate.BeginUpload("a",peer)!;clock.Now=delta;
+            // Host's rounded timer may cancel just before the monotonic boundary.
+            // A transport failure before expiry and expiry at boundary both
+            // produce terminal uncertain, not ACK or reusable token.
+            Check(!gate.CompleteUpload(u,peer,0,A.Bytes,Hash)&&State(gate,"a")==ItemState.Uncertain&&
+                gate.State.State==(delta<2000?Phase.Failed:Phase.Expired)&&gate.BeginUpload("a",peer)==null&&
+                !gate.CompleteUpload(u,peer,200,A.Bytes,Hash),"deterministic timer before/at lease boundary is uncertain terminal, never retry or late ACK");
+        }
+    }
     static async Task Main()
     {
+        LeaseBoundaryProof();
         await AuthorityProof();
         PrivateRouteProof();
         string fixture=Path.Combine(Path.GetTempPath(),"wnc-send-tls-proof-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(fixture);
@@ -474,6 +528,7 @@ internal static class Program
                 root=owner.Root;owner.BeginStageLocally();using var a=owner.CreateKeyLocally();using var b=owner.CreateKeyLocally();
                 using var ar=a.OpenSigningKey();using var br=b.OpenSigningKey();using var receiver=Cert(ar,true);using var sender=Cert(br,false);
                 #if CONNECT_SEND_PRIVATE_CANDIDATE
+                NlmIdentityProof();
                 HeldCandidateProof(file);
                 await CandidateRefusals(receiver,sender);
                 await ProtectedOwnerProof(receiver,sender);
