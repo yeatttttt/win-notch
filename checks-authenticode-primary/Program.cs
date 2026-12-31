@@ -174,7 +174,7 @@ static class Program
         Require(matched.Extensions.OfType<X509EnhancedKeyUsageExtension>().Count()==1&&matched.Extensions.OfType<X509EnhancedKeyUsageExtension>().Single().EnhancedKeyUsages.Cast<Oid>().Any(o=>o.Value=="1.3.6.1.5.5.7.3.3"),"embedded leaf code signing EKU unavailable");
         return leaf!;
     }
-    static bool ProviderBinding(IntPtr state,IntPtr independent,byte[] der)
+    static bool ProviderBinding(FileStream held,IntPtr state,IntPtr independent,byte[] der)
     {
         IntPtr provider=WTHelperProvDataFromStateData(state);
         if(!Sized<ProviderData>(provider)){Console.WriteLine("Provider layout unavailable; no proof.");return false;}
@@ -196,7 +196,12 @@ static class Program
         var leaf=Marshal.PtrToStructure<ProviderCert>(leafPtr);Require(leaf.Error==0&&leaf.SelfSigned==0&&leaf.TestCertificate==0&&leaf.Certificate!=IntPtr.Zero,"provider leaf error");
         var cert=Marshal.PtrToStructure<CertContext>(leaf.Certificate);Require((cert.Encoding&1)!=0&&cert.Der!=IntPtr.Zero&&cert.DerSize is >0 and <=MaxCert,"provider DER unavailable");
         var actual=new byte[cert.DerSize];Marshal.Copy(cert.Der,actual,0,actual.Length);
-        return CryptographicOperations.FixedTimeEquals(der,actual);
+        if(!CryptographicOperations.FixedTimeEquals(der,actual))return false;
+        // Corroborate the separately modeled diagnostic predicate using the
+        // same held object and actual provider leaf. No observed pin is adopted.
+        var extra=WinNotch.Diagnostics.PrimaryBindingEvidence.TryBind(held,state,actual);
+        bool bound=WinNotch.Diagnostics.PrimaryBindingEvidence.Valid(extra);
+        Console.WriteLine($"Independent diagnostic contract binding={bound}");return bound;
     }
     static bool Verify(FileStream held,string path,IntPtr cms,byte[] der)
     {
@@ -214,7 +219,7 @@ static class Program
             Console.WriteLine($"WinVerifyTrust status={status}; reportedIndex={returned.Verified}; secondary={returned.Secondary}");
             if(status==0&&returned.Index==0&&(returned.Flags&3)==3&&returned.Secondary==0&&
                returned.Verified is 0 or uint.MaxValue&&data.StateData!=IntPtr.Zero)
-                result=ProviderBinding(data.StateData,cms,der);
+                result=ProviderBinding(held,data.StateData,cms,der);
             // Sentinel is never a success flag; this diagnostic returns positive
             // only for independently complete provider/CMS binding evidence.
         }
@@ -227,6 +232,7 @@ static class Program
     }
     static int Main(string[] args)
     {
+        if(args.Length==1&&args[0]=="--synthetic")return WinNotch.Diagnostics.PrimaryBindingChecks.Run();
         if(args.Length!=1||args[0]!="--read-only-sdk-primary"||!OperatingSystem.IsWindows()||RuntimeInformation.ProcessArchitecture!=Architecture.X64)return 2;
         try
         {
