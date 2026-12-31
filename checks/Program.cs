@@ -100,6 +100,7 @@ class Checks
         System.IO.Directory.CreateDirectory("artifacts");
         if(args.Contains("--connect-receive-ui")){ParallelConnectReceiveCheck.Run();return 0;}
         if(args.Contains("--connect-capsule-route")){ConnectCapsuleRouteCheck.Run();return 0;}
+        if(args.Contains("--connect-queue-capsule")){ConnectQueueCapsuleCheck.Run();return 0;}
         if(args.Contains("--file-drop-capsule")){FileDropCapsuleCheck.Run();return 0;}
         if(args.Contains("--connect-send-view")){ConnectSendViewCheck.Run();return 0;}
         if(args.Contains("--flight-recorder-view")){FlightRecorderViewCheck.Run();return 0;}

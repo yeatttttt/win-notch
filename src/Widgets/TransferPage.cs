@@ -16,7 +16,7 @@ internal sealed class TransferPage : DockPanel
     readonly bool showClipboard,parallel;
     internal bool SplitColumns { get; private set; }
 
-    internal TransferPage(ClipBoardPage clipboard, FileShelf files, bool showClipboard,bool impulse=false,bool parallel=false,Action? openConnect=null)
+    internal TransferPage(ClipBoardPage clipboard, FileShelf files, bool showClipboard,bool impulse=false,bool parallel=false,Action? openConnect=null,Action? openQueueStatus=null)
     {
         Clipboard = clipboard;
         Files = files;
@@ -41,6 +41,16 @@ internal sealed class TransferPage : DockPanel
             connect.SetResourceReference(FocusVisualStyleProperty,"SectionNavFocus");
             System.Windows.Automation.AutomationProperties.SetName(connect,connect.Content.ToString());
             connect.Click+=(_,_)=>openConnect();SetDock(connect,Dock.Top);Children.Add(connect);
+        }
+        // Only a detached status fixture can expose this additional route.
+        if(parallel&&openQueueStatus!=null)
+        {
+            var queue=new Button{Tag="connect-queue-status-route",Content=Ui.Pick("Передача на телефон","Phone transfers"),
+                MinHeight=30,Margin=new(0,0,0,6),Padding=new(10,4,10,4),
+                Background=Parallel.Fill,Foreground=Parallel.Ink,BorderBrush=Brushes.Transparent};
+            queue.SetResourceReference(FocusVisualStyleProperty,"SectionNavFocus");
+            System.Windows.Automation.AutomationProperties.SetName(queue,queue.Content.ToString());
+            queue.Click+=(_,_)=>openQueueStatus();SetDock(queue,Dock.Top);Children.Add(queue);
         }
         Children.Add(columns);
         columns.ColumnDefinitions.Add(new());
