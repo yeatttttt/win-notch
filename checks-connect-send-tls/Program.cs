@@ -209,6 +209,31 @@ internal static class Program
     [System.Runtime.InteropServices.DllImport("kernel32.dll",SetLastError=true,ExactSpelling=true)]
     [return:System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
     static extern bool GetFileInformationByHandleEx(Microsoft.Win32.SafeHandles.SafeFileHandle h,int kind,out FixtureFileId id,uint size);
+    static void SmokeInputProof()
+    {
+        Check(!SmokeInputs.Enabled([],true,true)&&!SmokeInputs.Enabled([SmokeInputs.EnableFlag],false,true)&&
+            !SmokeInputs.Enabled([SmokeInputs.EnableFlag],true,false)&&!SmokeInputs.Enabled([SmokeInputs.EnableFlag,"extra"],true,true)&&
+            SmokeInputs.Enabled([SmokeInputs.EnableFlag],true,true),"smoke entry exact flag/local interactive/Windows x64 only");
+        Check(!SmokeInputs.Confirmed("send")&&!SmokeInputs.Confirmed("")&&!SmokeInputs.Confirmed(null)&&SmokeInputs.Confirmed("SEND"),"explicit local SEND required");
+        string pin=new('A',64),sender=new('B',64),lease=new('C',64);
+        Check(SmokeInputs.Pin(new string('a',64))==pin&&SmokeInputs.Pin(pin)==pin&&SmokeInputs.Pin(pin[..63])==null&&
+            SmokeInputs.Pin(pin+" ")==null&&SmokeInputs.Pin(new string('G',64))==null&&SmokeInputs.Pin("certificate:"+pin)==null,
+            "full exact local certificate hex only; no short code or entire page");
+        Check(SmokeInputs.CanonicalIpv4("192.168.10.3")!=null&&SmokeInputs.CanonicalIpv4("192.168.10.3:53317")==null&&
+            SmokeInputs.CanonicalIpv4("192.168.010.3")==null&&SmokeInputs.CanonicalIpv4("::ffff:192.168.10.3")==null,
+            "canonical IPv4 only, no port or IPv6 fallback");
+        var nic=new LocalSendDiscovery.NicSnapshot(Guid.NewGuid().ToString("D"),IPAddress.Parse("192.168.10.2"),24,
+            LocalSendDiscovery.NicCategory.Private,LocalSendDiscovery.NicKind.Wifi,true,false,false);
+        var peer=SmokeInputs.SelectedPeer(nic,[nic],"192.168.10.3",pin,sender,lease);
+        Check(peer!=null&&peer.RemotePort==53317&&peer.LocalAddress=="192.168.10.2"&&peer.RemoteFingerprint==pin&&peer.SenderFingerprint==sender,
+            "exact smoke peer source/target/DER pin/port");
+        Check(SmokeInputs.SelectedPeer(nic,[nic],"192.168.11.3",pin,sender,lease)==null&&
+            SmokeInputs.SelectedPeer(nic,[nic with{Category=LocalSendDiscovery.NicCategory.Public}],"192.168.10.3",pin,sender,lease)==null&&
+            SmokeInputs.SelectedPeer(nic,[nic],"192.168.10.3",pin,pin,lease)==null,
+            "smoke denies off-subnet/public or same client and peer pin");
+        var data=SmokeInputs.SyntheticBytes();var name=SmokeInputs.SyntheticName;
+        Check(name=="WinNotch-transfer-test.txt"&&data.Length<128&&data.SequenceEqual(SmokeInputs.SyntheticBytes()),"only fixed harmless generated payload");
+    }
     static void NlmIdentityProof()
     {
         Guid nic=Guid.NewGuid(),net=Guid.NewGuid(),other=Guid.NewGuid();var ip=IPAddress.Parse("192.168.10.2");
@@ -528,6 +553,7 @@ internal static class Program
                 root=owner.Root;owner.BeginStageLocally();using var a=owner.CreateKeyLocally();using var b=owner.CreateKeyLocally();
                 using var ar=a.OpenSigningKey();using var br=b.OpenSigningKey();using var receiver=Cert(ar,true);using var sender=Cert(br,false);
                 #if CONNECT_SEND_PRIVATE_CANDIDATE
+                SmokeInputProof();
                 NlmIdentityProof();
                 HeldCandidateProof(file);
                 await CandidateRefusals(receiver,sender);

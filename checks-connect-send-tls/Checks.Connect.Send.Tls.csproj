@@ -21,5 +21,6 @@
     <Compile Include="../src/Integration/PhoneReceiveProtocol.cs" Link="PhoneReceiveProtocol.cs" />
     <Compile Include="../connect-helper/LocalSendDiscovery.cs" Link="LocalSendDiscovery.cs" />
     <Compile Include="../connect-helper/WindowsConnectNicFacts.cs" Link="WindowsConnectNicFacts.cs" />
+    <Compile Include="../checks-connect-send-smoke/SmokeInputs.cs" Link="SmokeInputs.cs" Condition="'$(ConnectPrivateSendCandidate)'=='true'" />
   </ItemGroup>
 </Project>
