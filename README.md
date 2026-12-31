@@ -8,6 +8,15 @@ WinNotch is a native **Windows 11 x64** utility: an interactive capsule at the e
 
 **[Download the MSI](https://github.com/yeatttttt/win-notch/releases/latest/download/WinNotch-x64.msi)** · **[Download the portable ZIP](https://github.com/yeatttttt/win-notch/releases/latest/download/WinNotch-x64.zip)** · [Latest release](https://github.com/yeatttttt/win-notch/releases/latest) · [SHA-256 checksums](https://github.com/yeatttttt/win-notch/releases/latest/download/SHA256SUMS.txt)
 
+## New in 0.9.0
+
+- **Session templates in Clipboard.** Create reusable text with named placeholders such as {{name}}, fill the fields, preview the result, and explicitly copy it. Templates and entered values are session-local; leaving the view or locking Windows clears the sensitive draft. Copy excludes Windows clipboard history and cloud sync; the resulting system clipboard contents can still be read by other apps.
+- **Codex quota recovery.** Local notifications are on by default and can be disabled in Settings → Behavior. A notice requires a freshly confirmed transition from unavailable to ordinary usage allowed for the same account and Codex quota. A known, fresh reset estimate is highlighted for its last five minutes; it is not a guarantee of recovery or availability for every model. Older or unavailable CLI data do not generate a notice.
+- **Smoother capsule and Settings.** The capsule's first appearance and user-selected Settings categories ease into place without blocking interaction. They respect the Windows animation preference; reduced motion uses immediate transitions.
+- **Reliability and verification.** More detached WPF regression journeys cover template copy cancellation, quota transitions, category motion and ordinary controls. Actual device compatibility and clean-system upgrade behavior still require separate testing.
+
+This private release does not enable experimental phone transfer, RGB control, Flight Recorder or communications-microphone controls.
+
 ## New in 0.8.0
 
 - **Clipboard search.** Find text in the current group with instant, literal matching. Search does not index images, use OCR or save queries; it clears when leaving the Clipboard view or locking Windows. Bulk clear is unavailable during a search. Existing group and no-cloud copy rules remain unchanged.
