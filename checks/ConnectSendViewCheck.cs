@@ -32,7 +32,7 @@ internal static class ConnectSendViewCheck
         public Task DeclineDraftAsync(long expectedRevision,Guid nonce,Guid viewInstance,long routeRevision,CancellationToken cancel=default){Declines.Add((expectedRevision,nonce,viewInstance,routeRevision));return Task.CompletedTask;}
     }
     sealed class Clock:TimeProvider{internal DateTimeOffset Now;public override DateTimeOffset GetUtcNow()=>Now;}
-    static readonly Scope Phone=new("net","nic","192.0.2.10",24,"192.0.2.11",53317,new string('A',64));
+    static readonly Scope Phone=new("22222222-2222-3333-4444-555555555555","11111111-2222-3333-4444-555555555555","192.168.10.2",24,"192.168.10.3",53317,new string('A',64));
     static readonly Scope Other=Phone with{PhoneDerSha256=new string('B',64)};
     static readonly SendFileView[] Files=[new("a","fixture photo.jpg",101),new("b","long exact fixture name with spaces.pdf",102)];
     static void Pump(){var f=new DispatcherFrame();Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.Background,new Action(()=>f.Continue=false));Dispatcher.PushFrame(f);}
@@ -56,7 +56,44 @@ internal static class ConnectSendViewCheck
         var offline=new SendPeerView("My phone",Phone,true,false);var spoof=new SendPeerView("My phone",Other,false,true);
         fake.Publish(new(1,[offline,spoof],d,[]));Pump();Layout(root,width,dpi);
         Check(view.Peers.Items.Count==1&&view.Peers.SelectedIndex<0&&!view.Send.IsEnabled&&!view.Defer.IsEnabled&&view.Decline.IsEnabled&&view.Peers.Template!=null&&view.Send.Template!=null&&view.Peers.Focusable&&view.Defer.Focusable,tag+" styled focusable controls; no auto-select or unverified peer; Shelf copy does not imply sending");
-        view.Peers.SelectedIndex=0;Check(!view.Send.IsEnabled&&view.Defer.IsEnabled&&view.Peers.SelectionBoxItem is string visible&&visible.Contains("My phone"),tag+" offline verified peer visibly selected and permits only explicit deferred consent");
+        view.Peers.SelectedIndex=0;
+        // Same-revision live rows must still be checked before approval; even
+        // an invalid/unverified duplicate poisons the exact scope.
+        foreach(var duplicate in new[]{offline with{Label="Another alias"},offline with{Reachable=true},offline with{PreviouslyVerified=false},offline with{Label="bad\nlabel"}})
+        {
+            fake.Publish(fake.Snapshot with{Peers=[offline,duplicate,spoof]});
+            Check(!view.ApproveAsync(true).GetAwaiter().GetResult()&&fake.Approvals.Count==0,tag+" pre-render duplicate exact scope denied despite stale enabled button");
+            Pump();Check(view.Peers.Items.Count==0&&!view.Defer.IsEnabled&&view.IdentityText.Visibility==Visibility.Collapsed,tag+" render excludes both ambiguous scope rows");
+            fake.Publish(fake.Snapshot with{Peers=[offline,spoof]});Pump();Check(view.Peers.SelectedIndex<0,tag+" retired recipient selection cannot silently revive");view.Peers.SelectedIndex=0;
+        }
+        var namesake=offline with{ExactScope=Other with{RemoteAddress="192.168.10.4"},Reachable=true};
+        fake.Publish(fake.Snapshot with{Peers=[offline,namesake]});Pump();
+        var labels=view.Peers.Items.OfType<System.Windows.Controls.ComboBoxItem>().Select(item=>(string)item.Content).ToArray();
+        Check(labels.Length==2&&labels[0]!=labels[1]&&labels[0].Contains(Phone.RemoteAddress)&&labels[1].Contains(namesake.ExactScope.RemoteAddress),tag+" same-name verified distinct scopes are visibly distinguished");
+        fake.Publish(fake.Snapshot with{Peers=[offline,spoof]});Pump();view.Peers.SelectedIndex=0;
+        Check(!view.Send.IsEnabled&&view.Defer.IsEnabled&&view.Peers.SelectionBoxItem is string visible&&visible.Contains("My phone"),tag+" offline verified peer visibly selected and permits only explicit deferred consent");
+        fake.Publish(fake.Snapshot with{Peers=[offline with{Label="renamed"},spoof]});
+        Check(!view.ApproveAsync(true).GetAwaiter().GetResult(),tag+" stale peer label at equal revision rejects current consent before render");Pump();
+        fake.Publish(fake.Snapshot with{Peers=[offline with{Reachable=true},spoof]});
+        Check(!view.ApproveAsync(true).GetAwaiter().GetResult(),tag+" stale peer reachability at equal revision rejects current consent");Pump();
+        fake.Publish(fake.Snapshot with{Peers=[offline,spoof]});Pump();view.Peers.SelectedIndex=0;
+        var unsafeDrafts=new[]{d with{Files=[Files[0] with{Name="unsafe-synthetic/secret.txt"}]},d with{Files=[Files[0] with{Name="unsafe\u202e.txt"}]},
+            d with{Files=[Files[0] with{Id="bad/id"}]},d with{Files=[Files[0] with{Bytes=PhoneSendProtocol.MaximumFileBytes+1}]},
+            d with{Files=[Files[0] with{Bytes=PhoneSendProtocol.MaximumFileBytes},Files[1] with{Bytes=PhoneSendProtocol.MaximumFileBytes},new SendFileView("c","extra.txt",1)]},
+            d with{Files=Enumerable.Range(0,17).Select(i=>new SendFileView("i"+i,"bounded.txt",1)).ToArray()}};
+        foreach(var malformed in unsafeDrafts)
+        {
+            fake.Publish(fake.Snapshot with{Draft=malformed});
+            Check(!view.ApproveAsync(true).GetAwaiter().GetResult()&&fake.Approvals.Count==0,tag+" pre-render malformed current draft denied");Pump();
+            Check(!view.Send.IsEnabled&&!view.Defer.IsEnabled&&view.DraftLines.Count==1&&view.DraftLines[0].Contains(en?"could not be verified":"Не удалось проверить")&&
+                !view.DraftLines[0].Contains("unsafe")&&!view.DraftLines[0].Contains("secret.txt"),tag+" invalid draft renders only generic rejection, no raw filename or consent");
+            fake.Publish(fake.Snapshot with{Draft=d});Pump();view.Peers.SelectedIndex=0;
+        }
+        var mutable=Files.ToList();fake.Publish(fake.Snapshot with{Draft=d with{Files=mutable}});Pump();
+        mutable[0]=Files[0] with{Name="stale replacement.jpg"};
+        Check(!view.ApproveAsync(true).GetAwaiter().GetResult()&&view.DraftLines.Any(line=>line.Contains(Files[0].Name))&&!view.DraftLines.Any(line=>line.Contains("stale replacement")),
+            tag+" immutable displayed draft remains original while same-revision live list mutation rejects consent");
+        fake.Publish(fake.Snapshot with{Draft=d});Pump();view.Peers.SelectedIndex=0;
         view.Identity.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent,view.Identity));Check(view.IdentityText.IsVisible==false||view.IdentityText.Visibility==Visibility.Visible,tag+" fingerprint can be shown inline");
         Check(view.IdentityText.Visibility==Visibility.Visible&&view.IdentityText.Text.Contains(Phone.PhoneDerSha256),tag+" exact full fingerprint not alias");
         Layout(root,width,dpi);Frame(root,"connect-send-view-"+(en?"en":"ru")+"-"+(int)(dpi*100)+"-consent",dpi);

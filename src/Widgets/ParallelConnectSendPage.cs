@@ -24,7 +24,7 @@ internal sealed class ParallelConnectSendPage:StackPanel,IDisposable
     readonly Dictionary<Guid,Button> cancels=[];
     readonly Dictionary<Guid,TextBlock> states=[];
     SendViewSnapshot? shown;
-    bool closed,busy,rebuilding,showingIdentity;
+    bool closed,busy,rebuilding,showingIdentity,invalidDraft;
     int renderQueued;
     long? submittedDraftRevision;
     readonly Dictionary<Guid,long> submittedCancels=[];
@@ -37,6 +37,7 @@ internal sealed class ParallelConnectSendPage:StackPanel,IDisposable
     internal TextBlock IdentityText=>identity;
     internal TextBlock Warning=>warning;
     internal TextBlock Intro=>intro;
+    internal IReadOnlyList<string> DraftLines=>draft.Children.OfType<TextBlock>().Select(t=>t.Text).ToArray();
     internal IReadOnlyDictionary<Guid,Button> Cancels=>cancels;
     internal IReadOnlyDictionary<Guid,TextBlock> States=>states;
     internal int QueueBadge=>shown?.Queue.Count(x=>x.Phase is SendQueuePhase.Pending or SendQueuePhase.Ready or SendQueuePhase.Sending or SendQueuePhase.NeedsConfirmation)??0;
@@ -72,12 +73,8 @@ internal sealed class ParallelConnectSendPage:StackPanel,IDisposable
         owner.Changed+=Changed;timer.Tick+=(_,_)=>Sync();timer.Start();Render(owner.Snapshot);
     }
     SendPeerView? Selected=>(peers.SelectedItem as ComboBoxItem)?.Tag as SendPeerView;
-    static bool Digest(string s)=>s.Length==64&&s.All(Uri.IsHexDigit);
-    static bool Valid(SendPeerView? peer)=>peer!=null&&peer.PreviouslyVerified&&Digest(peer.ExactScope.PhoneDerSha256);
     static bool SameDraft(SendDraftView? a,SendDraftView? b)=>a!=null&&b!=null&&a.Nonce==b.Nonce&&a.ViewInstance==b.ViewInstance&&
         a.RouteRevision==b.RouteRevision&&a.ManifestSha256==b.ManifestSha256&&a.ShelfCopied==b.ShelfCopied&&a.Files.SequenceEqual(b.Files);
-    bool ValidDraft(SendDraftView? d)=>d!=null&&d.Nonce!=Guid.Empty&&d.ViewInstance!=Guid.Empty&&d.RouteRevision>=0&&Digest(d.ManifestSha256)&&
-        d.Files.Count is >0 and <=16&&d.Files.All(x=>!string.IsNullOrWhiteSpace(x.Id)&&x.Bytes>=0)&&d.Files.Select(x=>x.Id).Distinct(StringComparer.Ordinal).Count()==d.Files.Count;
     void Changed(SendViewSnapshot _)
     {
         if(System.Threading.Interlocked.Exchange(ref renderQueued,1)!=0)return;
@@ -85,25 +82,34 @@ internal sealed class ParallelConnectSendPage:StackPanel,IDisposable
     }
     void Render(SendViewSnapshot snapshot)
     {
-        // Retain an immutable presentation snapshot, never a caller-owned mutable list.
-        snapshot=snapshot with{Peers=Array.AsReadOnly(snapshot.Peers.ToArray()),Draft=snapshot.Draft is {} d0?d0 with{Files=Array.AsReadOnly(d0.Files.ToArray())}:null,
+        // Render only the same bounded, safe immutable peer/draft projection
+        // that is used for positive consent. Live owner rows are rechecked at
+        // command time; do not retain or show an invalid draft's raw metadata.
+        var safeDraft=ConnectSendViewAdmission.FreezeDraft(snapshot.Draft);
+        invalidDraft=snapshot.Draft!=null&&safeDraft==null;
+        snapshot=snapshot with{Peers=ConnectSendViewAdmission.AdmissiblePeers(snapshot.Peers),Draft=safeDraft,
             Queue=Array.AsReadOnly(snapshot.Queue.Select(q=>q with{Files=Array.AsReadOnly(q.Files.ToArray())}).ToArray())};
         var prior=Selected;shown=snapshot;rebuilding=true;peers.Items.Clear();
         if(submittedDraftRevision!=snapshot.Revision)submittedDraftRevision=null;
         foreach(var nonce in submittedCancels.Where(x=>x.Value!=snapshot.Revision).Select(x=>x.Key).ToArray())submittedCancels.Remove(nonce);
-        foreach(var p in snapshot.Peers.Where(Valid).GroupBy(p=>p.ExactScope).Where(g=>g.Count()==1).Select(g=>g.Single()))
+        foreach(var p in snapshot.Peers)
         {
-            var label=p.Label+(p.Reachable?T(" · в сети"," · online"):T(" · не в сети"," · offline"));
+            // Names are not identities. Distinguish same-name eligible rows
+            // by their verified endpoint and pin hint; the full exact scope
+            // remains the only consent authority, fingerprint is available.
+            bool sameName=snapshot.Peers.Count(other=>string.Equals(other.Label,p.Label,StringComparison.OrdinalIgnoreCase))>1;
+            var label=p.Label+(sameName?$" · {p.ExactScope.RemoteAddress} · {p.ExactScope.PhoneDerSha256[..8]}…":"")+
+                (p.Reachable?T(" · в сети"," · online"):T(" · не в сети"," · offline"));
             var item=new ComboBoxItem{Tag=p,Content=label,Foreground=Parallel.Ink};AutomationProperties.SetName(item,label);
             peers.Items.Add(item);if(prior?.ExactScope==p.ExactScope)peers.SelectedItem=item;
         }
         rebuilding=false;if(Selected==null)showingIdentity=false;
-        draft.Children.Clear();var d=snapshot.Draft;consentPanel.Visibility=d==null?Visibility.Collapsed:Visibility.Visible;
+        draft.Children.Clear();var d=snapshot.Draft;consentPanel.Visibility=d==null&&!invalidDraft?Visibility.Collapsed:Visibility.Visible;
         queueTitle.Text=T("Очередь на этом ПК","Queue on this PC")+" · "+QueueBadge;
-        draft.Children.Add(Line(d==null?T("Нет выбранных файлов","No selected files"):d.ShelfCopied?
+        draft.Children.Add(Line(invalidDraft?T("Не удалось проверить набор файлов. Отправка недоступна.","File selection could not be verified. Sending is unavailable."):d==null?T("Нет выбранных файлов","No selected files"):d.ShelfCopied?
             T("Копия на полке готова. Телефону пока ничего не отправлено.","Shelf copy ready. Nothing has been sent to the phone."):
             T("Файлы выбраны. Отправка ещё не разрешена.","Files selected. Sending is not yet approved."),12,true));
-        if(d!=null)foreach(var f in d.Files.Take(16))draft.Children.Add(Line(f.Name+" · "+f.Bytes+" B"));
+        if(d!=null)foreach(var f in d.Files)draft.Children.Add(Line(f.Name+" · "+f.Bytes+" B"));
         queue.Children.Clear();cancels.Clear();states.Clear();
         if(snapshot.Queue.Count==0)queue.Children.Add(Line(T("Нет задач в очереди","No queued jobs")));
         foreach(var row in snapshot.Queue.Take(8))
@@ -129,13 +135,16 @@ internal sealed class ParallelConnectSendPage:StackPanel,IDisposable
         SendQueuePhase.Revoked=>T("Разрешение отозвано","Permission revoked"),SendQueuePhase.Expired=>T("Срок истёк; отправка остановлена","Expired; sending stopped"),_=>""};
     void Sync()
     {
-        if(closed)return;var selected=Selected;bool selectedValid=Valid(selected);bool available=!busy&&submittedDraftRevision==null&&ValidDraft(shown?.Draft)&&selectedValid;
-        send.IsEnabled=available&&selected!.Reachable;defer.IsEnabled=available;decline.IsEnabled=!busy&&submittedDraftRevision==null&&shown?.Draft!=null;
+        if(closed)return;var selected=Selected;bool selectedValid=selected!=null&&shown?.Peers.Contains(selected)==true;
+        bool available=!busy&&submittedDraftRevision==null;
+        send.IsEnabled=available&&ConnectSendViewAdmission.TryApprove(shown,shown,selected,false)!=null;
+        defer.IsEnabled=available&&ConnectSendViewAdmission.TryApprove(shown,shown,selected,true)!=null;
+        decline.IsEnabled=available&&shown?.Draft!=null;
         peers.IsEnabled=!busy;peerPlaceholder.Visibility=selectedValid?Visibility.Collapsed:Visibility.Visible;showIdentity.IsEnabled=selectedValid;showIdentity.Content=showingIdentity?T("Скрыть отпечаток","Hide fingerprint"):T("Показать отпечаток","Show fingerprint");AutomationProperties.SetName(showIdentity,(string)showIdentity.Content);identity.Visibility=showingIdentity&&selectedValid?Visibility.Visible:Visibility.Collapsed;
         identity.Text=selectedValid?T("SHA-256 телефона: ","Phone SHA-256: ")+selected!.ExactScope.PhoneDerSha256:"";
         intro.Text=selectedValid?T("Выбран проверенный телефон. Проверьте отпечаток при сомнениях.","Verified phone selected. Check its fingerprint if unsure."):
             T("Выберите ранее проверенный телефон. Ничего не отправляется автоматически.","Choose a previously verified phone. Nothing sends automatically.");
-        warning.Text=submittedDraftRevision!=null?T("Запрос принят к обработке. Ждём подтверждения состояния.","Request submitted; waiting for authoritative status."):available?T("Очередь хранится локально до 30 минут. Только тот же телефон и файлы; при изменении нужна новая проверка.",
+        warning.Text=invalidDraft?T("Непроверенные файлы не будут отправлены. Копии на полке не изменены.","Unverified files will not be sent. Shelf copies are unchanged."):submittedDraftRevision!=null?T("Запрос принят к обработке. Ждём подтверждения состояния.","Request submitted; waiting for authoritative status."):defer.IsEnabled?T("Очередь хранится локально до 30 минут. Только тот же телефон и файлы; при изменении нужна новая проверка.",
             "Queue is local for up to 30 minutes. Same phone and files only; any change requires review."):
             T("Нет подтверждённой отправки. Копии на полке сохраняются.","No approved send. Shelf copies remain available.");
         foreach(var row in shown?.Queue??[])
@@ -148,12 +157,10 @@ internal sealed class ParallelConnectSendPage:StackPanel,IDisposable
     }
     internal async Task<bool> ApproveAsync(bool deferred)
     {
-        var live=owner.Snapshot;var chosen=Selected;var d=shown?.Draft;
-        if(closed||busy||submittedDraftRevision!=null||shown?.Revision!=live.Revision||!ValidDraft(d)||!SameDraft(d,live.Draft)||!Valid(chosen)||
-            live.Peers.Count(p=>p==chosen)!=1||!deferred&&!chosen!.Reachable)return false;
-        var proof=new SendApproval(shown.Revision,d!.Nonce,d.ViewInstance,d.RouteRevision,d.ManifestSha256,chosen!.ExactScope,
-            Array.AsReadOnly(d.Files.Select(f=>f.Id).ToArray()),deferred,TimeSpan.FromMinutes(30));
-        submittedDraftRevision=live.Revision;return await Run(()=>owner.ApproveAsync(proof));
+        if(closed||busy||submittedDraftRevision!=null)return false;
+        var proof=ConnectSendViewAdmission.TryApprove(shown,owner.Snapshot,Selected,deferred);
+        if(proof==null)return false;
+        submittedDraftRevision=proof.Revision;return await Run(()=>owner.ApproveAsync(proof));
     }
     internal Task<bool> CancelAsync(SendQueueView expected)
     {
@@ -163,7 +170,7 @@ internal sealed class ParallelConnectSendPage:StackPanel,IDisposable
     }
     internal Task<bool> DeclineAsync()
     {
-        var live=owner.Snapshot;var d=shown?.Draft;if(closed||busy||submittedDraftRevision!=null||shown?.Revision!=live.Revision||!SameDraft(d,live.Draft))return Task.FromResult(false);
+        var live=owner.Snapshot;var d=shown?.Draft;if(closed||busy||submittedDraftRevision!=null||shown?.Revision!=live.Revision||!SameDraft(d,ConnectSendViewAdmission.FreezeDraft(live.Draft)))return Task.FromResult(false);
         submittedDraftRevision=live.Revision;return Run(()=>owner.DeclineDraftAsync(live.Revision,d!.Nonce,d.ViewInstance,d.RouteRevision));
     }
     async Task<bool> Run(Func<Task> work)
