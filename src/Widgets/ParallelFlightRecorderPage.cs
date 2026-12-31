@@ -24,6 +24,12 @@ internal interface IFlightRecorderViewOwner
     event Action<FlightRecorderViewState>? Changed;
     Task RequestAsync(long expectedRevision,FlightRecorderViewAction action);
 }
+// A real candidate view owns only its subscription/route lease. Closing it
+// does not implicitly arm, restart or dispose the shared recorder feed.
+internal interface IFlightRecorderViewSessionOwner:IFlightRecorderViewOwner
+{
+    void CloseView();
+}
 // Optional proof-only capability. The view requests preparation, never a path,
 // picker, file save, upload, or raw byte buffer. An owner must authorize the
 // exact displayed revision and opaque permission atomically before serialization.
@@ -36,7 +42,7 @@ internal sealed class ParallelFlightRecorderPage:StackPanel,IDisposable
 {
     readonly IFlightRecorderViewOwner owner;
     readonly IFlightRecorderExportViewOwner? exportOwner;
-    CancellationTokenSource? exportCancellation;
+    CancellationTokenSource? exportCancellation;Task? exportCancellationDrain;
     long? exportRevision;object? exportPermission;bool exportSubmitted;
     readonly TextBlock exportNotice=Label("",11);
     readonly TextBlock mode=Label("",12,true),note=Label("",11),incident=Label("",12,true,Parallel.Warning),incidentReadings=Label("",11),axis=Label("",11),notice=Label("",11);
@@ -99,8 +105,18 @@ internal sealed class ParallelFlightRecorderPage:StackPanel,IDisposable
         // Privacy retirement takes precedence over ordinary sampling refresh.
         if(next.PrivacyBlocked)
         {
-            if(Dispatcher.CheckAccess()){if(!closed)Render(owner.State);}
-            else Dispatcher.BeginInvoke(new Action(()=>{if(!closed)Render(owner.State);}),DispatcherPriority.Send);
+            void RetirePrivacy()
+            {
+                if(closed)return;
+                // Always retire the old visible snapshot on the lock event,
+                // even if an unlock/rearm advanced the authoritative owner
+                // before this urgent dispatcher callback could run.
+                Render(next with{History=new R.Snapshot(R.Mode.Disabled,0,[],[]),FrozenExportPermission=null});
+                if(owner.State.Revision!=next.Revision)
+                    Dispatcher.BeginInvoke(new Action(()=>{if(!closed)Render(owner.State);}),DispatcherPriority.Background);
+            }
+            if(Dispatcher.CheckAccess())RetirePrivacy();
+            else Dispatcher.BeginInvoke(new Action(RetirePrivacy),DispatcherPriority.Send);
             return;
         }
         if(System.Threading.Interlocked.Exchange(ref refreshQueued,1)!=0)return;
@@ -182,9 +198,14 @@ internal sealed class ParallelFlightRecorderPage:StackPanel,IDisposable
     {
         // Cancellation is advisory to the asynchronous boundary; identity and
         // revision checks below also discard a late result that ignores it.
-        try{exportCancellation?.Cancel();}catch(AggregateException){/* owner callback cannot block retirement */}
+        // CancelAsync marks the token cancelled immediately, but never executes
+        // an arbitrary owner cancellation callback on the WPF dispatcher.
+        if(exportCancellation is {} cancellation)exportCancellationDrain??=cancellation.CancelAsync();
         exportRevision=null;exportPermission=null;exportSubmitted=false;exportNotice.Text="";
     }
+    Task<T> OnViewDispatcher<T>(Func<T> work)=>Dispatcher.CheckAccess()?Task.FromResult(work()):Dispatcher.InvokeAsync(work).Task;
+    Task OnViewDispatcher(Action work)=>Dispatcher.CheckAccess()?RunInline(work):Dispatcher.InvokeAsync(work).Task;
+    static Task RunInline(Action work){work();return Task.CompletedTask;}
     internal async Task<bool> RequestFrozenExportAsync()
     {
         if(closed||busy||pendingConfirmation!=null||submittedRevision!=null||exportCancellation!=null||exportSubmitted||exportOwner==null||
@@ -192,25 +213,54 @@ internal sealed class ParallelFlightRecorderPage:StackPanel,IDisposable
         var live=owner.State;
         if(live.PrivacyBlocked||live.History.State!=R.Mode.Frozen||live.Revision!=display.Revision||
             !ReferenceEquals(live.FrozenExportPermission,permission))return false;
-        using var request=new CancellationTokenSource();exportCancellation=request;exportRevision=display.Revision;exportPermission=permission;exportSubmitted=true;
+        using var request=new CancellationTokenSource();exportCancellation=request;exportCancellationDrain=null;exportRevision=display.Revision;exportPermission=permission;exportSubmitted=true;
         exportNotice.Text=T("Подготовка снимка в памяти…","Preparing snapshot in memory…");Sync();SectionHeightChanged?.Invoke();
         bool Current()=>!closed&&!request.IsCancellationRequested&&exportRevision==display.Revision&&ReferenceEquals(exportPermission,permission)&&
             owner.State is {PrivacyBlocked:false,History.State:R.Mode.Frozen} exact&&exact.Revision==display.Revision&&ReferenceEquals(exact.FrozenExportPermission,permission);
         try
         {
-            var receipt=await exportOwner.RequestFrozenExportAsync(display.Revision,permission,request.Token);
-            if(!Current())return false;
-            if(receipt is not {PreparedBytes:>0 and <=WinNotch.Integration.FlightRecorderExport.MaximumExportBytes}||receipt.Revision!=display.Revision||!ReferenceEquals(receipt.ExactPermission,permission))
-            {exportNotice.Text=T("Подготовка снимка не подтверждена.","Snapshot preparation not confirmed.");return false;}
-            exportNotice.Text=T("Тестовый снимок подготовлен в памяти. Файл не сохранён.","Test snapshot prepared in memory. No file was saved.");return true;
+            var receipt=await exportOwner.RequestFrozenExportAsync(display.Revision,permission,request.Token).ConfigureAwait(false);
+            return await OnViewDispatcher(()=>
+            {
+                if(!Current())return false;
+                if(receipt is not {PreparedBytes:>0 and <=WinNotch.Integration.FlightRecorderExport.MaximumExportBytes}||receipt.Revision!=display.Revision||!ReferenceEquals(receipt.ExactPermission,permission))
+                {exportNotice.Text=T("Подготовка снимка не подтверждена.","Snapshot preparation not confirmed.");return false;}
+                exportNotice.Text=T("Тестовый снимок подготовлен в памяти. Файл не сохранён.","Test snapshot prepared in memory. No file was saved.");return true;
+            }).ConfigureAwait(false);
         }
-        catch(Exception){if(Current())exportNotice.Text=T("Подготовка снимка не подтверждена.","Snapshot preparation not confirmed.");return false;}
-        finally{if(ReferenceEquals(exportCancellation,request))exportCancellation=null;if(!closed){Render(owner.State);SectionHeightChanged?.Invoke();}}
+        catch(Exception)
+        {
+            await OnViewDispatcher(()=>{if(Current())exportNotice.Text=T("Подготовка снимка не подтверждена.","Snapshot preparation not confirmed.");}).ConfigureAwait(false);return false;
+        }
+        finally
+        {
+            // Keep the single request reserved until both operation and its
+            // cancellation callbacks drain. Explicit Dispatcher admission
+            // avoids relying on the caller's SynchronizationContext.
+            while(true)
+            {
+                // Inspect and retire the reservation in one dispatcher turn;
+                // a privacy event cannot race a null drain read and disposal.
+                var pending=await OnViewDispatcher(()=>
+                {
+                    if(ReferenceEquals(exportCancellation,request))
+                    {
+                        if(exportCancellationDrain is {IsCompleted:false} drain)return drain;
+                        _=exportCancellationDrain?.Exception;exportCancellation=null;exportCancellationDrain=null;
+                    }
+                    if(!closed){Render(owner.State);SectionHeightChanged?.Invoke();}
+                    return (Task?)null;
+                }).ConfigureAwait(false);
+                if(pending==null)break;
+                try{await pending.ConfigureAwait(false);}catch(Exception){/* cancellation callback cannot authorize export */}
+            }
+        }
     }
     public void Dispose()
     {
         if(closed)return;closed=true;RetireExport();owner.Changed-=Changed;SectionHeightChanged=null;shown=null;chart.Reset();events.Children.Clear();incident.Text="";incidentReadings.Text="";axis.Text="";historyCard.Visibility=Visibility.Collapsed;
         try{exportOwner?.CloseExportView();}catch(Exception){/* local view retirement remains fail-closed */}
+        if(owner is IFlightRecorderViewSessionOwner session)try{session.CloseView();}catch(Exception){/* local route is already retired */}
     }
 }
 

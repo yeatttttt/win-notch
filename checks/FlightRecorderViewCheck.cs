@@ -105,21 +105,37 @@ internal static class FlightRecorderViewCheck
         fake.PrivacyClear();Pump();Layout(root,width,dpi);Check(view.HistoryCard.Visibility==Visibility.Collapsed&&view.Chart.Segments==0&&view.Chart.SampleDots==0&&view.Chart.EventTicks==0&&!view.Chart.IncidentVisible,tag+" external privacy clear retires detached render");
         Check(System.Windows.PresentationSource.FromVisual(view)==null&&view.ActualWidth<=width+1,tag+" no physical window/input, layout fits");
     }
+    static void WaitFor(Func<bool> done)
+    {
+        var deadline=DateTime.UtcNow.AddSeconds(5);while(!done()&&DateTime.UtcNow<deadline){Pump();System.Threading.Thread.Sleep(1);}
+        if(!done())throw new TimeoutException("synthetic export did not drain");
+    }
     static void StaleExportReceipt()
     {
         var owner=new NonCooperativeExportOwner();using var view=new ParallelFlightRecorderPage(owner);
         var stale=owner.State;owner.Publish(stale with{FrozenExportPermission=new object()});
         Check(!view.RequestFrozenExportAsync().GetAwaiter().GetResult()&&owner.Calls==0,"equal revision but different opaque permission cannot submit stale export");Pump();
         var exact=owner.State;var blocked=view.RequestFrozenExportAsync();Check(owner.Calls==1&&!view.ExportFrozen.IsEnabled,"export awaiting owner disables duplicate button");
+        using var cancelEntered=new System.Threading.ManualResetEventSlim();using var releaseCancel=new System.Threading.ManualResetEventSlim();
+        using var callback=owner.Token.Register(()=>{cancelEntered.Set();releaseCancel.Wait(TimeSpan.FromSeconds(5));});
         owner.Publish(new(exact.Revision+1,owner.Frozen,true,new object())); // malformed blocked projection must not retain old metrics or permission
+        WaitFor(()=>cancelEntered.IsSet);Check(!releaseCancel.IsSet&&view.HistoryCard.Visibility==Visibility.Collapsed,"privacy retirement returns while arbitrary owner cancellation callback remains blocked off dispatcher");
         Check(owner.Token.IsCancellationRequested&&view.HistoryCard.Visibility==Visibility.Collapsed&&view.ExportFrozen.Visibility==Visibility.Collapsed&&view.ExportNotice.Text.Length==0,"privacy cancellation immediately clears export and malformed history");
         owner.Pending!.SetResult(new(exact.Revision,exact.FrozenExportPermission!,99));Pump();
+        Check(!blocked.IsCompleted,"new export remains unavailable until retired cancellation drains");releaseCancel.Set();WaitFor(()=>blocked.IsCompleted);
         Check(blocked.IsCompleted&&!blocked.GetAwaiter().GetResult()&&view.ExportNotice.Text.Length==0,"non-cooperative owner stale success receipt never becomes UI success after privacy retirement");
         owner.Publish(new(exact.Revision+2,owner.Frozen,false,new object()));Pump();var next=owner.State;
         var leaving=view.RequestFrozenExportAsync();Check(owner.Calls==2,"new explicit owner grant permits another request");view.Dispose();
         Check(owner.Token.IsCancellationRequested&&owner.Closes==1,"disposing route cancels and closes exact export session");
-        owner.Pending!.SetResult(new(next.Revision,next.FrozenExportPermission!,100));Pump();
+        owner.Pending!.SetResult(new(next.Revision,next.FrozenExportPermission!,100));WaitFor(()=>leaving.IsCompleted);
         Check(leaving.IsCompleted&&!leaving.GetAwaiter().GetResult()&&view.ExportNotice.Text.Length==0&&view.IsRetired,"late success after route disposal is discarded even if owner ignores cancellation");
     }
-    internal static void Run(){StaleExportReceipt();RunOne(true,1,440);RunOne(false,1.25,346);RunOne(true,1.5,300);Console.WriteLine("Flight Recorder view: "+checks+" checks passed");}
+    static void QueuedPrivacyRetirement()
+    {
+        var owner=new NonCooperativeExportOwner();using var view=new ParallelFlightRecorderPage(owner);
+        bool retired=false;view.SectionHeightChanged+=()=>{if(view.HistoryCard.Visibility==Visibility.Collapsed&&view.ModeText.Text.Contains(Ui.Pick("до разблокировки","for privacy")))retired=true;};
+        var original=owner.State;Task.Run(()=>{owner.Publish(new(original.Revision+1,owner.Frozen,true,null));owner.Publish(new(original.Revision+2,new R.Snapshot(R.Mode.Disabled,0,[],[]),false,null));}).GetAwaiter().GetResult();
+        Pump();Check(retired&&view.HistoryCard.Visibility==Visibility.Collapsed&&view.Arm.IsEnabled,"queued lock always retires old plot before later unlock, which remains explicitly off");
+    }
+    internal static void Run(){QueuedPrivacyRetirement();StaleExportReceipt();RunOne(true,1,440);RunOne(false,1.25,346);RunOne(true,1.5,300);Console.WriteLine("Flight Recorder view: "+checks+" checks passed");}
 }

@@ -25,6 +25,9 @@ internal sealed partial class Core : IDisposable
     internal Tray Icon => tray;
     internal Capsule Window => window;
     Desktop desktop = null!;
+#if FLIGHT_RECORDER_CANDIDATE
+    FlightRecorderCandidatePrivacy? flightRecorderPrivacy;
+#endif
     OnboardingShellHost? onboarding;
     internal void AttachOnboarding(OnboardingStateStore store,OnboardingStartupAdmission admission)
     {
@@ -103,7 +106,19 @@ internal sealed partial class Core : IDisposable
     internal void Start(Preferences initial, Func<Task>? checkUpdates = null)
     {
         preferences = initial.RuntimeProjection();
+#if FLIGHT_RECORDER_CANDIDATE
+        if(window.Feeds.AttachFlightRecorderCandidate() is {} recorderFeed)
+        {
+            var privacy=new FlightRecorderCandidatePrivacy(recorderFeed,FlightRecorderSessionEvidence.IsLocalUnlocked);
+            flightRecorderPrivacy=privacy;
+            window.FlightRecorderViewFactory=()=>new FlightRecorderCandidateViewOwner(recorderFeed,privacy);
+        }
+        desktop=new(window,flightRecorderPrivacy);
+        // Only after both existing session/power subscriptions succeeded.
+        if(flightRecorderPrivacy is {} initialPrivacy)_=Task.Run(initialPrivacy.InitializeAfterHooks);
+#else
         desktop = new(window);
+#endif
         tray = new(Settings, Apply, checkUpdates, ToggleRecording, PrepareForShutdownAsync);
         window.RecordRequested += ToggleRecording;
         recordHotkey.Pressed += StopRecording;
@@ -252,6 +267,9 @@ internal sealed partial class Core : IDisposable
 
     public void Dispose()
     {
+#if FLIGHT_RECORDER_CANDIDATE
+        flightRecorderPrivacy?.Dispose();window.FlightRecorderViewFactory=null;
+#endif
         onboarding?.Dispose();
         trackGrace.Stop();
         // Only shutdown waits briefly for the ordered preference writes; never block render or input.

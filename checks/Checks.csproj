@@ -8,5 +8,6 @@
   <Nullable>enable</Nullable>
   <ImplicitUsings>enable</ImplicitUsings>
  </PropertyGroup>
+ <PropertyGroup Condition="'$(FlightRecorderCandidate)' == 'true'"><DefineConstants>$(DefineConstants);FLIGHT_RECORDER_CANDIDATE</DefineConstants></PropertyGroup>
  <ItemGroup><ProjectReference Include="../src/WinNotch.csproj"/></ItemGroup>
 </Project>

@@ -17,6 +17,18 @@ internal sealed class LiveData : IDisposable
     readonly Func<VideoMemory.Measurement> readVideoMemory;
     readonly Func<Task<PeripheralCharge.Summary>> readCharge;
     readonly FlightRecorderFeed? flightRecorderProof;
+#if FLIGHT_RECORDER_CANDIDATE
+    FlightRecorderFeed? flightRecorderCandidate;
+    internal FlightRecorderFeed? AttachFlightRecorderCandidate(Func<long>? clock=null)
+    {
+        if(disposed||flightRecorderProof!=null||flightRecorderCandidate!=null)return null;
+        var feed=new FlightRecorderFeed(clock??(()=>Environment.TickCount64));
+        if(!feed.Attach()){feed.Dispose();return null;}return flightRecorderCandidate=feed;
+    }
+    FlightRecorderFeed? AttachedRecorder=>flightRecorderProof??flightRecorderCandidate;
+#else
+    FlightRecorderFeed? AttachedRecorder=>flightRecorderProof;
+#endif
     GameMetrics gameDemand;
     long gameRevision,nextGameVram;
     internal GameOverlaySnapshot GameOverlay {get;private set;}
@@ -252,7 +264,7 @@ internal sealed class LiveData : IDisposable
         var demand=GameOverlayDemand.For(normal,active,gameDemand,active&&NeedCharge?.Invoke()==true,BatteryThreshold);
         if(!sampling&&now>=nextSample)
         {
-            var recorderAdmission=flightRecorderProof?.CaptureAdmission();
+            var recorderAdmission=AttachedRecorder?.CaptureAdmission();
             var flags=demand.SampleMetrics|(recorderAdmission!=null?GameOverlayDemand.Basic:GameMetrics.None);
             if(flags!=0)_=Sample(flags,normal,recorderAdmission);
         }
@@ -419,13 +431,13 @@ internal sealed class LiveData : IDisposable
         try
         {
             var sample=await Task.Run(()=>readMetrics(flags));observed=true;
-            flightRecorderProof?.Publish(recorderAdmission,sample);
+            AttachedRecorder?.Publish(recorderAdmission,sample);
             if(normal)RecordMetrics(sample);
             if(CurrentGame(revision))PublishGame(GameOverlay.WithLoad(sample));
         }
         catch(Exception ex)
         {
-            if(!observed)flightRecorderProof?.Publish(recorderAdmission,default);
+            if(!observed)AttachedRecorder?.Publish(recorderAdmission,default);
             if(CurrentGame(revision))PublishGame(GameOverlay.WithLoad(default));
             Trace.TraceWarning(ex.GetType().Name);
         }
@@ -436,7 +448,7 @@ internal sealed class LiveData : IDisposable
     {
         if (disposed) return;
         disposed = true;
-        flightRecorderProof?.Dispose();
+        AttachedRecorder?.Dispose();
         Pets.SetAutomaticRefresh(false);
         aiUsage.Dispose();
         timer.Stop();
