@@ -19,6 +19,9 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using WinNotch.Connect.Helper;
 using Send=WinNotch.Integration.Connect.PhoneSendProtocol;
+using Queue=WinNotch.Integration.Connect.DeferredSendCoordinator;
+using Q=WinNotch.Integration.Connect.DeferredPhoneSendQueue;
+using M=WinNotch.Integration.Connect.DeferredFileManifest;
 using Phase=WinNotch.Integration.Connect.PhoneSendProtocol.Phase;
 using ItemState=WinNotch.Integration.Connect.PhoneSendProtocol.ItemState;
 
@@ -182,12 +185,12 @@ internal static class Program
         }
         host.Behavior=Fixture.Mode.StallUpload;var active=Gate(peer,A);Check(await client.Prepare(active,Approve(active,"a")),"active cancel proof admitted");
         using(var held=File.Open(file,FileMode.Open,FileAccess.Read,FileShare.Read))
-        using(var abort=new CancellationTokenSource())
+        using(var abort=new Queue.Attempt())
         {
-            before=host.Uploads;var pending=client.Upload(active,"a",held,abort.Token);
-            try{await host.UploadRead.Task.WaitAsync(TimeSpan.FromSeconds(5));abort.Cancel();
-                Check(!await pending.WaitAsync(TimeSpan.FromSeconds(6))&&host.Uploads==before+1&&State(active,"a")==ItemState.Uncertain,"cancellation after body reached receiver cannot claim unsent");}
-            finally{host.ReleaseUpload.TrySetResult();}
+            before=host.Uploads;var pending=client.Upload(active,"a",held,abort.Stop);
+            try{await host.UploadRead.Task.WaitAsync(TimeSpan.FromSeconds(5));abort.RequestStop();
+                Check(!await pending.WaitAsync(TimeSpan.FromSeconds(6))&&host.Uploads==before+1&&State(active,"a")==ItemState.Uncertain,"exact attempt cancellation after body reached receiver cannot claim unsent");}
+            finally{abort.RequestStop();host.ReleaseUpload.TrySetResult();}
         }
         host.UploadRead=new(TaskCreationOptions.RunContinuationsAsynchronously);host.ReleaseUpload=new(TaskCreationOptions.RunContinuationsAsynchronously);
         var expiring=new Send(peer,[A],TimeSpan.FromSeconds(2));Check(await client.Prepare(expiring,Approve(expiring,"a")),"short lease wire admission");
@@ -200,6 +203,73 @@ internal static class Program
         }
         Check(host.Unexpected==0,"only explicit v2 routes, no redirects or other endpoints");
     }
+#if CONNECT_SEND_PRIVATE_CANDIDATE
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    readonly record struct FixtureFileId(ulong Volume,ulong Low,ulong High);
+    [System.Runtime.InteropServices.DllImport("kernel32.dll",SetLastError=true,ExactSpelling=true)]
+    [return:System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
+    static extern bool GetFileInformationByHandleEx(Microsoft.Win32.SafeHandles.SafeFileHandle h,int kind,out FixtureFileId id,uint size);
+    static void HeldCandidateProof(string syntheticPath)
+    {
+        using var held=File.Open(syntheticPath,FileMode.Open,FileAccess.Read,FileShare.Read);
+        if(!GetFileInformationByHandleEx(held.SafeFileHandle,18,out FixtureFileId id,(uint)System.Runtime.InteropServices.Marshal.SizeOf<FixtureFileId>()))
+            throw new IOException("synthetic identity fixture unavailable");
+        Guid batch=Guid.NewGuid();var root=Path.GetDirectoryName(syntheticPath)!;
+        var fact=new M.Facts(batch,M.StageKind.ProtectedCache,root,syntheticPath,true,true,true,true,true,1,
+            new(id.Volume,999,0),new(id.Volume,id.Low,id.High),held.Length,Hash);
+        string fileId=$"{batch:N}-00";
+        Check(PinnedLoopbackSendClient.MatchesHeld(held,fileId,[fact]),"candidate verifies actual held synthetic file identity, length, path and single link");
+        Check(!PinnedLoopbackSendClient.MatchesHeld(held,fileId,[fact with{Identity=new(id.Volume,id.Low^1,id.High)}])&&
+            !PinnedLoopbackSendClient.MatchesHeld(held,fileId,[fact with{Path=Path.Combine(root,"other.bin")}])&&
+            !PinnedLoopbackSendClient.MatchesHeld(held,fileId,[fact with{Bytes=held.Length+1}])&&
+            !PinnedLoopbackSendClient.MatchesHeld(held,"different-id",[fact]),"candidate rejects mismatched held source identity, path, length and manifest id");
+    }
+    static async Task CandidateRefusals(X509Certificate2 receiver,X509Certificate2 sender)
+    {
+        string nic=Guid.NewGuid().ToString("D");
+        var peer=new Send.PeerScope(new string('A',64),nic,"192.168.10.2",24,"192.168.10.3",53317,
+            Pin(receiver),Alias,Pin(sender),53317);
+        var row=new LocalSendDiscovery.NicSnapshot(nic,IPAddress.Parse(peer.LocalAddress),24,
+            LocalSendDiscovery.NicCategory.Private,LocalSendDiscovery.NicKind.Wifi,true,false,false);
+        var facts=new RouteProvider(row);
+        var fake=PrivateSendRouteAuthority.Synthetic(peer,facts,facts,TimeSpan.FromSeconds(30),CancellationToken.None,TimeSpan.FromSeconds(1));
+
+        var native=PrivateSendRouteAuthority.Native(peer,TimeSpan.FromSeconds(30),CancellationToken.None);
+        // Deliberately never StartAsync: no actual WMI/NLM/watch or real LAN socket.
+
+        using var c=new Queue();
+        string root=@"C:\Synthetic\Shelf",path=@"C:\Synthetic\Shelf\a.bin";Guid batch=Guid.NewGuid();
+        var fact=new M.Facts(batch,M.StageKind.Shelf,root,path,true,true,true,true,true,1,new(9,999,0),new(9,1,0),A.Bytes,Hash);
+        var manifest=M.Create(batch,M.StageKind.Shelf,root,[path],_=>fact);
+        var scope=new Q.VerifiedScope(Guid.NewGuid().ToString("D"),nic,peer.LocalAddress,24,peer.RemoteAddress,53317,peer.RemoteFingerprint);
+        var fresh=new Queue.Fresh(scope,peer,[fact]);var origin=new Queue.Origin(Guid.NewGuid(),0);
+        var offer=c.Propose(manifest,scope,origin,TimeSpan.FromMinutes(1))!;
+        if(!c.Approve(offer,manifest,origin,scope,[fact]))throw new InvalidOperationException("synthetic exact consent");
+        var attempt=c.TryBegin(offer,fresh,TimeSpan.FromSeconds(30))!;
+        bool refused=false;try{_=new PinnedLoopbackSendClient(peer,sender,fake,c,attempt,fresh);}catch(InvalidDataException){refused=true;}
+        Check(refused&&facts.Watches==0&&facts.Reads==0&&await fake.StopAsync(),"private candidate refuses synthetic route authority before any native work");
+        using var candidate=new PinnedLoopbackSendClient(peer,sender,native,c,attempt,fresh);
+        Check(!await candidate.Register()&&candidate.SocketAttempts==0,"private candidate cannot bypass consent with proof register");
+        var gate=Gate(peer,A);
+        Check(!await candidate.Prepare(gate,Approve(gate,"a"))&&candidate.SocketAttempts==0,"private candidate rejects direct wire-only approval");
+        Check(!await candidate.QueuePrepare(c,attempt,fresh)&&candidate.SocketAttempts==0&&attempt.Stop.IsCancellationRequested,
+            "unstarted authoritative watch refuses exact queue attempt before socket");
+        attempt.Dispose();await attempt.ReleaseCompleted.WaitAsync(TimeSpan.FromSeconds(2));
+        Check(await native.StopAsync(),"unstarted native authority exact cleanup without OS read");
+        using var c2=new Queue();var offer2=c2.Propose(manifest,scope,origin,TimeSpan.FromMinutes(1))!;
+        if(!c2.Approve(offer2,manifest,origin,scope,[fact]))throw new InvalidOperationException("synthetic second consent");
+        var attempt2=c2.TryBegin(offer2,fresh,TimeSpan.FromSeconds(30))!;
+        var native2=PrivateSendRouteAuthority.Native(peer,TimeSpan.FromSeconds(30),CancellationToken.None);
+        using var candidate2=new PinnedLoopbackSendClient(peer,sender,native2,c2,attempt2,fresh);
+        var foreign=new Queue.Attempt();
+        try{Check(!await candidate2.QueuePrepare(c2,foreign,fresh)&&candidate2.SocketAttempts==0&&!attempt2.Stop.IsCancellationRequested,
+            "foreign queue attempt cannot use candidate client");}
+        finally{foreign.RequestStop();foreign.Dispose();}
+        Check(await native2.StopAsync()&&SpinWait.SpinUntil(()=>attempt2.Stop.IsCancellationRequested,TimeSpan.FromSeconds(2))&&candidate2.SocketAttempts==0,
+            "authority stop between requests retires exact queue without socket");
+        attempt2.Dispose();await attempt2.ReleaseCompleted.WaitAsync(TimeSpan.FromSeconds(2));
+    }
+#endif
     static void Cleanup(string root)
     {
         using(var owner=OwnedReceiveWorkspace.OpenExplicitlyEnabled(root,true)!)
@@ -335,6 +405,10 @@ internal static class Program
             {
                 root=owner.Root;owner.BeginStageLocally();using var a=owner.CreateKeyLocally();using var b=owner.CreateKeyLocally();
                 using var ar=a.OpenSigningKey();using var br=b.OpenSigningKey();using var receiver=Cert(ar,true);using var sender=Cert(br,false);
+                #if CONNECT_SEND_PRIVATE_CANDIDATE
+                HeldCandidateProof(file);
+                await CandidateRefusals(receiver,sender);
+#endif
                 var pin=Convert.FromHexString(Pin(receiver));var now=DateTimeOffset.UtcNow;
                 Check(PinnedLoopbackSendClient.ValidPeer(receiver,pin,now)&&!PinnedLoopbackSendClient.ValidPeer(receiver,pin,now.AddHours(2)),"strict leaf validity and self-signature");
                 byte[] tampered=receiver.RawData.ToArray();tampered[^1]^=1;using var wrong=X509CertificateLoader.LoadCertificate(tampered);

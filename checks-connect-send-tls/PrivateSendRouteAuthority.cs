@@ -25,6 +25,7 @@ internal sealed class PrivateSendRouteAuthority
     Task? cleanup;
     bool started,ready,checking;
     internal CancellationToken Token=>token;
+    internal bool OwnsNativeScope(Send.PeerScope exact)=>peer==exact&&facts is WindowsConnectNicFacts&&ReferenceEquals(facts,changes);
     private PrivateSendRouteAuthority(Send.PeerScope peer,IConnectNicFacts facts,IConnectNetworkChangeSource changes,
         TimeSpan lifetime,CancellationToken cancel,TimeSpan factTimeout)
     {
@@ -119,7 +120,7 @@ internal sealed class PrivateSendRouteAuthority
                 var inFlight=work;
                 cleanup=Task.Run(async ()=>{
                     if(inFlight!=null)try{await inFlight.ConfigureAwait(false);}catch(Exception e) when(e is not OutOfMemoryException){}
-                    try{watcher?.Dispose();await cancellationWork!.ConfigureAwait(false);}
+                    try{try{watcher?.Dispose();}finally{await cancellationWork!.ConfigureAwait(false);}}
                     finally{deadlineRegistration.Dispose();externalRegistration.Dispose();deadline.Dispose();stop.Dispose();}
                 });
             }

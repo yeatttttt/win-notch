@@ -12,14 +12,20 @@ using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.Json;
 using Send=WinNotch.Integration.Connect.PhoneSendProtocol;
+using Queue=WinNotch.Integration.Connect.DeferredSendCoordinator;
+using M=WinNotch.Integration.Connect.DeferredFileManifest;
 
-// Isolated test adapter only. No DNS, proxy, redirects, real-LAN mode or production
-// entry point. Every HTTP operation creates at most one exact loopback TCP socket,
+// Isolated candidate wire adapter only. No DNS, proxy, redirects or production
+// entry point. Every HTTP operation creates at most one exact selected TCP socket,
 // with a new pinned mTLS handshake before any request bytes.
-internal sealed class PinnedLoopbackSendClient
+internal sealed class PinnedLoopbackSendClient : IDisposable
 {
     readonly Send.PeerScope peer;
-    readonly SendEndpointPlan endpoint;
+    readonly SendEndpointPlan? loopback;
+    readonly PrivateSendRouteAuthority? authority;
+    readonly Queue? queueOwner;
+    readonly Queue.Attempt? exactAttempt;
+    readonly CancellationTokenRegistration routeRevocation;
     readonly X509Certificate2 sender;
     readonly byte[] expectedPin;
     readonly Uri origin;
@@ -27,14 +33,48 @@ internal sealed class PinnedLoopbackSendClient
     internal int SuccessfulPins{get;private set;}
     internal PinnedLoopbackSendClient(Send.PeerScope peer,X509Certificate2 sender)
     {
-        endpoint=SendEndpointPlan.Loopback(peer);
-        if(!endpoint.IsLoopback||
+        authority=null;queueOwner=null;exactAttempt=null;routeRevocation=default;loopback=SendEndpointPlan.Loopback(peer);
+        if(!loopback.IsLoopback||
            !sender.HasPrivateKey||!string.Equals(Pin(sender),peer.SenderFingerprint,StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("proof only exact loopback and sender certificate");
         this.peer=peer;this.sender=sender;expectedPin=Convert.FromHexString(peer.RemoteFingerprint);
         if(expectedPin.Length!=32)throw new InvalidDataException("receiver pin bound");
         origin=new UriBuilder("https",peer.RemoteAddress,peer.RemotePort).Uri;
     }
+#if CONNECT_SEND_PRIVATE_CANDIDATE
+    // No executable candidate entry point exists: this factory requires the exact
+    // authoritative native owner, not a synthetic snapshot or caller-created plan.
+    // The owner must start its watch and retain it over the whole selected attempt.
+    internal PinnedLoopbackSendClient(Send.PeerScope peer,X509Certificate2 sender,PrivateSendRouteAuthority nativeAuthority,Queue coordinator,Queue.Attempt exact,Queue.Fresh fresh)
+    {
+        if(!nativeAuthority.OwnsNativeScope(peer)||peer.RemotePort!=53317||
+           !sender.HasPrivateKey||!string.Equals(Pin(sender),peer.SenderFingerprint,StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("native candidate scope refused");
+        loopback=null;authority=nativeAuthority;this.peer=peer;this.sender=sender;
+        queueOwner=coordinator;exactAttempt=exact;
+        expectedPin=Convert.FromHexString(peer.RemoteFingerprint);
+        if(expectedPin.Length!=32)throw new InvalidDataException("receiver pin bound");
+        origin=new UriBuilder("https",peer.RemoteAddress,peer.RemotePort).Uri;
+        if(fresh.Peer!=peer||!coordinator.RevalidateActive(exact,fresh))throw new InvalidDataException("exact queue attempt refused");
+        routeRevocation=authority.Token.Register(()=>coordinator.EndAttempt(exact));
+    }
+#endif
+    async Task<SendEndpointPlan> FreshEndpoint(CancellationToken cancel)
+    {
+        cancel.ThrowIfCancellationRequested();
+        if(loopback is {IsLoopback:true})return loopback;
+#if CONNECT_SEND_PRIVATE_CANDIDATE
+        if(authority!=null&&authority.OwnsNativeScope(peer))
+        {
+            var fresh=await authority.BeforeRequestAsync(peer).ConfigureAwait(false);
+            cancel.ThrowIfCancellationRequested();
+            if(fresh!=null&&!fresh.IsLoopback)return fresh;
+        }
+#endif
+        throw new IOException("route authority refused");
+    }
+    CancellationTokenSource OperationToken(CancellationToken cancel)
+        =>authority==null?CancellationTokenSource.CreateLinkedTokenSource(cancel):CancellationTokenSource.CreateLinkedTokenSource(cancel,authority.Token);
     internal static string Pin(X509Certificate2 cert)=>Convert.ToHexString(SHA256.HashData(cert.RawData));
     // Native LocalSend v1.19.x self-signed RSA certificate policy for this proof.
     // Verify the self-signature itself with .NET crypto (not just name equality or
@@ -77,7 +117,8 @@ internal sealed class PinnedLoopbackSendClient
         var uri=new Uri(origin,path);
         if(uri.Scheme!="https"||uri.Host!=peer.RemoteAddress||uri.Port!=peer.RemotePort||uri.UserInfo.Length!=0||uri.Fragment.Length!=0)
             throw new InvalidDataException("proof URI escaped endpoint");
-        using var deadline=CancellationTokenSource.CreateLinkedTokenSource(cancel);deadline.CancelAfter(limit);
+        using var deadline=OperationToken(cancel);deadline.CancelAfter(limit);
+        _=await FreshEndpoint(deadline.Token).ConfigureAwait(false);
         int attempts=0,pins=0;
         using var handler=new SocketsHttpHandler{
             UseProxy=false,AllowAutoRedirect=false,UseCookies=false,AutomaticDecompression=DecompressionMethods.None,
@@ -85,7 +126,8 @@ internal sealed class PinnedLoopbackSendClient
             ConnectCallback=async (context,ct)=>{
                 if(Interlocked.Increment(ref attempts)!=1)throw new IOException("retry prohibited");
                 SocketAttempts++;
-                if(!endpoint.IsLoopback||!endpoint.Dials(context.DnsEndPoint))throw new IOException("peer route refused");
+                var endpoint=await FreshEndpoint(ct).ConfigureAwait(false);
+                if(!endpoint.Dials(context.DnsEndPoint))throw new IOException("peer route refused");
                 var socket=new Socket(AddressFamily.InterNetwork,SocketType.Stream,ProtocolType.Tcp);
                 try
                 {
@@ -102,7 +144,7 @@ internal sealed class PinnedLoopbackSendClient
                 ClientCertificates=new X509CertificateCollection{sender},LocalCertificateSelectionCallback=(_,_,_,_,_)=>sender,
                 CertificateChainPolicy=new X509ChainPolicy{DisableCertificateDownloads=true,RevocationMode=X509RevocationMode.NoCheck},
                 RemoteCertificateValidationCallback=(_,cert,_,errors)=>{
-                    if(Interlocked.Increment(ref pins)!=1||(errors&~(SslPolicyErrors.RemoteCertificateChainErrors|SslPolicyErrors.RemoteCertificateNameMismatch))!=0||
+                    if(deadline.IsCancellationRequested||Interlocked.Increment(ref pins)!=1||(errors&~(SslPolicyErrors.RemoteCertificateChainErrors|SslPolicyErrors.RemoteCertificateNameMismatch))!=0||
                        !ValidPeer(cert,expectedPin,DateTimeOffset.UtcNow))return false;
                     SuccessfulPins++;return true;
                 }
@@ -116,12 +158,14 @@ internal sealed class PinnedLoopbackSendClient
         if(response.Content.Headers.ContentLength>maxReply)throw new InvalidDataException("reply bound");
         await using var body=await response.Content.ReadAsStreamAsync(deadline.Token);byte[] bytes=new byte[maxReply+1];int used=0;
         while(true){int read=await body.ReadAsync(bytes.AsMemory(used),deadline.Token);if(read==0)break;used+=read;if(used>maxReply)throw new InvalidDataException("reply bound");}
+        deadline.Token.ThrowIfCancellationRequested();
         return new((int)response.StatusCode,bytes[..used]);
     }
     static StringContent Json(string json)=>new(json,Encoding.UTF8,"application/json");
     static bool ExpectedFailure(Exception e)=>e is HttpRequestException or IOException or InvalidDataException or OperationCanceledException or CryptographicException;
     internal async Task<bool> Register(CancellationToken cancel=default)
     {
+        if(authority!=null)return false;
         try
         {
             var json=JsonSerializer.Serialize(new{alias="WinNotch",version="2.2",deviceModel="WinNotch",deviceType="desktop",
@@ -154,6 +198,7 @@ internal sealed class PinnedLoopbackSendClient
     }
     internal async Task<bool> Prepare(Send gate,Send.Approval approval,CancellationToken cancel=default)
     {
+        if(authority!=null)return false;
         var permit=gate.BeginPrepare(approval,peer);if(permit==null)return false;
         using var lease=Lease(gate,cancel);
         try
@@ -165,6 +210,7 @@ internal sealed class PinnedLoopbackSendClient
     }
     internal async Task<bool> Upload(Send gate,string id,FileStream held,CancellationToken cancel=default)
     {
+        if(authority!=null)return false;
         var permit=gate.BeginUpload(id,peer);if(permit==null)return false;
         using var lease=Lease(gate,cancel);
         ExactContent? content=null;
@@ -186,11 +232,108 @@ internal sealed class PinnedLoopbackSendClient
     }
     internal async Task<bool> Cancel(Send gate,CancellationToken cancel=default)
     {
+        if(authority!=null)return false;
         var permit=gate.Cancel(peer);if(permit==null)return false;
         using var lease=Lease(gate,cancel);
         try{using var body=new ByteArrayContent([]);return (await Request(permit.PathAndQuery,body,1024,TimeSpan.FromSeconds(3),lease.Token)).Status==200;}
         catch(Exception e) when(ExpectedFailure(e)){return false;}
     }
+#if CONNECT_SEND_PRIVATE_CANDIDATE
+    static Queue.Fresh FreezeFresh(Queue.Fresh fresh)
+    {
+        if(fresh.Facts.Count is <1 or >Send.MaximumFiles)throw new InvalidDataException("fresh manifest bound");
+        var copy=fresh.Facts.Take(Send.MaximumFiles+1).ToArray();
+        if(copy.Length!=fresh.Facts.Count||copy.Length>Send.MaximumFiles||copy.Any(f=>f==null))throw new InvalidDataException("fresh manifest changed");
+        return fresh with{Facts=Array.AsReadOnly(copy)};
+    }
+    internal async Task<bool> QueuePrepare(Queue coordinator,Queue.Attempt exact,Queue.Fresh fresh)
+    {
+        if(authority==null||!ReferenceEquals(queueOwner,coordinator)||!ReferenceEquals(exactAttempt,exact)||fresh.Peer!=peer)return false;
+        using var cancel=OperationToken(exact.Stop);
+        // Stop is bound to this exact coordinator attempt; invalidation retires
+        // locally before the network can continue. No advisory HTTP cancel here.
+        try
+        {
+            fresh=FreezeFresh(fresh);
+            _=await FreshEndpoint(cancel.Token).ConfigureAwait(false);
+            var permit=coordinator.BeginPrepare(exact,fresh);if(permit==null)return false;
+            using var body=Json(permit.Wire.Json);
+            var reply=await Request(Send.PreparePath,body,Send.MaximumResponseBytes,TimeSpan.FromSeconds(30),cancel.Token);
+            return coordinator.ApplyPrepare(exact,permit,fresh,reply.Status,reply.Body);
+        }
+        catch(Exception e) when(ExpectedFailure(e)){coordinator.EndAttempt(exact);return false;}
+    }
+    // Additional candidate defense: prove the actual file handle's immutable
+    // identity against the exact admitted manifest facts. FileShare.Read acquisition
+    // and protected root ownership still belong to the stage owner, not this layer.
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    readonly record struct HeldIdentity(ulong VolumeSerial,ulong Low,ulong High);
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    struct HeldAttributes{internal uint Attributes,Tag;}
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    struct HeldStandard{internal long AllocationSize,EndOfFile;internal uint Links;internal byte DeletePending,Directory;}
+    [System.Runtime.InteropServices.DllImport("kernel32.dll",SetLastError=true,ExactSpelling=true)]
+    [return:System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
+    static extern bool GetFileInformationByHandleEx(Microsoft.Win32.SafeHandles.SafeFileHandle h,int kind,out HeldIdentity info,uint size);
+    [System.Runtime.InteropServices.DllImport("kernel32.dll",SetLastError=true,ExactSpelling=true)]
+    [return:System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
+    static extern bool GetFileInformationByHandleEx(Microsoft.Win32.SafeHandles.SafeFileHandle h,int kind,out HeldAttributes info,uint size);
+    [System.Runtime.InteropServices.DllImport("kernel32.dll",SetLastError=true,ExactSpelling=true)]
+    [return:System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
+    static extern bool GetFileInformationByHandleEx(Microsoft.Win32.SafeHandles.SafeFileHandle h,int kind,out HeldStandard info,uint size);
+    [System.Runtime.InteropServices.DllImport("kernel32.dll",CharSet=System.Runtime.InteropServices.CharSet.Unicode,SetLastError=true,ExactSpelling=true)]
+    static extern uint GetFinalPathNameByHandleW(Microsoft.Win32.SafeHandles.SafeFileHandle h,StringBuilder name,uint size,uint flags);
+    internal static bool MatchesHeld(FileStream held,string id,IReadOnlyList<M.Facts> facts)
+    {
+        if(!OperatingSystem.IsWindows()||held.CanWrite||!held.CanRead||!held.CanSeek||facts.Count is <1 or >Send.MaximumFiles)return false;
+        int ordinal=-1;
+        for(int i=0;i<facts.Count;i++)if(id==$"{facts[i].BatchId:N}-{i:D2}"){if(ordinal>=0)return false;ordinal=i;}
+        if(ordinal<0)return false;var expected=facts[ordinal];var h=held.SafeFileHandle;
+        if(!expected.StableReadHandle||!expected.OwnedExactBatch||!expected.NoReparseTraversal||!expected.LocalVolume||!expected.RegularFile||expected.LinkCount!=1||
+           !GetFileInformationByHandleEx(h,18,out HeldIdentity identity,(uint)System.Runtime.InteropServices.Marshal.SizeOf<HeldIdentity>())||
+           identity.VolumeSerial!=expected.Identity.VolumeSerial||identity.Low!=expected.Identity.FileIdLow||identity.High!=expected.Identity.FileIdHigh||
+           !GetFileInformationByHandleEx(h,9,out HeldAttributes attrs,(uint)System.Runtime.InteropServices.Marshal.SizeOf<HeldAttributes>())||
+           (attrs.Attributes&(uint)(FileAttributes.Directory|FileAttributes.ReparsePoint))!=0||
+           !GetFileInformationByHandleEx(h,1,out HeldStandard standard,(uint)System.Runtime.InteropServices.Marshal.SizeOf<HeldStandard>())||
+           standard.Directory!=0||standard.DeletePending!=0||standard.Links!=1||standard.EndOfFile!=expected.Bytes||held.Length!=expected.Bytes)
+            return false;
+        var path=new StringBuilder(2048);uint length=GetFinalPathNameByHandleW(h,path,(uint)path.Capacity,0);
+        return length>0&&length<path.Capacity&&string.Equals(path.ToString(),@"\\?\"+expected.Path,StringComparison.OrdinalIgnoreCase);
+    }
+    internal async Task<bool> QueueUpload(Queue coordinator,Queue.Attempt exact,string id,Queue.Fresh fresh,FileStream held)
+    {
+        if(authority==null||!ReferenceEquals(queueOwner,coordinator)||!ReferenceEquals(exactAttempt,exact)||fresh.Peer!=peer)return false;
+        using var cancel=OperationToken(exact.Stop);
+        Queue.Upload? permit=null;ExactContent? content=null;
+        try
+        {
+            fresh=FreezeFresh(fresh);
+            _=await FreshEndpoint(cancel.Token).ConfigureAwait(false);
+            permit=coordinator.BeginUpload(exact,id,fresh);if(permit==null)return false;
+            if(!MatchesHeld(held,id,fresh.Facts))throw new InvalidDataException("held identity mismatch");
+            cancel.Token.ThrowIfCancellationRequested();
+            // The future stage owner must supply the actual no-write/delete handle
+            // and independently verified exact manifest facts. This layer never
+            // opens a caller path; it hashes and serializes that same held stream.
+            string computed=await HashHeld(held,permit.Wire.File.Bytes,cancel.Token);
+            if(!string.Equals(computed,permit.Wire.File.Sha256,StringComparison.OrdinalIgnoreCase)||held.Length!=permit.Wire.File.Bytes)
+                throw new InvalidDataException("held hash mismatch");
+            if(!MatchesHeld(held,id,fresh.Facts))throw new InvalidDataException("held identity changed");
+            held.Position=0;using(content=new(held,permit.Wire.File.Bytes))
+            {
+                var reply=await Request(permit.Wire.PathAndQuery,content,1024,TimeSpan.FromSeconds(30),cancel.Token);
+                return coordinator.CompleteUpload(exact,permit,fresh,reply.Status,content.Written,content.Hash??"");
+            }
+        }
+        catch(Exception e) when(ExpectedFailure(e))
+        {
+            if(permit!=null)coordinator.CompleteUpload(exact,permit,fresh,0,content?.Written??0,content?.Hash??"");
+            coordinator.EndAttempt(exact);return false;
+        }
+    }
+#endif
+    // Caller disposes only after all request tasks have unwound; queue owner releases the exact attempt separately.
+    public void Dispose(){if(queueOwner!=null&&exactAttempt!=null)queueOwner.EndAttempt(exactAttempt);routeRevocation.Dispose();}
     sealed class ExactContent(FileStream held,long size):HttpContent
     {
         int serialized;
