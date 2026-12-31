@@ -241,11 +241,12 @@ internal sealed class DeferredSendCoordinator : IDisposable
     internal Q.Snapshot? Inspect(Proposal exact)
     {lock(gate){SweepRun();return Known(exact)?queue.Inspect(exact.QueueOffer):null;}}
     internal bool Dismiss(Proposal exact)
-    {lock(gate){SweepRun();return Known(exact)&&!ReferenceEquals(drainingProposal,exact)&&queue.Dismiss(exact.QueueOffer)&&proposals.Remove(exact.QueueOffer.Nonce);}}
-    // Same exact terminal row cannot release ledger/cache capacity while its
-    // old transport still owns a held stage or cancellation callbacks.
+    {lock(gate){SweepRun();return Known(exact)&&!ReferenceEquals(active?.Proposal,exact)&&!ReferenceEquals(drainingProposal,exact)&&queue.Dismiss(exact.QueueOffer)&&proposals.Remove(exact.QueueOffer.Nonce);}}
+    // Same exact row cannot release capacity while active OR draining. The
+    // independent queue sweep can cross expiry after SweepRun; checking
+    // terminal state alone would drop an active transport's ledger.
     internal bool Dismiss(Proposal exact,long expectedRevision,Guid nonce,Q.VerifiedScope scope)
-    {lock(gate){SweepRun();return Known(exact)&&!ReferenceEquals(drainingProposal,exact)&&queue.Dismiss(exact.QueueOffer,expectedRevision,nonce,scope)&&proposals.Remove(nonce);}}
+    {lock(gate){SweepRun();return Known(exact)&&!ReferenceEquals(active?.Proposal,exact)&&!ReferenceEquals(drainingProposal,exact)&&queue.Dismiss(exact.QueueOffer,expectedRevision,nonce,scope)&&proposals.Remove(nonce);}}
     void Deadline(Run expected){lock(gate){if(ReferenceEquals(active,expected))Finish(expected);}}
     void SweepRun(){if(active is { } run&&(run.Token.Stop.IsCancellationRequested||run.Wire.RemainingLifetime<=TimeSpan.Zero||clock.GetElapsedTime(run.Proposal.Started)>=run.Proposal.Lifetime))Finish(run);}
     void Finish(Run run){queue.EndAttempt(run.QueueAttempt);Retire(run);}

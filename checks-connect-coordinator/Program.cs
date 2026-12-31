@@ -10,9 +10,19 @@ using C=WinNotch.Integration.Connect.DeferredSendCoordinator;
 sealed class Clock:TimeProvider
 {
     long now;
+    int readsBeforeCross;long crossingTicks;
+    internal bool Crossed{get;private set;}
     readonly List<Timer> timers=new();
     public override long TimestampFrequency=>TimeSpan.TicksPerSecond;
-    public override long GetTimestamp()=>now;
+    public override long GetTimestamp()
+    {
+        long result=now;
+        if(readsBeforeCross>0&&--readsBeforeCross==0){now+=crossingTicks;Crossed=true;}
+        return result;
+    }
+    // Simulates expiry crossing between consecutive monotonic reads while
+    // the real timer callback is delayed. No callback is fired here.
+    internal void CrossAfterReads(int count,TimeSpan span){readsBeforeCross=count;crossingTicks=span.Ticks;Crossed=false;}
     public override ITimer CreateTimer(TimerCallback callback,object? state,TimeSpan dueTime,TimeSpan period)
     {var timer=new Timer(this,callback,state);timers.Add(timer);timer.Change(dueTime,period);return timer;}
     internal void Advance(TimeSpan span)
@@ -86,8 +96,40 @@ static class Program
             !c.Cancel(replacement,released.Revision,p.QueueOffer.Nonce,Scope)&&c.TryBegin(replacement,Fresh with{Facts=[otherFact]},LeaseTime)==null,
             "capacity restored without inherited approval or replay");
     }
+    static void DismissExpiryRace()
+    {
+        foreach(bool revisionBound in new[]{false,true})
+        {
+            var clock=new Clock();using var c=new C(clock);
+            var p=Approved(c,TimeSpan.FromSeconds(60));var active=Begin(c,p,TimeSpan.FromSeconds(60));
+            var u=Admit(c,active,Id1,Id2);
+            clock.Advance(TimeSpan.FromSeconds(59));var before=c.Inspect(p)!;
+            Check(before.State==Q.Phase.Uploading&&!active.Stop.IsCancellationRequested,"active upload before crossing deadline");
+            // SweepRun sees both wire and proposal at 59 seconds. The next
+            // queue timestamp would see 60 seconds and could terminalize the
+            // ledger despite active transport; do not enter queue.Dismiss.
+            // A guessed future revision must not match that independent sweep.
+            clock.CrossAfterReads(2,TimeSpan.FromSeconds(1));
+            bool dismissed=revisionBound?
+                c.Dismiss(p,checked(before.Revision+1),p.QueueOffer.Nonce,Scope):
+                c.Dismiss(p);
+            Check(clock.Crossed&&!dismissed&&!active.Stop.IsCancellationRequested,
+                "expiry crossing refuses active terminal dismissal before independent sweep: "+revisionBound);
+            var terminal=c.Inspect(p)!;
+            Check(terminal.State==Q.Phase.Expired&&terminal.Items.Single(i=>i.Id==Id1).State==Q.ItemState.Uncertain&&
+                active.Stop.IsCancellationRequested&&c.Propose(Manifest,Scope,Origin,LongLife)==null,
+                "crossed expiry preserves uncertain exact terminal ledger and retires transport");
+            Check(!c.Dismiss(p)&&!c.Dismiss(p,terminal.Revision,p.QueueOffer.Nonce,Scope)&&
+                !c.CompleteUpload(active,u,Fresh,200,3,Hash),"both overloads refuse exact draining proposal and late ACK");
+            Release(active);var released=c.Inspect(p)!;
+            Check(released.Revision>terminal.Revision&&!c.Dismiss(p,terminal.Revision,p.QueueOffer.Nonce,Scope)&&
+                c.Dismiss(p,released.Revision,p.QueueOffer.Nonce,Scope),
+                "release advances revision; only refreshed exact dismissal frees ledger");
+        }
+    }
     static void Main()
     {
+        DismissExpiryRace();
         ExactActionsAndCapacity();
         var clock=new Clock();using var c=new C(clock);
         var p=Proposed(c);Check(c.TryBegin(p,Fresh,LeaseTime)==null,"no implicit consent");
