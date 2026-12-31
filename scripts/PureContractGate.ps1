@@ -33,7 +33,8 @@ $required = @(
     @{Id='deferred-file-manifest'; Project='checks-connect-manifest/Checks.Connect.Manifest.csproj'; Marker='^PASS [1-9][0-9]* pure manifest checks\. Synthetic facts/bytes only; no file/ACL/handle/network access performed\.$'},
     @{Id='file-drop-routing'; Project='checks-file-drop-routing/Checks.FileDropRouting.csproj'; Marker='^PASS [1-9][0-9]* pure drop routing checks; no file or network operations$'},
     @{Id='openrgb-protocol'; Project='checks-openrgb-protocol/Checks.OpenRgbProtocol.csproj'; Marker='^PASS [1-9][0-9]* pure OpenRGB frame/negotiation/device checks$'},
-    @{Id='flight-recorder'; Project='checks-flight-recorder/Checks.FlightRecorder.csproj'; Marker='^PASS [1-9][0-9]* pure flight recorder checks\. Synthetic monotonic ticks and metrics only; no collectors/files/network/UI\. Steady 10000 samples allocated [0-9]+ bytes; fixed ring item payload [1-9][0-9]* bytes\.$'}
+    @{Id='flight-recorder'; Project='checks-flight-recorder/Checks.FlightRecorder.csproj'; Marker='^PASS [1-9][0-9]* pure flight recorder checks\. Synthetic monotonic ticks and metrics only; no collectors/files/network/UI\. Steady 10000 samples allocated [0-9]+ bytes; fixed ring item payload [1-9][0-9]* bytes\.$'},
+    @{Id='flight-recorder-export'; Project='checks-flight-recorder-export/Checks.FlightRecorder.Export.csproj'; Marker='^PASS [1-9][0-9]* pure flight recorder export checks\. Frozen synthetic snapshots only; in-memory JSON, no file/network/UI\. Maximum fixture [1-9][0-9]* bytes\.$'}
 )
 $settings = 'checks-settings-regression/ExtraDetailsContract.ps1'
 # Explicit suite IDs, never glob-discovery. Missing required paths fail before
