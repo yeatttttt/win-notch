@@ -136,7 +136,8 @@ internal sealed class LiveData : IDisposable
     }
     internal void CodexWatchSessionChanged(Microsoft.Win32.SessionSwitchReason reason)
     {
-        if(reason is Microsoft.Win32.SessionSwitchReason.SessionLock or Microsoft.Win32.SessionSwitchReason.SessionLogoff or Microsoft.Win32.SessionSwitchReason.ConsoleDisconnect or Microsoft.Win32.SessionSwitchReason.RemoteDisconnect)codexRecovery.SessionEvent(true);
+        if(reason==Microsoft.Win32.SessionSwitchReason.SessionLock)codexRecovery.SessionEvent(true);
+        else if(reason is Microsoft.Win32.SessionSwitchReason.SessionLogoff or Microsoft.Win32.SessionSwitchReason.ConsoleDisconnect or Microsoft.Win32.SessionSwitchReason.RemoteDisconnect)codexRecovery.SessionLost();
         else if(reason==Microsoft.Win32.SessionSwitchReason.SessionUnlock)codexRecovery.SessionEvent(false);
     }
     internal void ApplyCodexWatchSessionState(bool locked)

@@ -14,9 +14,10 @@ internal static class CodexLimits
     {
         var limits = result.GetProperty("rateLimits");
         bool mapped=false,validMap=false;
-        if (result.TryGetProperty("rateLimitsByLimitId", out var all) && all.ValueKind == JsonValueKind.Object &&
+        bool mapDeclared=result.TryGetProperty("rateLimitsByLimitId",out var all)&&all.ValueKind!=JsonValueKind.Null;
+        if (mapDeclared && all.ValueKind == JsonValueKind.Object &&
             all.TryGetProperty("codex", out var codex)) {limits=codex;mapped=true;validMap=UniqueObject(all);}
-        bool trustedBucket=UniqueObject(result)&&UniqueObject(limits)&&(!mapped||validMap)&&
+        bool trustedBucket=UniqueObject(result)&&UniqueObject(limits)&&(!mapDeclared||mapped&&validMap)&&
             (limits.TryGetProperty("limitId",out var id)&&id.ValueKind!=JsonValueKind.Null
                 ?id.ValueKind==JsonValueKind.String&&id.GetString()=="codex":mapped);
         var rows = new List<Window>();

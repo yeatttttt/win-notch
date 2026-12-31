@@ -131,6 +131,20 @@ internal sealed class CodexRecoveryWatch : IDisposable
             if(locked){lockGeneration++;uiLocked=true;Reset(enabled?CodexRecoveryState.Waiting:CodexRecoveryState.Off);}
         }
     }
+    // Unlike SessionLock, Windows disconnect/logoff does not enqueue the
+    // shared clipboard UI retirement callback. The watch has no private UI
+    // draft to scrub: retire its entire in-memory proof synchronously here.
+    // A reconnect is not unlock evidence; only a genuine Unlock plus its
+    // existing dispatcher application can reopen fresh admission.
+    internal void SessionLost()
+    {
+        lock(sync)
+        {
+            if(disposed)return;
+            physicalLocked=uiLocked=true;retiredGeneration=++lockGeneration;
+            Reset(enabled?CodexRecoveryState.Waiting:CodexRecoveryState.Off);
+        }
+    }
     internal void ApplySessionState(bool locked)
     {
         lock(sync)

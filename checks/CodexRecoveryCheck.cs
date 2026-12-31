@@ -258,6 +258,20 @@ internal static class CodexRecoveryCheck
         Check(!CodexLimits.Parse(Json("""{"rateLimits":{},"rateLimitsByLimitId":{"codex":{"limitId":"codex","primary":{"usedPercent":70,"windowDurationMins":300,"resetsAt":2000000000}},"codex":{"limitId":"codex","primary":{"usedPercent":70,"windowDurationMins":300,"resetsAt":2000000000}}}}""")).Single().ResetEstimateTrusted&&
             !CodexLimits.Parse(Json("""{"rateLimits":{},"rateLimitsByLimitId":{"codex":{"limitId":"other","primary":{"usedPercent":70,"windowDurationMins":300,"resetsAt":2000000000}}}}""")).Single().ResetEstimateTrusted,
             "duplicate or contradictory Codex bucket never qualifies for reset highlight");
+        string legacy=JsonSerializer.Serialize(new{limitId="codex",primary=new{usedPercent=70,windowDurationMins=300,resetsAt=now.AddMinutes(2).ToUnixTimeSeconds()}});
+        foreach(string declaration in new[]{"{}", "[]", "\"malformed\"", "{\"other\":{}}", "null,\"rateLimitsByLimitId\":{}"})
+        {
+            var fallback=CodexLimits.Parse(Json("{\"rateLimits\":"+legacy+",\"rateLimitsByLimitId\":"+declaration+"}")).Single();
+            Check(fallback.Remaining==30&&fallback.Reset.HasValue&&!fallback.ResetEstimateTrusted&&
+                !CodexLimits.ResetImminent(fallback.Reset,fallback.ResetEstimateTrusted,observed,true,now),
+                "declared invalid or missing Codex map preserves legacy percentages but never trusts reset estimate");
+        }
+        foreach(string absent in new[]{"",",\"rateLimitsByLimitId\":null"})
+        {
+            var legacyOnly=CodexLimits.Parse(Json("{\"rateLimits\":"+legacy+absent+"}")).Single();
+            Check(legacyOnly.Remaining==30&&legacyOnly.ResetEstimateTrusted&&CodexLimits.ResetImminent(legacyOnly.Reset,true,observed,true,now),
+                "absent or null map permits explicit valid legacy Codex window");
+        }
         using var defaults=new CodexRecoveryWatch(initialEnabled:true);
         Check(defaults.Snapshot.Enabled&&Observe(defaults,Observation(true))==null,"default-enabled controller initial allowed stays silent");
         defaults.SessionEvent(true);defaults.SetEnabled(false);defaults.SetEnabled(true);
@@ -355,6 +369,24 @@ internal static class CodexRecoveryCheck
             }
             shell.Feeds.PublishCodexWatch(Observe(gate,Observation(true)));
             Check(Count()==1,"unlock never inherits previous blocked state");
+            // Actual session subscription only posts Lock/Unlock UI updates.
+            // A disconnect must retire Codex's own RAM proof without relying
+            // on a non-existent shared clipboard retirement callback.
+            Observe(gate,Observation(false));notice=Observe(gate,Observation(true))!;
+            using(var notification=new SessionPrivacySubscription(handler=>notify=handler,handler=>notify=null,sessionQueue.Enqueue,shell.SetClipboardSessionLocked,shell.ClipboardTemplateSessionChanged))
+            {
+                notify!(null!,new Microsoft.Win32.SessionSwitchEventArgs(Microsoft.Win32.SessionSwitchReason.RemoteDisconnect));
+                shell.Feeds.PublishCodexWatch(notice);
+                Check(sessionQueue.Count==0&&Count()==1&&gate.Begin()==null,
+                    "disconnect immediately retires pending Codex notice without shared UI callback");
+                notify!(null!,new Microsoft.Win32.SessionSwitchEventArgs(Microsoft.Win32.SessionSwitchReason.RemoteConnect));
+                Check(sessionQueue.Count==0&&gate.Begin()==null,"reconnect alone is not session unlock evidence");
+                notify!(null!,new Microsoft.Win32.SessionSwitchEventArgs(Microsoft.Win32.SessionSwitchReason.SessionUnlock));
+                Check(sessionQueue.Count==1&&gate.Begin()==null,"genuine unlock waits for dispatcher before fresh admission");
+                sessionQueue.Dequeue()();
+            }
+            Check(Observe(gate,Observation(true))==null&&gate.Snapshot.State==CodexRecoveryState.Allowed&&Count()==1,
+                "confirmed unlock after disconnect resumes fresh watch, never stale false-to-true notice");
             shell.Feeds.PublishCodexWatch(Observe(gate,null));Layout("unavailable");
             Check(shell.Feeds.CodexWatch.State==CodexRecoveryState.Unavailable&&status.Text.Contains(en?"unavailable":"недоступно",StringComparison.OrdinalIgnoreCase),"unknown protocol status exposed honestly");
             present.Invoke(view,[false]);var retired=status.Text;Observe(gate,Observation(false));notice=Observe(gate,Observation(true))!;
