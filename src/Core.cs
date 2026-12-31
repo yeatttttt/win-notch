@@ -106,6 +106,9 @@ internal sealed partial class Core : IDisposable
     internal void Start(Preferences initial, Func<Task>? checkUpdates = null)
     {
         preferences = initial.RuntimeProjection();
+#if MICROPHONE_CANDIDATE
+        window.MicrophoneCandidate=audio.Microphone;
+#endif
 #if FLIGHT_RECORDER_CANDIDATE
         if(window.Feeds.AttachFlightRecorderCandidate() is {} recorderFeed)
         {

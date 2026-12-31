@@ -140,7 +140,16 @@ public partial class Capsule : Window
     }
     internal bool Playing { get; set; }
     internal bool SystemNotice => toast.IsEnabled && MiniIcon.Text != "\uE8D6";
-    internal bool Expanded { get; private set; }
+    bool expanded;
+    internal bool Expanded
+    {
+        get=>expanded;
+        private set
+        {
+            if(!value&&expanded&&CurrentWidget is Widgets.SoundAndDisplay sound)sound.RetireMicrophone();
+            expanded=value;
+        }
+    }
     internal bool OutsideHookActive => outside.Active;
     internal event Action? ModeChanged;
     internal Widgets.Player Player { get; } = new();
@@ -403,6 +412,7 @@ public partial class Capsule : Window
         if (PageOpen) ClosePage();
         if (!Expanded) Toggle();
         tools?.SuspendPinnedView();
+        if(CurrentWidget is Widgets.SoundAndDisplay soundLeaving)soundLeaving.RetireMicrophone();
         if(CurrentWidget is Widgets.TransferPage clipboardPage)clipboardPage.Clipboard.ResetSearchOnDeactivation();
         if(CurrentWidget is Widgets.WeatherPage weatherPage)weatherPage.TryCloseParallelDetailOrEdit();
         preview = false;

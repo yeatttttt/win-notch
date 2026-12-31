@@ -19,6 +19,16 @@ internal sealed class AudioService : IMMNotificationClient, IDisposable
     AudioEndpointVolumeNotificationDelegate? outputNotification;
     AudioRouteStamp? outputStamp;
     readonly AudioRouteGate routes=new();
+#if MICROPHONE_CANDIDATE
+    internal MicrophoneController Microphone {get;}
+    IMicrophoneEndpoint? OpenMicrophone(Action invalidate)
+    {
+        if(devices==null||!devices.HasDefaultAudioEndpoint(DataFlow.Capture,Role.Communications))return null;
+        var device=devices.GetDefaultAudioEndpoint(DataFlow.Capture,Role.Communications);
+        try{return new CommunicationsMicrophoneEndpoint(devices,device,invalidate);}
+        catch{device.Dispose();throw;}
+    }
+#endif
     WasapiLoopbackCapture? capture;
     bool wanted;
     readonly float[] levels = new float[5];
@@ -32,6 +42,9 @@ internal sealed class AudioService : IMMNotificationClient, IDisposable
     internal AudioService(Dispatcher dispatcher)
     {
         this.dispatcher = dispatcher;
+#if MICROPHONE_CANDIDATE
+        Microphone=new(Post,action=>dispatcher.InvokeAsync(action),OpenMicrophone);
+#endif
         _ = Task.Run(async () =>
         {
             await foreach (var action in queue.Reader.ReadAllAsync())
@@ -39,7 +52,13 @@ internal sealed class AudioService : IMMNotificationClient, IDisposable
         });
     }
 
-    internal void Start()=>RequestConnect(false);
+    internal void Start()
+    {
+#if MICROPHONE_CANDIDATE
+        Microphone.InvalidateRoute();
+#endif
+        RequestConnect(false);
+    }
     internal void Listen(bool enabled) => Post(() =>
     {
         wanted = enabled;
@@ -192,15 +211,41 @@ internal sealed class AudioService : IMMNotificationClient, IDisposable
     public void OnDefaultDeviceChanged(DataFlow flow, Role role, string id)
     {
         if(flow==DataFlow.Render&&role==Role.Multimedia)RequestConnect(true);
+#if MICROPHONE_CANDIDATE
+        if(flow==DataFlow.Capture&&role==Role.Communications)Microphone.InvalidateRoute();
+#endif
     }
-    public void OnDeviceStateChanged(string id, DeviceState state) { }
-    public void OnDeviceAdded(string id) { }
-    public void OnDeviceRemoved(string id) { }
-    public void OnPropertyValueChanged(string id, PropertyKey key) { }
+    public void OnDeviceStateChanged(string id, DeviceState state)
+    {
+#if MICROPHONE_CANDIDATE
+        Microphone.InvalidateRoute();
+#endif
+    }
+    public void OnDeviceAdded(string id)
+    {
+#if MICROPHONE_CANDIDATE
+        Microphone.InvalidateRoute();
+#endif
+    }
+    public void OnDeviceRemoved(string id)
+    {
+#if MICROPHONE_CANDIDATE
+        Microphone.InvalidateRoute();
+#endif
+    }
+    public void OnPropertyValueChanged(string id, PropertyKey key)
+    {
+#if MICROPHONE_CANDIDATE
+        Microphone.InvalidateRoute();
+#endif
+    }
 
     public void Dispose()
     {
         if(!routes.Close())return;
+#if MICROPHONE_CANDIDATE
+        Microphone.Dispose();
+#endif
         Post(()=>
         {
             try{Disconnect();}

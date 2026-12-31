@@ -566,7 +566,7 @@ public partial class Capsule
             h=Math.Min(availableHeight,240+extraHeader+(contentWidth<620&&VisibleTab(CompactTab.Clipboard)?30:0));
         if(sectionFirst&&compactTab==CompactTab.Notifications)h=Math.Min(availableHeight,contentWidth<430&&compactContent?.Child is InboxPage notifications?notifications.HasDetailBody?400:notifications.HasVisibleDetail?300:250:250);
         if(sectionFirst&&compactTab==CompactTab.Mixer&&compactContent?.Child is SoundAndDisplay soundHeight)
-            h=Math.Min(availableHeight,(soundHeight.HasSony?contentWidth<590?Math.Min(470,Math.Max(390,Math.Ceiling(soundHeight.HeightAt(contentWidth))+headerHeight+10)):240:soundHeight.HasSnapshot&&!soundHeight.HasSessions?180:230)+extraHeader);
+            h=Math.Min(availableHeight,(soundHeight.HasMicrophone?Math.Min(470,Math.Max(240,Math.Ceiling(soundHeight.HeightAt(contentWidth))+headerHeight+10)):soundHeight.HasSony?contentWidth<590?Math.Min(470,Math.Max(390,Math.Ceiling(soundHeight.HeightAt(contentWidth))+headerHeight+10)):240:soundHeight.HasSnapshot&&!soundHeight.HasSessions?180:230)+extraHeader);
         if(sectionFirst&&compactTab==CompactTab.Calendar&&compactContent?.Child is AgendaPage planner)
         {
             double chrome=headerHeight+extraHeader+12;
@@ -654,6 +654,7 @@ public partial class Capsule
         if(compactTab==CompactTab.Tools)tools?.SuspendPinnedView();
         if(CurrentWidget is WeatherPage weatherLeaving)weatherLeaving.TryCloseParallelDetailOrEdit();
         if(!CurrentCompactHeader(header)||!ReferenceEquals(compactContent,host))return;
+        if(CurrentWidget is SoundAndDisplay retiringSound)retiringSound.RetireMicrophone();
         host.Child = null;
         if(!CurrentCompactHeader(header)||!ReferenceEquals(compactContent,host))return;
         int direction = Math.Sign(Order(tab) - Order(compactTab));
@@ -746,7 +747,18 @@ public partial class Capsule
         var page=new ParallelMonitorLayout(MonitorControllerFactory?.Invoke()??MonitorLayoutController.Shared,profiles);
         OpenPage(Ui.Pick("Яркость","Brightness"),page);
     }
-    SoundAndDisplay CreateSoundPage()=>new(parallel:sectionFirst,sony:sectionFirst?Sony:null,openSony:OpenSony,contentChanged:()=>{if(Expanded&&!PageOpen&&SelectedTab==CompactTab.Mixer)UpdateShape();});
+    internal Audio.MicrophoneController? MicrophoneCandidate {get;set;}
+    internal Func<bool>? MicrophoneRouteProof {get;set;}
+    SoundAndDisplay CreateSoundPage()
+    {
+        SoundAndDisplay? page=null;
+        page=new(parallel:sectionFirst,sony:sectionFirst?Sony:null,openSony:OpenSony,
+            contentChanged:()=>{if(Expanded&&!PageOpen&&SelectedTab==CompactTab.Mixer)UpdateShape();},
+            microphone:sectionFirst?MicrophoneCandidate:null,
+            microphoneRouteSafe:()=>page!=null&&ReferenceEquals(CurrentWidget,page)&&
+                (MicrophoneRouteProof?.Invoke()??(IsVisible&&Expanded&&!PageOpen&&!preview&&!gameActive&&!sliding&&!dragging&&!ClipboardSessionLocked&&SelectedTab==CompactTab.Mixer)));
+        return page;
+    }
     InboxPage CreateInboxPage()
     {
         var page=new InboxPage(inbox,sectionFirst);

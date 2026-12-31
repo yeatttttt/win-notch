@@ -194,6 +194,7 @@ internal sealed class Desktop : IDisposable
         if(e.Mode==PowerModes.Suspend)flightRecorderPrivacy?.Suspend();
         else if(e.Mode==PowerModes.Resume)flightRecorderPrivacy?.Resume();
 #endif
+        if(e.Mode is PowerModes.Suspend or PowerModes.Resume)window.MicrophoneCandidate?.InvalidateRoute();
         if (e.Mode != PowerModes.Resume) return;
         Widgets.MonitorBrightness.InvalidateTopology();
         window.Dispatcher.InvokeAsync(() =>

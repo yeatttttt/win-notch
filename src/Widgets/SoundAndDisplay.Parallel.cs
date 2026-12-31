@@ -37,12 +37,15 @@ internal sealed partial class SoundAndDisplay
     StackPanel? soundAudio;
     Border? soundDivider;
     ParallelHeadphonePane? headphonePane;
+    ParallelMicrophonePane? microphonePane;
+    internal bool HasMicrophone=>microphonePane!=null;
+    internal void RetireMicrophone()=>microphonePane?.Retire();
     bool soundSplit;
     internal bool HasSony=>headphonePane?.Visibility==Visibility.Visible;
     internal bool SoundSplit=>soundSplit;
     bool lastSony;
 
-    void BuildParallelSound(SonyHeadphoneProvider? provider,Action? open)
+    void BuildParallelSound(SonyHeadphoneProvider? provider,Action? open,MicrophoneController? microphone,Func<bool>? microphoneRouteSafe)
     {
         Parallel.ApplySystem(Resources);System.Windows.Documents.TextElement.SetFontFamily(this,Parallel.Font);
         Margin=new(0);
@@ -55,7 +58,9 @@ internal sealed partial class SoundAndDisplay
         heading.Children.Add(Parallel.Text(Ui.Pick("Звук","Sound"),15,Parallel.Ink,true));
         var defaultOutput=Parallel.Text(Ui.Pick("Системная громкость","System volume"),10.5,Parallel.Muted);
         defaultOutput.Margin=new(8,0,0,0);defaultOutput.VerticalAlignment=VerticalAlignment.Center;heading.Children.Add(defaultOutput);
-        header.Children.Add(heading);soundAudio.Children.Add(header);soundAudio.Children.Add(audioRows);
+        header.Children.Add(heading);soundAudio.Children.Add(header);
+        if(microphone!=null&&microphoneRouteSafe!=null){microphonePane=new(microphone,microphoneRouteSafe);soundAudio.Children.Add(microphonePane);}
+        soundAudio.Children.Add(audioRows);
         status.FontFamily=Parallel.Font;status.Foreground=Parallel.Muted;status.FontSize=11;status.TextWrapping=TextWrapping.Wrap;
         status.Margin=new(0,6,0,0);status.Text=Ui.Pick("Получение аудиосеансов…","Reading audio sessions…");soundAudio.Children.Add(status);
         soundPanes.Children.Add(soundAudio);

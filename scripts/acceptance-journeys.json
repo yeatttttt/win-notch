@@ -826,6 +826,26 @@
       ]
     },
     {
+      "id": "microphone-communications-candidate",
+      "scope": "audio,communication,route,session,layout",
+      "suite": "section-ui",
+      "markers": [
+        "microphone same-ID reconnect needs fresh revision",
+        "microphone explicit mute and same-endpoint readback",
+        "microphone changed native default without notification refuses old target",
+        "microphone failed readback disables; no retry or false success",
+        "microphone route ABA during setter cannot restore stale reading",
+        "microphone actual route leave revokes queued unmute",
+        "microphone actual session event pre-dispatch revokes queued unmute",
+        "microphone action and privacy disclosure fit visible compact geometry"
+      ],
+      "frames": [
+        "section-shell-microphone-ru-wide-100-muted.png",
+        "section-shell-microphone-en-portrait-150-unmuted.png",
+        "section-shell-microphone-ru-portrait-125-muted.png"
+      ]
+    },
+    {
       "id": "first-use-guide-admission",
       "scope": "startup,onboarding,storage",
       "suite": "section-ui",
