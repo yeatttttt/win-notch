@@ -16,8 +16,11 @@ internal sealed partial class ClipBoardPage
     readonly List<TextBox> templateInputs=[];
     TextBlock? templatePreview;
     long templateEpoch;
+    ClipboardTemplateCopyGate.Ticket? templateReservation;
+    // Detached route tests can pause before any OLE publication admission.
+    internal Func<Func<bool>,Task<bool>>? TemplateWorkerFixture{get;set;}
     bool TemplateOpen=>templateRoot?.Visibility==Visibility.Visible;
-    bool TemplateRouteCurrent=>DetachedClipboardRouteCurrent;
+    bool TemplateRouteCurrent=>DetachedClipboardRouteCurrent&&templateSession.CopyGate.SessionAvailable;
     bool TemplateTicket(long ticket)=>TemplateOpen&&TemplateRouteCurrent&&ticket==templateEpoch;
     internal bool TemplateEditorOpen=>TemplateOpen;
     internal void BuildTemplateSurface(DockPanel footer)
@@ -47,11 +50,12 @@ internal sealed partial class ClipBoardPage
     void UpdateTemplateFooter()
     {
         if(!TemplateOpen){status.ToolTip=null;return;}
-        status.Text=Ui.Pick("До выхода • приватная копия","This session • private copy");
-        status.ToolTip=Ui.Pick("Кнопка копирования запрашивает исключение из истории и облака; другие приложения могут читать системный буфер.","Copy requests history and cloud exclusion; other apps may read the Windows clipboard.");
+        status.Text=Ui.Pick("Без истории и облака¹","Exclude history & sync¹");
+        status.ToolTip=Ui.Pick("¹ Запрошено исключение из истории и облака. Другие приложения могут читать системный буфер.","¹ Requested exclusion from history and cloud sync. Other apps may read the Windows clipboard.");
     }
     void ClearTemplateControls()
     {
+        templateSession.CopyGate.Revoke(templateReservation);templateReservation=null;
         Interlocked.Increment(ref templateEpoch); // stale editors/commands can never become current again
         foreach(var input in templateInputs)input.Clear();
         templateInputs.Clear();
@@ -82,7 +86,7 @@ internal sealed partial class ClipBoardPage
     {
         var button=new Button{Content=label,Tag=tag,MinHeight=26,Padding=new(7,3,7,3),Margin=new(0,1,0,3)};
         AutomationProperties.SetName(button,label);button.SetResourceReference(FocusVisualStyleProperty,"SectionNavFocus");
-        button.Click+=(_,_)=>{if(TemplateTicket(ticket))action();};
+        button.Click+=(_,_)=>{if(button.IsEnabled&&TemplateTicket(ticket))action();};
         if(pinned){button.Margin=new(3,0,0,0);button.MinHeight=24;templateActions!.Children.Add(button);}
         else templateContent!.Children.Add(button);return button;
     }
@@ -147,46 +151,74 @@ internal sealed partial class ClipBoardPage
     {
         ClearTemplateControls();long ticket=templateEpoch;
         TemplateLabel(model.Title,12,true);
-        TemplateLabel(Ui.Pick("Предпросмотр • повторяющиеся поля связаны","Preview • repeated fields are linked"),10.5);
+        TemplateLabel(Ui.Pick("Предпросмотр • буфер доступен другим приложениям","Preview • other apps may read clipboard"),10.5);
         var preview=templatePreview=Parallel.Text("",12,Parallel.Ink);preview.Tag="clip-template-preview";preview.TextWrapping=TextWrapping.Wrap;preview.Margin=new(0,0,0,5);
         templateContent!.Children.Add(preview);
         var fields=new Dictionary<string,TextBox>(StringComparer.OrdinalIgnoreCase);
         foreach(var name in model.Fields)fields.Add(name,TemplateBox(name,"clip-template-field",ClipboardTemplate.MaxValue,compact:true));
         string? Filled()=>model.Fill(fields.ToDictionary(pair=>pair.Key,pair=>pair.Value.Text,StringComparer.OrdinalIgnoreCase));
-        var copy=TemplateAction(Ui.Pick("Копировать","Copy"),"clip-template-copy",()=>
+        Button? copy=null,remove=null;
+        void EnableFill(bool pending)
         {
-            var result=Filled();if(result==null)return;
-            LastCopyCompletion=CopyFilledTemplate(result,ticket);
-        },ticket,pinned:true);
+            foreach(var input in fields.Values)input.IsEnabled=!pending;
+            if(remove!=null)remove.IsEnabled=!pending;
+            if(copy!=null)copy.IsEnabled=!pending&&Filled()!=null;
+        }
         void Refresh()
         {
             if(!TemplateTicket(ticket))return;
-            var text=Filled();copy.IsEnabled=text!=null;
-            preview.Text=text??Ui.Pick("Заполните все поля","Complete all fields");
+            // A programmatic or late text edit can arrive even though the
+            // pending editor has been disabled. Revoke before refreshing.
+            var outcome=templateSession.CopyGate.Revoke(templateReservation);
+            templateReservation=null;EnableFill(false);
+            if(outcome==ClipboardTemplateCopyGate.Revocation.AlreadyWriting)status.Text=Ui.Pick("Копирование уже начато","Copy already started");
+            var text=Filled();preview.Text=text??Ui.Pick("Заполните все поля","Complete all fields");
         }
+        copy=TemplateAction(Ui.Pick("Копировать","Copy"),"clip-template-copy",()=>
+        {
+            var result=Filled();if(result==null||templateReservation!=null)return;
+            var reservation=templateSession.CopyGate.Reserve();
+            if(reservation==null){status.Text=Ui.Pick("Копирование пока недоступно","Copy not ready");return;}
+            templateReservation=reservation;EnableFill(true);
+            LastCopyCompletion=CopyFilledTemplate(result,ticket,reservation,()=>EnableFill(false));
+        },ticket,pinned:true);
+        // Keep a compact warning next to the preview, not below the fields.
+        preview.ToolTip=Ui.Pick("Другие приложения могут читать системный буфер.","Other apps may read the Windows clipboard.");
+        copy.ToolTip=Ui.Pick("Запрашивает исключение из истории и облака; другие приложения могут читать буфер.","Requests history and cloud exclusion; other apps may read the clipboard.");
+        remove=TemplateAction(Ui.Pick("Удалить","Remove"),"clip-template-remove",()=>{templateSession.Remove(model);ShowTemplateList();},ticket,pinned:true);
+        TemplateAction(Ui.Pick("Отмена","Cancel"),"clip-template-cancel",()=>
+        {
+            var outcome=templateSession.CopyGate.Revoke(templateReservation);
+            ShowTemplateList();
+            if(outcome==ClipboardTemplateCopyGate.Revocation.AlreadyWriting)status.Text=Ui.Pick("Копирование уже начато","Copy already started");
+        },ticket,pinned:true);
         foreach(var input in fields.Values)input.TextChanged+=(_,_)=>Refresh();
         Refresh();
-        TemplateLabel(Ui.Pick("Для копии запрошено исключение из истории и облака. Текст доступен через системный буфер.","Copy requests exclusion from history and cloud sync. Text remains available through the Windows clipboard."));
-        TemplateAction(Ui.Pick("Удалить","Remove"),"clip-template-remove",()=>{templateSession.Remove(model);ShowTemplateList();},ticket,pinned:true);
-        TemplateAction(Ui.Pick("Отмена","Cancel"),"clip-template-cancel",ShowTemplateList,ticket,pinned:true);
         if(Window.GetWindow(this) is Capsule owner)owner.RequestKeyboardInput(this,fields.Values.First());
     }
-    async Task CopyFilledTemplate(string result,long ticket)
+    async Task CopyFilledTemplate(string result,long ticket,ClipboardTemplateCopyGate.Ticket reservation,Action restoreInputs)
     {
+        bool copied=false,failed=false;
         try
         {
             var writer=ClipboardPublisherFixture??(data=>Clipboard.SetDataObject(data,true));
-            await OnSta(()=>
+            var worker=TemplateWorkerFixture??OnSta<bool>;
+            copied=await worker(()=>
             {
-                if(Interlocked.Read(ref templateEpoch)!=ticket)return false;
+                if(!templateSession.CopyGate.IsPending(reservation))return false;
                 ClipboardHistoryPublication.CopyTemplate(result,data=>
                 {
-                    if(Interlocked.Read(ref templateEpoch)!=ticket)throw new OperationCanceledException();
-                    writer(data);
+                    if(!templateSession.CopyGate.Admit(reservation))throw new OperationCanceledException();
+                    writer(data); // irrevocably admitted OLE call, no second writer can enter
                 });return true;
             });
-            if(TemplateTicket(ticket)){ShowTemplateList();status.Text=Ui.Pick("Скопировано","Copied");}
         }
-        catch{if(TemplateTicket(ticket))status.Text=Ui.Pick("Буфер недоступен","Clipboard unavailable");}
+        catch(OperationCanceledException){}
+        catch{failed=true;}
+        finally{templateSession.CopyGate.Complete(reservation);}
+        if(!TemplateTicket(ticket)||!ReferenceEquals(templateReservation,reservation))return;
+        templateReservation=null;
+        if(copied){ShowTemplateList();status.Text=Ui.Pick("Скопировано","Copied");}
+        else {restoreInputs();status.Text=failed?Ui.Pick("Буфер недоступен","Clipboard unavailable"):Ui.Pick("Копирование отменено","Copy cancelled");}
     }
 }

@@ -59,6 +59,7 @@ internal sealed class ClipboardTemplateSession
 {
     internal const int Capacity=16;
     readonly List<ClipboardTemplate> templates=[];
+    internal ClipboardTemplateCopyGate CopyGate{get;}=new();
     internal IReadOnlyList<ClipboardTemplate> Items=>templates.AsReadOnly();
     internal bool Add(ClipboardTemplate template)
     {
@@ -66,4 +67,71 @@ internal sealed class ClipboardTemplateSession
         templates.Add(template);return true;
     }
     internal bool Remove(ClipboardTemplate template)=>templates.Remove(template);
+}
+
+// Single-flight publication admission. Lock/revoke from an existing session
+// event thread never accesses WPF or waits for OLE. Once admitted, the writer
+// owns the only in-flight slot until completion; revocation cannot undo OLE.
+internal sealed class ClipboardTemplateCopyGate
+{
+    internal sealed class Ticket {}
+    internal enum Revocation { None, PendingCancelled, AlreadyWriting }
+    readonly object sync=new();
+    Ticket? pending,writing;
+    bool physicalLocked,uiLocked;
+    long lockGeneration,retiredGeneration;
+    internal bool SessionAvailable{get{lock(sync)return !physicalLocked&&!uiLocked;}}
+    internal Ticket? Reserve()
+    {
+        lock(sync)
+        {
+            if(physicalLocked||uiLocked||pending!=null||writing!=null)return null;
+            return pending=new();
+        }
+    }
+    internal bool IsPending(Ticket ticket){lock(sync)return !physicalLocked&&!uiLocked&&ReferenceEquals(pending,ticket);}
+    internal bool Admit(Ticket ticket)
+    {
+        lock(sync)
+        {
+            if(physicalLocked||uiLocked||!ReferenceEquals(pending,ticket)||writing!=null)return false;
+            pending=null;writing=ticket;return true;
+        }
+    }
+    internal Revocation Revoke(Ticket? ticket)
+    {
+        if(ticket==null)return Revocation.None;
+        lock(sync)
+        {
+            if(ReferenceEquals(pending,ticket)){pending=null;return Revocation.PendingCancelled;}
+            return ReferenceEquals(writing,ticket)?Revocation.AlreadyWriting:Revocation.None;
+        }
+    }
+    internal void Complete(Ticket ticket)
+    {
+        lock(sync)
+        {
+            if(ReferenceEquals(pending,ticket))pending=null;
+            if(ReferenceEquals(writing,ticket))writing=null;
+        }
+    }
+    internal void SessionEvent(bool locked)
+    {
+        lock(sync)
+        {
+            physicalLocked=locked;
+            // Do not rearm on the non-UI notification. The actual dispatched
+            // unlock must also complete; an older unlock cannot bypass a newer lock.
+            if(locked){lockGeneration++;uiLocked=true;pending=null;}
+        }
+    }
+    internal void BlockUi(){lock(sync){uiLocked=true;pending=null;}}
+    internal void ApplySessionState(bool locked)
+    {
+        lock(sync)
+        {
+            if(locked){uiLocked=true;pending=null;retiredGeneration=lockGeneration;}
+            else if(!physicalLocked&&retiredGeneration==lockGeneration)uiLocked=false;
+        }
+    }
 }

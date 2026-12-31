@@ -52,11 +52,14 @@ internal sealed class Desktop : IDisposable
         SystemEvents.DisplaySettingsChanged += ScreensChanged;
         SystemEvents.PowerModeChanged += Power;
         sessionPrivacy=new(handler=>SystemEvents.SessionSwitch+=handler,handler=>SystemEvents.SessionSwitch-=handler,
-            action=>window.Dispatcher.InvokeAsync(action,DispatcherPriority.Send),window.SetClipboardSessionLocked
+            action=>window.Dispatcher.InvokeAsync(action,DispatcherPriority.Send),window.SetClipboardSessionLocked,
+            reason=>
+            {
+                window.ClipboardTemplateSessionChanged(reason);
 #if FLIGHT_RECORDER_CANDIDATE
-            ,reason=>this.flightRecorderPrivacy?.SessionChanged(reason)
+                this.flightRecorderPrivacy?.SessionChanged(reason);
 #endif
-            );
+            });
         window.DpiChanged += Dpi;
         debounce.Tick += (_,_) => { debounce.Stop(); Refresh(); };
     }

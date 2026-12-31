@@ -57,6 +57,30 @@ internal static class ClipboardTemplateCheck
         for(int i=1;i<ClipboardTemplateSession.Capacity;i++)Check(store.Add(ClipboardTemplate.Parse("T"+i,"{{a}}")!),"bounded session insertion");
         Check(!store.Add(ClipboardTemplate.Parse("Overflow","{{a}}")!)&&store.Remove(model)&&!store.Remove(model),"session count bound and explicit deletion");
     }
+    static void Admission()
+    {
+        var gate=new ClipboardTemplateCopyGate();var first=gate.Reserve()!;
+        Check(gate.Reserve()==null&&gate.IsPending(first),"only one reservation before any worker submission");
+        Check(gate.Revoke(first)==ClipboardTemplateCopyGate.Revocation.PendingCancelled&&!gate.Admit(first),"pending cancellation denies pre-publication admission");
+        var second=gate.Reserve()!;gate.Complete(first);
+        Check(gate.IsPending(second),"late completion from revoked reservation cannot release new ticket");
+        using var entered=new ManualResetEventSlim();using var release=new ManualResetEventSlim();
+        bool admitted=false;
+        var held=Task.Run(()=>{admitted=gate.Admit(second);entered.Set();if(admitted)release.Wait(TimeSpan.FromSeconds(10));gate.Complete(second);});
+        try
+        {
+            Check(entered.Wait(TimeSpan.FromSeconds(10))&&admitted,"held writer enters admission once");
+            Check(gate.Revoke(second)==ClipboardTemplateCopyGate.Revocation.AlreadyWriting&&gate.Reserve()==null,"admitted irreversible writer owns slot; cancel cannot admit a second writer");
+            gate.SessionEvent(true);gate.SessionEvent(false);gate.ApplySessionState(false);
+            Check(gate.Reserve()==null,"physical lock revokes and old unlock cannot rearm before UI retirement");
+        }
+        finally{release.Set();held.GetAwaiter().GetResult();}
+        Check(gate.Reserve()==null,"completion does not bypass undispatched lock retirement");
+        gate.ApplySessionState(true);gate.ApplySessionState(false);var after=gate.Reserve()!;
+        Check(after!=null&&gate.IsPending(after),"only latest retired UI unlock admits fresh request");gate.Revoke(after);
+        var queued=gate.Reserve()!;gate.SessionEvent(true);Check(!gate.Admit(queued)&&gate.Reserve()==null,"lock event synchronously revokes queued pre-admission writer");
+        gate.SessionEvent(false);gate.ApplySessionState(true);gate.ApplySessionState(false);gate.Complete(queued);
+    }
     static void Route(string folder,bool en,bool portrait,double dpi)
     {
         var shell=new Capsule(folder,dismissOnOutsideClick:false);
@@ -106,9 +130,44 @@ internal static class ClipboardTemplateCheck
             Check(!page.TemplateEditorOpen&&fields.All(f=>f.Text=="")&&lease.Owner==null,"session lock retires editor and releases scoped focus");
             Click(stale);Await(page.LastCopyCompletion);Check(writes==1,"retired action remains blocked when locked");
             shell.SetClipboardSessionLocked(false);
-            Click(B("clip-templates"));Click(B("clip-template-use"));fields=Find<TextBox>(page).Where(t=>Equals(t.Tag,"clip-template-field")).ToArray();fields[0].Text="retire";
-            shell.ShowCompactTab(Capsule.CompactTab.System,false,remember:false);
-            Check(!page.TemplateEditorOpen&&fields.All(f=>f.Text=="")&&lease.Owner==null,"leaving Clipboard route scrubs all ephemeral values");
+            // Deterministic queued worker: the real private publication path
+            // runs only once this fixture releases the pre-admission work.
+            var workerQueue=new Queue<(Func<bool> Work,TaskCompletionSource<bool> Completion)>();
+            page.TemplateWorkerFixture=work=>{var tcs=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);workerQueue.Enqueue((work,tcs));return tcs.Task;};
+            void ReleaseWorker()
+            {
+                var job=workerQueue.Dequeue();var completion=page.LastCopyCompletion;
+                try{job.Completion.TrySetResult(job.Work());}catch(Exception ex){job.Completion.TrySetException(ex);}
+                Await(completion);
+            }
+            TextBox[] FillFields(string name)
+            {
+                Click(B("clip-template-use"));
+                var inputs=Find<TextBox>(page).Where(t=>Equals(t.Tag,"clip-template-field")).ToArray();
+                inputs[0].Text=name;inputs[1].Text="42";return inputs;
+            }
+            Click(B("clip-templates"));fields=FillFields("old");
+            var firstCopy=B("clip-template-copy");Click(firstCopy);Click(firstCopy);
+            Check(workerQueue.Count==1&&!firstCopy.IsEnabled&&fields.All(f=>!f.IsEnabled)&&!B("clip-template-remove").IsEnabled&&B("clip-template-cancel").IsEnabled,"pending copy is single flight and disables inputs plus destructive actions");
+            fields[0].Text="new";ReleaseWorker();
+            Check(writes==1&&fields.All(f=>f.IsEnabled)&&B("clip-template-copy").IsEnabled,"late field edit revokes pending old text without publication");
+            Click(B("clip-template-copy"));ReleaseWorker();Check(writes==2&&copied=="Hi new, order 42, again new"&&both,"fresh copy publishes only the updated preview");
+            fields=FillFields("cancel");Click(B("clip-template-copy"));Click(B("clip-template-cancel"));ReleaseWorker();
+            Check(writes==2&&fields.All(f=>f.Text==""),"cancel before admission blocks writer and clears pending fields");
+            fields=FillFields("locked");Click(B("clip-template-copy"));
+            var sessionQueue=new Queue<Action>();Microsoft.Win32.SessionSwitchEventHandler? notify=null;
+            using(var notification=new SessionPrivacySubscription(handler=>notify=handler,handler=>notify=null,
+                sessionQueue.Enqueue,shell.SetClipboardSessionLocked,shell.ClipboardTemplateSessionChanged))
+            {
+                notify!(null!,new Microsoft.Win32.SessionSwitchEventArgs(Microsoft.Win32.SessionSwitchReason.SessionLock));
+                Check(sessionQueue.Count==1&&page.TemplateEditorOpen&&!shell.ClipboardSessionLocked,"actual session event posts UI lock but synchronously revokes pending admission");
+                ReleaseWorker();Check(writes==2,"pre-dispatch lock blocks queued private OLE writer");
+                sessionQueue.Dequeue()();Check(!page.TemplateEditorOpen&&fields.All(f=>f.Text==""),"dispatched lock scrubs editor after synchronous revoke");
+                notify!(null!,new Microsoft.Win32.SessionSwitchEventArgs(Microsoft.Win32.SessionSwitchReason.SessionUnlock));sessionQueue.Dequeue()();
+            }
+            Click(B("clip-templates"));fields=FillFields("retire");Click(B("clip-template-copy"));
+            shell.ShowCompactTab(Capsule.CompactTab.System,false,remember:false);ReleaseWorker();
+            Check(writes==2&&!page.TemplateEditorOpen&&fields.All(f=>f.Text=="")&&lease.Owner==null,"leaving Clipboard route scrubs all ephemeral values and revokes queued writer");
             shell.ShowCompactTab(Capsule.CompactTab.Clipboard,false,explicitRoute:true);
             Click(B("clip-templates"));Click(B("clip-template-use"));Click(B("clip-template-remove"));
             Check(!Find<Button>(page).Any(b=>Equals(b.Tag,"clip-template-use")),"explicit removal only removes session template");
@@ -119,7 +178,7 @@ internal static class ClipboardTemplateCheck
     }
     internal static void Run()
     {
-        checks=0;Pure();var previous=SynchronizationContext.Current;SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
+        checks=0;Pure();Admission();var previous=SynchronizationContext.Current;SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
         var folder=Directory.CreateTempSubdirectory("WinNotch-clipboard-templates-");
         try{Route(folder.FullName,false,false,1);Route(folder.FullName,true,true,1.5);Route(folder.FullName,false,true,1.25);}
         finally{folder.Delete(true);SynchronizationContext.SetSynchronizationContext(previous);}

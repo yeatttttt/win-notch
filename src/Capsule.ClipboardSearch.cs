@@ -3,9 +3,17 @@ namespace WinNotch;
 public partial class Capsule
 {
     internal bool ClipboardSessionLocked{get;private set;}
+    // Existing Windows session callback runs before the queued UI update.
+    // Only the pure clipboard gate is touched from that event thread.
+    internal void ClipboardTemplateSessionChanged(Microsoft.Win32.SessionSwitchReason reason)
+    {
+        if(reason==Microsoft.Win32.SessionSwitchReason.SessionLock)clipboardTemplateSession.CopyGate.SessionEvent(true);
+        else if(reason==Microsoft.Win32.SessionSwitchReason.SessionUnlock)clipboardTemplateSession.CopyGate.SessionEvent(false);
+    }
     internal void SetClipboardSessionLocked(bool locked)
     {
-        if(ClipboardSessionLocked==locked)return;
+        if(locked)clipboardTemplateSession.CopyGate.BlockUi();
+        if(ClipboardSessionLocked==locked){clipboardTemplateSession.CopyGate.ApplySessionState(locked);return;}
         ClipboardSessionLocked=locked;
         if(locked)
         {
@@ -16,5 +24,7 @@ public partial class Capsule
         }
         else if((IsVisible||KeyboardInputFixture!=null)&&Expanded&&!PageOpen&&CurrentWidget is Widgets.TransferPage page)
             page.RestoreSearchAfterPage();
+        // Re-arm only after the actual UI retirement for the latest lock.
+        clipboardTemplateSession.CopyGate.ApplySessionState(locked);
     }
 }

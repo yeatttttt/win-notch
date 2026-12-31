@@ -786,7 +786,10 @@
         "actual repeated-name preview before explicit copy",
         "explicit copy uses BOTH verified private OLE DWORD-zero flags, then clears fields without history insertion",
         "session lock retires editor and releases scoped focus",
-        "leaving Clipboard route scrubs all ephemeral values",
+        "pending copy is single flight and disables inputs plus destructive actions",
+        "pre-dispatch lock blocks queued private OLE writer",
+        "admitted irreversible writer owns slot; cancel cannot admit a second writer",
+        "leaving Clipboard route scrubs all ephemeral values and revokes queued writer",
         "return retains original clipboard and favorites"
       ],
       "frames": [
