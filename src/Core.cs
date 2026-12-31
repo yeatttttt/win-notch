@@ -115,7 +115,7 @@ internal sealed partial class Core : IDisposable
         }
         desktop=new(window,flightRecorderPrivacy);
         // Only after both existing session/power subscriptions succeeded.
-        if(flightRecorderPrivacy is {} initialPrivacy)_=Task.Run(initialPrivacy.InitializeAfterHooks);
+        flightRecorderPrivacy?.InitializeAfterHooks();
 #else
         desktop = new(window);
 #endif

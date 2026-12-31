@@ -43,8 +43,8 @@ static class Program
         using var privacy=new FlightRecorderCandidatePrivacy(feed,()=>{Interlocked.Increment(ref queries);if(holdProof){proofEntered.Set();if(!proofRelease.Wait(TimeSpan.FromSeconds(8)))throw new TimeoutException();}return unlocked;});
         Check(feed.ReadState().PrivacyBlocked&&!privacy.TryAction(feed.ReadState().Revision,F.Command.Arm)&&queries==0,"candidate starts blocked before hooks, no arm/query");
         data.TickLocalFeeds(long.MaxValue);Check(metrics==0,"default off, no added request");
-                privacy.InitializeAfterHooks();Check(feed.ReadState().PrivacyBlocked&&feed.ReadState().History.State==R.Mode.Disabled&&queries==1,"locked/unknown initial evidence stays blocked");
-        unlocked=true;privacy.SessionChanged(SessionSwitchReason.SessionUnlock);Check(!feed.ReadState().PrivacyBlocked&&feed.ReadState().History.State==R.Mode.Disabled&&queries==2,"verified unlock unblocks only, no arm");
+                privacy.InitializeAfterHooks();Until(()=>!privacy.ProofPending);Check(feed.ReadState().PrivacyBlocked&&feed.ReadState().History.State==R.Mode.Disabled&&queries==1,"locked/unknown initial evidence stays blocked");
+        unlocked=true;privacy.SessionChanged(SessionSwitchReason.SessionUnlock);Until(()=>!privacy.ProofPending);Check(!feed.ReadState().PrivacyBlocked&&feed.ReadState().History.State==R.Mode.Disabled&&queries==2,"verified unlock unblocks only, no arm");
         data.TickLocalFeeds(long.MaxValue);Check(metrics==0,"startup proof never arms");
         long oldRevision=feed.ReadState().Revision;Check(privacy.TryAction(oldRevision,F.Command.Arm)&&queries==3,"explicit arm fresh session proof");
         sampleRelease.Reset();data.TickLocalFeeds(long.MaxValue);Until(()=>Volatile.Read(ref metrics)==1);data.TickLocalFeeds(long.MaxValue);
@@ -60,29 +60,53 @@ static class Program
         void Signal(SessionSwitchReason reason)=>callback!(null!,new SessionSwitchEventArgs(reason));
         sampleRelease.Reset();now=4000;data.TickLocalFeeds(long.MaxValue);Until(()=>Volatile.Read(ref metrics)==4);
         Signal(SessionSwitchReason.SessionLock);Check(feed.ReadState().PrivacyBlocked&&feed.ReadState().History.Points.Count==0&&posted.Count==1&&!clipboardLocked,"existing lock signal clears immediately before dispatcher callback");
-        Signal(SessionSwitchReason.SessionUnlock);Check(!feed.ReadState().PrivacyBlocked&&feed.ReadState().History.State==R.Mode.Disabled&&posted.Count==2,"unlock re-proofs, no auto rearm");
+        Signal(SessionSwitchReason.SessionUnlock);Until(()=>!privacy.ProofPending);Check(!feed.ReadState().PrivacyBlocked&&feed.ReadState().History.State==R.Mode.Disabled&&posted.Count==2,"unlock re-proofs, no auto rearm");
         Check(privacy.TryAction(feed.ReadState().Revision,F.Command.Arm),"explicit rearm after unlock");now=5000;sampleRelease.Set();Until(()=>Idle(data));Check(feed.ReadState().History.Points.Count==0,"old pre-lock in-flight generation cannot republish into new arm");
         foreach(var action in posted)action();Check(!clipboardLocked,"ordinary clipboard dispatcher lifecycle unchanged");posted.Clear();
         now=6000;data.TickLocalFeeds(long.MaxValue);Until(()=>Idle(data));Check(feed.ReadState().History.Points.Count==1,"new admitted generation publishes");
         sampleRelease.Reset();now=6500;data.TickLocalFeeds(long.MaxValue);Until(()=>Volatile.Read(ref metrics)==6);
-        privacy.Suspend();Check(feed.ReadState().PrivacyBlocked&&feed.ReadState().History.Points.Count==0,"suspend clears RAM");unlocked=false;privacy.Resume();Check(feed.ReadState().PrivacyBlocked&&!privacy.TryAction(feed.ReadState().Revision,F.Command.Arm),"resume with unverifiable session remains blocked");
-                unlocked=true;Signal(SessionSwitchReason.ConsoleConnect);Check(!feed.ReadState().PrivacyBlocked&&feed.ReadState().History.State==R.Mode.Disabled,"verified console reconnect unblocks only");
+        privacy.Suspend();Check(feed.ReadState().PrivacyBlocked&&feed.ReadState().History.Points.Count==0,"suspend clears RAM");unlocked=false;privacy.Resume();Until(()=>!privacy.ProofPending);Check(feed.ReadState().PrivacyBlocked&&!privacy.TryAction(feed.ReadState().Revision,F.Command.Arm),"resume with unverifiable session remains blocked");
+                unlocked=true;Signal(SessionSwitchReason.ConsoleConnect);Until(()=>!privacy.ProofPending);Check(!feed.ReadState().PrivacyBlocked&&feed.ReadState().History.State==R.Mode.Disabled,"verified console reconnect unblocks only");
         Check(privacy.TryAction(feed.ReadState().Revision,F.Command.Arm),"explicit rearm after suspend");now=7000;sampleRelease.Set();Until(()=>Idle(data));
         Check(feed.ReadState().History.Points.Count==0&&privacy.TryAction(feed.ReadState().Revision,F.Command.Clear),"held pre-suspend sample cannot publish into resumed generation");
         foreach(var reason in new[]{SessionSwitchReason.ConsoleDisconnect,SessionSwitchReason.RemoteConnect,SessionSwitchReason.RemoteDisconnect,SessionSwitchReason.SessionLogoff})
-        {Check(privacy.TryAction(feed.ReadState().Revision,F.Command.Arm),"explicit arm before boundary");Signal(reason);Check(feed.ReadState().PrivacyBlocked&&feed.ReadState().History.State==R.Mode.Disabled,"disconnect/remote/logoff clears");Signal(SessionSwitchReason.SessionUnlock);}
-        // Force a stale positive unlock proof to return AFTER an authoritative
-        // later lock. No native WTS call; deterministic fake evidence only.
-        holdProof=true;proofEntered.Reset();proofRelease.Reset();var stale=Task.Run(()=>Signal(SessionSwitchReason.SessionUnlock));
-        Check(proofEntered.Wait(TimeSpan.FromSeconds(3)),"held old unlock proof");Signal(SessionSwitchReason.SessionLock);holdProof=false;proofRelease.Set();stale.WaitAsync(TimeSpan.FromSeconds(3)).GetAwaiter().GetResult();
-        Check(feed.ReadState().PrivacyBlocked&&feed.ReadState().History.State==R.Mode.Disabled,"stale positive proof after lock cannot revive");Signal(SessionSwitchReason.SessionUnlock);
+        {Check(privacy.TryAction(feed.ReadState().Revision,F.Command.Arm),"explicit arm before boundary");Signal(reason);Check(feed.ReadState().PrivacyBlocked&&feed.ReadState().History.State==R.Mode.Disabled,"disconnect/remote/logoff clears");Signal(SessionSwitchReason.SessionUnlock);Until(()=>!privacy.ProofPending);}
+        // A held proof must not stall the event-delivery thread, and rapid
+        // changes must coalesce into one latest proof, with no overlapping
+        // native calls. These fake query barriers never touch a real WTS API.
+        holdProof=true;proofEntered.Reset();proofRelease.Reset();int beforeQueries=queries;
+        var delivery=Task.Run(()=>Signal(SessionSwitchReason.SessionUnlock));
+        Check(proofEntered.Wait(TimeSpan.FromSeconds(3)),"held old unlock proof");
+        Check(delivery.Wait(TimeSpan.FromSeconds(1)),"unlock delivery returns while query stalled");
+        Signal(SessionSwitchReason.SessionLock);
+        Check(feed.ReadState().PrivacyBlocked&&feed.ReadState().History.State==R.Mode.Disabled&&privacy.ProofPending,"later lock does not await proof and clears immediately");
+        for(int i=0;i<20;i++){Signal(SessionSwitchReason.SessionUnlock);Signal(SessionSwitchReason.SessionLock);}
+        Signal(SessionSwitchReason.SessionUnlock);privacy.Suspend();privacy.Resume();
+        Check(feed.ReadState().PrivacyBlocked&&queries==beforeQueries+1&&!privacy.TryAction(feed.ReadState().Revision,F.Command.Arm),"rapid unlock/resume coalesce while held, blocked arm never creates second query");
+        holdProof=false;proofRelease.Set();Until(()=>!privacy.ProofPending);
+        Check(!feed.ReadState().PrivacyBlocked&&feed.ReadState().History.State==R.Mode.Disabled&&queries==beforeQueries+2,"one latest proof only; no auto arm");
+        holdProof=true;proofEntered.Reset();proofRelease.Reset();Signal(SessionSwitchReason.SessionUnlock);
+        Check(proofEntered.Wait(TimeSpan.FromSeconds(3)),"second held positive");
+        Signal(SessionSwitchReason.SessionLock);holdProof=false;proofRelease.Set();Until(()=>!privacy.ProofPending);
+        Check(feed.ReadState().PrivacyBlocked&&feed.ReadState().History.State==R.Mode.Disabled,"stale positive proof after final lock cannot revive");
+        Signal(SessionSwitchReason.SessionUnlock);Until(()=>!privacy.ProofPending);
         holdProof=true;proofEntered.Reset();proofRelease.Reset();using(var cancel=new CancellationTokenSource())
         {
             long rev=feed.ReadState().Revision;var arm=Task.Run(()=>privacy.TryAction(rev,F.Command.Arm,cancel.Token));Check(proofEntered.Wait(TimeSpan.FromSeconds(3)),"held explicit candidate arm proof");
+            Check(!privacy.TryAction(rev,F.Command.Arm)&&privacy.ProofPending,"duplicate arm refuses while original proof held");
             cancel.Cancel();holdProof=false;proofRelease.Set();Check(!arm.WaitAsync(TimeSpan.FromSeconds(3)).GetAwaiter().GetResult()&&feed.ReadState().History.State==R.Mode.Disabled,"closed view cancels arm before publication");
         }
+        holdProof=true;proofEntered.Reset();proofRelease.Reset();beforeQueries=queries;
+        var superseded=Task.Run(()=>privacy.TryAction(feed.ReadState().Revision,F.Command.Arm));
+        Check(proofEntered.Wait(TimeSpan.FromSeconds(3)),"held arm before later event");
+        Signal(SessionSwitchReason.SessionLock);Signal(SessionSwitchReason.SessionUnlock);
+        Check(feed.ReadState().PrivacyBlocked&&queries==beforeQueries+1,"event reproof waits behind exact active arm query");
+        holdProof=false;proofRelease.Set();Check(!superseded.WaitAsync(TimeSpan.FromSeconds(3)).GetAwaiter().GetResult(),"superseded arm refuses late positive");
+        Until(()=>!privacy.ProofPending);Check(!feed.ReadState().PrivacyBlocked&&feed.ReadState().History.State==R.Mode.Disabled&&queries==beforeQueries+2,"queued refresh runs once after arm query drains");
         Check(privacy.TryAction(feed.ReadState().Revision,F.Command.Arm),"fresh arm");sampleRelease.Reset();now=8000;data.TickLocalFeeds(long.MaxValue);Until(()=>Volatile.Read(ref metrics)==7);
-        privacy.Dispose();sampleRelease.Set();Until(()=>Idle(data));Check(feed.ReadState().PrivacyBlocked&&feed.ReadState().History.Points.Count==0&&!privacy.TryAction(feed.ReadState().Revision,F.Command.Arm),"exit clears and late sample cannot publish");
+        holdProof=true;proofEntered.Reset();proofRelease.Reset();Signal(SessionSwitchReason.SessionUnlock);
+        Check(proofEntered.Wait(TimeSpan.FromSeconds(3)),"held final unlock proof");
+        privacy.Dispose();holdProof=false;proofRelease.Set();sampleRelease.Set();Until(()=>Idle(data)&&!privacy.ProofPending);Check(feed.ReadState().PrivacyBlocked&&feed.ReadState().History.Points.Count==0&&!privacy.TryAction(feed.ReadState().Revision,F.Command.Arm),"exit clears and late sample cannot publish");
         Check(video==0&&charge==0&&forecast==0,"no unrelated fake producer requested");data.Dispose();
     }
 }
