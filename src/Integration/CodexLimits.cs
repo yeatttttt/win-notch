@@ -8,13 +8,17 @@ namespace WinNotch.Integration;
 
 internal static class CodexLimits
 {
-    internal record Window(int Remaining, int? Minutes, DateTimeOffset? Reset);
+    internal record Window(int Remaining, int? Minutes, DateTimeOffset? Reset, bool ResetEstimateTrusted=false);
 
     internal static Window[] Parse(JsonElement result)
     {
         var limits = result.GetProperty("rateLimits");
+        bool mapped=false,validMap=false;
         if (result.TryGetProperty("rateLimitsByLimitId", out var all) && all.ValueKind == JsonValueKind.Object &&
-            all.TryGetProperty("codex", out var codex)) limits = codex;
+            all.TryGetProperty("codex", out var codex)) {limits=codex;mapped=true;validMap=UniqueObject(all);}
+        bool trustedBucket=UniqueObject(result)&&UniqueObject(limits)&&(!mapped||validMap)&&
+            (limits.TryGetProperty("limitId",out var id)&&id.ValueKind!=JsonValueKind.Null
+                ?id.ValueKind==JsonValueKind.String&&id.GetString()=="codex":mapped);
         var rows = new List<Window>();
         foreach (string key in new[] { "primary", "secondary" })
         {
@@ -24,9 +28,23 @@ internal static class CodexLimits
                 ? duration.GetInt32() : null;
             DateTimeOffset? reset = item.TryGetProperty("resetsAt", out var time) && time.ValueKind == JsonValueKind.Number
                 ? DateTimeOffset.FromUnixTimeSeconds(time.GetInt64()).ToLocalTime() : null;
-            rows.Add(new(100 - Math.Clamp(used, 0, 100), minutes, reset));
+            rows.Add(new(100 - Math.Clamp(used, 0, 100), minutes, reset,
+                trustedBucket&&UniqueObject(item)&&used is >=0 and <=100&&minutes is >0&&reset.HasValue));
         }
         return rows.ToArray();
+    }
+
+    static bool UniqueObject(JsonElement value)=>value.ValueKind==JsonValueKind.Object&&
+        value.EnumerateObject().GroupBy(p=>p.Name,StringComparer.Ordinal).All(group=>group.Count()==1);
+
+    // Estimate, never a recovery claim. The ordinary percentage projection
+    // remains unchanged even if bucket identity or reset metadata is unknown.
+    internal static bool ResetImminent(DateTimeOffset? reset,bool trusted,DateTime? updated,bool ready,DateTimeOffset now)
+    {
+        if(!trusted||!ready||reset is not {} at||updated is not {} observed)return false;
+        var age=now-new DateTimeOffset(observed);
+        var remaining=at-now;
+        return age>=TimeSpan.Zero&&age<=TimeSpan.FromMinutes(2)&&remaining>TimeSpan.Zero&&remaining<=TimeSpan.FromMinutes(5);
     }
 
     internal static Window? DisplayWindow(Window[] limits)
@@ -151,7 +169,13 @@ internal static class CodexLimits
             using var json = JsonDocument.Parse(line);
             var message=json.RootElement.Clone();
             if(watch?.Snapshot.Enabled==true&&(message.ValueKind!=JsonValueKind.Object||message.EnumerateObject().GroupBy(property=>property.Name,StringComparer.Ordinal).Any(group=>group.Count()!=1)))
-            {watch.Invalidate(unavailable:true);watchProgress?.Report(null);throw new InvalidDataException("Invalid watch message envelope");}
+            {
+                watch.Invalidate(unavailable:true);watchProgress?.Report(null);
+                // An unrelated duplicate envelope cannot prove identity, but
+                // must not erase a later valid ordinary quota response.
+                // Response still rejects duplicates on the actual matching ID.
+                if(message.ValueKind!=JsonValueKind.Object)throw new InvalidDataException("Invalid watch message envelope");
+            }
             // Sparse limit updates only wake the existing read. Account updates
             // invalidate an in-flight identity proof and any uncommitted notice.
             if(watch!=null&&message.TryGetProperty("method",out var notification)&&notification.ValueKind==JsonValueKind.String&&
@@ -163,7 +187,7 @@ internal static class CodexLimits
         async Task<JsonElement?> Response(bool optionalAccountRead=false)
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
-            timeout.CancelAfter(optionalAccountRead&&optionalDeadlineFixture is {} fixture?fixture:TimeSpan.FromSeconds(15));
+            timeout.CancelAfter(optionalAccountRead?optionalDeadlineFixture??TimeSpan.FromSeconds(2):TimeSpan.FromSeconds(15));
             try
             {
                 while (true)
@@ -203,7 +227,7 @@ internal static class CodexLimits
         while (true)
         {
             token.ThrowIfCancellationRequested();
-            // No new timer or process. When explicitly opted in, sandwich this
+            // No new timer or process. When notifications are enabled, sandwich this
             // already scheduled full read with two non-refreshing identity reads.
             long? ticket=watch?.Begin();
             CodexOrdinaryProtocol.AccountProof? before=null;
@@ -215,7 +239,7 @@ internal static class CodexLimits
             if(ticket is long current&&watch!.IsCurrent(current))
             {
                 CodexOrdinaryProtocol.AccountProof? after=null;
-                try{if(before!=null)after=await ReadWatchAccount();}
+                try{if(before!=null&&snapshot.Length>0&&CodexOrdinaryProtocol.Rate(result,before,before)!=null)after=await ReadWatchAccount();}
                 catch(Exception ex) when(!token.IsCancellationRequested&&ex is (IOException or ObjectDisposedException))
                 {
                     // The ordinary snapshot was already parsed from the one

@@ -103,9 +103,6 @@ internal sealed class UsagePage : DockPanel
         Parallel.ApplyHeader(Resources);
         Margin=new(0,0,0,0);
         var heading=new DockPanel{Margin=new(0,0,0,4)};
-        watchButton=new Button{Tag="codex-watch-toggle",MinHeight=23,MinWidth=104,FontSize=11,Padding=new(8,2,8,2),Margin=new(5,0,0,0)};
-        watchButton.SetResourceReference(FocusVisualStyleProperty,"SectionNavFocus");SetDock(watchButton,Dock.Right);heading.Children.Add(watchButton);
-        watchButton.Click+=(_,_)=>{if(providerRefresh!=null)source.SetCodexWatch(!source.CodexWatch.Enabled);};
         heading.Children.Add(Parallel.Text(Ui.Pick("Остаток лимитов","Remaining allowance"),10.5,Parallel.Muted));
         watchStatus=Parallel.Text("",10.5,Parallel.Muted);watchStatus.Tag="codex-watch-status";watchStatus.TextWrapping=TextWrapping.Wrap;watchStatus.Margin=new(0,0,0,3);
         providerHeader.Children.Add(heading);providerHeader.Children.Add(watchStatus);SetDock(providerHeader,Dock.Top);Children.Add(providerHeader);
@@ -124,8 +121,8 @@ internal sealed class UsagePage : DockPanel
     // Shared provider collection still owns the latest data. Only an actually
     // visible presentation subscribes/rebuilds; reopening paints once from
     // the authoritative snapshot, not any captured intermediate update.
-    Action? providerRefresh,watchRefresh;
-    Button? watchButton;
+    Action? providerRefresh,watchRefresh,resetRefresh;
+    readonly List<(TextBlock Text,DateTimeOffset At,DateTime? Updated,bool Ready,bool Trusted)> resetLabels=[];
     TextBlock? watchStatus;
     long providerPresentationVersion;
     void SetProviderPresentation(bool show)
@@ -135,7 +132,9 @@ internal sealed class UsagePage : DockPanel
         if(!show)
         {
             var retired=providerRefresh;var retiredWatch=watchRefresh;
-            providerRefresh=null;watchRefresh=null;
+            var retiredReset=resetRefresh;
+            providerRefresh=null;watchRefresh=null;resetRefresh=null;
+            if(retiredReset!=null)source.Changed-=retiredReset;
             if(retired!=null)source.AiUsageChanged-=retired;
             if(retiredWatch!=null)source.CodexWatchChanged-=retiredWatch;
             source.SetAiUsageVisible(AiUsageProviders.Codex,false);
@@ -150,22 +149,20 @@ internal sealed class UsagePage : DockPanel
         source.AiUsageChanged+=refresh;
         Action statusRefresh=()=>{if(version==providerPresentationVersion&&watchRefresh!=null)RefreshWatch();};
         watchRefresh=statusRefresh;source.CodexWatchChanged+=statusRefresh;
+        Action resetTick=()=>{if(version==providerPresentationVersion&&resetRefresh!=null)RefreshResetEstimates(DateTimeOffset.Now);};
+        resetRefresh=resetTick;source.Changed+=resetTick;
         RefreshWatch();refresh();
     }
 
     void RefreshWatch()
     {
-        if(watchButton==null||watchStatus==null)return;
+        if(watchStatus==null)return;
         var snapshot=source.CodexWatch;
         var old=watchStatus.Visibility;string oldText=watchStatus.Text;
-        watchButton.Content=snapshot.Enabled?Ui.Pick("Остановить","Stop watch"):Ui.Pick("Ждать квоту","Watch recovery");
-        watchButton.ToolTip=Ui.Pick("До выхода: уведомление о подтверждённом сервером переходе обычной квоты Codex из недоступной в доступную. Не прогноз полного сброса.","This session: notify only when the server confirms ordinary Codex usage changes from blocked to allowed. Not a full-reset prediction.");
-        System.Windows.Automation.AutomationProperties.SetName(watchButton,watchButton.Content.ToString());
-        System.Windows.Automation.AutomationProperties.SetItemStatus(watchButton,snapshot.Enabled?Ui.Pick("Включено","Enabled"):Ui.Pick("Выключено","Disabled"));
-        watchStatus.Visibility=snapshot.Enabled?Visibility.Visible:Visibility.Collapsed;
+        watchStatus.Visibility=snapshot.Enabled&&snapshot.State is (CodexRecoveryState.Blocked or CodexRecoveryState.Unavailable)?Visibility.Visible:Visibility.Collapsed;
         watchStatus.Text=snapshot.State switch
         {
-            CodexRecoveryState.Waiting=>Ui.Pick("Уведомление включено до выхода. Ждём проверку.","Watch on for this session. Waiting for a read."),
+            CodexRecoveryState.Waiting=>Ui.Pick("Проверка обычной квоты.","Checking ordinary usage."),
             CodexRecoveryState.Unavailable=>Ui.Pick("Подтверждение обычной квоты недоступно.","Ordinary usage confirmation unavailable."),
             CodexRecoveryState.Blocked=>Ui.Pick("Обычная квота заблокирована. Ждём восстановления.","Ordinary usage blocked. Waiting for recovery."),
             CodexRecoveryState.Allowed=>Ui.Pick("Сервер подтвердил доступность обычной квоты.","Server reports ordinary usage allowed."),
@@ -214,14 +211,14 @@ internal sealed class UsagePage : DockPanel
     }
     void RebuildProviders()
     {
-        providerCards.Children.Clear();
+        providerCards.Children.Clear();resetLabels.Clear();
         foreach(var value in states.Values)
         {
             var card=ProviderColumn(value);card.SizeChanged+=(_,_)=>AmbientGeometryChanged?.Invoke();
             providerCards.Children.Add(card);
         }
         providerColumns=0;
-        FitProviderColumns(ActualWidth);
+        FitProviderColumns(ActualWidth);RefreshResetEstimates(DateTimeOffset.Now);
         SectionHeightChanged?.Invoke();AmbientGeometryChanged?.Invoke();
     }
     FrameworkElement ProviderColumn(AiUsageProviderState value)
@@ -244,11 +241,11 @@ internal sealed class UsagePage : DockPanel
                 foreach(int horizon in new[]{300,10080})
                 {
                     var entry=entries.FirstOrDefault(e=>e.DurationMinutes==horizon);
-                    quotas.Children.Add(QuotaRow(value.Provider.DisplayName,value.Provider.Id,horizon,entry?.RemainingPercent,entry?.Reset));
+                    quotas.Children.Add(QuotaRow(value,horizon,entry?.RemainingPercent,entry?.Reset,entry?.ResetEstimateTrusted==true));
                 }
                 entries=entries.Where(e=>e.DurationMinutes is not (300 or 10080)).ToArray();
             }
-            foreach(var entry in entries)quotas.Children.Add(QuotaRow(value.Provider.DisplayName,value.Provider.Id,entry.DurationMinutes,entry.RemainingPercent,entry.Reset));
+            foreach(var entry in entries)quotas.Children.Add(QuotaRow(value,entry.DurationMinutes,entry.RemainingPercent,entry.Reset,entry.ResetEstimateTrusted));
             panel.Children.Add(quotas);
             panel.Children.Add(new Border{Height=1,Background=Parallel.Hairline,Margin=new(0,6,0,5)});
             string updated=value.Updated is { } time?Ui.Pick("Обновлено ","Updated ")+time.ToString("HH:mm:ss"):"";
@@ -279,8 +276,9 @@ internal sealed class UsagePage : DockPanel
             BorderBrush=Parallel.Hairline,BorderThickness=new(0,0,1,0)};
         return card;
     }
-    FrameworkElement QuotaRow(string provider,string id,int? minutes,int? remaining,DateTimeOffset? reset)
+    FrameworkElement QuotaRow(AiUsageProviderState value,int? minutes,int? remaining,DateTimeOffset? reset,bool trusted)
     {
+        string provider=value.Provider.DisplayName,id=value.Provider.Id;
         var info=new StackPanel{Margin=new(0,0,6,0)};
         string duration=minutes switch{10080=>Ui.Pick("Неделя","Weekly"),int m when m%60==0=>m/60+Ui.Pick(" ч","-hour"),int m=>m+Ui.Pick(" мин"," min"),_=>provider};
         var label=Parallel.Text(duration,10.5,Parallel.Muted);label.ToolTip=duration;info.Children.Add(label);
@@ -301,13 +299,30 @@ internal sealed class UsagePage : DockPanel
         info.Children.Add(gauge);
         if(reset is { } at)
         {
-            string relative=CodexLimits.Countdown(at,DateTimeOffset.Now);
-            var timer=Parallel.Text(relative.Length>0?"↻ "+relative:Ui.Pick("Сброс","Reset"),10,Parallel.Muted);
-            timer.ToolTip=Ui.Pick("Сброс ","Resets ")+at.ToLocalTime().ToString("dd.MM · HH:mm");info.Children.Add(timer);
+            var timer=Parallel.Text("",10,Parallel.Muted);timer.Tag="quota-reset-estimate";
+            timer.ToolTip=Ui.Pick("Расчётное время сброса этого периода, не подтверждение восстановления квоты.",
+                "Estimated reset for this window, not confirmation of quota recovery.")+" "+at.ToLocalTime().ToString("dd.MM · HH:mm");
+            System.Windows.Automation.AutomationProperties.SetName(timer,(string)timer.ToolTip);
+            resetLabels.Add((timer,at,value.Updated,value.Status==AiUsageStatus.Ready,id==AiUsageProviders.Codex&&trusted&&known is >=0 and <=100));
+            info.Children.Add(timer);
         }
         var card=new Border{Tag="quota-window",Child=info,ToolTip=duration+" · "+remaining+"%"+(reset is { } when?" · "+when.ToLocalTime().ToString("dd.MM HH:mm"):"")};
         System.Windows.Automation.AutomationProperties.SetName(card,card.ToolTip.ToString());
         return card;
+    }
+
+    internal void RefreshResetEstimates(DateTimeOffset now)
+    {
+        foreach(var (timer,at,updated,ready,trusted) in resetLabels)
+        {
+            bool near=CodexLimits.ResetImminent(at,trusted,updated,ready,now);
+            string relative=CodexLimits.Countdown(at,now);
+            string text=relative.Length>0?"≈ "+relative:"—";
+            if(timer.Text!=text)timer.Text=text;
+            string tag=near?"quota-reset-imminent":"quota-reset-estimate";
+            if(!Equals(timer.Tag,tag))timer.Tag=tag;
+            var ink=near?Parallel.Codex:Parallel.Muted;if(timer.Foreground!=ink)timer.Foreground=ink;
+        }
     }
 
     void Rename() => name.Text = source.Pets.Current.Name;

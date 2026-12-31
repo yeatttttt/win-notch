@@ -7,7 +7,7 @@ namespace WinNotch.Integration;
 internal enum AiUsageCapability { None=0, QuotaWindows=1, Mascot=2 }
 internal enum AiUsageStatus { Detecting, NotInstalled, Loading, Ready, Unavailable, NotConfigured }
 internal sealed record AiUsageProviderDescriptor(string Id,string DisplayName,AiUsageCapability Capabilities);
-internal sealed record AiUsageQuotaWindow(int RemainingPercent,int? DurationMinutes,DateTimeOffset? Reset);
+internal sealed record AiUsageQuotaWindow(int RemainingPercent,int? DurationMinutes,DateTimeOffset? Reset,bool ResetEstimateTrusted=false);
 internal sealed record AiUsageProviderState(AiUsageProviderDescriptor Provider,AiUsageStatus Status,
     IReadOnlyList<AiUsageQuotaWindow> Windows,DateTime? Updated);
 
@@ -98,7 +98,7 @@ internal static class AiUsageProviders
             _=>AiUsageStatus.Ready
         };
         var windows=installed==true
-            ? limits.Select(window=>new AiUsageQuotaWindow(window.Remaining,window.Minutes,window.Reset)).ToArray()
+            ? limits.Select(window=>new AiUsageQuotaWindow(window.Remaining,window.Minutes,window.Reset,window.ResetEstimateTrusted)).ToArray()
             : [];
         return new(CodexInfo,status,Array.AsReadOnly(windows),installed==true?updated:null);
     }

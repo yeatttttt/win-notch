@@ -179,6 +179,7 @@ public partial class Capsule
             2=>new LinearGradientBrush(Color.FromRgb(11,39,51),Color.FromRgb(6,13,22),65),
             _=>Brushes.Black
         };
+        data.SetCodexWatch(preferences.CodexRecoveryNotifications);
         data.SetBatteryThreshold(preferences.LowBatteryThreshold);
         readings?.Configure(AvailableStrip,sectionPreferences);
         if(!StripPlayer&&!SystemNotice)toast.Stop();

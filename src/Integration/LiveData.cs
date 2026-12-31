@@ -124,7 +124,7 @@ internal sealed class LiveData : IDisposable
     long weatherRevision;
     readonly Func<string,CancellationToken,Task<Forecast>> readForecast;
     readonly AiUsageProviderRegistry aiUsage;
-    readonly CodexRecoveryWatch codexRecovery=new();
+    readonly CodexRecoveryWatch codexRecovery=new(initialEnabled:true);
     internal CodexRecoveryWatch.Presentation CodexWatch=>codexRecovery.Snapshot;
     internal event Action? CodexWatchChanged;
     internal event Action<CodexRecoveryWatch.Notice>? CodexRecoveryReady;
@@ -132,11 +132,11 @@ internal sealed class LiveData : IDisposable
     {
         if(disposed)return;
         codexRecovery.SetEnabled(enable);CodexWatchChanged?.Invoke();
-        // No scheduling change here: only the next existing quota read observes opt-in.
+        // Preference changes never schedule work. Only the next otherwise eligible quota read observes it.
     }
     internal void CodexWatchSessionChanged(Microsoft.Win32.SessionSwitchReason reason)
     {
-        if(reason==Microsoft.Win32.SessionSwitchReason.SessionLock)codexRecovery.SessionEvent(true);
+        if(reason is Microsoft.Win32.SessionSwitchReason.SessionLock or Microsoft.Win32.SessionSwitchReason.SessionLogoff or Microsoft.Win32.SessionSwitchReason.ConsoleDisconnect or Microsoft.Win32.SessionSwitchReason.RemoteDisconnect)codexRecovery.SessionEvent(true);
         else if(reason==Microsoft.Win32.SessionSwitchReason.SessionUnlock)codexRecovery.SessionEvent(false);
     }
     internal void ApplyCodexWatchSessionState(bool locked)
@@ -160,7 +160,7 @@ internal sealed class LiveData : IDisposable
     public DateTime? Updated { get; private set; }
     internal string QuotaHint => Limits.Length == 0 ? Ui.Pick("Лимиты Codex недоступны", "Codex limits unavailable")
         : "Codex · " + string.Join(" / ", Array.ConvertAll(Limits, w => $"{w.Remaining}%")) + Ui.Pick(" осталось", " left") +
-          (DisplayLimit?.Reset is { } reset ? Ui.Pick(" · сброс ", " · resets ") + reset.ToString("dd.MM HH:mm") : "");
+          (DisplayLimit?.Reset is { } reset ? Ui.Pick(" · сброс ", " · resets ") + reset.ToString("dd.MM HH:mm")+Ui.Pick(" (оценка сброса периода)"," (window reset estimate)") : "");
     public bool LimitsFailed { get; private set; }
     public Forecast? Weather { get; private set; }
     public string City { get; private set; } = "";

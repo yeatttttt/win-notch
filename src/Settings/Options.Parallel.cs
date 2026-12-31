@@ -191,7 +191,7 @@ public partial class Options
         Move(sections,StartupSectionControls,new Thickness(0,0,0,4));Move(sections,TabChoices,new Thickness(0));
 
         var behavior=CategoryPanel(Category.Behavior);
-        Toggle(behavior,Hover);Toggle(behavior,LockPosition);Toggle(behavior,Startup);Toggle(behavior,Fullscreen);Toggle(behavior,Alerts);Toggle(behavior,Visualizer);
+        Toggle(behavior,Hover);Toggle(behavior,LockPosition);Toggle(behavior,Startup);Toggle(behavior,Fullscreen);Toggle(behavior,Alerts);Toggle(behavior,CodexRecoveryNotifications);Toggle(behavior,Visualizer);
         var dockCaption=Parallel.Text((position??new()).Edge switch{DockEdge.Top=>Ui.Pick("Сверху","Top"),DockEdge.Left=>Ui.Pick("Слева","Left"),DockEdge.Right=>Ui.Pick("Справа","Right"),_=>Ui.Pick("Снизу","Bottom")},12,Parallel.Muted);
         AddRow(behavior,Ui.Pick("Положение капсулы","Capsule position"),dockCaption);
         behavior.Children.Add(Caption(Ui.Pick("Разблокируйте положение, завершите изменения и закройте настройки. Затем перетащите капсулу за свободную область.","Unlock the position, finish any edits and close Settings. Then drag an empty area of the capsule.")));

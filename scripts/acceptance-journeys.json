@@ -298,7 +298,7 @@
       ]
     },
     {
-      "id": "codex-ordinary-recovery-opt-in",
+      "id": "codex-ordinary-recovery-default",
       "scope": "ai,quota,private-identity,notification,session",
       "suite": "section-ui",
       "markers": [

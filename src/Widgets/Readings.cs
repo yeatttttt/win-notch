@@ -326,9 +326,11 @@ internal sealed class Readings : Grid
     {
         var limit=parallel?data.Limits.OrderBy(w=>w.Remaining).FirstOrDefault():data.DisplayLimit;
         bool detail=stripPreferences.CollapsedQuotaReset&&(!parallel||stripPreferences.Density!=CollapsedDensity.Compact||limit?.Remaining<=15);
+        var now=DateTimeOffset.Now;
         string text = detail && selection.HasFlag(StripWidgets.Codex)
-            ? CodexLimits.Countdown(limit?.Reset, DateTimeOffset.Now) : "";
+            ? CodexLimits.Countdown(limit?.Reset,now) : "";
         bool show = text.Length > 0;
+        bool near=show&&CodexLimits.ResetImminent(limit?.Reset,limit?.ResetEstimateTrusted==true,data.Updated,!data.LimitsFailed&&data.CodexInstalled==true,now);
         countdown.Visibility = show&&!SuppressTopReset ? Visibility.Visible : Visibility.Collapsed;
         sideReset.Text = text.Replace(' ', '\n');
         if(parallel){
@@ -337,7 +339,11 @@ internal sealed class Readings : Grid
             // The smaller upright side label is a separate stacked row.
             countdown.FontFamily=Parallel.Font;countdown.FontSize=11.5;countdown.Foreground=Parallel.Muted;
         }else{countdown.ClearValue(TextBlock.FontFamilyProperty);countdown.FontSize=13;countdown.Foreground=Oled.BrushFrom("#E6E6E9");}
+        if(near)countdown.Foreground=Parallel.Codex;
+        sideReset.Foreground=countdown.Foreground;
         countdown.Text = text;
+        string? hint=limit?.Reset is {} at?Ui.Pick("Оценка сброса этого периода, не подтверждение восстановления квоты: ","Estimated reset for this window, not quota recovery confirmation: ")+at.ToLocalTime().ToString("dd.MM HH:mm"):null;
+        countdown.ToolTip=sideReset.ToolTip=hint;
         if (show&&!SuppressTopReset) countdown.Measure(new Size(double.PositiveInfinity,30));
         countdownWidth = !show||SuppressTopReset ? 0 : vertical ? 33 : countdown.DesiredSize.Width;
     }
@@ -478,9 +484,9 @@ internal sealed class Readings : Grid
         pair.Update(data.Limits,data.LimitsFailed);sidePair.Update(data.Limits,data.LimitsFailed);
         if(parallel){double old=leadingWidth;RecalculateLeading();if(Math.Abs(old-leadingWidth)>.01)SignalWidth();}
         sideQuota.Set(data.DisplayLimit?.Remaining);
-        sideReset.ToolTip = sideQuota.ToolTip = data.QuotaHint;
+        sideQuota.ToolTip = data.QuotaHint;
         quota.Set(data.DisplayLimit?.Remaining);
-        quota.ToolTip = countdown.ToolTip = data.QuotaHint;
+        quota.ToolTip = data.QuotaHint;
         void Paint(Gauge gauge, string title, double? value)
         {
             gauge.Set(value);

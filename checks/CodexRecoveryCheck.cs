@@ -55,7 +55,7 @@ internal static class CodexRecoveryCheck
             CodexOrdinaryProtocol.Rate(Json("""{"accountId":"workspace","ordinaryUsageAllowed":true,"rateLimits":{"planType":"plus"}}"""),account,account)==null,
             "legacy single snapshot must identify explicit Codex bucket");
         using var gate=new CodexRecoveryWatch();
-        Check(gate.Begin()==null&&gate.Snapshot.State==CodexRecoveryState.Off,"watch off by default");
+        Check(gate.Begin()==null&&gate.Snapshot.State==CodexRecoveryState.Off,"explicitly disabled pure controller never reads");
         gate.SetEnabled(true);
         Check(Observe(gate,Observation(true))==null&&gate.Snapshot.State==CodexRecoveryState.Allowed,"initial true reports status only, no notification");
         Check(Observe(gate,Observation(false))==null&&gate.Snapshot.State==CodexRecoveryState.Blocked,"confirmed false arms exact scope");
@@ -88,7 +88,7 @@ internal static class CodexRecoveryCheck
     }
     static string Response(int id,string result)=>"{\"id\":"+id+",\"result\":"+result+"}";
     static (CodexLimits.Window[] Windows,Reports Reports,string[] Requests) Exchange(CodexRecoveryWatch gate,string rate,bool watch,
-        string? before=null,string? after=null,bool accountUpdated=false,bool failAccount=false,bool wrongId=false)
+        string? before=null,string? after=null,bool accountUpdated=false,bool failAccount=false,bool wrongId=false,bool expectedPost=true)
     {
         var lines=new List<string>{Response(1,"{}")};
         if(watch)
@@ -108,7 +108,7 @@ internal static class CodexRecoveryCheck
         var windows=Task.Run(()=>CodexLimits.Exchange(output,input,CancellationToken.None,null,gate,report)).GetAwaiter().GetResult();
         var requests=input.ToString().Split(new[]{'\r','\n'},StringSplitOptions.RemoveEmptyEntries);
         string[] methods=requests.Select(line=>Json(line).GetProperty("method").GetString()!).ToArray();
-        string[] expected=watch&&!failAccount?["initialize","initialized","account/read","account/rateLimits/read","account/read"]:
+        string[] expected=watch&&!failAccount&&expectedPost?["initialize","initialized","account/read","account/rateLimits/read","account/read"]:
             watch?["initialize","initialized","account/read","account/rateLimits/read"]:["initialize","initialized","account/rateLimits/read"];
         Check(methods.SequenceEqual(expected),"actual Exchange emits only authorized RPC methods on existing pipe");
         foreach(var line in requests)
@@ -139,8 +139,18 @@ internal static class CodexRecoveryCheck
         Check(mismatched.Reports.Items.Single()==null&&gate.Snapshot.State==CodexRecoveryState.Unavailable,"unmatched pre/post account suppresses recovery");
         var unknown=Exchange(gate,Rate(true,used:55),true,failAccount:true);
         Check(unknown.Windows.Single().Remaining==45&&unknown.Reports.Items.Single()==null&&gate.Snapshot.State==CodexRecoveryState.Unavailable,"unsupported identity read preserves regular percentages while watch unavailable");
-        Exchange(gate,Rate(false),true);var missing=Exchange(gate,Rate(null),true);
+        Exchange(gate,Rate(false),true);var missing=Exchange(gate,Rate(null),true,expectedPost:false);
         Check(missing.Reports.Items.Single()==null&&gate.Snapshot.State==CodexRecoveryState.Unavailable,"missing ordinary permission cannot trigger notification");
+        Observe(gate,Observation(false));
+        using(var unrelatedInput=new StringWriter())
+        using(var unrelatedOutput=new StringReader(string.Join("\n",new[]{Response(1,"{}"),Response(2,Account()),
+            """{"id":999,"result":{},"result":{}}""",Response(3,Rate(true,used:34))})))
+        {
+            var unrelatedReport=new Reports();
+            var ordinary=Task.Run(()=>CodexLimits.Exchange(unrelatedOutput,unrelatedInput,CancellationToken.None,null,gate,unrelatedReport)).GetAwaiter().GetResult();
+            Check(ordinary.Single().Remaining==66&&unrelatedReport.Items.All(item=>item==null)&&gate.Snapshot.State==CodexRecoveryState.Unavailable,
+                "default watch rejects unrelated malformed proof without losing valid ordinary snapshot");
+        }
         Observe(gate,Observation(false));var pending=Observe(gate,Observation(true))!;var lifecycle=new Reports();
         CodexLimits.CompleteOneShotWatch(gate,lifecycle,true,pending,false);
         Check(lifecycle.Items.Single()==null&&!gate.AdmitNotice(pending)&&gate.Snapshot.State==CodexRecoveryState.Unavailable,"abnormal one-shot teardown suppresses notice and retires watch arm");
@@ -229,6 +239,30 @@ internal static class CodexRecoveryCheck
             }
         }
     }
+    static void ResetEstimates()
+    {
+        var now=DateTimeOffset.UnixEpoch.AddDays(20000);
+        DateTime observed=now.UtcDateTime;
+        Check(CodexLimits.ResetImminent(now.AddSeconds(300),true,observed,true,now)&&
+            CodexLimits.ResetImminent(now.AddSeconds(1),true,observed,true,now)&&
+            !CodexLimits.ResetImminent(now.AddSeconds(301),true,observed,true,now)&&
+            !CodexLimits.ResetImminent(now,true,observed,true,now),"only actual positive 0–300 second estimate qualifies");
+        Check(!CodexLimits.ResetImminent(now.AddMinutes(1),false,observed,true,now)&&
+            !CodexLimits.ResetImminent(now.AddMinutes(1),true,observed.AddSeconds(-121),true,now)&&
+            !CodexLimits.ResetImminent(now.AddMinutes(1),true,observed,false,now)&&
+            !CodexLimits.ResetImminent(null,true,observed,true,now),"unknown, stale, failed and missing reset estimates do not highlight");
+        Check(CodexLimits.Parse(Json(Rate(false))).Single().ResetEstimateTrusted&&
+            !CodexLimits.Parse(Json(Rate(false,bucket:"other"))).Single().ResetEstimateTrusted&&
+            !CodexLimits.Parse(Json("""{"rateLimits":{"primary":{"usedPercent":70,"windowDurationMins":300,"resetsAt":2000000000}}}""")).Single().ResetEstimateTrusted,
+            "only explicit valid Codex bucket and window earns trusted estimate");
+        Check(!CodexLimits.Parse(Json("""{"rateLimits":{},"rateLimitsByLimitId":{"codex":{"limitId":"codex","primary":{"usedPercent":70,"windowDurationMins":300,"resetsAt":2000000000}},"codex":{"limitId":"codex","primary":{"usedPercent":70,"windowDurationMins":300,"resetsAt":2000000000}}}}""")).Single().ResetEstimateTrusted&&
+            !CodexLimits.Parse(Json("""{"rateLimits":{},"rateLimitsByLimitId":{"codex":{"limitId":"other","primary":{"usedPercent":70,"windowDurationMins":300,"resetsAt":2000000000}}}}""")).Single().ResetEstimateTrusted,
+            "duplicate or contradictory Codex bucket never qualifies for reset highlight");
+        using var defaults=new CodexRecoveryWatch(initialEnabled:true);
+        Check(defaults.Snapshot.Enabled&&Observe(defaults,Observation(true))==null,"default-enabled controller initial allowed stays silent");
+        defaults.SessionEvent(true);defaults.SetEnabled(false);defaults.SetEnabled(true);
+        Check(defaults.Snapshot.Enabled&&defaults.Begin()==null,"preference on while locked cannot admit identity read");
+    }
     static void InboxIdentity()
     {
         using var inbox=new NotificationInbox();inbox.Add("existing");inbox.Add("existing");
@@ -259,15 +293,16 @@ internal static class CodexRecoveryCheck
             present.Invoke(view,[true]);
             shell.Feeds.SetCodexInstalled(true);
             typeof(LiveData).GetMethod("PublishLimits",Hidden)!.Invoke(shell.Feeds,[new CodexLimits.Window[]{new(21,300,DateTimeOffset.Now.AddMinutes(40)),new(71,10080,DateTimeOffset.Now.AddDays(4))}]);
-            var watchButton=Find<Button>(view).Single(b=>Equals(b.Tag,"codex-watch-toggle"));
             var status=Find<TextBlock>(view).Single(t=>Equals(t.Tag,"codex-watch-status"));
             var gate=(CodexRecoveryWatch)typeof(LiveData).GetField("codexRecovery",Hidden)!.GetValue(shell.Feeds)!;
             var key=$"{(en?"en":"ru")}-{(portrait?"portrait":"wide")}-{dpi*100:0}";
             var capture=typeof(SectionShellCheck).GetMethod("Capture",BindingFlags.Static|BindingFlags.NonPublic)!;
             void Layout(string phase)=>capture.Invoke(null,[shell,"codex-watch-"+key+"-"+phase,portrait,dpi,null]);
             int Count()=>shell.Inbox.Entries.Count();
-            Check(!shell.Feeds.CodexWatch.Enabled&&status.Visibility==Visibility.Collapsed,"actual AI Usage watch off by default, no extra status row");
-            Layout("off");
+            Check(shell.Feeds.CodexWatch.Enabled&&!Find<Button>(view).Any(b=>Equals(b.Tag,"codex-watch-toggle"))&&
+                status.Visibility==Visibility.Collapsed&&typeof(LiveData).GetField("limitsRequest",Hidden)!.GetValue(shell.Feeds)==null,
+                "default recovery notifications need no header button or additional collector");
+            Layout("waiting");
             void QuotaLayout(string phase)
             {
                 var scroll=(ScrollViewer)typeof(UsagePage).GetField("providerScroll",Hidden)!.GetValue(view)!;
@@ -277,12 +312,31 @@ internal static class CodexRecoveryCheck
                     var b=q.TransformToAncestor(scroll).TransformBounds(new Rect(q.RenderSize));
                     return q.ActualHeight>=20&&b.Top>=0&&b.Bottom<=scroll.ViewportHeight+.5&&b.Bottom<=scroll.ExtentHeight+.5;
                 }),"existing real quota values fit actual scroller before/after watch header "+phase);
-                var buttonBounds=watchButton.TransformToAncestor(view).TransformBounds(new Rect(watchButton.RenderSize));
-                Check(watchButton.ActualWidth>=104&&buttonBounds.Left>=0&&buttonBounds.Right<=view.ActualWidth+.5,"watch control fully inside actual capsule width");
             }
-            QuotaLayout("off");Click(watchButton);Layout("waiting");QuotaLayout("on");
-            Check(shell.Feeds.CodexWatch.Enabled&&status.Visibility==Visibility.Visible&&
-                typeof(LiveData).GetField("limitsRequest",Hidden)!.GetValue(shell.Feeds)==null,"explicit session watch toggle does not start detached collector");
+            QuotaLayout("default-on");
+            var now=DateTimeOffset.Now;
+            var nearLimits=new CodexLimits.Window[]{new(21,300,now.AddMinutes(4),true),new(0,10080,now.AddDays(4),true)};
+            typeof(LiveData).GetMethod("PublishLimits",Hidden)!.Invoke(shell.Feeds,[nearLimits]);
+            Layout("near-reset");
+            var near=Find<TextBlock>(view).Single(t=>Equals(t.Tag,"quota-reset-imminent"));
+            Check(ReferenceEquals(near.Foreground,WinNotch.Widgets.Parallel.Codex)&&near.Text.StartsWith("≈")&&Count()==0&&
+                Find<TextBlock>(view).Any(t=>t.Text=="0%"),"near reset highlights only its window, not blocked weekly quota or recovery notice");
+            var strip=new Readings(shell.Feeds);var stripPrefs=new Preferences(SectionFirst:true,CollapsedQuotaReset:true,Density:CollapsedDensity.Detailed);
+            typeof(LiveData).GetMethod("PublishLimits",Hidden)!.Invoke(shell.Feeds,[new CodexLimits.Window[]{new(1,300,now.AddMinutes(4),true),new(71,10080,now.AddDays(4),true)}]);
+            strip.Configure(StripWidgets.Codex,stripPrefs);
+            var countdown=(TextBlock)typeof(Readings).GetField("countdown",Hidden)!.GetValue(strip)!;
+            Check(ReferenceEquals(countdown.Foreground,WinNotch.Widgets.Parallel.Codex),"actual collapsed countdown highlights trusted selected reset without adding a timer");
+            strip.Configure(StripWidgets.Codex,stripPrefs with{CollapsedQuotaReset=false});
+            Check(countdown.Visibility==Visibility.Collapsed,"existing collapsed detail preference remains authoritative");
+            typeof(LiveData).GetMethod("PublishLimits",Hidden)!.Invoke(shell.Feeds,[new CodexLimits.Window[]{new(1,300,now.AddMinutes(4)),new(71,10080,now.AddDays(4),true)}]);
+            strip.Configure(StripWidgets.Codex,stripPrefs);
+            Check(!ReferenceEquals(countdown.Foreground,WinNotch.Widgets.Parallel.Codex),"collapsed unknown proof clears prior reset highlight");
+            view.RefreshResetEstimates(now.AddMinutes(5));
+            Check(!Find<TextBlock>(view).Any(t=>Equals(t.Tag,"quota-reset-imminent"))&&Count()==0,"expired or stale reset clears highlight without recovery event");
+            view.RenderProvider(AiUsageProviders.CodexSnapshot(true,nearLimits,now.LocalDateTime,true));
+            Check(!Find<TextBlock>(view).Any(t=>Equals(t.Tag,"quota-reset-imminent")),"failed snapshot never highlights stale estimate");
+            typeof(LiveData).GetMethod("PublishLimits",Hidden)!.Invoke(shell.Feeds,[new CodexLimits.Window[]{new(21,300,now.AddMinutes(40)),new(71,10080,now.AddDays(4))}]);
+            Layout("waiting");QuotaLayout("normal");
             shell.Feeds.PublishCodexWatch(Observe(gate,Observation(true)));
             Check(Count()==0&&shell.Feeds.CodexWatch.State==CodexRecoveryState.Allowed,"initial allowed paints status without inbox event");
             shell.Feeds.PublishCodexWatch(Observe(gate,Observation(false)));Layout("blocked");
@@ -306,17 +360,35 @@ internal static class CodexRecoveryCheck
             present.Invoke(view,[false]);var retired=status.Text;Observe(gate,Observation(false));notice=Observe(gate,Observation(true))!;
             shell.Feeds.PublishCodexWatch(notice);
             Check(status.Text==retired&&Count()==2,"hidden AI Usage does not repaint but distinct same-title local notice works");
-            Click(watchButton);Check(shell.Feeds.CodexWatch.Enabled,"stale hidden button cannot change watch");
+            Check(shell.Feeds.CodexWatch.Enabled&&!Find<Button>(view).Any(b=>Equals(b.Tag,"codex-watch-toggle")),"hidden page owns no per-event notification action");
             present.Invoke(view,[true]);Observe(gate,Observation(false));notice=Observe(gate,Observation(true))!;
-            Click(watchButton);shell.Feeds.PublishCodexWatch(notice);
-            Check(!shell.Feeds.CodexWatch.Enabled&&status.Visibility==Visibility.Collapsed&&Count()==2,"opt-out retires already queued notice and collapses status");
+            var settingsPath=Path.Combine(folder,"preferences-"+key+".json");
+            File.WriteAllText(settingsPath,JsonSerializer.Serialize(new{English=en,SectionFirst=true,SectionHiddenTabs=0,AutoClipboard=false,Accent=6}));
+            var initial=Preferences.LoadFile(settingsPath);
+            Check(initial.CodexRecoveryNotifications,"older settings without field migrate to default-on");
+            var settings=new Options(initial,shell.Feeds,startupReader:()=>Task.FromResult(false),canonicalUserMode:true);
+            settings.SelectCategory(Options.Category.Behavior);
+            var opt=(System.Windows.Controls.CheckBox)typeof(Options).GetField("CodexRecoveryNotifications",Hidden)!.GetValue(settings)!;
+            Check(opt.IsChecked==true&&opt.Style!=null&&opt.Content.ToString()!.Length>0&&Find<System.Windows.Controls.CheckBox>(settings).Contains(opt),
+                "centralized Settings Behavior displays branded default-on Codex notification toggle");
+            opt.IsChecked=false;
+            var changed=settings.CapturePreferences();
+            var saved=Preferences.QueueFileUpdate(settingsPath,p=>Preferences.MergeOptions(p,initial,changed)).GetAwaiter().GetResult();
+            Check(!Preferences.LoadFile(settingsPath).CodexRecoveryNotifications&&
+                !Preferences.MergeOptions(saved,initial,initial with{Visualizer=!initial.Visualizer}).CodexRecoveryNotifications,
+                "explicit opt-out persists and unrelated stale settings save cannot re-enable it");
+            shell.Configure(saved);shell.Feeds.PublishCodexWatch(notice);
+            Check(!shell.Feeds.CodexWatch.Enabled&&status.Visibility==Visibility.Collapsed&&Count()==2,"settings opt-out retires already queued notice and collapses status");
+            var settingsEvidence=new Options(saved,shell.Feeds,startupReader:()=>Task.FromResult(false),canonicalUserMode:true);
+            shell.OpenPage(Ui.Pick("Настройки","Settings"),settingsEvidence);
+            settingsEvidence.SelectCategory(Options.Category.Behavior);Layout("settings");
             Check(PresentationSource.FromVisual(shell)==null&&!shell.IsVisible&&!shell.OutsideHookActive,"no actual desktop, CLI, account, network or system notification listener");
         }
         finally{shell.StopFeeds();shell.Close();}
     }
     internal static void Run()
     {
-        checks=0;Pure();Rpc();OptionalFailures();InboxIdentity();var folder=Directory.CreateTempSubdirectory("WinNotch-codex-watch-");
+        checks=0;Pure();Rpc();OptionalFailures();InboxIdentity();ResetEstimates();var folder=Directory.CreateTempSubdirectory("WinNotch-codex-watch-");
         try{Route(folder.FullName,false,false,1);Route(folder.FullName,true,true,1.5);Route(folder.FullName,false,true,1.25);}
         finally{folder.Delete(true);}
         Console.WriteLine($"OK {checks} Codex recovery pure/RPC/detached UI assertions (no real process/auth/network)");

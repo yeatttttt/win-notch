@@ -36,7 +36,7 @@ internal sealed record Preferences(bool Fullscreen = true, bool Visualizer = tru
     Capsule.CompactTab? LastSection = null, CollapsedDensity Density = CollapsedDensity.Standard,
     bool CollapsedMediaTitle = true, bool CollapsedQuotaReset = true, bool CollapsedWeatherTemperature = true, bool CollapsedBatteryPercent = true,
     VisualPalette Palette = VisualPalette.Classic, Widgets.PinnedUtility PinnedUtility = Widgets.PinnedUtility.Timer,
-    GameOverlayAnchor GameAnchor = GameOverlayAnchor.TopCenter)
+    GameOverlayAnchor GameAnchor = GameOverlayAnchor.TopCenter, bool CodexRecoveryNotifications = true)
 {
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     static string FileName => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WinNotch", "settings.json");
@@ -209,6 +209,7 @@ internal sealed record Preferences(bool Fullscreen = true, bool Visualizer = tru
             Fullscreen=Pick(current.Fullscreen,baseline.Fullscreen,edited.Fullscreen),
             Visualizer=Pick(current.Visualizer,baseline.Visualizer,edited.Visualizer),
             Alerts=Pick(current.Alerts,baseline.Alerts,edited.Alerts),
+            CodexRecoveryNotifications=Pick(current.CodexRecoveryNotifications,baseline.CodexRecoveryNotifications,edited.CodexRecoveryNotifications),
             HoverToOpen=Pick(current.HoverToOpen,baseline.HoverToOpen,edited.HoverToOpen),
             Style=Pick(current.Style,baseline.Style,edited.Style),
             Compact=Pick(current.Compact,baseline.Compact,edited.Compact),

@@ -74,6 +74,8 @@ internal sealed class CodexRecoveryWatch : IDisposable
     bool armed;
     Notice? pending;
     CodexRecoveryState state=CodexRecoveryState.Off;
+    internal CodexRecoveryWatch(bool initialEnabled=false)
+    {enabled=initialEnabled;state=enabled?CodexRecoveryState.Waiting:CodexRecoveryState.Off;}
     bool Active=>enabled&&!disposed&&!physicalLocked&&!uiLocked;
     internal Presentation Snapshot{get{lock(sync)return new(enabled,state);}}
     void Reset(CodexRecoveryState next)
@@ -82,7 +84,7 @@ internal sealed class CodexRecoveryWatch : IDisposable
     {
         lock(sync)
         {
-            if(disposed||enabled==value||value&&(physicalLocked||uiLocked))return;
+            if(disposed||enabled==value)return;
             enabled=value;Reset(enabled?CodexRecoveryState.Waiting:CodexRecoveryState.Off);
         }
     }

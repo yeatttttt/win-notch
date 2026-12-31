@@ -132,6 +132,12 @@ public partial class Options : System.Windows.Controls.UserControl
         Hover.IsChecked = current.HoverToOpen;
         Visualizer.IsChecked = current.Visualizer;
         Alerts.IsChecked = current.Alerts;
+        CodexRecoveryNotifications.IsChecked=current.CodexRecoveryNotifications;
+        CodexRecoveryNotifications.Content=Ui.Pick("Уведомления о квоте Codex","Codex recovery notifications");
+        string recoveryHelp=Ui.Pick("Локальное уведомление только после подтверждения сервером перехода обычной квоты из недоступной в доступную. Не прогноз полного сброса.",
+            "Local notification only after the server confirms ordinary usage changed from blocked to allowed. Not a full-reset prediction.");
+        CodexRecoveryNotifications.ToolTip=recoveryHelp;AutomationProperties.SetHelpText(CodexRecoveryNotifications,recoveryHelp);
+        AutomationProperties.SetName(CodexRecoveryNotifications,CodexRecoveryNotifications.Content.ToString());
         string audioHelp=Ui.Pick("При свёрнутой капсуле сообщает об изменении громкости или выключении звука. Смена аудиовыхода попадает в уведомления. Если играет музыка, уведомление не перекрывает плеер.","When collapsed, reports volume or mute changes. Changes of audio output go to Notifications. While music is displayed, the alert does not cover the player.");
         Alerts.ToolTip=audioHelp;System.Windows.Automation.AutomationProperties.SetHelpText(Alerts,audioHelp);
         initialDraft=CapturePreferences();
@@ -292,7 +298,7 @@ public partial class Options : System.Windows.Controls.UserControl
         if (Vram.IsChecked == true) metrics |= GameMetrics.Vram;
         return previous with
         {
-            Fullscreen=Fullscreen.IsChecked==true,Visualizer=Visualizer.IsChecked==true,Alerts=Alerts.IsChecked==true,HoverToOpen=Hover.IsChecked==true,
+            Fullscreen=Fullscreen.IsChecked==true,Visualizer=Visualizer.IsChecked==true,Alerts=Alerts.IsChecked==true,CodexRecoveryNotifications=CodexRecoveryNotifications.IsChecked==true,HoverToOpen=Hover.IsChecked==true,
             Style=Notch.IsChecked==true?CapsuleStyle.Notch:CapsuleStyle.Island,Compact=canonicalUserMode||Compact.IsChecked==true,Accent=accent,
             GameOverlay=GameOverlay.IsChecked==true,Metrics=metrics,Games=legacyGames,GameShortcut=Shortcut.Text.Trim(),GameAnchor=SelectedGameAnchor,
             English=Locale.SelectedIndex==1,Theme=theme,Palette=canonicalUserMode?VisualPalette.Classic:visualPalette,City=city,HiddenTabs=legacyHiddenDraft,AutoClipboard=AutoClipboard.IsChecked==true,
