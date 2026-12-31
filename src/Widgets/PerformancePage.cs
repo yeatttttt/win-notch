@@ -106,7 +106,7 @@ internal sealed partial class PerformancePage : Grid
     internal int NetworkPointCount=>data.MonitorHistory.Count;
     internal int CoreCount=>detail?.Cores.Length??0;
 
-    internal PerformancePage(LiveData source,bool responsive=false,bool impulse=false,bool parallel=false)
+    internal PerformancePage(LiveData source,bool responsive=false,bool impulse=false,bool parallel=false,Action? openFlightRecorder=null)
     {
         data=source;
         this.impulse=impulse;this.parallel=parallel;
@@ -130,6 +130,12 @@ internal sealed partial class PerformancePage : Grid
         if(parallel)
         {
             (chartStatus,chartHint,coreTitle,diskTitle)=BuildParallelMetrics();
+            // No default production entry; only a detached proof may inject this action.
+            if(openFlightRecorder!=null)
+            {
+                var entry=new Button{Content=Ui.Pick("Бортовой журнал","Flight Recorder"),Tag="flight-recorder-proof-route",MinHeight=28,Margin=new(0,4,0,2)};
+                System.Windows.Automation.AutomationProperties.SetName(entry,(string)entry.Content);entry.Click+=(_,_)=>openFlightRecorder();left.Children.Insert(0,entry);
+            }
         }
         else
         {

@@ -358,7 +358,7 @@ public partial class Capsule : Window
     bool InlineMonitor=>inlineTool&&PageScroll.Content is Widgets.ParallelMonitorLayout;
     bool InlineGuide=>inlineTool&&PageScroll.Content is Widgets.ParallelOnboardingPage;
     bool InlineSectionDetail=>InlineSony||InlineSettings||InlineNotes||InlineMonitor||InlineGuide;
-    bool ParallelUtility(object? content)=>sectionFirst&&content is Widgets.ParallelQrPage or Widgets.ParallelImageReader or Widgets.PickerPreview or Widgets.SonyPage{ParallelPresentation:true} or Options{ParallelPresentation:true} or Voice.VoiceNote{ParallelPresentation:true} or Widgets.NoteBook{ParallelPresentation:true} or Widgets.ParallelCleanLinkPage or Widgets.ParallelMonitorLayout or Widgets.RecordingSetup{ParallelPresentation:true} or Widgets.ToolsPanel.TimerDetail or Widgets.ParallelOnboardingPage or Widgets.ParallelConnectReceivePage;
+    bool ParallelUtility(object? content)=>sectionFirst&&content is Widgets.ParallelQrPage or Widgets.ParallelImageReader or Widgets.PickerPreview or Widgets.SonyPage{ParallelPresentation:true} or Options{ParallelPresentation:true} or Voice.VoiceNote{ParallelPresentation:true} or Widgets.NoteBook{ParallelPresentation:true} or Widgets.ParallelCleanLinkPage or Widgets.ParallelMonitorLayout or Widgets.RecordingSetup{ParallelPresentation:true} or Widgets.ToolsPanel.TimerDetail or Widgets.ParallelOnboardingPage or Widgets.ParallelConnectReceivePage or Widgets.ParallelFlightRecorderPage;
     bool SizeInlineUtility(object? content) =>
         content is Widgets.NoteBook or Widgets.Toolbox.QrContent or Voice.VoiceNote || ParallelUtility(content);
     Style? oldPageButtonStyle;
@@ -417,9 +417,11 @@ public partial class Capsule : Window
         bool parallelRecording=sectionFirst&&content is Widgets.RecordingSetup{ParallelPresentation:true}&&compactTab==CompactTab.Tools;
         bool parallelGuide=sectionFirst&&content is Widgets.ParallelOnboardingPage;
         bool parallelConnect=sectionFirst&&content is Widgets.ParallelConnectReceivePage&&compactTab==CompactTab.Files;
+        bool parallelRecorder=sectionFirst&&content is Widgets.ParallelFlightRecorderPage&&compactTab==CompactTab.System;
         if(parallelNotes&&content is Widgets.NoteBook note){note.AttachBack(ClosePage);note.SectionHeightChanged+=RefitInlineTool;}
-        inlineTool = compactMode && compactContent!=null && (utility && compactTab==CompactTab.Tools||sonyDetail||parallelSettings||parallelMonitor||parallelGuide||parallelConnect);
+        inlineTool = compactMode && compactContent!=null && (utility && compactTab==CompactTab.Tools||sonyDetail||parallelSettings||parallelMonitor||parallelGuide||parallelConnect||parallelRecorder);
         if(parallelGuide&&content is Widgets.ParallelOnboardingPage guide)guide.SectionHeightChanged+=RefitInlineTool;
+        if(parallelRecorder&&content is Widgets.ParallelFlightRecorderPage recorder)recorder.SectionHeightChanged+=()=>{if(ReferenceEquals(PageScroll.Content,recorder))RefitInlineTool();};
         if(parallelConnect&&content is Widgets.ParallelConnectReceivePage connect)connect.SectionHeightChanged+=()=>{if(ReferenceEquals(PageScroll.Content,connect)){RefitInlineTool();QueueDeferredDictationTransitions();}};
         if(parallelSettings&&content is Options draft){draft.SectionHeightChanged+=RefitInlineTool;draft.DraftChanged+=QueueDeferredDictationTransitions;}
         if(parallelMonitor&&content is Widgets.ParallelMonitorLayout monitor)

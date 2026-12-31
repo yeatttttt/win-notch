@@ -13,7 +13,7 @@ namespace WinNotch.Widgets;
 
 // Dormant view adapter: owner supplies bounded immutable aggregate snapshots.
 // This control does not read hardware, run a collector, persist, export or send.
-internal sealed record FlightRecorderViewState(long Revision,R.Snapshot History);
+internal sealed record FlightRecorderViewState(long Revision,R.Snapshot History,bool PrivacyBlocked=false);
 internal enum FlightRecorderViewAction { Arm,Freeze,MarkIncident,Clear }
 internal interface IFlightRecorderViewOwner
 {
@@ -33,6 +33,8 @@ internal sealed class ParallelFlightRecorderPage:StackPanel,IDisposable
     FlightRecorderViewAction? pendingConfirmation;
     long? confirmationRevision,submittedRevision;
     bool closed,busy;int refreshQueued;
+    internal event Action? SectionHeightChanged;
+    internal bool IsRetired=>closed;
     internal Button Arm=>arm;internal Button Freeze=>freeze;internal Button Mark=>mark;internal Button Clear=>clear;
     internal Button Confirm=>confirmAction;internal Button Cancel=>cancel;
     internal TextBlock ModeText=>mode;internal TextBlock IncidentText=>incident;internal TextBlock AxisText=>axis;internal TextBlock IncidentReadings=>incidentReadings;
@@ -49,10 +51,10 @@ internal sealed class ParallelFlightRecorderPage:StackPanel,IDisposable
     }
     static WrapPanel Actions(params Button[] bs){var p=new WrapPanel{Margin=new(0,4,0,0)};foreach(var b in bs)p.Children.Add(b);return p;}
     static Border Card(UIElement content)=>new(){Child=content,Background=Parallel.Fill,CornerRadius=new(8),Padding=new(10),Margin=new(0,0,0,8)};
-    internal ParallelFlightRecorderPage(IFlightRecorderViewOwner owner)
+    internal ParallelFlightRecorderPage(IFlightRecorderViewOwner owner,bool inlineHeader=false)
     {
         this.owner=owner;Parallel.ApplySystem(Resources);Margin=new(0,2,0,0);
-        Children.Add(Label(T("Бортовой журнал","Flight Recorder"),15,true));
+        if(!inlineHeader)Children.Add(Label(T("Бортовой журнал","Flight Recorder"),15,true));
         Children.Add(Label(T("Посмотрите, что происходило перед проблемой, а не только текущую нагрузку.","See what happened before a problem, not just current load."),11));
         var actions=new StackPanel();actions.Children.Add(mode);actions.Children.Add(note);
         AutomationProperties.SetLiveSetting(mode,AutomationLiveSetting.Polite);
@@ -63,7 +65,7 @@ internal sealed class ParallelFlightRecorderPage:StackPanel,IDisposable
         actions.Children.Add(Actions(arm,mark,freeze,clear));
         var confirmationLabel=Label("",11,false,Parallel.Warning);confirm.Children.Add(confirmationLabel);
         confirmAction=Action(T("Подтвердить","Confirm"),()=>{if(pendingConfirmation is {} next)_=RequestAsync(next,true);},danger:true);
-        cancel=Action(T("Отмена","Cancel"),()=>{pendingConfirmation=null;confirmationRevision=null;Sync();});
+        cancel=Action(T("Отмена","Cancel"),()=>{pendingConfirmation=null;confirmationRevision=null;Sync();SectionHeightChanged?.Invoke();});
         confirm.Children.Add(Actions(confirmAction,cancel));actions.Children.Add(confirm);Children.Add(Card(actions));Children.Add(notice);
         var history=new StackPanel();history.Children.Add(Label(T("Недавняя история","Recent history"),13,true));
         history.Children.Add(incident);history.Children.Add(incidentReadings);history.Children.Add(chart);
@@ -74,8 +76,15 @@ internal sealed class ParallelFlightRecorderPage:StackPanel,IDisposable
         historyCard=Card(history);Children.Add(historyCard);
         owner.Changed+=Changed;Render(owner.State);
     }
-    void Changed(FlightRecorderViewState _)
+    void Changed(FlightRecorderViewState next)
     {
+        // Privacy retirement takes precedence over ordinary sampling refresh.
+        if(next.PrivacyBlocked)
+        {
+            if(Dispatcher.CheckAccess()){if(!closed)Render(owner.State);}
+            else Dispatcher.BeginInvoke(new Action(()=>{if(!closed)Render(owner.State);}),DispatcherPriority.Send);
+            return;
+        }
         if(System.Threading.Interlocked.Exchange(ref refreshQueued,1)!=0)return;
         Dispatcher.BeginInvoke(new Action(()=>{System.Threading.Interlocked.Exchange(ref refreshQueued,0);if(!closed)Render(owner.State);}),DispatcherPriority.Background);
     }
@@ -90,11 +99,13 @@ internal sealed class ParallelFlightRecorderPage:StackPanel,IDisposable
     void Render(FlightRecorderViewState snapshot)
     {
         shown=snapshot;if(submittedRevision!=snapshot.Revision)submittedRevision=null;
-        if(confirmationRevision!=snapshot.Revision){confirmationRevision=null;pendingConfirmation=null;}
-        var h=snapshot.History;mode.Text=h.State switch{
+        if(snapshot.PrivacyBlocked||confirmationRevision!=snapshot.Revision){confirmationRevision=null;pendingConfirmation=null;}
+        var h=snapshot.PrivacyBlocked||snapshot.History.State==R.Mode.Disabled?new R.Snapshot(R.Mode.Disabled,0,[],[]):snapshot.History;
+        if(!ReferenceEquals(h,snapshot.History))shown=snapshot with{History=h};
+        mode.Text=snapshot.PrivacyBlocked?T("Запись недоступна до разблокировки","Recorder paused for privacy"):h.State switch{
             R.Mode.Armed=>T("Запись включена","Recorder armed"),R.Mode.Frozen=>T("История зафиксирована","History frozen"),_=>T("Журнал выключен","Recorder off")};
         mode.Foreground=h.State==R.Mode.Armed?Parallel.Positive:h.State==R.Mode.Frozen?Parallel.Ink:Parallel.Muted;
-        note.Text=h.State switch{
+        note.Text=snapshot.PrivacyBlocked?T("История удалена из памяти. После разблокировки включите запись вручную.","History cleared from RAM. Explicitly arm after unlocking."):h.State switch{
             R.Mode.Armed=>T("До 10 минут в оперативной памяти. Отметьте проблему и зафиксируйте историю.","Up to 10 minutes in RAM. Mark a problem and freeze its history."),
             R.Mode.Frozen=>T("Это сохранённый в памяти снимок, не текущая нагрузка. Новая запись удалит его.","This is a RAM snapshot, not current load. A new recording replaces it."),
             _=>T("Включается только вручную. CPU/GPU/RAM и события, без имён процессов. Не сохраняется на диск.","Opt-in only. CPU/GPU/RAM and events, no process names. Nothing is written to disk.")};
@@ -111,17 +122,17 @@ internal sealed class ParallelFlightRecorderPage:StackPanel,IDisposable
         else foreach(var e in h.Events.TakeLast(5).Reverse())
             events.Children.Add(Label(Relative(h.AsOfMs,e.ElapsedMs)+"  ·  "+EventName(e.Kind),11,e.Kind==R.EventKind.Incident,e.Kind==R.EventKind.Incident?Parallel.Warning:Parallel.Muted));
         if(h.Events.Count>5)events.Children.Add(Label(T("В графике показаны более ранние отметки.","Earlier markers remain on the plot.")));
-        Sync();
+        Sync();SectionHeightChanged?.Invoke();
     }
     void Ask(FlightRecorderViewAction action)
     {
-        if(closed||busy||shown==null||submittedRevision!=null||action is not (FlightRecorderViewAction.Clear or FlightRecorderViewAction.Arm))return;
+        if(closed||busy||shown==null||shown.PrivacyBlocked||submittedRevision!=null||action is not (FlightRecorderViewAction.Clear or FlightRecorderViewAction.Arm))return;
         if(action==FlightRecorderViewAction.Arm&&shown.History.State!=R.Mode.Frozen||action==FlightRecorderViewAction.Clear&&shown.History.State==R.Mode.Disabled)return;
-        pendingConfirmation=action;confirmationRevision=shown.Revision;Sync();
+        pendingConfirmation=action;confirmationRevision=shown.Revision;Sync();SectionHeightChanged?.Invoke();
     }
     void Sync()
     {
-        if(closed||shown==null)return;notice.Visibility=string.IsNullOrEmpty(notice.Text)?Visibility.Collapsed:Visibility.Visible;var state=shown.History.State;bool available=!busy&&submittedRevision==null&&pendingConfirmation==null;
+        if(closed||shown==null)return;notice.Visibility=string.IsNullOrEmpty(notice.Text)?Visibility.Collapsed:Visibility.Visible;var state=shown.History.State;bool available=!busy&&!shown.PrivacyBlocked&&submittedRevision==null&&pendingConfirmation==null;
         arm.Visibility=state==R.Mode.Armed?Visibility.Collapsed:Visibility.Visible;arm.IsEnabled=available&&state!=R.Mode.Armed;
         arm.Content=state==R.Mode.Frozen?T("Новая запись","New recording"):T("Начать запись","Arm recorder");AutomationProperties.SetName(arm,(string)arm.Content);
         freeze.Visibility=mark.Visibility=state==R.Mode.Armed?Visibility.Visible:Visibility.Collapsed;freeze.IsEnabled=mark.IsEnabled=available&&state==R.Mode.Armed;
@@ -133,8 +144,8 @@ internal sealed class ParallelFlightRecorderPage:StackPanel,IDisposable
     }
     internal async Task<bool> RequestAsync(FlightRecorderViewAction action,bool confirmed=false)
     {
-        if(closed||busy||submittedRevision!=null||shown==null)return false;
-        var live=owner.State; if(live.Revision!=shown.Revision||live.History.State!=shown.History.State)return false;
+        if(closed||busy||submittedRevision!=null||shown==null||shown.PrivacyBlocked)return false;
+        var live=owner.State; if(live.PrivacyBlocked||live.Revision!=shown.Revision||live.History.State!=shown.History.State)return false;
         bool allowed=action switch{
             FlightRecorderViewAction.Arm=>live.History.State==R.Mode.Disabled||live.History.State==R.Mode.Frozen&&confirmed,
             FlightRecorderViewAction.MarkIncident or FlightRecorderViewAction.Freeze=>live.History.State==R.Mode.Armed,
@@ -144,7 +155,7 @@ internal sealed class ParallelFlightRecorderPage:StackPanel,IDisposable
         try{await owner.RequestAsync(live.Revision,action);return true;}catch(Exception){notice.Text=T("Действие не подтверждено.","Action not confirmed.");return false;}
         finally{busy=false;if(!closed)Render(owner.State);}
     }
-    public void Dispose(){if(closed)return;closed=true;owner.Changed-=Changed;shown=null;chart.Reset();events.Children.Clear();incident.Text="";incidentReadings.Text="";axis.Text="";historyCard.Visibility=Visibility.Collapsed;}
+    public void Dispose(){if(closed)return;closed=true;owner.Changed-=Changed;SectionHeightChanged=null;shown=null;chart.Reset();events.Children.Clear();incident.Text="";incidentReadings.Text="";axis.Text="";historyCard.Visibility=Visibility.Collapsed;}
 }
 
 // One plot, three equally scaled lanes and a shared relative time origin. No

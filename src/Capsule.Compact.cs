@@ -502,7 +502,7 @@ public partial class Capsule
         double availableHeight = dockScreen is { } screen ? screen.WorkArea.Height / dpi.DpiScaleY - 64 : 540;
         if(sectionFirst&&Side)availableHeight=Math.Max(136,availableHeight-24);
         if(sectionFirst&&inlineTool&&PageOpen&&ParallelUtility(PageScroll.Content))
-        {double nativeWidth=PageScroll.Content is Options settings?settings.SettingsWidth:PageScroll.Content is SonyPage sonyDetail?sonyDetail.ConnectedSnapshot?760:620:PageScroll.Content is ParallelQrPage or ParallelCleanLinkPage?520:PageScroll.Content is ParallelImageReader or NoteBook or ParallelMonitorLayout or RecordingSetup or ParallelOnboardingPage or ParallelConnectReceivePage?620:460;availableWidth=Math.Min(availableWidth,nativeWidth-(Side?0:24));}
+        {double nativeWidth=PageScroll.Content is Options settings?settings.SettingsWidth:PageScroll.Content is SonyPage sonyDetail?sonyDetail.ConnectedSnapshot?760:620:PageScroll.Content is ParallelQrPage or ParallelCleanLinkPage?520:PageScroll.Content is ParallelImageReader or NoteBook or ParallelMonitorLayout or RecordingSetup or ParallelOnboardingPage or ParallelConnectReceivePage or ParallelFlightRecorderPage?620:460;availableWidth=Math.Min(availableWidth,nativeWidth-(Side?0:24));}
         if(sectionFirst&&!InlineSettings&&!InlineGuide&&compactTab==CompactTab.Player)availableWidth=Math.Min(availableWidth,Side?440:416);
         if(sectionFirst&&!InlineSettings&&!InlineGuide&&compactTab==CompactTab.Notifications)availableWidth=Math.Min(availableWidth,Side?620:596);
         if(sectionFirst&&!PageOpen&&compactTab==CompactTab.Brightness)availableWidth=Math.Min(availableWidth,Side?460:436);
@@ -669,7 +669,8 @@ public partial class Capsule
             CompactTab.Brightness => CreateBrightnessPage(),
             CompactTab.Player => playerHost = new Viewbox { Child = Player, StretchDirection = StretchDirection.DownOnly },
             CompactTab.Calendar => CreateAgendaPage(),
-            CompactTab.System => new PerformancePage(data,sectionFirst,ImpulsePaletteActive,parallel:sectionFirst),
+            CompactTab.System => new PerformancePage(data,sectionFirst,ImpulsePaletteActive,parallel:sectionFirst,
+                openFlightRecorder:sectionFirst&&FlightRecorderViewFactory!=null?OpenFlightRecorderProof:null),
             CompactTab.Codex => usage ??= CreateUsagePage(),
             CompactTab.Devices => devicesView ??= Oled.Scroll(devices = new Batteries(Sony, OpenSony, () =>
             {
@@ -692,6 +693,13 @@ public partial class Capsule
         UpdateShape();
     }
     // Null in shipped mode; explicitly injected local candidate/fixture only.
+    // Test-only Flight Recorder UI owner; ordinary startup never assigns it.
+    internal Func<IFlightRecorderViewOwner>? FlightRecorderViewFactory {get;set;}
+    void OpenFlightRecorderProof()
+    {
+        if(!Expanded||PageOpen||!sectionFirst||compactTab!=CompactTab.System||gameActive||sliding||FlightRecorderViewFactory is not {} factory)return;
+        var page=new ParallelFlightRecorderPage(factory(),inlineHeader:true);OpenPage(Ui.Pick("Бортовой журнал","Flight Recorder"),page);
+    }
     internal Func<IConnectReceiveController>? ConnectReceiveControllerFactory {get;set;}
     internal Func<ConnectFile,string?>? ConnectSavePathFixture {get;set;}
     Task connectCloseCompletion=Task.CompletedTask;

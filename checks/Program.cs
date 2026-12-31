@@ -103,6 +103,7 @@ class Checks
         if(args.Contains("--file-drop-capsule")){FileDropCapsuleCheck.Run();return 0;}
         if(args.Contains("--connect-send-view")){ConnectSendViewCheck.Run();return 0;}
         if(args.Contains("--flight-recorder-view")){FlightRecorderViewCheck.Run();return 0;}
+        if(args.Contains("--flight-recorder-capsule")){FlightRecorderCapsuleCheck.Run();return 0;}
         if(args.Contains("--phone-receive-protocol")){PhoneReceiveProtocolCheck.Run();return 0;}
         if(args.Contains("--phone-receive-stage")){PhoneReceiveStageCheck.Run();return 0;}
         if(args.Length==2&&args[0]=="--phone-receive-stage-reparse"){PhoneReceiveStageCheck.RunReparse(args[1]);return 0;}
