@@ -37,6 +37,20 @@ internal static class FlightRecorderViewCheck
         internal void Time(long time){now=time;Revision();}
         public void Dispose()=>ring.Dispose();
     }
+    sealed class NonCooperativeExportOwner:IFlightRecorderExportViewOwner
+    {
+        internal readonly R.Snapshot Frozen=new(R.Mode.Frozen,1000,[new R.Point(1000,100,200,300,false)],[]);
+        public FlightRecorderViewState State{get;private set;}
+        public event Action<FlightRecorderViewState>? Changed;
+        internal int Calls,Closes;internal System.Threading.CancellationToken Token;
+        internal TaskCompletionSource<FlightRecorderExportViewReceipt?>? Pending;
+        internal NonCooperativeExportOwner()=>State=new(1,Frozen,false,new object());
+        internal void Publish(FlightRecorderViewState state){State=state;Changed?.Invoke(state);}
+        public Task RequestAsync(long expectedRevision,FlightRecorderViewAction action)=>Task.CompletedTask;
+        public Task<FlightRecorderExportViewReceipt?> RequestFrozenExportAsync(long expectedRevision,object exactPermission,System.Threading.CancellationToken cancel)
+        {Calls++;Token=cancel;Pending=new();return Pending.Task;}
+        public void CloseExportView()=>Closes++;
+    }
     static void Pump(){var f=new DispatcherFrame();Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.Background,new Action(()=>f.Continue=false));Dispatcher.PushFrame(f);}
     static void Layout(Border root,double width,double dpi)
     {VisualTreeHelper.SetRootDpi(root,new DpiScale(dpi,dpi));root.InvalidateMeasure();root.Measure(new Size(width,double.PositiveInfinity));root.Arrange(new Rect(0,0,width,Math.Max(220,root.DesiredSize.Height)));root.UpdateLayout();Pump();root.UpdateLayout();}
@@ -82,7 +96,7 @@ internal static class FlightRecorderViewCheck
         Check(hist.Points.Any(p=>p.CpuPermille==0)&&hist.Points.Any(p=>p.GpuPermille==null),tag+" true zero visibly distinct from unavailable reading");
         Check(view.IncidentText.Text.Contains(en?"Incident marked":"Проблема отмечена")&&view.IncidentText.Text.Contains(en?"19 s":"19 с")&&view.IncidentReadings.Text.Contains("CPU 96%")&&view.EventRows.Children.Count==4,tag+" retrospective incident relative time and event list");
         Click(view.Freeze);var frozen=fake.State.History;fake.Time(200_000);Pump();Layout(root,width,dpi);Frame(root,file+"-frozen",dpi);
-        Check(frozen.AsOfMs==fake.State.History.AsOfMs&&view.Chart.EventTicks==4&&view.Arm.IsEnabled&&!view.Mark.IsEnabled,tag+" frozen horizon unchanged, no more incident marks");
+        Check(frozen.AsOfMs==fake.State.History.AsOfMs&&view.Chart.EventTicks==4&&view.Arm.IsEnabled&&!view.Mark.IsEnabled&&view.ExportFrozen.Visibility==Visibility.Collapsed,tag+" frozen horizon unchanged, no more incident marks");
         Click(view.Arm);Check(view.Confirm.IsEnabled&&fake.Calls.Count(c=>c.Action==FlightRecorderViewAction.Arm)==1,tag+" new arm cannot silently discard frozen history");
         Click(view.Cancel);Check(frozen.Points.SequenceEqual(fake.State.History.Points),tag+" cancel replacement preserves ring");
         Click(view.Clear);fake.Revision();Check(!view.RequestAsync(FlightRecorderViewAction.Clear,true).GetAwaiter().GetResult(),tag+" stale confirmation cannot clear replacement revision");Pump();
@@ -91,5 +105,21 @@ internal static class FlightRecorderViewCheck
         fake.PrivacyClear();Pump();Layout(root,width,dpi);Check(view.HistoryCard.Visibility==Visibility.Collapsed&&view.Chart.Segments==0&&view.Chart.SampleDots==0&&view.Chart.EventTicks==0&&!view.Chart.IncidentVisible,tag+" external privacy clear retires detached render");
         Check(System.Windows.PresentationSource.FromVisual(view)==null&&view.ActualWidth<=width+1,tag+" no physical window/input, layout fits");
     }
-    internal static void Run(){RunOne(true,1,440);RunOne(false,1.25,346);RunOne(true,1.5,300);Console.WriteLine("Flight Recorder view: "+checks+" checks passed");}
+    static void StaleExportReceipt()
+    {
+        var owner=new NonCooperativeExportOwner();using var view=new ParallelFlightRecorderPage(owner);
+        var stale=owner.State;owner.Publish(stale with{FrozenExportPermission=new object()});
+        Check(!view.RequestFrozenExportAsync().GetAwaiter().GetResult()&&owner.Calls==0,"equal revision but different opaque permission cannot submit stale export");Pump();
+        var exact=owner.State;var blocked=view.RequestFrozenExportAsync();Check(owner.Calls==1&&!view.ExportFrozen.IsEnabled,"export awaiting owner disables duplicate button");
+        owner.Publish(new(exact.Revision+1,owner.Frozen,true,new object())); // malformed blocked projection must not retain old metrics or permission
+        Check(owner.Token.IsCancellationRequested&&view.HistoryCard.Visibility==Visibility.Collapsed&&view.ExportFrozen.Visibility==Visibility.Collapsed&&view.ExportNotice.Text.Length==0,"privacy cancellation immediately clears export and malformed history");
+        owner.Pending!.SetResult(new(exact.Revision,exact.FrozenExportPermission!,99));Pump();
+        Check(blocked.IsCompleted&&!blocked.GetAwaiter().GetResult()&&view.ExportNotice.Text.Length==0,"non-cooperative owner stale success receipt never becomes UI success after privacy retirement");
+        owner.Publish(new(exact.Revision+2,owner.Frozen,false,new object()));Pump();var next=owner.State;
+        var leaving=view.RequestFrozenExportAsync();Check(owner.Calls==2,"new explicit owner grant permits another request");view.Dispose();
+        Check(owner.Token.IsCancellationRequested&&owner.Closes==1,"disposing route cancels and closes exact export session");
+        owner.Pending!.SetResult(new(next.Revision,next.FrozenExportPermission!,100));Pump();
+        Check(leaving.IsCompleted&&!leaving.GetAwaiter().GetResult()&&view.ExportNotice.Text.Length==0&&view.IsRetired,"late success after route disposal is discarded even if owner ignores cancellation");
+    }
+    internal static void Run(){StaleExportReceipt();RunOne(true,1,440);RunOne(false,1.25,346);RunOne(true,1.5,300);Console.WriteLine("Flight Recorder view: "+checks+" checks passed");}
 }
