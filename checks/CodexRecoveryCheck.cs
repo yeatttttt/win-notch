@@ -4,6 +4,7 @@ using System.Linq;
 using System.Reflection;
 using System.Text.Json;
 using System.Threading;
+using System.Threading.Channels;
 using System.Windows;
 using System.Windows.Controls;
 using WinNotch;
@@ -147,6 +148,87 @@ internal static class CodexRecoveryCheck
         CodexLimits.CompleteOneShotWatch(gate,lifecycle,true,pending,true);
         Check(ReferenceEquals(lifecycle.Items.Single(),pending)&&gate.AdmitNotice(pending),"only clean complete one-shot rotation releases the buffered notice");
     }
+    sealed class ControlledReader:TextReader
+    {
+        readonly Channel<string> lines=Channel.CreateUnbounded<string>();
+        int active,maximum;
+        internal int MaxConcurrent=>Volatile.Read(ref maximum);
+        internal void Send(string line)=>lines.Writer.TryWrite(line);
+        internal void End()=>lines.Writer.TryComplete();
+        public override async ValueTask<string?> ReadLineAsync(CancellationToken cancellationToken)
+        {
+            int current=Interlocked.Increment(ref active);
+            while(true){int old=Volatile.Read(ref maximum);if(current<=old||Interlocked.CompareExchange(ref maximum,current,old)==old)break;}
+            try{var line=await lines.Reader.ReadAsync(cancellationToken);if(line=="<disposed-fixture>")throw new ObjectDisposedException(nameof(ControlledReader));return line;}
+            catch(ChannelClosedException){return null;}
+            finally{Interlocked.Decrement(ref active);}
+        }
+        protected override void Dispose(bool disposing){if(disposing)End();base.Dispose(disposing);}
+    }
+    sealed class ControlledWriter(Action<string> sent):StringWriter
+    {
+        public override Task WriteLineAsync(string? value)
+        {base.WriteLine(value);sent(value??"");return Task.CompletedTask;}
+    }
+    static void OptionalFailures()
+    {
+        foreach(string failure in new[]{"pre-timeout","post-timeout","pre-malformed","post-malformed","pre-eof","post-eof","pre-disposed","post-disposed","pre-cancel","post-cancel"})
+        {
+            using var gate=new CodexRecoveryWatch();gate.SetEnabled(true);Observe(gate,Observation(false));
+            using var cts=new CancellationTokenSource();using var reader=new ControlledReader();var reports=new Reports();
+            bool pre=failure.StartsWith("pre-",StringComparison.Ordinal);string kind=failure[(pre?4:5)..];
+            using var writer=new ControlledWriter(line=>
+            {
+                var request=Json(line);string? method=request.GetProperty("method").GetString();
+                if(method=="initialized")return;
+                int id=request.GetProperty("id").GetInt32();
+                if(method=="initialize"){reader.Send(Response(id,"{}"));return;}
+                if(method=="account/rateLimits/read")
+                {
+                    if(failure=="pre-timeout")reader.Send(Response(2,Account("fixture-late-user"))); // old ID arrives after optional deadline
+                    reader.Send(Response(id,Rate(true,used:58)));return;
+                }
+                if(method!="account/read")throw new InvalidOperationException("unexpected fixture method");
+                bool failHere=pre?id==2:id==4;
+                if(!failHere){reader.Send(Response(id,Account()));return;}
+                if(kind=="malformed")reader.Send("{invalid-json");
+                else if(kind=="eof")reader.End();
+                else if(kind=="disposed")reader.Send("<disposed-fixture>");
+                else if(kind=="cancel")cts.Cancel();
+                // Timeout deliberately leaves exactly one underlying read pending;
+                // the later rate request supplies the old ID then full snapshot.
+            });
+            CodexLimits.Window[]? result=null;Exception? failureSeen=null;
+            try{result=Task.Run(()=>CodexLimits.Exchange(reader,writer,cts.Token,null,gate,reports,TimeSpan.FromMilliseconds(30))).GetAwaiter().GetResult();}
+            catch(Exception ex){failureSeen=ex;}
+            finally{reader.End();}
+            var requests=writer.ToString().Split(new[]{(char)13,(char)10},StringSplitOptions.RemoveEmptyEntries).Select(line=>Json(line).GetProperty("method").GetString()).ToArray();
+            Check(reader.MaxConcurrent==1,"optional failures retain one underlying pipe read "+failure);
+            Check(reports.Items.All(notice=>notice==null),"optional failure never emits a recovery notice "+failure);
+            if(kind=="cancel")
+            {
+                Check(failureSeen is OperationCanceledException&&result==null&&cts.IsCancellationRequested&&gate.Snapshot.State!=CodexRecoveryState.Allowed&&
+                    requests.Count(method=>method=="account/rateLimits/read")== (pre?0:1),"real caller cancellation propagates, never an optional fallback "+failure);
+            }
+            else if(pre&&kind=="eof")
+            {
+                Check(failureSeen is EndOfStreamException&&result==null&&!requests.Contains("account/rateLimits/read")&&gate.Snapshot.State==CodexRecoveryState.Unavailable,
+                    "pre identity EOF cannot revive broken pipe or invent ordinary snapshot");
+            }
+            else if(pre&&kind=="disposed")
+            {
+                Check(failureSeen is ObjectDisposedException&&result==null&&!requests.Contains("account/rateLimits/read")&&gate.Snapshot.State==CodexRecoveryState.Unavailable,
+                    "disposed pre identity pipe is not a recoverable optional malformed response");
+            }
+            else
+            {
+                Check(failureSeen==null&&result?.Single().Remaining==42&&requests.Count(method=>method=="account/rateLimits/read")==1&&
+                    requests.Count(method=>method=="account/read")== (pre?1:2)&&gate.Snapshot.State==CodexRecoveryState.Unavailable,
+                    "optional identity "+failure+" preserves ordinary windows and invalidates watch");
+                if(failure=="pre-timeout")Check(result?.Single().Remaining==42,"pre-timeout ignores late old identity ID on same pipe");
+            }
+        }
+    }
     static void InboxIdentity()
     {
         using var inbox=new NotificationInbox();inbox.Add("existing");inbox.Add("existing");
@@ -234,7 +316,7 @@ internal static class CodexRecoveryCheck
     }
     internal static void Run()
     {
-        checks=0;Pure();Rpc();InboxIdentity();var folder=Directory.CreateTempSubdirectory("WinNotch-codex-watch-");
+        checks=0;Pure();Rpc();OptionalFailures();InboxIdentity();var folder=Directory.CreateTempSubdirectory("WinNotch-codex-watch-");
         try{Route(folder.FullName,false,false,1);Route(folder.FullName,true,true,1.5);Route(folder.FullName,false,true,1.25);}
         finally{folder.Delete(true);}
         Console.WriteLine($"OK {checks} Codex recovery pure/RPC/detached UI assertions (no real process/auth/network)");
