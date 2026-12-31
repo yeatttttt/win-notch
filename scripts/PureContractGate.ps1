@@ -31,10 +31,12 @@ $required = @(
     @{Id='deferred-phone-queue'; Project='checks-connect-deferred/Checks.Connect.Deferred.csproj'; Marker='^PASS [1-9][0-9]* deferred queue policy checks$'},
     @{Id='deferred-send-coordinator'; Project='checks-connect-coordinator/Checks.Connect.Coordinator.csproj'; Marker='^PASS [1-9][0-9]* pure deferred coordinator checks\. Synthetic timer/facts/peer only; no file/network/persistence/UI operations\.$'},
     @{Id='deferred-file-manifest'; Project='checks-connect-manifest/Checks.Connect.Manifest.csproj'; Marker='^PASS [1-9][0-9]* pure manifest checks\. Synthetic facts/bytes only; no file/ACL/handle/network access performed\.$'},
+    @{Id='deferred-recovery'; Project='checks-connect-recovery/Checks.Connect.Recovery.csproj'; Marker='^PASS [1-9][0-9]* pure deferred recovery checks\. Synthetic queued metadata only; no persistence/files/network or recovered authorization\.$'},
     @{Id='file-drop-routing'; Project='checks-file-drop-routing/Checks.FileDropRouting.csproj'; Marker='^PASS [1-9][0-9]* pure drop routing checks; no file or network operations$'},
     @{Id='openrgb-protocol'; Project='checks-openrgb-protocol/Checks.OpenRgbProtocol.csproj'; Marker='^PASS [1-9][0-9]* pure OpenRGB frame/negotiation/device checks$'},
     @{Id='flight-recorder'; Project='checks-flight-recorder/Checks.FlightRecorder.csproj'; Marker='^PASS [1-9][0-9]* pure flight recorder checks\. Synthetic monotonic ticks and metrics only; no collectors/files/network/UI\. Steady 10000 samples allocated [0-9]+ bytes; fixed ring item payload [1-9][0-9]* bytes\.$'},
-    @{Id='flight-recorder-export'; Project='checks-flight-recorder-export/Checks.FlightRecorder.Export.csproj'; Marker='^PASS [1-9][0-9]* pure flight recorder export checks\. Frozen synthetic snapshots only; in-memory JSON, no file/network/UI\. Maximum fixture [1-9][0-9]* bytes\.$'}
+    @{Id='flight-recorder-export'; Project='checks-flight-recorder-export/Checks.FlightRecorder.Export.csproj'; Marker='^PASS [1-9][0-9]* pure flight recorder export checks\. Frozen synthetic snapshots only; in-memory JSON, no file/network/UI\. Maximum fixture [1-9][0-9]* bytes\.$'},
+    @{Id='flight-recorder-export-gate'; Project='checks-flight-recorder-export-gate/Checks.FlightRecorder.ExportGate.csproj'; Marker='^PASS [1-9][0-9]* pure flight recorder export gate checks\. Synthetic frozen snapshots and cancellation barriers only; in-memory bytes, no file/network/UI\.$'}
 )
 $settings = 'checks-settings-regression/ExtraDetailsContract.ps1'
 # Explicit suite IDs, never glob-discovery. Missing required paths fail before
