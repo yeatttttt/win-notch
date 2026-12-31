@@ -80,6 +80,9 @@ public partial class Capsule
         InvalidateFileDropReceipt();
         openedForDrop=!Expanded;
         fileDropPageOpacity=Page.Opacity;
+        // Accepted drag hides the Mixer without unloading its retained child.
+        // Revoke pending microphone writes before that route is hidden.
+        if(CurrentWidget is SoundAndDisplay sound)sound.RetireMicrophone();
         dragging=true;fileDropShapeTransition=true;
         dwell.Stop();leave.Stop();toast.Stop();
         Expanded=true;DropZone.Visibility=Visibility.Visible;Page.Opacity=0;

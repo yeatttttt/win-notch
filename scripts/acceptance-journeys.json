@@ -832,9 +832,12 @@
       "markers": [
         "microphone same-ID reconnect needs fresh revision",
         "microphone explicit mute and same-endpoint readback",
+        "microphone explicit unmute and same-endpoint readback",
         "microphone changed native default without notification refuses old target",
         "microphone failed readback disables; no retry or false success",
         "microphone route ABA during setter cannot restore stale reading",
+        "microphone accepted file drag revokes queued unmute before hiding Mixer",
+        "microphone drag end never rearms or writes automatically",
         "microphone actual route leave revokes queued unmute",
         "microphone actual session event pre-dispatch revokes queued unmute",
         "microphone action and privacy disclosure fit visible compact geometry"

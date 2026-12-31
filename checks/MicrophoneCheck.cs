@@ -83,6 +83,13 @@ internal static class MicrophoneCheck
         b.FailRead=true;c.Refresh(other);b.Drain();Check(c.Snapshot(other).Reading==null,"read exception fails closed");
         b.FailRead=false;b.Current=null;c.Refresh(other);b.Drain();Check(c.Snapshot(other).Reading==null,"missing communications default not replaced by playback");
         c.Dispose();b.Drain();Check(b.Writes==4&&!c.Submit(other,Intent(current)),"dispose permanently retires candidate");
+        var explicitUnmute=new Backend{Muted=true};var unmuteController=explicitUnmute.Controller;
+        unmuteController.Refresh(owner);explicitUnmute.Drain();
+        Check(unmuteController.Submit(owner,Intent(unmuteController.Snapshot(owner))),"fresh verified muted reading permits explicit unmute");
+        explicitUnmute.Drain();
+        Check(explicitUnmute.Applied.SequenceEqual([("A",false)])&&unmuteController.Snapshot(owner).Reading is {EndpointId:"A",Muted:false},
+            "explicit unmute and same-endpoint readback");
+        unmuteController.Dispose();explicitUnmute.Drain();
     }
     static IEnumerable<T> Find<T>(DependencyObject source)where T:DependencyObject
     {
@@ -99,7 +106,7 @@ internal static class MicrophoneCheck
         {
             shell.Configure(new Preferences(SectionFirst:true,SectionHiddenTabs:0,AutoClipboard:false,English:en,Accent:6));
             shell.SetDock(new DockPosition("Synthetic",portrait?DockEdge.Right:DockEdge.Top,true));
-            shell.MicrophoneCandidate=b.Controller;shell.MicrophoneRouteProof=()=>shell.Expanded&&!shell.PageOpen;
+            shell.MicrophoneCandidate=b.Controller;shell.MicrophoneRouteProof=()=>shell.Expanded&&!shell.PageOpen&&!shell.FileDropActive;
             shell.Toggle();shell.ShowCompactTab(Capsule.CompactTab.Mixer,false,explicitRoute:true);
             var view=(SoundAndDisplay)shell.CurrentWidget!;
             view.RenderLevels([new AppMixer.Row("master","Synthetic playback",52,MasterEndpointId:"playback")]);
@@ -117,11 +124,22 @@ internal static class MicrophoneCheck
                 disclosureBounds.Bottom<=view.ActualHeight+.5&&disclosure.ActualHeight>=10,"action and privacy disclosure fit visible compact geometry");
             Click(mute);Click(mute);b.Drain();Layout("muted");
             Check(b.Writes==1&&b.Muted&&mute.IsEnabled&&Equals(mute.Content,en?"Unmute":"Включить"),"explicit action updates only verified readback");
+            Click(mute);
+            _=shell.PreviewFileDrop(false,true,new System.Windows.Point(0,0));
+            Check(!shell.FileDropActive,"rejected non-file gesture never hides Mixer");
+            _=shell.PreviewFileDrop(true,true,new System.Windows.Point(0,0));
+            Check(shell.FileDropActive&&ReferenceEquals(shell.CurrentWidget,view),"accepted format negotiation hides retained Mixer without payload access");
+            b.Drain();
+            Check(b.Writes==1&&b.Muted,"accepted file drag revokes queued unmute before hiding Mixer");
+            shell.EndFileDrag(false);b.Drain();
+            Check(!shell.FileDropActive&&!mute.IsEnabled&&b.Writes==1&&b.Opens==1,"drag end never rearms or writes automatically");
+            Click(refresh);b.Drain();
+            Check(mute.IsEnabled&&b.Opens==2&&b.Muted,"fresh explicit refresh after drag recovers verified endpoint");
             Click(mute);shell.ShowCompactTab(Capsule.CompactTab.System,false,remember:false);b.Drain();
             Check(b.Writes==1,"actual route leave revokes queued unmute");
             shell.ShowCompactTab(Capsule.CompactTab.Mixer,false,explicitRoute:true);var next=(SoundAndDisplay)shell.CurrentWidget!;
             var nextPane=Find<ParallelMicrophonePane>(next).Single();var nextRefresh=Find<Button>(nextPane).Single(x=>Equals(x.Tag,"microphone-refresh"));
-            Click(refresh);b.Drain();Check(b.Opens==1,"retired surface cannot reopen microphone binding");
+            Click(refresh);b.Drain();Check(b.Opens==2,"retired surface cannot reopen microphone binding");
             Click(nextRefresh);b.Drain();var nextMute=Find<Button>(nextPane).Single(x=>Equals(x.Tag,"microphone-mute"));
             Click(nextMute);shell.ClipboardTemplateSessionChanged(Microsoft.Win32.SessionSwitchReason.SessionLock);b.Drain();
             Check(b.Writes==1&&!nextMute.IsEnabled,"actual session event pre-dispatch revokes queued unmute");
