@@ -238,6 +238,7 @@ internal sealed class PhoneSendProtocol
     static bool Opaque(string? value)=>value is{Length:>0 and <=128}&&value.All(c=>char.IsAsciiLetterOrDigit(c)||c is '-' or '_' or '.' or '~');
     static bool Digest(string? value)=>value?.Length==64&&value.All(Uri.IsHexDigit);
     static readonly UTF8Encoding StrictUtf8=new(false,true);
+    internal static bool ValidPeerLabel(string? value)=>SafeText(value,128);
     static bool SafeText(string? value,int max)
     {
         if(string.IsNullOrWhiteSpace(value)||value.Length>max||value.Any(c=>char.IsControl(c)||char.GetUnicodeCategory(c)==System.Globalization.UnicodeCategory.Format))return false;
@@ -261,7 +262,7 @@ internal sealed class PhoneSendProtocol
     static bool ValidPeer(PeerScope? peer)
     {
         if(peer==null||!Digest(peer.LeaseId)||(!Guid.TryParse(peer.InterfaceId,out var nic)||nic==Guid.Empty)||!Digest(peer.RemoteFingerprint)||!Digest(peer.SenderFingerprint)||
-           !SafeText(peer.RemoteAlias,128)||peer.SenderPort!=53317||
+           !ValidPeerLabel(peer.RemoteAlias)||peer.SenderPort!=53317||
            string.Equals(peer.SenderFingerprint,peer.RemoteFingerprint,StringComparison.OrdinalIgnoreCase)||
            !IPAddress.TryParse(peer.LocalAddress,out var local)||!IPAddress.TryParse(peer.RemoteAddress,out var remote)||
            local.ToString()!=peer.LocalAddress||remote.ToString()!=peer.RemoteAddress)return false;

@@ -258,15 +258,16 @@ internal sealed class DeferredPhoneSendQueue
         var copy = new List<string>();
         foreach (var id in values)
         {
-            if (copy.Count >= MaximumFiles || string.IsNullOrEmpty(id) || id.Length > 128 ||
-                !id.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_') || copy.Contains(id, StringComparer.Ordinal)) return false;
+            if (copy.Count >= MaximumFiles || !ValidSelectedId(id) || copy.Contains(id, StringComparer.Ordinal)) return false;
             copy.Add(id);
         }
         if (copy.Count != values.Count) return false;
         ids = copy.OrderBy(id => id, StringComparer.Ordinal).ToArray(); return true;
     }
+    internal static bool ValidSelectedId(string? id) => id is {Length:>0 and <=128} && id.All(c=>char.IsAsciiLetterOrDigit(c)||c is '-' or '_');
+    internal static bool ValidManifestDigest(string value)=>Digest(value);
     static bool Digest(string value) => value != null && value.Length == 64 && value.All(c => c is >= '0' and <= '9' or >= 'A' and <= 'F');
-    static bool ValidScope(VerifiedScope s)
+    internal static bool ValidScope(VerifiedScope s)
     {
         if (s == null || !CanonicalGuid(s.NetworkId) || !CanonicalGuid(s.InterfaceId) ||
             s.PrefixLength is < 8 or > 30 || s.RemotePort != 53317 ||
