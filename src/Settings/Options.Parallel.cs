@@ -241,11 +241,11 @@ public partial class Options
             rail.SetResourceReference(Border.BackgroundProperty,"Accent");DockPanel.SetDock(rail,Dock.Left);line.Children.Add(rail);
             line.Children.Add(Parallel.Text(CategoryLabel(value),12));
             var button=new Button{Content=line,Template=categoryTemplate,Height=28,Margin=new(0,0,0,2),Padding=new(2,0,6,0),HorizontalContentAlignment=HorizontalAlignment.Stretch,Background=Brushes.Transparent,BorderThickness=new(0)};
-            AutomationProperties.SetName(button,CategoryLabel(value));button.Click+=(_,_)=>SelectCategory(value);
+            AutomationProperties.SetName(button,CategoryLabel(value));button.Click+=(_,_)=>SelectCategory(value,userInitiated:true);
             categoryButtons[value]=(button,rail);nav.Children.Add(button);
             categorySelector.Items.Add(new ComboBoxItem{Content=CategoryLabel(value),Tag=value});
         }
-        categorySelector.SelectionChanged+=(_,_)=>{if(!syncCategory&&categorySelector.SelectedItem is ComboBoxItem{Tag:Category selected})SelectCategory(selected);};
+        categorySelector.SelectionChanged+=(_,_)=>{if(!syncCategory&&categorySelector.SelectedItem is ComboBoxItem{Tag:Category selected})SelectCategory(selected,userInitiated:true);};
         categorySidebar=Oled.Scroll(nav);categorySidebar.HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled;
         categoryRule=new Border{Background=Parallel.Hairline,Margin=new(0,0,0,4)};
         categoryContent=new Border();
@@ -266,7 +266,7 @@ public partial class Options
         Content=outer;DraftChanged+=SyncFooter;
         Error.TargetUpdated+=(_,_)=>SyncFooter();
         SizeChanged+=(_,e)=>{if(e.WidthChanged)PrepareLayout(e.NewSize.Width);};
-        SyncFooter();PrepareLayout(572);SelectCategory(Category.Appearance);
+        InitializeCategoryMotion();SyncFooter();PrepareLayout(572);SelectCategory(Category.Appearance);
     }
 
     void SyncFooter()
@@ -276,9 +276,17 @@ public partial class Options
         footerState.Visibility=Error.Text.Length==0?Visibility.Visible:Visibility.Collapsed;
     }
 
-    internal void SelectCategory(Category value)
+    internal void SelectCategory(Category value,bool userInitiated=false)
     {
         if(!ParallelPresentation||categoryContent==null||!categories.TryGetValue(value,out var content))return;
+        CancelCategoryTransition();
+        if(category==value&&ReferenceEquals(categoryContent.Child,content))
+        {
+            // Re-selecting a category is not navigation. Preserve the current
+            // scroll/draft, but allow Help's existing explicit local refresh.
+            SyncFooter();if(value==Category.Help)_=RefreshOnboardingHelpAsync();return;
+        }
+        bool replacing=categoryContent.Child!=null;
         category=value;categoryContent.Child=content;
         foreach(var (key,entry) in categoryButtons)
         {
@@ -291,6 +299,7 @@ public partial class Options
         finally{syncCategory=false;}
         categoryScroll!.ScrollToTop();SyncFooter();InvalidateMeasure();SectionHeightChanged?.Invoke();
         if(value==Category.Help)_=RefreshOnboardingHelpAsync();else onboardingHelpGeneration++;
+        if(replacing&&userInitiated)StartCategoryTransition(content);
     }
 
     internal void PrepareLayout(double width)

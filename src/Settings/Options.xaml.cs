@@ -244,9 +244,9 @@ public partial class Options : System.Windows.Controls.UserControl
         RefreshDirty();
     }
 
-    private void Cancel(object sender, RoutedEventArgs e) {if(AutoApplyEnabled){DiscardLiveDraft();return;}if(!IsSaving)Cancelled?.Invoke();}
+    private void Cancel(object sender, RoutedEventArgs e) {CancelCategoryTransition();if(AutoApplyEnabled){DiscardLiveDraft();return;}if(!IsSaving)Cancelled?.Invoke();}
 
-    private async void Apply(object sender,RoutedEventArgs e)=>await SaveDraftAsync();
+    private async void Apply(object sender,RoutedEventArgs e){CancelCategoryTransition();await SaveDraftAsync();}
 
     internal async Task<bool> SaveDraftAsync()
     {

@@ -296,7 +296,7 @@ public partial class Capsule : Window
             RestorePageHost();
             EndFrames();
         };
-        Closed += (_,_) => { EndFirstAppearance();ReleaseAllKeyboardInput();EndDock(); StopDockMotion(); EndFrames(); StopFeeds(); dragLeave.Stop(); gameStrip.Dispose(); devices?.Dispose(); inbox.Dispose(); outside.Dispose(); (PageScroll.Content as IDisposable)?.Dispose(); tools?.Dispose(); };
+        Closed += (_,_) => { if(PageScroll.Content is Options settingsView)settingsView.CancelCategoryTransition();EndFirstAppearance();ReleaseAllKeyboardInput();EndDock(); StopDockMotion(); EndFrames(); StopFeeds(); dragLeave.Stop(); gameStrip.Dispose(); devices?.Dispose(); inbox.Dispose(); outside.Dispose(); (PageScroll.Content as IDisposable)?.Dispose(); tools?.Dispose(); };
     }
 
     private void Enter(object sender, MouseEventArgs e)
@@ -577,6 +577,7 @@ public partial class Capsule : Window
     {
         if (!PageOpen || ConnectChoosingPath || PageScroll.Content is Options{BlocksNavigation:true}) return;
         if(!AllowDictationNavigation(ClosePage))return;
+        if(PageScroll.Content is Options settingsView)settingsView.CancelCategoryTransition();
         if (PageScroll.Content is IDisposable disposable) disposable.Dispose();
         if(PageScroll.Content is Widgets.ParallelConnectReceivePage connect)RetainConnectClose(connect.CloseCompletion);
         bool wide=PageScroll.Content is Widgets.SonyPage;

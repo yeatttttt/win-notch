@@ -751,6 +751,30 @@
       "frames": []
     },
     {
+      "id": "settings-category-motion",
+      "scope": "settings,appearance,navigation,layout",
+      "suite": "section-ui",
+      "markers": [
+        "real category action synchronously swaps content and selected rail before motion",
+        "ease-out advances most motion early without layout, scroll or selection jump",
+        "complete transition detaches both clocks and restores exact content",
+        "same category does not replay motion or reset scroll",
+        "same narrow category preserves nonzero scroll and does not replay",
+        "actual cancel action retires motion before ordinary cancellation callback",
+        "programmatic restoration remains instant even with motion available",
+        "rapid category replacement retires old panel and stale clock cannot reset new entry",
+        "actual first preview input cancels transition without consuming input",
+        "reduced motion selection immediately shows final content",
+        "actual settings close retires current transition before removing content"
+      ],
+      "frames": [
+        "section-shell-settings-motion-ru-wide-100-first.png",
+        "section-shell-settings-motion-ru-wide-100-early.png",
+        "section-shell-settings-motion-ru-wide-100-final.png",
+        "section-shell-settings-motion-en-portrait-150-final.png"
+      ]
+    },
+    {
       "id": "first-render-appearance",
       "scope": "shell,startup,animation",
       "suite": "section-ui",
