@@ -50,8 +50,45 @@ static class Program
     static C.Upload Admit(C c,C.Attempt a,params string[] ids){var p=Prepare(c,a);Check(c.ApplyPrepare(a,p,Fresh,200,Admission(ids)),"admit selected");return c.BeginUpload(a,ids[0],Fresh)??throw new Exception("upload");}
     static void Release(C.Attempt attempt)
     {attempt.Dispose();attempt.ReleaseCompleted.WaitAsync(TimeSpan.FromSeconds(2)).GetAwaiter().GetResult();}
+    static void ExactActionsAndCapacity()
+    {
+        var clock=new Clock();using var c=new C(clock);
+        // Synthetic maximum-size manifest metadata only: no allocation or
+        // access of those files and no actual transport.
+        var bigFacts=Facts.Select(f=>f with{Bytes=W.MaximumFileBytes}).ToArray();
+        var big=M.Create(Batch,M.StageKind.Shelf,Root,[A,B],path=>bigFacts.Single(f=>f.Path==path));
+        var fresh=Fresh with{Facts=bigFacts};var p=c.Propose(big,Scope,Origin,LongLife)!;
+        Check(c.Approve(p,big,Origin,Scope,bigFacts),"maximum cached metadata approval fixture");
+        var queued=c.Inspect(p)!;var attempt=c.TryBegin(p,fresh,LeaseTime)!;var active=c.Inspect(p)!;
+        Check(active.Revision>queued.Revision&&!c.Cancel(p,queued.Revision,p.QueueOffer.Nonce,Scope)&&!attempt.Stop.IsCancellationRequested,
+            "stale active cancellation cannot retire exact transport");
+        Check(!c.Cancel(p,active.Revision,Guid.NewGuid(),Scope)&&!c.Cancel(p,active.Revision,p.QueueOffer.Nonce,Scope with{PhoneDerSha256=Sender})&&
+            !attempt.Stop.IsCancellationRequested,"wrong nonce/scope cannot retire active transport");
+        Check(c.Cancel(p,active.Revision,p.QueueOffer.Nonce,Scope)&&attempt.Stop.IsCancellationRequested,"exact action cancels attempt");
+        var terminal=c.Inspect(p)!;
+        Check(terminal.State==Q.Phase.Cancelled&&terminal.Revision>active.Revision&&!c.Dismiss(p,terminal.Revision,p.QueueOffer.Nonce,Scope),
+            "terminal exact dismissal refused while held transport drains");
+        Guid otherBatch=Guid.NewGuid();string otherRoot=@"C:\Synthetic\Other",otherPath=@"C:\Synthetic\Other\c.txt";
+        var otherFact=new M.Facts(otherBatch,M.StageKind.Shelf,otherRoot,otherPath,true,true,true,true,true,1,new(9,998,0),new(9,3,0),1,Hash);
+        var other=M.Create(otherBatch,M.StageKind.Shelf,otherRoot,[otherPath],_=>otherFact);
+        Check(c.Propose(other,Scope,Origin,LongLife)==null&&c.Propose(big,Scope,Origin,LongLife)==null,"old exact terminal still owns full ledger capacity");
+        Release(attempt);
+        Check(c.Propose(other,Scope,Origin,LongLife)==null,"release alone does not dismiss terminal ledger");
+        var released=c.Inspect(p)!;
+        Check(released.Revision>terminal.Revision&&!c.Dismiss(p,terminal.Revision,p.QueueOffer.Nonce,Scope),
+            "drain completion changes exact action revision");
+        Check(!c.Dismiss(p,released.Revision,Guid.NewGuid(),Scope)&&!c.Dismiss(p,released.Revision,p.QueueOffer.Nonce,Scope with{PhoneDerSha256=Sender}),
+            "wrong exact terminal identity never frees capacity");
+        Check(c.Dismiss(p,released.Revision,p.QueueOffer.Nonce,Scope)&&!c.Dismiss(p,released.Revision,p.QueueOffer.Nonce,Scope),
+            "explicit released terminal action exactly once");
+        var replacement=c.Propose(other,Scope,Origin,LongLife)!;
+        Check(replacement!=null&&c.Inspect(replacement)!.State==Q.Phase.WaitingConsent&&
+            !c.Cancel(replacement,released.Revision,p.QueueOffer.Nonce,Scope)&&c.TryBegin(replacement,Fresh with{Facts=[otherFact]},LeaseTime)==null,
+            "capacity restored without inherited approval or replay");
+    }
     static void Main()
     {
+        ExactActionsAndCapacity();
         var clock=new Clock();using var c=new C(clock);
         var p=Proposed(c);Check(c.TryBegin(p,Fresh,LeaseTime)==null,"no implicit consent");
         Check(c.Propose(Manifest,Scope,Origin,LongLife)==null,"duplicate batch proposal refused while retained");
@@ -101,9 +138,9 @@ static class Program
         p=Approved(c);a=Begin(c,p);u=Admit(c,a,Id1,Id2);
         var routeOld=a;var routeChanged=Fresh with{Scope=Scope with{NetworkId="22222222-2222-3333-4444-555555555556"}};
         Check(!c.RevalidateActive(a,routeChanged)&&a.Stop.IsCancellationRequested&&c.Inspect(p)!.Items.Single(i=>i.Id==Id1).State==Q.ItemState.Uncertain,"route change cancels in-flight upload, preserves uncertainty");
-        Check(c.Dismiss(p),"dismiss route-changed attempt metadata");p=Approved(c);
+        Check(!c.Dismiss(p)&&c.Propose(Manifest,Scope,Origin,LongLife)==null,"terminal route-changed batch retained while exact old transport drains");
         Check(c.TryBegin(p,Fresh,LeaseTime)==null,"fresh route cannot overlap old route transport drain");
-        Release(routeOld);a=Begin(c,p);Check(!c.CompleteUpload(routeOld,u,Fresh,200,3,Hash),"late old route ack cannot revive or affect new claim");
+        Release(routeOld);Check(c.Dismiss(p),"dismiss route-changed terminal only after release");p=Approved(c);a=Begin(c,p);Check(!c.CompleteUpload(routeOld,u,Fresh,200,3,Hash),"late old route ack cannot revive or affect new claim");
         Check(c.Cancel(p),"cancel replacement route claim");Release(a);Check(c.Dismiss(p),"dismiss replacement route claim");
         p=Approved(c);a=Begin(c,p);u=Admit(c,a,Id1,Id2);
         Check(!c.CompleteUpload(a,u,Fresh,200,3,Sender)&&a.Stop.IsCancellationRequested&&c.Inspect(p)!.Items.Single(i=>i.Id==Id1).State==Q.ItemState.Uncertain,"wrong body hash uncertain, no retry");
@@ -115,28 +152,30 @@ static class Program
             Check(c.Cancel(p)&&a.Stop.IsCancellationRequested&&c.Inspect(p)!.State==Q.Phase.Cancelled&&c.Inspect(p)!.Items.Single(i=>i.Id==Id1).State==Q.ItemState.Uncertain,"cancel active upload immediately");
             Check(callback.Task.WaitAsync(TimeSpan.FromSeconds(2)).GetAwaiter().GetResult(),"cancellation callback reenters coordinator without lock deadlock");
         }
-        var old=a;Check(!c.CompleteUpload(a,u,Fresh,200,3,Hash)&&c.Dismiss(p),"late ack rejected after cancellation");
-        p=Approved(c);Check(c.TryBegin(p,Fresh,LeaseTime)==null,"new approved proposal cannot overlap cancelled transport drain");
+        var old=a;Check(!c.CompleteUpload(a,u,Fresh,200,3,Hash)&&!c.Dismiss(p),"late ack rejected and terminal retained after cancellation");
+        Check(c.Propose(Manifest,Scope,Origin,LongLife)==null&&c.TryBegin(p,Fresh,LeaseTime)==null,"same batch cannot be reproposed while cancelled transport drains");
         first.Dispose();Check(c.TryBegin(p,Fresh,LeaseTime)==null,"old release cannot unblock unrelated draining transport");
-        Release(old);a=Begin(c,p);u=Admit(c,a,Id1,Id2);
+        Release(old);Check(c.Dismiss(p),"cancelled terminal dismiss after drain");p=Approved(c);a=Begin(c,p);u=Admit(c,a,Id1,Id2);
         // A release call made while cancellation callbacks are still
         // unwinding is not completed until those callbacks actually finish.
         using(var entered=new ManualResetEventSlim())using(var resume=new ManualResetEventSlim())
         using(var registration=a.Stop.Register(()=>{entered.Set();if(!resume.Wait(TimeSpan.FromSeconds(2)))throw new TimeoutException();}))
         {
             Check(c.RevokePhone(Pin)==1&&a.Stop.IsCancellationRequested&&entered.Wait(TimeSpan.FromSeconds(2)),"revocation starts held callback without blocking coordinator");
-            var held=a;Check(c.Dismiss(p),"dismiss metadata while callback drains");p=Approved(c);held.Dispose();
-            try{Check(!held.ReleaseCompleted.IsCompleted&&c.TryBegin(p,Fresh,LeaseTime)==null,"explicit release waits for callback completion before next claim");}
+            var held=a;var drainingSnapshot=c.Inspect(p)!;Check(!c.Dismiss(p)&&!c.Dismiss(p,drainingSnapshot.Revision,p.QueueOffer.Nonce,Scope),"no terminal dismiss while callback drains");held.Dispose();
+            try{Check(!held.ReleaseCompleted.IsCompleted&&c.TryBegin(p,Fresh,LeaseTime)==null&&!c.Dismiss(p),"explicit release waits for callback completion before next claim or dismiss");}
             finally{resume.Set();}
             held.ReleaseCompleted.WaitAsync(TimeSpan.FromSeconds(2)).GetAwaiter().GetResult();
+            var releasedSnapshot=c.Inspect(p)!;Check(releasedSnapshot.Revision>drainingSnapshot.Revision&&!c.Dismiss(p,drainingSnapshot.Revision,p.QueueOffer.Nonce,Scope)&&
+                c.Dismiss(p,releasedSnapshot.Revision,p.QueueOffer.Nonce,Scope),"release refreshes exact terminal revision before dismissal");p=Approved(c);
         }
         a=Begin(c,p);u=Admit(c,a,Id1,Id2);
         Check(c.RevokePhone(Pin)==1&&a.Stop.IsCancellationRequested&&c.Inspect(p)!.State==Q.Phase.Revoked,"pin revoke cancels active token");
-        Check(!c.CompleteUpload(a,u,Fresh,200,3,Hash)&&c.Dismiss(p),"late ack after revoke");
-        p=Approved(c,TimeSpan.FromSeconds(3));old.Dispose();Check(c.TryBegin(p,Fresh,LeaseTime)==null,"stale released token does not unblock newer revoked drain");
-        Release(a);a=Begin(c,p);u=Admit(c,a,Id1,Id2);
+        Check(!c.CompleteUpload(a,u,Fresh,200,3,Hash)&&!c.Dismiss(p),"late ack after revoke, no premature dismissal");
+        old.Dispose();Check(!c.Dismiss(p)&&c.TryBegin(p,Fresh,LeaseTime)==null,"stale released token does not unblock newer revoked drain");
+        Release(a);Check(c.Dismiss(p),"revoked terminal dismissed after exact drain");p=Approved(c,TimeSpan.FromSeconds(3));a=Begin(c,p);u=Admit(c,a,Id1,Id2);
         clock.Advance(TimeSpan.FromSeconds(3));Check(a.Stop.IsCancellationRequested,"queue expiry timer cancellation without inspection");
-        Check(c.Inspect(p)!.State==Q.Phase.Expired&&c.Inspect(p)!.Items.Single(i=>i.Id==Id1).State==Q.ItemState.Uncertain&&!c.CompleteUpload(a,u,Fresh,200,3,Hash)&&c.Dismiss(p),"expired claim invalidated");Release(a);
+        Check(c.Inspect(p)!.State==Q.Phase.Expired&&c.Inspect(p)!.Items.Single(i=>i.Id==Id1).State==Q.ItemState.Uncertain&&!c.CompleteUpload(a,u,Fresh,200,3,Hash)&&!c.Dismiss(p),"expired claim invalidated, terminal retained");Release(a);Check(c.Dismiss(p),"expired terminal dismissed after release");
         p=Approved(c);a=Begin(c,p,TimeSpan.FromSeconds(3));clock.Advance(TimeSpan.FromSeconds(3));
         Check(a.Stop.IsCancellationRequested&&c.Inspect(p)!.State==Q.Phase.ReviewRequired&&c.TryBegin(p,Fresh,LeaseTime)==null,"wire lease expiry conservative review, no automatic retry");
         Release(a);Check(c.Dismiss(p),"dismiss expired wire attempt");

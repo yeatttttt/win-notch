@@ -21,8 +21,46 @@ static class Program
     {var offer=New(q);Check(q.Approve(offer,Scope,Hash,Ids),"approve");return offer;}
     static Attempt Begin(Q q,Offer offer)
        => q.TryBegin(offer,Scope,Hash,Ids)??throw new Exception("attempt");
+    static void ExactActions()
+    {
+        var clock=new Clock();var q=new Q(clock);var a=New(q,bytes:MaximumCachedBytes);
+        var waiting=q.Inspect(a)!;
+        Check(waiting.Revision==0&&!q.Dismiss(a,waiting.Revision,a.Nonce,Scope),"no active/awaiting-consent eviction");
+        Check(q.Approve(a,Scope,Hash,Ids),"explicit approval for action fixture");
+        var queued=q.Inspect(a)!;
+        Check(queued.Revision>waiting.Revision&&!q.Cancel(a,waiting.Revision,a.Nonce,Scope),"stale consent revision cannot cancel");
+        Check(!q.Cancel(a,queued.Revision,Guid.NewGuid(),Scope)&&!q.Cancel(a,queued.Revision,a.Nonce,Scope with{PhoneDerSha256=Hash})&&
+            !q.Cancel(a,long.MaxValue,a.Nonce,Scope)&&!q.Cancel(a,-1,a.Nonce,Scope),"wrong exact id/scope or invalid revision refused");
+        var attempt=Begin(q,a);var attempting=q.Inspect(a)!;
+        Check(attempting.Revision>queued.Revision&&!q.Cancel(a,queued.Revision,a.Nonce,Scope),"active attempt revision not stale queued");
+        Check(q.MarkRequestStarted(attempt,Scope,Hash,Ids)&&q.Inspect(a)!.Revision>attempting.Revision,"request boundary advances revision");
+        var beforeUpload=q.Inspect(a)!;var u=q.MarkUploadPermitIssued(attempt,"a",Scope,Hash,Ids)!;var uploading=q.Inspect(a)!;
+        Check(uploading.Revision>beforeUpload.Revision&&!q.Cancel(a,beforeUpload.Revision,a.Nonce,Scope)&&
+            !q.Dismiss(a,uploading.Revision,a.Nonce,Scope),"stale or in-flight dismiss cannot free ledger");
+        Check(q.Cancel(a,uploading.Revision,a.Nonce,Scope),"exact current revision cancel");
+        var terminal=q.Inspect(a)!;
+        Check(terminal.Revision>uploading.Revision&&terminal.State==Phase.Cancelled&&terminal.Items[0].State==ItemState.Uncertain&&
+            !q.CompleteUpload(attempt,u,200,true)&&q.TryBegin(a,Scope,Hash,Ids)==null,"cancel remains ambiguous terminal, no ACK/retry");
+        Check(!q.Dismiss(a,uploading.Revision,a.Nonce,Scope)&&!q.Dismiss(a,terminal.Revision,Guid.NewGuid(),Scope)&&
+            !q.Dismiss(a,terminal.Revision,a.Nonce,Scope with{RemoteAddress="192.168.1.10"}),"stale or wrong terminal action refused");
+        Check(q.Propose(Scope,Hash,1,Ids,MaximumLifetime)==null,"terminal byte capacity retained pending explicit dismissal");
+        Check(q.Dismiss(a,terminal.Revision,a.Nonce,Scope)&&!q.Dismiss(a,terminal.Revision,a.Nonce,Scope)&&
+            !q.Cancel(a,terminal.Revision,a.Nonce,Scope),"exact terminal dismissal once; replay rejected");
+        var replacement=New(q,bytes:1);
+        Check(replacement.Nonce!=a.Nonce&&q.Inspect(replacement)!.State==Phase.WaitingConsent&&
+            !q.Cancel(replacement,terminal.Revision,a.Nonce,Scope)&&!q.Dismiss(replacement,terminal.Revision,a.Nonce,Scope)&&
+            q.TryBegin(replacement,Scope,Hash,Ids)==null,"released capacity does not inherit approval or permit");
+        // Entry count is also retained until exact terminal dismissal.
+        var q2=new Q(clock);var entries=Enumerable.Range(0,MaximumEntries).Select(_=>New(q2,bytes:0)).ToArray();
+        foreach(var entry in entries)Check(q2.Cancel(entry,q2.Inspect(entry)!.Revision,entry.Nonce,Scope),"terminal exact cancel");
+        Check(q2.Propose(Scope,Hash,0,Ids,MaximumLifetime)==null,"terminal entries still count against capacity");
+        var first=entries[0];var snapshot=q2.Inspect(first)!;
+        Check(q2.Dismiss(first,snapshot.Revision,first.Nonce,Scope)&&q2.Propose(Scope,Hash,0,Ids,MaximumLifetime)!=null,
+            "one exact terminal dismissal frees one entry without auto send");
+    }
     static void Main()
     {
+        ExactActions();
         var clock=new Clock(); var q=new Q(clock); var a=New(q);
         Check(q.Inspect(a)!.State==Phase.WaitingConsent,"wait explicit");
         Check(q.TryBegin(a,Scope,Hash,Ids)==null,"not approved");

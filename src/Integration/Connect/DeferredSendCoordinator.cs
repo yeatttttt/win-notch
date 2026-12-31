@@ -84,6 +84,7 @@ internal sealed class DeferredSendCoordinator : IDisposable
     readonly Dictionary<Guid,Proposal> proposals=new();
     Run? active;
     Attempt? draining;
+    Proposal? drainingProposal;
     bool disposed;
     internal DeferredSendCoordinator(TimeProvider? clock=null)
     {this.clock=clock??TimeProvider.System;queue=new(this.clock);}
@@ -226,12 +227,25 @@ internal sealed class DeferredSendCoordinator : IDisposable
     {lock(gate){SweepRun();var run=active;if(run==null||!ReferenceEquals(run.Token,exact))return false;Finish(run);return true;}}
     internal bool Cancel(Proposal exact)
     {lock(gate){SweepRun();if(!Known(exact))return false;bool result=queue.Cancel(exact.QueueOffer);if(active is { } run&&ReferenceEquals(run.Proposal,exact))Retire(run);return result;}}
+    internal bool Cancel(Proposal exact,long expectedRevision,Guid nonce,Q.VerifiedScope scope)
+    {
+        lock(gate)
+        {
+            SweepRun();if(!Known(exact))return false;
+            bool result=queue.Cancel(exact.QueueOffer,expectedRevision,nonce,scope);
+            if(active is { } run&&ReferenceEquals(run.Proposal,exact)&&(result||queue.Inspect(exact.QueueOffer)?.Revision==long.MaxValue))Retire(run);return result;
+        }
+    }
     internal int RevokePhone(string pin)
     {lock(gate){SweepRun();int n=queue.RevokePhone(pin);if(active is { } run&&run.Proposal.QueueOffer.Scope.PhoneDerSha256==pin)Retire(run);return n;}}
     internal Q.Snapshot? Inspect(Proposal exact)
     {lock(gate){SweepRun();return Known(exact)?queue.Inspect(exact.QueueOffer):null;}}
     internal bool Dismiss(Proposal exact)
-    {lock(gate){SweepRun();return Known(exact)&&queue.Dismiss(exact.QueueOffer)&&proposals.Remove(exact.QueueOffer.Nonce);}}
+    {lock(gate){SweepRun();return Known(exact)&&!ReferenceEquals(drainingProposal,exact)&&queue.Dismiss(exact.QueueOffer)&&proposals.Remove(exact.QueueOffer.Nonce);}}
+    // Same exact terminal row cannot release ledger/cache capacity while its
+    // old transport still owns a held stage or cancellation callbacks.
+    internal bool Dismiss(Proposal exact,long expectedRevision,Guid nonce,Q.VerifiedScope scope)
+    {lock(gate){SweepRun();return Known(exact)&&!ReferenceEquals(drainingProposal,exact)&&queue.Dismiss(exact.QueueOffer,expectedRevision,nonce,scope)&&proposals.Remove(nonce);}}
     void Deadline(Run expected){lock(gate){if(ReferenceEquals(active,expected))Finish(expected);}}
     void SweepRun(){if(active is { } run&&(run.Token.Stop.IsCancellationRequested||run.Wire.RemainingLifetime<=TimeSpan.Zero||clock.GetElapsedTime(run.Proposal.Started)>=run.Proposal.Lifetime))Finish(run);}
     void Finish(Run run){queue.EndAttempt(run.QueueAttempt);Retire(run);}
@@ -241,7 +255,7 @@ internal sealed class DeferredSendCoordinator : IDisposable
         // The authorization has ended, but the retired transport may still
         // be unwinding its sockets. No other claim may start until that exact
         // owner explicitly releases after all operations stopped.
-        active=null;draining=run.Token;
+        active=null;draining=run.Token;drainingProposal=run.Proposal;
         // Request cancellation synchronously without executing external token
         // callbacks under the coordinator lock. No HTTP cancel is sent here.
         run.Token.RequestStop();
@@ -253,7 +267,11 @@ internal sealed class DeferredSendCoordinator : IDisposable
         {
             // Old or forged releases cannot clear a different draining claim.
             if(active is { } run&&ReferenceEquals(run.Token,exact)&&exact.Stop.IsCancellationRequested)Finish(run);
-            if(ReferenceEquals(draining,exact))draining=null;
+            if(ReferenceEquals(draining,exact))
+            {
+                if(drainingProposal is { } released)queue.MarkTransportReleased(released.QueueOffer);
+                draining=null;drainingProposal=null;
+            }
         }
     }
     public void Dispose()

@@ -22,7 +22,7 @@ internal sealed class DeferredPhoneSendQueue
     internal enum ItemState { Pending, Uploading, Acknowledged, Uncertain }
     internal sealed record VerifiedScope(string NetworkId, string InterfaceId, string LocalAddress, int PrefixLength, string RemoteAddress, int RemotePort, string PhoneDerSha256);
     internal sealed record ItemResult(string Id, ItemState State);
-    internal sealed record Snapshot(Guid Nonce, Phase State, int Attempts, IReadOnlyList<ItemResult> Items);
+    internal sealed record Snapshot(Guid Nonce, Phase State, int Attempts, IReadOnlyList<ItemResult> Items, long Revision);
     internal sealed class Offer
     {
         internal Guid Nonce { get; } = Guid.NewGuid();
@@ -51,6 +51,7 @@ internal sealed class DeferredPhoneSendQueue
         internal long? FailedAt;
         internal Phase State = Phase.WaitingConsent;
         internal int Attempts;
+        internal long Revision;
         internal Attempt? Active;
         internal UploadBoundary? Upload;
         internal bool WireTouched;
@@ -91,6 +92,7 @@ internal sealed class DeferredPhoneSendQueue
             Sweep();
             if (!Find(exact, out var e) || e.State != Phase.WaitingConsent ||
                 !Matches(e.Offer, scope, digest, selected)) return false;
+            if(!Advance(e))return false;
             e.State = Phase.Queued; return true;
         }
     }
@@ -107,6 +109,7 @@ internal sealed class DeferredPhoneSendQueue
             { Terminate(e, Phase.ReviewRequired); return null; }
             if (entries.Values.Any(x => x.Active != null) ||
                 e.FailedAt is long failed && clock.GetElapsedTime(failed) < RetryDelay) return null;
+            if(!Advance(e))return null;
             e.Attempts++; e.Active = new Attempt(e.Offer); e.State = Phase.Attempting;
             return e.Active;
         }
@@ -120,6 +123,7 @@ internal sealed class DeferredPhoneSendQueue
         {
             Sweep();
             if (!FindAttempt(exact, out var e) || e.State != Phase.Attempting || e.WireTouched) return false;
+            if(!Advance(e))return false;
             e.Active = null; e.FailedAt = clock.GetTimestamp();
             e.State = e.Attempts < MaximumAttempts ? Phase.Queued : Phase.ReviewRequired;
             return true;
@@ -133,6 +137,7 @@ internal sealed class DeferredPhoneSendQueue
             if (!FindAttempt(exact, out var e) || e.State != Phase.Attempting || e.WireTouched) return false;
             if (!Matches(e.Offer, freshScope, freshDigest, freshSelected))
             { Terminate(e, Phase.ReviewRequired); return false; }
+            if(!Advance(e))return false;
             e.WireTouched = true; return true;
         }
     }
@@ -145,6 +150,7 @@ internal sealed class DeferredPhoneSendQueue
             if (!Matches(e.Offer, freshScope, freshDigest, freshSelected))
             { Terminate(e, Phase.ReviewRequired); return null; }
             if (id == null || !e.Items.TryGetValue(id, out var state) || state != ItemState.Pending) return null;
+            if(!Advance(e))return null;
             e.Items[id] = ItemState.Uploading; e.State = Phase.Uploading;
             return e.Upload = new UploadBoundary(id);
         }
@@ -162,9 +168,10 @@ internal sealed class DeferredPhoneSendQueue
                 !ReferenceEquals(e.Upload, boundary)) return false;
             if (status != 200 || !exactBodyConfirmed)
             { Terminate(e, Phase.ReviewRequired); return false; }
+            if(!Advance(e))return false;
             e.Items[boundary.Id] = ItemState.Acknowledged; e.Upload = null;
             if (e.Items.Values.All(s => s == ItemState.Acknowledged))
-                Terminate(e, Phase.Acknowledged);
+                SetTerminal(e, Phase.Acknowledged);
             else e.State = Phase.Attempting;
             return true;
         }
@@ -178,7 +185,7 @@ internal sealed class DeferredPhoneSendQueue
         {
             Sweep();
             if (!FindAttempt(exact, out var e)) return false;
-            Terminate(e, Phase.ReviewRequired); return true;
+            return Terminate(e, Phase.ReviewRequired);
         }
     }
     internal bool Cancel(Offer exact)
@@ -187,7 +194,19 @@ internal sealed class DeferredPhoneSendQueue
         {
             Sweep();
             if (!Find(exact, out var e) || Terminal(e.State)) return false;
-            Terminate(e, Phase.Cancelled); return true;
+            return Terminate(e, Phase.Cancelled);
+        }
+    }
+    // User-facing exact action guard: no stale display revision, wrong ID/scope
+    // or foreign offer can cancel/dismiss a replacement. Internal route/owner
+    // invalidation still uses its reference-exact overload directly.
+    internal bool Cancel(Offer exact,long expectedRevision,Guid nonce,VerifiedScope scope)
+    {
+        lock(gate)
+        {
+            Sweep();
+            if(!FindAction(exact,expectedRevision,nonce,scope,out var e)||Terminal(e.State))return false;
+            return Terminate(e,Phase.Cancelled);
         }
     }
     internal int RevokePhone(string exactPin)
@@ -198,7 +217,7 @@ internal sealed class DeferredPhoneSendQueue
             if (!Digest(exactPin)) return 0;
             int n = 0;
             foreach (var e in entries.Values.Where(e => !Terminal(e.State) && e.Offer.Scope.PhoneDerSha256 == exactPin))
-            { Terminate(e, Phase.Revoked); n++; }
+            { if(Terminate(e, Phase.Revoked))n++; }
             return n;
         }
     }
@@ -210,7 +229,7 @@ internal sealed class DeferredPhoneSendQueue
             Sweep();
             if (!Find(exact, out var e)) return null;
             return new Snapshot(e.Offer.Nonce, e.State, e.Attempts,
-                Array.AsReadOnly(e.Items.Select(kv => new ItemResult(kv.Key, kv.Value)).ToArray()));
+                Array.AsReadOnly(e.Items.Select(kv => new ItemResult(kv.Key, kv.Value)).ToArray()),e.Revision);
         }
     }
     // Explicit dismiss only after terminal; active authorization never evicted.
@@ -220,17 +239,54 @@ internal sealed class DeferredPhoneSendQueue
         lock (gate)
         {
             Sweep();
-            return Find(exact, out var e) && Terminal(e.State) && entries.Remove(exact.Nonce);
+            return Find(exact, out var e) && e.Revision<long.MaxValue && Terminal(e.State) && entries.Remove(exact.Nonce);
         }
     }
 
+    internal bool Dismiss(Offer exact,long expectedRevision,Guid nonce,VerifiedScope scope)
+    {
+        lock(gate)
+        {
+            Sweep();
+            return FindAction(exact,expectedRevision,nonce,scope,out var e)&&Terminal(e.State)&&entries.Remove(nonce);
+        }
+    }
+    // Coordinator calls only after the exact retired transport has released its
+    // callbacks/handles. A displayed terminal action captured before readiness
+    // changed must be refreshed, even though its delivery state is unchanged.
+    internal bool MarkTransportReleased(Offer exact)
+    {
+        lock(gate)
+        {
+            Sweep();
+            return Find(exact,out var e)&&e.Active==null&&Advance(e);
+        }
+    }
+    bool FindAction(Offer exact,long expectedRevision,Guid nonce,VerifiedScope scope,out Entry e)
+    {
+        e=null!;
+        return expectedRevision>=0&&expectedRevision<long.MaxValue&&nonce!=Guid.Empty&&Find(exact,out e)&&
+            e.Revision==expectedRevision&&e.Offer.Nonce==nonce&&e.Offer.Scope==scope&&ValidScope(scope);
+    }
     void Sweep()
     {
         foreach (var e in entries.Values)
             if (!Terminal(e.State) && clock.GetElapsedTime(e.Started) >= e.Lifetime)
                 Terminate(e, Phase.Expired);
     }
-    static void Terminate(Entry e, Phase phase)
+    static bool Terminate(Entry e, Phase phase)
+    {
+        if(!Advance(e))return false;
+        SetTerminal(e,phase);return true;
+    }
+    static bool Advance(Entry e)
+    {
+        // Attempt/file caps make exhaustion unreachable in ordinary use. Yet
+        // reserve MaxValue as fail-closed: no wrap, permit, or action replay.
+        if(e.Revision>=long.MaxValue-1){e.Revision=long.MaxValue;SetTerminal(e,Phase.ReviewRequired);return false;}
+        e.Revision=checked(e.Revision+1);return true;
+    }
+    static void SetTerminal(Entry e,Phase phase)
     {
         if (e.Upload != null) e.Items[e.Upload.Id] = ItemState.Uncertain;
         e.Upload = null; e.Active = null; e.State = phase;
