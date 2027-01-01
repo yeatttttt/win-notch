@@ -233,6 +233,142 @@ internal static class FileDropCapsuleCheck
             if(!fixture.EnumerateFileSystemInfos().Any())fixture.Delete();
         }
     }
+    // Same actual Capsule/drop/page path as the ordinary check. Only explicitly
+    // generated files and a disposable private parent are supplied, no window.
+    static void RunLocalCandidate(Zone zone,bool cancelBeforeCopy,bool closeBeforeCopy=false)
+    {
+
+        using var id=System.Security.Principal.WindowsIdentity.GetCurrent();
+        var sid=id.User!;var acl=new System.Security.AccessControl.DirectorySecurity();
+        acl.SetOwner(sid);acl.SetAccessRuleProtection(true,false);
+        const System.Security.AccessControl.InheritanceFlags flags=System.Security.AccessControl.InheritanceFlags.ContainerInherit|
+            System.Security.AccessControl.InheritanceFlags.ObjectInherit;
+        acl.AddAccessRule(new System.Security.AccessControl.FileSystemAccessRule(
+            new System.Security.Principal.SecurityIdentifier(System.Security.Principal.WellKnownSidType.NetworkSid,null),
+            System.Security.AccessControl.FileSystemRights.FullControl,flags,System.Security.AccessControl.PropagationFlags.None,
+            System.Security.AccessControl.AccessControlType.Deny));
+        acl.AddAccessRule(new System.Security.AccessControl.FileSystemAccessRule(sid,System.Security.AccessControl.FileSystemRights.FullControl,
+            flags,System.Security.AccessControl.PropagationFlags.None,System.Security.AccessControl.AccessControlType.Allow));
+        // Reuse the already audited private profile-root fixture boundary.
+        // The general TEMP ancestor is not trusted on this machine.
+        string profile=Path.GetFullPath(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)).TrimEnd(Path.DirectorySeparatorChar);
+        WinNotch.Integration.Connect.HelperPackageManifest.ValidateTrustedBase(profile);
+        var fixture=new DirectoryInfo(Path.Combine(profile,"wnc-local-connect-"+Guid.NewGuid().ToString("N")));
+        if(fixture.Exists)throw new InvalidOperationException("generated fixture root already exists");
+        fixture.Create(acl);
+        var firstDir=fixture.CreateSubdirectory("one");var secondDir=fixture.CreateSubdirectory("two");
+        var shelfDir=fixture.CreateSubdirectory("shelf");
+        string first=Path.Combine(firstDir.FullName,"one.txt"),second=Path.Combine(secondDir.FullName,"two.txt"),
+            sibling=Path.Combine(firstDir.FullName,"unselected.txt"),anchor=Path.Combine(fixture.FullName,"private-anchor");
+        File.WriteAllText(first,"first");File.WriteAllText(second,"second");File.WriteAllText(sibling,"not selected");
+        new DirectoryInfo(anchor).Create(acl);
+        using var owner=new WinNotch.Integration.Connect.LocalConnectCacheOwner(anchor,shelfDir.FullName);
+        var shell=new Capsule(shelfDir.FullName,dismissOnOutsideClick:false){LocalPhoneCacheCandidate=owner};
+        string tag=zone+"-"+(closeBeforeCopy?"close":cancelBeforeCopy?"lock":"prepare");
+        try
+        {
+            shell.Configure(new Preferences(SectionFirst:true,SectionHiddenTabs:0,AutoClipboard:false,English:true,Accent:6));
+            shell.SetDock(new DockPosition("Synthetic",DockEdge.Top,true));
+            shell.ShowDropTarget();shell.AdvancePresentationFrame(2);
+            var capture=typeof(SectionShellCheck).GetMethod("Capture",BindingFlags.Static|BindingFlags.NonPublic)!;
+            capture.Invoke(null,[shell,"local-connect-"+tag+"-drop",false,1.0,1024]);
+            var hit=Center(shell.FileDropZoneBounds(zone)!.Value);
+            Check(shell.PreviewFileDrop(true,true,hit).Feedback==Feedback.PrepareLocalCopy,"candidate "+tag+" local review not send");
+            int reads=0;string[] paths=[first,second];
+            var drop=shell.CommitFileDrop(true,true,hit,()=>{reads++;return paths;});
+            Check(drop.Decision.RequiresPhoneConsent&&reads==1&&owner.Local.State==WinNotch.Integration.Connect.LocalConnectCacheOwner.Phase.Review&&
+                owner.Local.Names.SequenceEqual(new[]{"one.txt","two.txt"})&&!Directory.EnumerateFileSystemEntries(anchor).Any(),
+                "candidate "+tag+" exact OLE selection reviewed before any cache creation");
+            paths[0]=sibling; // mutate the source array, must not rebind the frozen selection
+            var page=Field<ScrollViewer>(shell,"PageScroll").Content as ParallelConnectSendPage;
+            Check(page!=null&&page.PrepareLocal.IsEnabled&&!page.Send.IsEnabled&&!page.Defer.IsEnabled&&owner.Snapshot.Peers.Count==0,
+                "candidate "+tag+" existing inline send view has only local action");
+            if(drop.Completion!=null)
+            {
+                Await(()=>drop.Completion.IsCompleted,"candidate "+tag+" independent Shelf completion");
+                Check(drop.Completion.Result?.Saved==2&&owner.Local.ShelfSaved==2&&owner.Local.ShelfFailed==0,
+                    "candidate "+tag+" center Shelf reports two copies independently");
+                Pump();
+            }
+            else Check(!Directory.EnumerateFileSystemEntries(shelfDir.FullName).Any(),"candidate "+tag+" right does not copy Shelf");
+            if(closeBeforeCopy)
+            {
+                shell.ClosePage();
+                Check(!page!.PrepareLocalAsync().GetAwaiter().GetResult()&&
+                    owner.Local.State==WinNotch.Integration.Connect.LocalConnectCacheOwner.Phase.Cancelled&&
+                    !Directory.EnumerateFileSystemEntries(anchor).Any(),"candidate "+tag+" closed page cannot replay local consent");
+            }
+            else if(cancelBeforeCopy)
+            {
+                shell.ClipboardTemplateSessionChanged(Microsoft.Win32.SessionSwitchReason.SessionLock);
+                Check(!page!.PrepareLocalAsync().GetAwaiter().GetResult()&&
+                    owner.Local.State==WinNotch.Integration.Connect.LocalConnectCacheOwner.Phase.Cancelled&&
+                    !Directory.EnumerateFileSystemEntries(anchor).Any(),"candidate "+tag+" immediate physical lock revokes displayed local consent");
+            }
+            else
+            {
+                page!.PrepareLocal.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                Await(()=>owner.Local.State is WinNotch.Integration.Connect.LocalConnectCacheOwner.Phase.Cached or
+                    WinNotch.Integration.Connect.LocalConnectCacheOwner.Phase.Failed or WinNotch.Integration.Connect.LocalConnectCacheOwner.Phase.Retained,
+                    "candidate "+tag+" actual cache worker terminal");
+                Pump();
+                var proof=owner.InspectLocal();
+                Check(owner.Local.State==WinNotch.Integration.Connect.LocalConnectCacheOwner.Phase.Cached&&proof.Result?.Owned==true&&
+                    proof.Usage.Bytes==11&&proof.Result.Manifest!.WireFiles.Select(f=>f.Name).SequenceEqual(new[]{"one.txt","two.txt"})&&
+                    proof.Result.Manifest.Entries.Select(e=>File.ReadAllText(e.Path)).SequenceEqual(new[]{"first","second"})&&
+                    File.ReadAllText(sibling)=="not selected"&&File.ReadAllText(first)=="first"&&File.ReadAllText(second)=="second",
+                    "candidate "+tag+" exact selected ordinary files copied, independent parents and preserved sibling");
+                Check(owner.Snapshot.Draft?.Files.Count==2&&owner.Snapshot.Peers.Count==0&&!page.Send.IsEnabled&&!page.Defer.IsEnabled&&
+                    owner.Snapshot.Queue.Count==0,"candidate "+tag+" cache readiness cannot fabricate transport consent or queued job");
+                Check(!page.PrepareLocalAsync().GetAwaiter().GetResult()&&owner.InspectLocal().Usage.Bytes==11,
+                    "candidate "+tag+" repeated prepare cannot duplicate the held batch");
+                page.CancelLocal.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));Pump();
+                Check(owner.Local.State==WinNotch.Integration.Connect.LocalConnectCacheOwner.Phase.Retained&&owner.InspectLocal().Usage.Bytes==11,
+                    "candidate "+tag+" cancel invalidates local draft and retains charged cache");
+            }
+            Check(PresentationSource.FromVisual(shell)==null&&!shell.IsVisible&&!shell.OutsideHookActive,"candidate "+tag+" no native window or physical input");
+        }
+        finally
+        {
+            shell.StopFeeds();shell.Close();owner.Dispose();
+            // Disposable fixture cleanup only. Never recurse/adopt unknown files.
+            // Retained cache bytes are not product cleanup evidence; preserve any
+            // ambiguous fixture output for later exact inspection.
+            var proof=owner.InspectLocal();
+            if(proof.Root is {} root&&proof.Result is {} receipt)
+            {
+                var entries=receipt.KnownCompleted;
+                if(Path.GetDirectoryName(root.RootPath)==anchor&&Path.GetDirectoryName(receipt.Batch.Path)==root.RootPath&&
+                    Directory.Exists(root.RootPath)&&Directory.Exists(receipt.Batch.Path)&&
+                    (File.GetAttributes(root.RootPath)&FileAttributes.ReparsePoint)==0&&
+                    (File.GetAttributes(receipt.Batch.Path)&FileAttributes.ReparsePoint)==0&&
+                    Directory.EnumerateFileSystemEntries(receipt.Batch.Path).Order(StringComparer.Ordinal)
+                    .SequenceEqual(entries.Select(e=>e.Path).Order(StringComparer.Ordinal))&&
+                    entries.All(e=>Path.GetDirectoryName(e.Path)==receipt.Batch.Path&&
+                        (File.GetAttributes(e.Path)&FileAttributes.ReparsePoint)==0&&
+                        Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(e.Path)))==e.File.Sha256))
+                {
+                    foreach(var e in entries)File.Delete(e.Path);
+                    Directory.Delete(receipt.Batch.Path);
+                    if(!Directory.EnumerateFileSystemEntries(root.RootPath).Any())Directory.Delete(root.RootPath);
+                }
+            }
+            foreach(string path in new[]{first,second,sibling,Path.Combine(shelfDir.FullName,"one.txt"),Path.Combine(shelfDir.FullName,"two.txt")})
+                if(File.Exists(path))File.Delete(path);
+            var incoming=Path.Combine(shelfDir.FullName,".incoming");
+            if(Directory.Exists(incoming)&&!Directory.EnumerateFileSystemEntries(incoming).Any())Directory.Delete(incoming);
+            foreach(string folder in new[]{firstDir.FullName,secondDir.FullName,shelfDir.FullName,anchor,fixture.FullName})
+                if(Directory.Exists(folder)&&!Directory.EnumerateFileSystemEntries(folder).Any())Directory.Delete(folder);
+        }
+    }
+    internal static void RunLocal()
+    {
+        checks=0;var prior=SynchronizationContext.Current;SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
+        try{RunLocalCandidate(Zone.Phone,false);RunLocalCandidate(Zone.ShelfAndPhone,false);RunLocalCandidate(Zone.Phone,true);RunLocalCandidate(Zone.Phone,false,true);
+            Console.WriteLine($"Local phone cache capsule: {checks} checks passed (generated only; no network)");}
+        finally{SynchronizationContext.SetSynchronizationContext(prior);}
+    }
+
     internal static void Run()
     {
         checks=0;var prior=SynchronizationContext.Current;SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());

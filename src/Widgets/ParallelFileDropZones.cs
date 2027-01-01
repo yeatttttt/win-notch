@@ -67,6 +67,7 @@ internal sealed class ParallelFileDropZones : Grid
                 Feedback.ShelfPhoneUnavailable=>T("Только полка","Shelf only"),
                 Feedback.ChooseRecipient=>T("Выбрать телефон","Choose phone"),
                 Feedback.ConfirmRecipient=>T("Проверить телефон","Review phone"),
+                Feedback.PrepareLocalCopy=>T("Локальная копия","Local copy"),
                 Feedback.ShelfBusy=>T("Полка занята","Shelf busy"),
                 Feedback.PhoneUnavailable=>T("Недоступно","Unavailable"),
                 _=>zone==Zone.Phone?T("Недоступно","Unavailable"):T("Недоступно","Unavailable")
@@ -93,6 +94,8 @@ internal sealed class ParallelFileDropZones : Grid
             Feedback.ChooseRecipient=>T("Выберите телефон, без отправки.","Choose a phone, no send yet."),
             Feedback.ConfirmRecipient when active.SaveShelf=>T("Полка + проверка телефона, без отправки.","Shelf + review phone, no send yet."),
             Feedback.ConfirmRecipient=>T("Проверьте телефон, без отправки.","Review phone, no send yet."),
+            Feedback.PrepareLocalCopy when active.SaveShelf=>T("Полка + подготовка копии, без отправки.","Shelf + local copy review, no send."),
+            Feedback.PrepareLocalCopy=>T("Подготовить локальную копию, без отправки.","Review local copy, no send."),
             Feedback.PhoneUnavailable=>T("Отправка на телефон пока недоступна.","Phone sending is not available."),
             Feedback.ShelfBusy=>T("Дождитесь завершения операции на полке.","Wait for the Shelf operation to finish."),
             _=>T("Переместите файлы в зону · Esc отменяет","Move files into a zone · Esc cancels")

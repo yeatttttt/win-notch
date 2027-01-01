@@ -162,10 +162,17 @@ internal sealed partial class OwnedCacheRootLease
     // files on failure; an unknown/partial result stays charged and blocks
     // this session. No production caller, source discovery or network.
     internal IngressResult? CopyFromHeld(BatchLease exact,HeldSource source,CancellationToken cancel=default)
+        =>source==null?null:CopyFromInputs(exact,source.Manifest.Entries,source.Files,b=>VerifySource(source,b),cancel);
+
+    internal IngressResult? CopyFromSelection(BatchLease exact,SelectedSource source,CancellationToken cancel)
+        =>source==null?null:CopyFromInputs(exact,source.Entries,source.Files,b=>source.Verify(b),cancel);
+
+    IngressResult? CopyFromInputs(BatchLease exact,IReadOnlyList<M.Entry> inputs,IReadOnlyList<FileStream> files,
+        Action<BatchLease> verify,CancellationToken cancel)
     {
         lock(gate)
         {
-            if(ingressActive||source==null||!VerifyCreation(exact))return null;
+            if(ingressActive||!VerifyCreation(exact))return null;
             var claim=ledger.TryClaimNativeIngress(session,exact.Creation);
             if(claim==null)return null;
             ingressActive=true;
@@ -173,13 +180,13 @@ internal sealed partial class OwnedCacheRootLease
             try
             {
                 ThrowIfIngressStopped(cancel);
-                var m=source.Manifest;VerifySource(source,exact);
+                verify(exact);
                 Check(!Directory.EnumerateFileSystemEntries(exact.Path).Any(),"owned cache batch was not empty before ingress");
-                for(int i=0;i<m.Entries.Count;i++)
+                for(int i=0;i<inputs.Count;i++)
                 {
                     ThrowIfIngressStopped(cancel);
                     Check(Identity(batches[exact.BatchId].Handle,exact.Path,owner)==exact.Identity,"owned cache write root changed");
-                    var item=m.Entries[i];var input=source.Files[i];
+                    var item=inputs[i];var input=files[i];
                     string path=DirectChild(exact.Path,item.File.Name);
                     M.FileIdentity createdId;string digest;
                     using(var output=new FileInfo(path).Create(FileMode.CreateNew,FileSystemRights.FullControl,FileShare.None,
@@ -200,7 +207,7 @@ internal sealed partial class OwnedCacheRootLease
                         exact.Identity,createdId,item.File.Bytes,digest));
                 }
                 ThrowIfIngressStopped(cancel);
-                VerifySource(source,exact);
+                verify(exact);
                 Check(RevalidateSession()&&Directory.EnumerateFileSystemEntries(exact.Path).Take(W.MaximumFiles+1).Order(StringComparer.Ordinal)
                     .SequenceEqual(written.Select(e=>e.Path).Order(StringComparer.Ordinal)),"owned cache committed tree changed");
                 var manifest=M.Create(exact.BatchId,M.StageKind.ProtectedCache,exact.Path,written.Select(e=>e.Path).ToArray(),

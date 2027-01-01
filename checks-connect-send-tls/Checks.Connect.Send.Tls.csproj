@@ -17,6 +17,7 @@
     <Compile Include="../src/Integration/Connect/OwnedCacheReservation.cs" Link="OwnedCacheReservation.cs" Condition="'$(ConnectPrivateSendCandidate)'=='true'" />
     <Compile Include="../src/Integration/Connect/OwnedCacheRootLease.cs" Link="OwnedCacheRootLease.cs" Condition="'$(ConnectPrivateSendCandidate)'=='true'" />
     <Compile Include="../src/Integration/Connect/OwnedCacheIngress.cs" Link="OwnedCacheIngress.cs" Condition="'$(ConnectPrivateSendCandidate)'=='true'" />
+    <Compile Include="../src/Integration/Connect/OwnedCacheSelectedSource.cs" Link="OwnedCacheSelectedSource.cs" Condition="'$(ConnectPrivateSendCandidate)'=='true'" />
     <Compile Include="../src/Integration/Connect/DeferredSendCoordinator.cs" Link="DeferredSendCoordinator.cs" />
     <Compile Include="../src/Integration/Connect/HelperPackageManifest.cs" Link="HelperPackageManifest.cs" />
     <Compile Include="../connect-helper/OwnedReceiveWorkspace.cs" Link="OwnedReceiveWorkspace.cs" />

@@ -16,11 +16,18 @@ internal sealed class ParallelConnectSendPage:StackPanel,IDisposable
 {
     readonly IConnectSendViewOwner owner;
     readonly TimeProvider clock;
+    readonly Func<bool>? localAdmission;
     readonly ComboBox peers=new(){MinHeight=32,MaxDropDownHeight=150};
     readonly StackPanel draft=new(),queue=new(),consentPanel=new();
     readonly TextBlock queueTitle=Line("",13,true);
     readonly TextBlock peerPlaceholder=Line("",12),intro=Line("",12),identity=Line("",11),warning=Line("",11),notice=Line("",11);
     readonly Button send,defer,decline,showIdentity;
+    readonly StackPanel localPanel=new();
+    readonly Button prepareLocal,cancelLocal;
+    readonly WrapPanel localActions;
+    LocalConnectCacheOwner.LocalView? shownLocal;
+    internal Button PrepareLocal=>prepareLocal;
+    internal Button CancelLocal=>cancelLocal;
     readonly Dictionary<Guid,Button> cancels=[];
     readonly Dictionary<Guid,TextBlock> states=[];
     SendViewSnapshot? shown;
@@ -54,9 +61,9 @@ internal sealed class ParallelConnectSendPage:StackPanel,IDisposable
         b.SetResourceReference(FocusVisualStyleProperty,"SectionNavFocus");AutomationProperties.SetName(b,text);b.Click+=(_,_)=>work();return b;
     }
     static WrapPanel Actions(params Button[] items){var w=new WrapPanel{Margin=new(0,4,0,0)};foreach(var b in items)w.Children.Add(b);return w;}
-    internal ParallelConnectSendPage(IConnectSendViewOwner owner,TimeProvider? clock=null)
+    internal ParallelConnectSendPage(IConnectSendViewOwner owner,TimeProvider? clock=null,Func<bool>? localAdmission=null)
     {
-        this.owner=owner;this.clock=clock??TimeProvider.System;Parallel.ApplySystem(Resources);Margin=new(0,2,0,0);
+        this.owner=owner;this.clock=clock??TimeProvider.System;this.localAdmission=localAdmission;Parallel.ApplySystem(Resources);Margin=new(0,2,0,0);
         Children.Add(Line(T("Отправить на телефон","Send to phone"),14,true));Children.Add(consentPanel);consentPanel.Children.Add(intro);
         AutomationProperties.SetName(peers,T("Проверенный телефон","Verified phone"));peers.SelectionChanged+=(_,_)=>{if(!rebuilding){showingIdentity=false;Sync();}};
         peers.SetResourceReference(StyleProperty,"LinearSelect");peers.FontFamily=Parallel.Font;peers.FontSize=12;
@@ -70,6 +77,9 @@ internal sealed class ParallelConnectSendPage:StackPanel,IDisposable
         decline=Action(T("Не отправлять","Do not send"),()=>_=DeclineAsync());
         consentPanel.Children.Add(Actions(send,defer,decline));Children.Add(notice);
         Children.Add(queueTitle);Children.Add(queue);
+        prepareLocal=Action(T("Подготовить локальную копию","Prepare local copy"),()=>_=PrepareLocalAsync(),true);
+        cancelLocal=Action(T("Отменить","Cancel"),()=>{if(owner is LocalConnectCacheOwner local&&shownLocal!=null)local.CancelReview(shownLocal);});
+        localActions=Actions(prepareLocal,cancelLocal);Children.Add(localPanel);
         owner.Changed+=Changed;timer.Tick+=(_,_)=>Sync();timer.Start();Render(owner.Snapshot);
     }
     SendPeerView? Selected=>(peers.SelectedItem as ComboBoxItem)?.Tag as SendPeerView;
@@ -122,6 +132,41 @@ internal sealed class ParallelConnectSendPage:StackPanel,IDisposable
             queue.Children.Add(Card(panel));
         }
         Sync();
+        RenderLocal();
+    }
+    void RenderLocal()
+    {
+        if(owner is not LocalConnectCacheOwner local){localPanel.Visibility=Visibility.Collapsed;return;}
+        shownLocal=local.Local;localPanel.Visibility=Visibility.Visible;
+        consentPanel.Visibility=queueTitle.Visibility=queue.Visibility=Visibility.Collapsed;
+        localPanel.Children.Clear();
+        var state=shownLocal.State;
+        localPanel.Children.Add(Line(T("Передача на телефон недоступна","Phone sending unavailable"),12,true,Parallel.Warning));
+        localPanel.Children.Add(Line(state switch {
+            LocalConnectCacheOwner.Phase.Review=>T("Проверьте выбранные файлы. Содержимое будет прочитано только после подтверждения.","Review selected files. Contents are read only after confirmation."),
+            LocalConnectCacheOwner.Phase.Preparing=>T("Подготовка локальной копии…","Preparing local copy…"),
+            LocalConnectCacheOwner.Phase.Stopping=>T("Остановка подготовки…","Stopping preparation…"),
+            LocalConnectCacheOwner.Phase.Cached=>T("Локальная копия готова. Нет подтверждённого телефона, отправки нет.","Local copy ready. No verified phone; nothing sent."),
+            LocalConnectCacheOwner.Phase.Retained=>T("Передача отменена. Данные сохранены до проверенной очистки.","Retired. Cache retained pending verified cleanup."),
+            LocalConnectCacheOwner.Phase.Cancelled=>T("Отменено. Отправки нет.","Cancelled. Nothing sent."),
+            _=>T("Не удалось подготовить копию. Отправки нет.","Could not prepare copy. Nothing sent.")},12,true));
+        foreach(string name in shownLocal.Names)localPanel.Children.Add(Line(name));
+        if(shownLocal.ShelfRequested)localPanel.Children.Add(Line(shownLocal.ShelfSaved is int saved&&shownLocal.ShelfFailed is int failed?
+            T($"Полка: сохранено {saved}, не сохранено {failed}",$"Shelf: {saved} saved, {failed} not imported"):
+            T("Полка: результат пока не подтверждён","Shelf: outcome not yet confirmed")));
+        if(state==LocalConnectCacheOwner.Phase.Cached)localPanel.Children.Add(Line(T("Закрытие отменит подготовку; копия останется до проверенной очистки.","Closing retires this draft; cache is retained pending verified cleanup.")));
+        if(shownLocal.ChargedBytes>0)localPanel.Children.Add(Line(T($"Локальный резерв: {shownLocal.ChargedBytes} Б",$"Local cache reserved: {shownLocal.ChargedBytes} B")));
+        prepareLocal.IsEnabled=state==LocalConnectCacheOwner.Phase.Review&&!busy;
+        cancelLocal.IsEnabled=state is LocalConnectCacheOwner.Phase.Review or LocalConnectCacheOwner.Phase.Preparing or LocalConnectCacheOwner.Phase.Cached;
+        if(prepareLocal.IsEnabled||cancelLocal.IsEnabled)localPanel.Children.Add(localActions);
+    }
+    internal async Task<bool> PrepareLocalAsync()
+    {
+        if(closed||busy||shownLocal==null||localAdmission?.Invoke()!=true||owner is not LocalConnectCacheOwner local)return false;
+        busy=true;
+        var task=local.PrepareAsync(shownLocal);Render(owner.Snapshot);
+        try{return await task;}
+        finally{busy=false;if(!closed)Render(owner.Snapshot);}
     }
     static bool Cancellable(SendQueuePhase p)=>p is SendQueuePhase.Pending or SendQueuePhase.Ready or SendQueuePhase.Sending;
     static string Item(SendItemPhase p)=>p switch {
@@ -178,5 +223,5 @@ internal sealed class ParallelConnectSendPage:StackPanel,IDisposable
         busy=true;notice.Text="";Sync();try{await work();return true;}catch(Exception){notice.Text=T("Действие не подтверждено. Проверьте состояние очереди.","Action not confirmed. Check queue status.");return false;}
         finally{busy=false;if(!closed)Render(owner.Snapshot);}
     }
-    public void Dispose(){if(closed)return;closed=true;timer.Stop();owner.Changed-=Changed;}
+    public void Dispose(){if(closed)return;closed=true;timer.Stop();owner.Changed-=Changed;if(owner is LocalConnectCacheOwner local)local.Retire();}
 }

@@ -5,9 +5,9 @@ namespace WinNotch.Integration;
 internal static class FileDropRouting
 {
     internal enum Zone { None, Shelf, ShelfAndPhone, Phone }
-    internal enum PhoneAvailability { Unavailable, ChooseRecipient, SelectedRecipient }
+    internal enum PhoneAvailability { Unavailable, ChooseRecipient, SelectedRecipient, PrepareLocal }
     internal enum Route { Reject, ShelfOnly, ShelfPhonePending, PhonePending }
-    internal enum Feedback { None, CopyToShelf, ShelfPhoneUnavailable, ChooseRecipient, ConfirmRecipient, ShelfBusy, PhoneUnavailable }
+    internal enum Feedback { None, CopyToShelf, ShelfPhoneUnavailable, ChooseRecipient, ConfirmRecipient, ShelfBusy, PhoneUnavailable, PrepareLocalCopy }
     internal readonly record struct State(bool HasFileFormat, bool CopyAllowed, bool Blocked, bool ShelfBusy, PhoneAvailability Phone);
     internal readonly record struct Decision(Route Route, Feedback Feedback)
     {
@@ -26,7 +26,7 @@ internal static class FileDropRouting
         var phone = state.Phone switch
         {
             PhoneAvailability.ChooseRecipient => Feedback.ChooseRecipient,
-            PhoneAvailability.SelectedRecipient => Feedback.ConfirmRecipient,
+            PhoneAvailability.SelectedRecipient => Feedback.ConfirmRecipient, PhoneAvailability.PrepareLocal => Feedback.PrepareLocalCopy,
             _ => Feedback.PhoneUnavailable
         };
         return zone switch
