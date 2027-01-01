@@ -103,7 +103,8 @@ static class OwnedCacheReservationChecks
             "active native creation claim blocks all accounting completion and retry");
         check(!rootBudget.CompleteNativeRootClaim(new R.NativeRootClaim(creatingRoot),true)&&
             rootBudget.CompleteNativeRootClaim(rootClaim!,true)&&!rootBudget.CompleteNativeRootClaim(rootClaim!,true)&&
-            rootBudget.TryClaimNativeRoot(session!,creatingRoot)==null&&rootBudget.IsNativeCreationCurrent(session!,creatingRoot),"native root result exact one-shot");
+            rootBudget.TryClaimNativeRoot(session!,creatingRoot)==null&&rootBudget.IsNativeCreationCurrent(session!,creatingRoot)&&
+            !rootBudget.BindCreated(creatingRoot,Manifest(rootReserved.BatchId,M.StageKind.ProtectedCache,3)),"native root result exact one-shot, no bypass of actual writer");
         check(rootBudget.RetainIncomplete(creatingRoot)&&!rootBudget.IsNativeCreationCurrent(session!,creatingRoot)&&rootBudget.Usage==new R.Capacity(1,3),"successful native root without manifest retains charge on incomplete creation");
         check(rootBudget.CompleteCleanup(rootBudget.BeginCleanup(rootReserved,null)!,R.CleanupOutcome.ExactCacheAbsent),"explicit trusted absent outcome for generated pure failure");
         var failing=rootBudget.Reserve([4])!;var failedCreation=rootBudget.BeginCreation(failing)!;var failedRoot=rootBudget.TryClaimNativeRoot(session!,failedCreation)!;
@@ -111,6 +112,23 @@ static class OwnedCacheReservationChecks
             rootBudget.Usage==new R.Capacity(1,4)&&rootBudget.TryClaimNativeRoot(session!,failedCreation)==null&&
             !rootBudget.BindCreated(failedCreation,Manifest(failing.BatchId,M.StageKind.ProtectedCache,4)),
             "ambiguous native root creation retains full bytes and cannot adopt/retry");
+        var ingressOwner=rootBudget.Reserve([5])!;var ingressCreation=rootBudget.BeginCreation(ingressOwner)!;
+        var ingressRoot=rootBudget.TryClaimNativeRoot(session!,ingressCreation)!;
+        check(rootBudget.CompleteNativeRootClaim(ingressRoot,true),"native root ready for exact writer");
+        var ingressClaim=rootBudget.TryClaimNativeIngress(session!,ingressCreation)!;
+        check(ingressClaim!=null&&rootBudget.TryClaimNativeIngress(session!,ingressCreation)==null&&
+            !rootBudget.IsNativeCreationCurrent(session!,ingressCreation)&&!rootBudget.RetainIncomplete(ingressCreation)&&
+            !rootBudget.BindCreated(ingressCreation,Manifest(ingressOwner.BatchId,M.StageKind.ProtectedCache,5))&&rootBudget.BeginCleanup(ingressOwner,null)==null,
+            "active ingress serializes accounting and native writer replay");
+        var ingressManifest=Manifest(ingressOwner.BatchId,M.StageKind.ProtectedCache,5);
+        check(!rootBudget.CompleteNativeIngress(new R.NativeIngressClaim(ingressCreation),ingressManifest)&&
+            rootBudget.CompleteNativeIngress(ingressClaim!,ingressManifest)&&rootBudget.Inspect(ingressOwner)?.State==R.Phase.Owned&&
+            !rootBudget.CompleteNativeIngress(ingressClaim!,ingressManifest),"exact ingress completion binds once");
+        var partialOwner=rootBudget.Reserve([6])!;var partialCreating=rootBudget.BeginCreation(partialOwner)!;
+        check(rootBudget.CompleteNativeRootClaim(rootBudget.TryClaimNativeRoot(session!,partialCreating)!,true),"partial test root claim");
+        var partialIngress=rootBudget.TryClaimNativeIngress(session!,partialCreating)!;
+        check(!rootBudget.CompleteNativeIngress(partialIngress,null)&&rootBudget.Inspect(partialOwner)?.State==R.Phase.Retained&&
+            !rootBudget.RetainIncomplete(partialCreating)&&rootBudget.Usage.Bytes==15,"partial writer retains full reservation");
         // Simultaneous reservations, including zero-byte entries, share one
         // exact process owner. No filesystem, actual transfer or scheduler.
         var reservations=new ConcurrentBag<R.Reservation>();
