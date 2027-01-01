@@ -14,6 +14,7 @@
     <Compile Include="../src/Integration/Connect/PhoneSendProtocol.cs" Link="PhoneSendProtocol.cs" />
     <Compile Include="../src/Integration/Connect/DeferredFileManifest.cs" Link="DeferredFileManifest.cs" />
     <Compile Include="../src/Integration/Connect/DeferredPhoneSendQueue.cs" Link="DeferredPhoneSendQueue.cs" />
+    <Compile Include="../src/Integration/Connect/OwnedCacheReservation.cs" Link="OwnedCacheReservation.cs" Condition="'$(ConnectPrivateSendCandidate)'=='true'" />
     <Compile Include="../src/Integration/Connect/DeferredSendCoordinator.cs" Link="DeferredSendCoordinator.cs" />
     <Compile Include="../src/Integration/Connect/HelperPackageManifest.cs" Link="HelperPackageManifest.cs" />
     <Compile Include="../connect-helper/OwnedReceiveWorkspace.cs" Link="OwnedReceiveWorkspace.cs" />
