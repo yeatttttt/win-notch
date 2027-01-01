@@ -207,6 +207,10 @@ internal sealed partial class OwnedCacheRootLease
                     p=>facts.Single(f=>f.Path==p));
                 var receipt=new IngressResult(exact,manifest,Array.AsReadOnly(written.ToArray()));
                 completedIngress.Add(exact.BatchId,new HeldIngress(receipt,held.ToArray()));
+                // Admission linearization: cancellation/retirement observed before
+                // this final check retains the whole charge. A concurrent cancel
+                // after this admission cannot undo an already admitted bind.
+                ThrowIfIngressStopped(cancel);
                 Check(ledger.CompleteNativeIngress(claim,manifest),"owned cache writer manifest refused");
                 committed=true;return receipt;
             }

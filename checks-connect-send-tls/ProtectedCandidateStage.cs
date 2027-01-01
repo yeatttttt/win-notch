@@ -582,6 +582,30 @@ internal sealed class ProtectedCandidateStage : IDisposable
             return value;
         }
     }
+    // The final VerifySource checks the actual held stream's read-only
+    // capability after EOF. Cancel there, after all destination bytes were
+    // verified, without timing sleeps or an artificial destination receipt.
+    sealed class CancelOnFinalSourceVerification : FileStream
+    {
+        readonly CancellationTokenSource cancellation;
+        bool atEof;
+        internal bool Fired {get;private set;}
+        internal CancelOnFinalSourceVerification(string path,CancellationTokenSource cancellation):base(path,FileMode.Open,FileAccess.Read,FileShare.Read)
+        {this.cancellation=cancellation;}
+        public override int ReadByte()
+        {
+            int value=base.ReadByte();atEof=value<0;return value;
+        }
+        public override bool CanWrite
+        {
+            get
+            {
+                bool value=base.CanWrite;
+                if(atEof&&!Fired){Fired=true;cancellation.Cancel();}
+                return value;
+            }
+        }
+    }
     internal static void ReservationIngressProof(Action<bool,string> check)
     {
         void CleanGeneratedDestination(ProtectedCandidateStage parentStage,OwnedCacheRootLease root,
@@ -674,6 +698,28 @@ internal sealed class ProtectedCandidateStage : IDisposable
             CleanGeneratedDestination(parentStage,root,result,ledger,reserved);
             source.CleanupSynthetic(source.ExactReceipt);
             check(source.AbsenceProven(),"partial-copy generated source owner cleaned own unchanged files");
+        }
+        using(var source=Create([new("final.bin",[1,2,3,4,5])]))
+        using(var parentStage=Create([new("anchor.bin",[])]))
+        using(var cancellation=new CancellationTokenSource())
+        {
+            var sourceManifest=source.ExactReceipt.Manifest;source.handles[0].Dispose();
+            var trigger=new CancelOnFinalSourceVerification(sourceManifest.Entries[0].Path,cancellation);
+            source.handles[0]=trigger;
+            Check(source.Fresh(source.ExactReceipt).Count==1,"generated final-cancel source exact");
+            var ledger=new R();using var root=OwnedCacheRootLease.CreateNew(parentStage.Root,ledger);
+            var reserved=ledger.Reserve([5])!;var batch=root.TryCreateBatch(ledger.BeginCreation(reserved)!)!;
+            var explicitSource=new OwnedCacheRootLease.HeldSource(sourceManifest,source.rootHandle,source.handles);
+            var result=root.CopyFromHeld(batch,explicitSource,cancellation.Token)!;
+            check(trigger.Fired&&cancellation.IsCancellationRequested&&!result.Owned&&result.KnownCompleted.Count==1&&
+                result.KnownCompleted[0].File.Sha256==sourceManifest.Entries[0].File.Sha256&&File.Exists(result.KnownCompleted[0].Path)&&
+                ledger.Inspect(reserved)?.State==R.Phase.Retained&&ledger.Usage==new R.Capacity(1,5)&&root.Unavailable,
+                "cancel in final actual source verification before bind retains entire charge and verified bytes");
+            check(root.CopyFromHeld(batch,explicitSource)==null&&source.Fresh(source.ExactReceipt).Count==1&&ledger.Usage.Bytes==5,
+                "final verification cancellation cannot replay or mutate source");
+            CleanGeneratedDestination(parentStage,root,result,ledger,reserved);
+            source.CleanupSynthetic(source.ExactReceipt);
+            check(source.AbsenceProven(),"final-cancel generated source owner cleaned own unchanged file");
         }
     }
 #endif
