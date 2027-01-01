@@ -85,7 +85,7 @@ jobs:
       - name: Verify exact synthetic acceptance receipt
         shell: pwsh
         run: |
-          ./scripts/AcceptanceGate.ps1 -Mode Verify -ExpectedSha $env:WINNOTCH_SOURCE_SHA -RunId $env:WINNOTCH_ACCEPTANCE_RUN_ID -ChecksPath './checks/bin/Release/net10.0-windows10.0.22621.0/win-x64/Checks.exe'
+          ./scripts/AcceptanceGate.ps1 -Mode Verify -ExpectedSha $env:WINNOTCH_SOURCE_SHA -RunId $env:WINNOTCH_ACCEPTANCE_RUN_ID -ChecksPath './tests/checks/bin/Release/net10.0-windows10.0.22621.0/win-x64/Checks.exe'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: steps.distribution_policy.outputs.approved == 'true'
         with:

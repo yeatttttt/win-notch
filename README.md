@@ -73,7 +73,7 @@ From the repository root on Windows 11 x64, use PowerShell with the .NET 10 SDK,
 .\build.ps1 -Headless -Package
 ```
 
-The script uses a local SDK in `.tools\dotnet` when present. See [TinyASR helper build notes](voice-worker/README.md). Checked packages require a clean revision and fresh exact [synthetic acceptance receipt](docs/acceptance-gate.md); `-SkipChecks -Package` is refused. The gate checks safe suites, required journeys, rendered evidence, and MSI/ZIP payload hashes. Native focus, real sensors, actual recording/devices and clean-system upgrade/rollback remain separate tests; synthetic success does not establish physical compatibility. See [PLAN.md](PLAN.md) for measurements and limitations.
+All test projects and source checks live under `tests/`. The script uses a local SDK in `.tools\dotnet` when present. See [TinyASR helper build notes](voice-worker/README.md). Checked packages require a clean revision and fresh exact [synthetic acceptance receipt](docs/acceptance-gate.md); `-SkipChecks -Package` is refused. The gate checks safe suites, required journeys, rendered evidence, and MSI/ZIP payload hashes. Native focus, real sensors, actual recording/devices and clean-system upgrade/rollback remain separate tests; synthetic success does not establish physical compatibility. See [PLAN.md](PLAN.md) for measurements and limitations.
 
 ## Releases
 

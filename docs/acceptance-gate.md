@@ -16,7 +16,7 @@
 pwsh -File scripts/AcceptanceGate.ps1 -Mode SelfTest
 ./build.ps1 -Headless -Package
 # Повторная проверка конкретного прохода без запуска suite:
-./scripts/AcceptanceGate.ps1 -Mode Verify -ExpectedSha <FULL_SHA> -RunId <RUN_ID> -ChecksPath './checks/bin/Release/net10.0-windows10.0.22621.0/win-x64/Checks.exe'
+./scripts/AcceptanceGate.ps1 -Mode Verify -ExpectedSha <FULL_SHA> -RunId <RUN_ID> -ChecksPath './tests/checks/bin/Release/net10.0-windows10.0.22621.0/win-x64/Checks.exe'
 ```
 
 Контрольные суммы выявляют случайную подмену/устаревание в рамках доверенного build процесса; они не являются криптографической подписью против злоумышленника, который может переписать сам runner и manifest. Независимая проверка конечного EXE/лицензий и артефактов сохраняется. Обязательное присутствие синтетического кадра **не равно визуальному одобрению**: визуальный reviewer проверяет фактические изменённые состояния, владелец подтверждает стиль отдельно. Ни этот gate, ни detached WPF fixture не заменяют санкционированный тест на реальном железе/с реальным вводом, долгий soak, подпись, проверку коммерческих лицензий и clean install. Не включать реальные данные пользователя, устройства и аккаунты в фикстуры.
