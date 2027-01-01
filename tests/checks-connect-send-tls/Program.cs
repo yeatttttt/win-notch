@@ -538,8 +538,40 @@ internal static class Program
                 !gate.CompleteUpload(u,peer,200,A.Bytes,Hash),"deterministic timer before/at lease boundary is uncertain terminal, never retry or late ACK");
         }
     }
-    static async Task Main()
+    static async Task Main(string[] args)
     {
+        if(args.Length>0)
+        {
+#if CONNECT_SEND_PRIVATE_CANDIDATE
+#if CONNECT_OWNED_CACHE_LIFECYCLE_PROOF
+            if(args.SequenceEqual(["--protected-ingress"]))
+            {
+                ProtectedCandidateStage.ReservationIngressProof(Check);
+                Console.WriteLine($"PASS outbound protected ingress {checks} checks (test-only, no network)");
+                return;
+            }
+            if(args.SequenceEqual(["--protected-root-lease"]))
+            {
+                ProtectedCandidateStage.ReservationRootLeaseProof(Check);
+                Console.WriteLine($"PASS outbound protected root lease {checks} checks (test-only, no network)");
+                return;
+            }
+            if(args.SequenceEqual(["--protected-reservation-lifecycle"]))
+            {
+                ProtectedCandidateStage.ReservationLifecycleProof(Check);
+                Console.WriteLine($"PASS outbound protected reservation lifecycle {checks} checks (test-only, no network)");
+                return;
+            }
+#endif
+            if(args.SequenceEqual(["--protected-stage-cleanup"]))
+            {
+                ProtectedCandidateStage.CleanupProof(Check);
+                Console.WriteLine($"PASS outbound protected stage {checks} checks (test-only, no network)");
+                return;
+            }
+#endif
+            throw new InvalidOperationException("Unknown proof argument");
+        }
         LeaseBoundaryProof();
         await AuthorityProof();
         PrivateRouteProof();
@@ -555,6 +587,12 @@ internal static class Program
                 #if CONNECT_SEND_PRIVATE_CANDIDATE
                 SmokeInputProof();
                 NlmIdentityProof();
+                ProtectedCandidateStage.CleanupProof(Check);
+#if CONNECT_OWNED_CACHE_LIFECYCLE_PROOF
+                ProtectedCandidateStage.ReservationLifecycleProof(Check);
+                ProtectedCandidateStage.ReservationRootLeaseProof(Check);
+                ProtectedCandidateStage.ReservationIngressProof(Check);
+#endif
                 HeldCandidateProof(file);
                 await CandidateRefusals(receiver,sender);
                 await ProtectedOwnerProof(receiver,sender);

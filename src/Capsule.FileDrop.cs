@@ -1,6 +1,7 @@
 using System.Linq;
 using System.Windows.Controls;
 using WinNotch.Integration;
+using WinNotch.Integration.Connect;
 using WinNotch.Widgets;
 using static WinNotch.Integration.FileDropRouting;
 
@@ -9,6 +10,9 @@ namespace WinNotch;
 public partial class Capsule
 {
     readonly ParallelFileDropZones fileDropZones=new();
+    // Null on every normal app launch. Only the detached generated-file
+    // candidate injects this owner; no environment variable or public trigger.
+    internal LocalConnectCacheOwner? LocalPhoneCacheCandidate {get;set;}
     bool fileDropShapeTransition;
     long fileDropGeneration;
     double fileDropPageOpacity=1;
@@ -24,11 +28,12 @@ public partial class Capsule
     void InvalidateFileDropReceipt()=>fileDropGeneration++;
 
     void InitializeFileDropZones()=>DropZone.Child=fileDropZones;
-    bool FileDropExcluded=>PageScroll.Content is ImageReader or ParallelImageReader or PickerPreview||
+    bool FileDropExcluded=>PageScroll.Content is ImageReader or ParallelImageReader or PickerPreview or ParallelConnectSendPage||
         shelf?.Exporting==true||ProtectedPageBlocksImplicitClose||CurrentWidget is AgendaPage{IsDialogOpen:true}||
         transfer?.Clipboard.ClearDialogOpen==true;
     State FileDropState(bool fileFormat,bool copyAllowed)=>new(fileFormat,copyAllowed,
-        FileDropExcluded||gameActive||sliding||DockDragging||DockAnimating,shelf?.DialogOpen==true,PhoneAvailability.Unavailable);
+        FileDropExcluded||gameActive||sliding||DockDragging||DockAnimating,shelf?.DialogOpen==true,
+        sectionFirst&&!ClipboardSessionLocked&&LocalPhoneCacheCandidate?.CanOffer==true?PhoneAvailability.PrepareLocal:PhoneAvailability.Unavailable);
     (double Width,double Height) FileDropDimensions()
     {
         var dpi=VisualTreeHelper.GetDpi(this);
@@ -134,21 +139,54 @@ public partial class Capsule
         if(!dragging)return new(default,null);
         long entered=fileDropGeneration;
         var initial=Evaluate(FileDropState(fileFormat,copyAllowed),HitFileDrop(point));
-        if(!initial.Accepted||!initial.SaveShelf||initial.RequiresPhoneConsent)
+        var candidate=LocalPhoneCacheCandidate;
+        if(!initial.Accepted||initial.RequiresPhoneConsent&&candidate?.CanOffer!=true)
         {EndFileDrag(false);return new(default,null);}
         string[]? paths;
         try{paths=readPaths();}catch(Exception e) when(e is not OutOfMemoryException){if(fileDropGeneration==entered)EndFileDrag(false);return new(default,null);}
         if(!dragging||fileDropGeneration!=entered)return new(default,null); // a retired OLE callback never cancels a new drag
         var decision=Commit(FileDropState(fileFormat,copyAllowed),HitFileDrop(point),paths?.Length??0);
-        if(!decision.Accepted||!decision.SaveShelf||decision.RequiresPhoneConsent||paths==null)
+        if(!decision.Accepted||paths==null||decision.RequiresPhoneConsent&&
+            (!ReferenceEquals(candidate,LocalPhoneCacheCandidate)||candidate?.CanOffer!=true))
         {EndFileDrag(false);return new(default,null);}
+        // Consent is for copying explicit selected files, not a network request.
+        // Freeze the selected path list before entering any further UI route.
+        if(decision.RequiresPhoneConsent)
+        {
+            var frozen=OwnedCacheRootLease.FreezeSelectedPaths(paths);
+            if(candidate==null||frozen==null||!candidate.Offer(frozen,entered,decision.SaveShelf))
+            {
+                if(!decision.SaveShelf){EndFileDrag(false);return new(default,null);}
+                decision=new(Route.ShelfOnly,Feedback.ShelfPhoneUnavailable);
+            }
+            else
+            {
+                var offered=candidate.Local;
+                if(!dragging||fileDropGeneration!=entered||!ReferenceEquals(candidate,LocalPhoneCacheCandidate))
+                {candidate.CancelReview(offered);return new(default,null);}
+                var nonce=offered.Nonce;var shelfPaths=frozen;
+                EndFileDrag(true);
+                Task<FileShelf.CopyReport?>? completion=decision.SaveShelf&&shelf!=null&&!shelf.DialogOpen?
+                    ReportShelf(shelf.SaveFiles(shelfPaths),candidate,nonce):null;
+                if(decision.SaveShelf&&completion==null)candidate.ShelfCompleted(nonce,0,shelfPaths.Length);
+                ParallelConnectSendPage? page=null;
+                page=new ParallelConnectSendPage(candidate,localAdmission:()=>ReferenceEquals(LocalPhoneCacheCandidate,candidate)&&
+                    ReferenceEquals(PageScroll.Content,page)&&PageOpen&&Expanded&&!ClipboardSessionLocked&&!dragging&&!gameActive&&!sliding);
+                OpenPage(Ui.Pick("Подготовка файлов","Prepare files"),page);
+                return new(decision,completion,fileDropGeneration);
+            }
+        }
         EndFileDrag(true);
-        // Only the existing local Shelf copy action is active. No sender,
-        // queue, receiver discovery or receipt is fabricated here.
         if(shelf==null||shelf.DialogOpen)return new(default,null);
         return new(decision,shelf.SaveFiles(paths),fileDropGeneration);
     }
 
+    static async Task<FileShelf.CopyReport?> ReportShelf(Task<FileShelf.CopyReport?> work,LocalConnectCacheOwner candidate,Guid nonce)
+    {
+        var report=await work;
+        candidate.ShelfCompleted(nonce,report?.Saved,report?.Failed);
+        return report;
+    }
     internal void EndFileDrag(bool accepted)
     {
         if(!dragging)return;

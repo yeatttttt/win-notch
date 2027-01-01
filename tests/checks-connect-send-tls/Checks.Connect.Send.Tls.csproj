@@ -7,13 +7,17 @@
     <DefineConstants>$(DefineConstants);CONNECT_SEND_LOOPBACK_PROOF</DefineConstants>
   </PropertyGroup>
   <PropertyGroup Condition="'$(ConnectPrivateSendCandidate)'=='true'">
-    <DefineConstants>$(DefineConstants);CONNECT_SEND_PRIVATE_CANDIDATE</DefineConstants>
+    <DefineConstants>$(DefineConstants);CONNECT_SEND_PRIVATE_CANDIDATE;CONNECT_OWNED_CACHE_LIFECYCLE_PROOF</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <Compile Include="../../src/Integration/Connect/PhoneSendProtocol.cs" Link="PhoneSendProtocol.cs" />
     <Compile Include="../../src/Integration/Connect/DeferredFileManifest.cs" Link="DeferredFileManifest.cs" />
     <Compile Include="../../src/Integration/Connect/DeferredPhoneSendQueue.cs" Link="DeferredPhoneSendQueue.cs" />
+    <Compile Include="../../src/Integration/Connect/OwnedCacheReservation.cs" Link="OwnedCacheReservation.cs" Condition="'$(ConnectPrivateSendCandidate)'=='true'" />
+    <Compile Include="../../src/Integration/Connect/OwnedCacheRootLease.cs" Link="OwnedCacheRootLease.cs" Condition="'$(ConnectPrivateSendCandidate)'=='true'" />
+    <Compile Include="../../src/Integration/Connect/OwnedCacheIngress.cs" Link="OwnedCacheIngress.cs" Condition="'$(ConnectPrivateSendCandidate)'=='true'" />
+    <Compile Include="../../src/Integration/Connect/OwnedCacheSelectedSource.cs" Link="OwnedCacheSelectedSource.cs" Condition="'$(ConnectPrivateSendCandidate)'=='true'" />
     <Compile Include="../../src/Integration/Connect/DeferredSendCoordinator.cs" Link="DeferredSendCoordinator.cs" />
     <Compile Include="../../src/Integration/Connect/HelperPackageManifest.cs" Link="HelperPackageManifest.cs" />
     <Compile Include="../../connect-helper/OwnedReceiveWorkspace.cs" Link="OwnedReceiveWorkspace.cs" />

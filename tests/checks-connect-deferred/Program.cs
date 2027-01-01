@@ -60,6 +60,7 @@ static class Program
     }
     static void Main()
     {
+        OwnedCacheReservationChecks.Run(Check);
         ExactActions();
         var clock=new Clock(); var q=new Q(clock); var a=New(q);
         Check(q.Inspect(a)!.State==Phase.WaitingConsent,"wait explicit");

@@ -8,6 +8,8 @@ public partial class Capsule
     internal void ClipboardTemplateSessionChanged(Microsoft.Win32.SessionSwitchReason reason)
     {
         data.CodexWatchSessionChanged(reason);
+        if(reason is Microsoft.Win32.SessionSwitchReason.SessionLock or Microsoft.Win32.SessionSwitchReason.SessionLogoff or Microsoft.Win32.SessionSwitchReason.ConsoleDisconnect or Microsoft.Win32.SessionSwitchReason.RemoteDisconnect)
+            LocalPhoneCacheCandidate?.Retire();
         if(reason is Microsoft.Win32.SessionSwitchReason.SessionLock or Microsoft.Win32.SessionSwitchReason.SessionLogoff or Microsoft.Win32.SessionSwitchReason.ConsoleDisconnect or Microsoft.Win32.SessionSwitchReason.RemoteDisconnect)MicrophoneCandidate?.SessionEvent(true);
         else if(reason==Microsoft.Win32.SessionSwitchReason.SessionUnlock)MicrophoneCandidate?.SessionEvent(false);
         if(reason==Microsoft.Win32.SessionSwitchReason.SessionLock)clipboardTemplateSession.CopyGate.SessionEvent(true);
@@ -15,6 +17,7 @@ public partial class Capsule
     }
     internal void SetClipboardSessionLocked(bool locked)
     {
+        if(locked)LocalPhoneCacheCandidate?.Retire();
         if(!locked)MicrophoneCandidate?.ApplySessionUnlock();
         if(locked)clipboardTemplateSession.CopyGate.BlockUi();
         if(ClipboardSessionLocked==locked){clipboardTemplateSession.CopyGate.ApplySessionState(locked);data.ApplyCodexWatchSessionState(locked);return;}
