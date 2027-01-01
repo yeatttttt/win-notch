@@ -538,8 +538,20 @@ internal static class Program
                 !gate.CompleteUpload(u,peer,200,A.Bytes,Hash),"deterministic timer before/at lease boundary is uncertain terminal, never retry or late ACK");
         }
     }
-    static async Task Main()
+    static async Task Main(string[] args)
     {
+        if(args.Length>0)
+        {
+#if CONNECT_SEND_PRIVATE_CANDIDATE
+            if(args.SequenceEqual(["--protected-stage-cleanup"]))
+            {
+                ProtectedCandidateStage.CleanupProof(Check);
+                Console.WriteLine($"PASS outbound protected stage {checks} checks (test-only, no network)");
+                return;
+            }
+#endif
+            throw new InvalidOperationException("Unknown proof argument");
+        }
         LeaseBoundaryProof();
         await AuthorityProof();
         PrivateRouteProof();
@@ -555,6 +567,7 @@ internal static class Program
                 #if CONNECT_SEND_PRIVATE_CANDIDATE
                 SmokeInputProof();
                 NlmIdentityProof();
+                ProtectedCandidateStage.CleanupProof(Check);
                 HeldCandidateProof(file);
                 await CandidateRefusals(receiver,sender);
                 await ProtectedOwnerProof(receiver,sender);
