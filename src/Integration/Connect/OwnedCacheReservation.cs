@@ -31,6 +31,18 @@ internal sealed class OwnedCacheReservation
         internal Reservation Owner {get;}
         internal Creation(Reservation owner)=>Owner=owner;
     }
+    // One session root authority for this volatile accounting owner. A
+    // failed/disposed session is never silently replaced or recovered.
+    internal sealed class NativeSessionClaim
+    {internal NativeSessionClaim(){}}
+    // One native create-new root operation per creation token. The active
+    // claim also prevents completion/cancellation from dropping accounting
+    // while the trusted filesystem owner is still creating its directory.
+    internal sealed class NativeRootClaim
+    {
+        internal Creation Creation {get;}
+        internal NativeRootClaim(Creation creation)=>Creation=creation;
+    }
     internal sealed class Cleanup
     {
         internal Reservation Owner {get;}
@@ -44,11 +56,14 @@ internal sealed class OwnedCacheReservation
         internal readonly Reservation Owner=owner;
         internal Phase State=Phase.Reserved;
         internal Creation? Creation;
+        internal bool RootClaimed;
+        internal NativeRootClaim? RootClaim;
         internal M.Manifest? Manifest;
         internal Cleanup? Cleanup;
     }
     readonly object gate=new();
     readonly Dictionary<Guid,Entry> entries=new();
+    NativeSessionClaim? nativeSession;
     long ChargedBytes()=>entries.Values.Sum(e=>e.Owner.Bytes);
     bool Find(Reservation? exact,out Entry entry)
     {
@@ -97,6 +112,44 @@ internal sealed class OwnedCacheReservation
     bool FindCreation(Creation? exact,out Entry entry)
     {entry=null!;return exact!=null&&Find(exact.Owner,out entry)&&entry.State==Phase.Creating&&ReferenceEquals(entry.Creation,exact);}
 
+    internal NativeSessionClaim? TryClaimNativeSession()
+    {
+        lock(gate)
+        {
+            if(nativeSession!=null)return null;
+            return nativeSession=new NativeSessionClaim();
+        }
+    }
+    internal NativeRootClaim? TryClaimNativeRoot(NativeSessionClaim session,Creation exact)
+    {
+        lock(gate)
+        {
+            if(session==null||!ReferenceEquals(nativeSession,session)||!FindCreation(exact,out var e)||e.RootClaimed)return null;
+            e.RootClaimed=true;return e.RootClaim=new NativeRootClaim(exact);
+        }
+    }
+    // This is the exact trusted adapter's result, not standalone proof of
+    // filesystem ownership. Failure retains charge with no further creation.
+    internal bool CompleteNativeRootClaim(NativeRootClaim exact,bool created)
+    {
+        lock(gate)
+        {
+            if(exact==null||!FindCreation(exact.Creation,out var e)||!ReferenceEquals(e.RootClaim,exact))return false;
+            e.RootClaim=null;
+            if(!created){e.Creation=null;e.State=Phase.Retained;}
+            return true;
+        }
+    }
+
+    // Only the active creation can use the completed native root claim as
+    // a creation lease. Retaining/binding/cleanup retires writer authority;
+    // a future read/cleanup adapter must establish its own exact held proof.
+    internal bool IsNativeCreationCurrent(NativeSessionClaim session,Creation exact)
+    {
+        lock(gate)return session!=null&&ReferenceEquals(nativeSession,session)&&FindCreation(exact,out var e)&&
+            e.RootClaimed&&e.RootClaim==null;
+    }
+
     // Adapter calls only AFTER all creation I/O has stopped and the complete
     // exact held-file manifest is available, not when merely planned. Any
     // mismatch is retained/ambiguous, not a second creation attempt.
@@ -104,7 +157,7 @@ internal sealed class OwnedCacheReservation
     {
         lock(gate)
         {
-            if(!FindCreation(exact,out var e))return false;
+            if(!FindCreation(exact,out var e)||e.RootClaim!=null)return false;
             e.Creation=null;
             if(manifest==null||manifest.Kind!=M.StageKind.ProtectedCache||manifest.BatchId!=e.Owner.BatchId||
                manifest.Bytes!=e.Owner.Bytes||!manifest.WireFiles.Select(f=>f.Bytes).SequenceEqual(e.Owner.FileBytes))
@@ -118,7 +171,7 @@ internal sealed class OwnedCacheReservation
     {
         lock(gate)
         {
-            if(!FindCreation(exact,out var e))return false;
+            if(!FindCreation(exact,out var e)||e.RootClaim!=null)return false;
             e.Creation=null;e.State=Phase.Retained;return true;
         }
     }
