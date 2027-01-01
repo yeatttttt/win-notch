@@ -50,3 +50,13 @@ SHA-256 сырых текстовых ответов; в упаковываем�
 | [C#/WinRT source license (MIT; SDK package redistribution terms also apply)](https://raw.githubusercontent.com/microsoft/CsWinRT/master/LICENSE) | 1162 | `9906940F61B1F0B533FA7D99BAF55178B2808FBE113EA51DFBFAD8572CCD5F2B` |
 | [WPF 10.0.16 third-party notices](https://raw.githubusercontent.com/dotnet/wpf/v10.0.16/THIRD-PARTY-NOTICES.TXT) | 2703 | `D23DBA2FEE20C6B59D8F7088EE9ED372459C952A319B7CA90F3EEC370CC76EB9` |
 | [Windows Forms 10.0.16 third-party notices](https://raw.githubusercontent.com/dotnet/winforms/v10.0.16/THIRD-PARTY-NOTICES.TXT) | 1966 | `5A412B38EFAE0B162DC0893B319023F4CD14A8985A0F9F9AE01AC052B37A36EB` |
+
+## Candidate Microsoft redistributable acceptance
+
+The MSI uses WiX 4.0.6 and its matching pinned UI extension (official NuGet 4.0.6 package SHA256 E92C4DDAC5D17F5360291AB856C676E19FD92AF14DAFFB5D5D4B8E1E9C716B47; catalog SHA512 AE53E07+cNPMpSu3wxWBDrZztEIGx62dVOZNkcSlRSsyTRBl45qpWHqQjtANDMSKvLkiMc9D5Fpu4hm7oM1jNA==). The displayed, versioned Microsoft-only agreement is generated directly from the block inside the existing packaged NOTICE.txt; no eighth ZIP file is introduced. The agreement directs users to the applicable official Microsoft terms and does not change independent GPL or OSS rights.
+
+For a new unattended installation, obtain genuine agreement to that exact notice version and applicable Microsoft terms from the user or distributor first. Only then pass `WINNOTCH_MS_TERMS_ACCEPTED=WN-MS-REDIST-2027-01-01-v1` to msiexec; never auto-fill this property. Missing/wrong versions are blocked in silent/basic mode. Full UI presents the terms with WiX's mandatory acceptance checkbox. Uninstall/maintenance of an existing product remains available. Administrative extraction is not an installation or evidence of acceptance.
+
+The candidate updater opens full installer UI instead of passing silent acceptance. Older installed versions still have the old silent updater; install the new MSI manually through its full UI once, rather than relying on the old updater. A cancellation or failure does not signify acceptance. Portable users must read the same NOTICE.txt block and applicable official terms before use; GitHub ZIP downloads/extraction cannot prove end-user agreement or distributor agreement.
+
+This technical mechanism does not establish legal compliance. Official terms are linked, not represented by the scope statement alone. Before a public binary release, verify actual end-user/distributor agreement sufficiency, Microsoft redistributable scope, valid copyright notice, indemnity, export/privacy and GPL compatibility, exact payload notices and source obligations. Do not enable the binary-distribution approval variable on the basis of this candidate alone.

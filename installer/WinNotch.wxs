@@ -1,8 +1,15 @@
-<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs" xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
   <Package Name="WinNotch" Version="$(var.AppVersion)" Manufacturer="WinNotch" Scope="perUser"
            UpgradeCode="EAB48F63-4D30-4580-AD74-4BB8344E6F2C" InstallerVersion="500">
     <MajorUpgrade DowngradeErrorMessage="A newer version of WinNotch is already installed." />
     <MediaTemplate EmbedCab="yes" CompressionLevel="high"/>
+    <!-- Full UI uses the mandatory WixUI_Minimal agreement checkbox.
+         Silent/basic installs must supply the exact version after actual consent.
+         Existing maintenance/uninstall remains available. -->
+    <Property Id="WINNOTCH_MS_TERMS_ACCEPTED" Secure="yes"/>
+    <Launch Condition="Installed OR UILevel = 5 OR WINNOTCH_MS_TERMS_ACCEPTED = &quot;$(var.MicrosoftTermsVersion)&quot;"
+            Message="Accept the Microsoft redistributable terms in the full installer UI before installation, or supply the exact documented acceptance version after genuine consent."/>
+    <ui:WixUI Id="WixUI_Minimal"/>
     <Icon Id="AppIcon" SourceFile="src\WinNotch.ico"/>
     <Property Id="ARPPRODUCTICON" Value="AppIcon"/>
     <StandardDirectory Id="LocalAppDataFolder">
