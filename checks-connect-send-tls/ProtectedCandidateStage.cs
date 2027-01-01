@@ -23,7 +23,7 @@ internal sealed class ProtectedCandidateStage : IDisposable
     readonly string outer,root;
     readonly SecurityIdentifier owner;
     readonly M.FileIdentity outerId,rootId;
-    readonly SafeFileHandle rootHandle;
+    SafeFileHandle rootHandle; // Only the generated proof may replace its root lease after a deliberate mutation.
     readonly FileStream[] handles;
     readonly Receipt receipt;
     bool closed;
@@ -84,9 +84,9 @@ internal sealed class ProtectedCandidateStage : IDisposable
     }
     static SafeFileHandle HoldDirectory(string path)
     {
-        // Read attributes only, FILE_SHARE_READ; no write/delete share. OPEN_REPARSE_POINT
+        // FILE_LIST_DIRECTORY | FILE_READ_ATTRIBUTES, FILE_SHARE_READ; no write/delete share. OPEN_REPARSE_POINT
         // prevents following a final junction even before attribute/identity validation.
-        var h=CreateFileW(path,0x80,1,IntPtr.Zero,3,0x02000000|0x00200000,IntPtr.Zero);
+        var h=CreateFileW(path,0x81,1,IntPtr.Zero,3,0x02000000|0x00200000,IntPtr.Zero);
         if(h.IsInvalid){h.Dispose();throw new IOException("synthetic root handle unavailable");}
         return h;
     }
@@ -193,7 +193,7 @@ internal sealed class ProtectedCandidateStage : IDisposable
     {
         // OPEN_REPARSE_POINT + no write/delete share. DELETE is an explicit
         // access request, not a privilege/ACL change.
-        uint access=0x10000|0x80|(directory?0x20000u:0x80000000u);
+        uint access=0x10000|0x80|(directory?0x20001u:0x80000000u);
         var h=CreateFileW(path,access,1,IntPtr.Zero,3,0x00200000|(directory?0x02000000u:0u),IntPtr.Zero);
         if(h.IsInvalid){h.Dispose();throw new IOException("exact synthetic cleanup handle unavailable");}
         return h;
@@ -272,6 +272,25 @@ internal sealed class ProtectedCandidateStage : IDisposable
     // Sole no-network entry point: only files created by this fixture.
     [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true,ExactSpelling=true)][return:MarshalAs(UnmanagedType.Bool)]
     static extern bool CreateHardLinkW(string newName,string existingName,IntPtr security);
+    [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true,ExactSpelling=true)][return:MarshalAs(UnmanagedType.Bool)]
+    static extern bool MoveFileExW(string oldName,string newName,uint flags);
+    static bool DeniesDirectoryMutation(string path,SafeFileHandle held,M.FileIdentity exact,string renameTarget)
+    {
+        Check(Identity(held,path,true)==exact&&!Directory.Exists(renameTarget)&&!File.Exists(renameTarget),"directory mutation proof identity");
+        using var admission=CreateFileW(path,0x10000,7,IntPtr.Zero,3,0x02000000|0x00200000,IntPtr.Zero);
+        int deleteError=Marshal.GetLastWin32Error();
+        if(!admission.IsInvalid)return false; // no disposition issued
+        bool moved=MoveFileExW(path,renameTarget,0);int renameError=Marshal.GetLastWin32Error();
+        if(moved)
+        {
+            // Generated-only scratch name; a successful move disproves the
+            // sharing premise. Preserve rather than guessing a cleanup.
+            throw new InvalidDataException("held synthetic directory moved; preserved generated rename target");
+        }
+        Console.WriteLine($"Directory mutation probe DELETE={deleteError}, rename={renameError}");
+        return deleteError==32&&(renameError==32||renameError==5)&&
+            Identity(held,path,true)==exact&&!Directory.Exists(renameTarget);
+    }
     M.Entry GenerateProofEntry(string name,byte[] bytes)
     {
         string path=Path.Combine(root,name);
@@ -314,6 +333,27 @@ internal sealed class ProtectedCandidateStage : IDisposable
             var opened=stage.OpenVerifiedDeleteFiles();
             foreach(var file in opened)file.Dispose();
         }
+        void ChangeScratchWhileUnheld(Action mutate)
+        {
+            // This test deliberately models pre-existing substitution before
+            // opening a fresh root lease. Normal cleanup never drops its
+            // root handle while deleting children.
+            stage.rootHandle.Dispose();
+            try{mutate();}
+            finally
+            {
+                stage.rootHandle=HoldDirectory(stage.root);
+                Check(Identity(stage.rootHandle,stage.root,true)==stage.rootId,"proof root changed while preparing generated substitution");
+            }
+        }
+        check(DeniesDirectoryMutation(stage.root,stage.rootHandle,stage.rootId,Path.Combine(stage.outer,"root-rename-probe")),
+            "held root list-directory access refuses competing DELETE and actual rename");
+        using(var outerHold=HoldDirectory(stage.outer))
+            check(DeniesDirectoryMutation(stage.outer,outerHold,stage.outerId,stage.outer+"-rename-probe"),
+                "held outer list-directory access refuses competing DELETE and actual rename");
+        using(var outerDelete=stage.OpenVerifiedDeleteDirectory(stage.outer,stage.outerId))
+            check(DeniesDirectoryMutation(stage.outer,outerDelete,stage.outerId,stage.outer+"-rename-probe"),
+                "cleanup outer delete-capable hold refuses competing DELETE and actual rename");
         check(Refused(()=>stage.CleanupSynthetic(new Receipt(receipt.Manifest)))&&stage.Fresh(receipt).Count==2,"stale cleanup receipt preserves exact scratch files");
         var extra=stage.GenerateProofEntry("extra.bin",[7]);
         check(Refused(()=>stage.CleanupSynthetic(receipt))&&File.Exists(extra.Path)&&entries.All(e=>File.Exists(e.Path)),
@@ -323,29 +363,40 @@ internal sealed class ProtectedCandidateStage : IDisposable
         // handles using an exact same-name, same-ACL, same-hash replacement.
         foreach(var file in stage.handles)file.Dispose();
         string retained=Path.Combine(stage.root,"retained.bin");
-        File.Move(entries[1].Path,retained);
-        var replacement=stage.GenerateProofEntry(entries[1].File.Name,[]);
-        check(replacement.Identity!=entries[1].Identity&&replacement.File.Sha256==entries[1].File.Sha256&&Refused(UnexpectedOpen)&&
+        check(Refused(()=>File.Move(entries[1].Path,retained))&&File.Exists(entries[1].Path)&&!File.Exists(retained),
+            "held root also refuses replacing an exact generated child by rename");
+        M.Entry? replacement=null;
+        ChangeScratchWhileUnheld(()=>
+        {
+            File.Move(entries[1].Path,retained);
+            replacement=stage.GenerateProofEntry(entries[1].File.Name,[]);
+        });
+        Check(replacement!=null,"generated replacement missing");
+        check(replacement!.Identity!=entries[1].Identity&&replacement.File.Sha256==entries[1].File.Sha256&&Refused(UnexpectedOpen)&&
             File.Exists(entries[0].Path)&&File.Exists(entries[1].Path)&&File.Exists(retained),
             "replacement identity refuses all deletion handles despite identical content, prior file preserved");
-        stage.DeleteProofEntry(replacement);File.Move(retained,entries[1].Path);
+        stage.DeleteProofEntry(replacement);
+        ChangeScratchWhileUnheld(()=>File.Move(retained,entries[1].Path));
         string alias=Path.Combine(stage.root,"hardlink.bin");
-        Check(CreateHardLinkW(alias,entries[0].Path,IntPtr.Zero),"synthetic hardlink fixture unavailable");
+        ChangeScratchWhileUnheld(()=>Check(CreateHardLinkW(alias,entries[0].Path,IntPtr.Zero),"synthetic hardlink fixture unavailable"));
         check(Refused(UnexpectedOpen)&&File.Exists(alias)&&File.Exists(entries[0].Path)&&File.Exists(entries[1].Path),
             "hard link count refuses deletion preflight without mutation");
         DeleteProofAlias(alias,entries[0].Identity);
-        File.Move(entries[1].Path,retained);
         bool linked=false;
-        try{File.CreateSymbolicLink(entries[1].Path,retained);linked=true;}
-        catch(Exception ex) when(ex is IOException or UnauthorizedAccessException)
-        {Console.WriteLine("SKIP generated symlink fixture: unavailable without additional OS permission");}
+        ChangeScratchWhileUnheld(()=>
+        {
+            File.Move(entries[1].Path,retained);
+            try{File.CreateSymbolicLink(entries[1].Path,retained);linked=true;}
+            catch(Exception ex) when(ex is IOException or UnauthorizedAccessException)
+            {Console.WriteLine("SKIP generated symlink fixture: unavailable without additional OS permission");}
+        });
         if(linked)
         {
             check(Refused(UnexpectedOpen)&&File.Exists(retained)&&File.Exists(entries[0].Path),
                 "OPEN_REPARSE_POINT refuses generated symbolic replacement without touching its target");
             DeleteProofAlias(entries[1].Path,null);
         }
-        File.Move(retained,entries[1].Path);
+        ChangeScratchWhileUnheld(()=>File.Move(retained,entries[1].Path));
         for(int i=0;i<entries.Count;i++)stage.handles[i]=new FileStream(entries[i].Path,FileMode.Open,FileAccess.Read,FileShare.Read);
         check(stage.Fresh(receipt).Count==2,"restored exact generated handles revalidate before cleanup");
         stage.CleanupSynthetic(receipt);
