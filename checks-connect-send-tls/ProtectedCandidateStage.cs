@@ -567,6 +567,115 @@ internal sealed class ProtectedCandidateStage : IDisposable
         parentStage.CleanupSynthetic(parentStage.ExactReceipt);
         check(parentStage.AbsenceProven(),"generated parent fixture cleaned, no real app path touched");
     }
+    // Actual generated files only; cancellation is delivered deterministically
+    // at EOF of an actual held file, before the next copied item. No fake
+    // destination receipts or timing sleeps.
+    sealed class CancelAtActualEof : FileStream
+    {
+        readonly CancellationTokenSource cancellation;
+        internal CancelAtActualEof(string path,CancellationTokenSource cancellation):base(path,FileMode.Open,FileAccess.Read,FileShare.Read)
+        {this.cancellation=cancellation;}
+        public override int ReadByte()
+        {
+            int value=base.ReadByte();
+            if(value<0)cancellation.Cancel();
+            return value;
+        }
+    }
+    internal static void ReservationIngressProof(Action<bool,string> check)
+    {
+        void CleanGeneratedDestination(ProtectedCandidateStage parentStage,OwnedCacheRootLease root,
+            OwnedCacheRootLease.IngressResult exact,R ledger,R.Reservation reservation)
+        {
+            root.Dispose(); // Actual owned data handles close; no implicit deletion or charge release.
+            var entries=exact.KnownCompleted;
+            Check(ledger.Inspect(reservation)!=null&&Directory.Exists(exact.Batch.Path),"generated ingress charge missing before cleanup");
+            using(var rootHold=HoldDirectory(root.RootPath))
+            {
+                Check(Identity(rootHold,root.RootPath,true)==root.RootIdentity,"generated ingress root replaced");
+                using(var batchHold=HoldDirectory(exact.Batch.Path))
+                {
+                    Check(Identity(batchHold,exact.Batch.Path,true)==exact.Batch.Identity&&
+                        Directory.EnumerateFileSystemEntries(exact.Batch.Path).Order(StringComparer.Ordinal)
+                            .SequenceEqual(entries.Select(e=>e.Path).Order(StringComparer.Ordinal)),
+                        "generated test cleanup refuses unknown/partial object");
+                    foreach(var entry in entries)
+                    {
+                        using var handle=OpenDeleteObject(entry.Path,false);
+                        Check(Identity(handle,entry.Path,false,entry.File.Bytes)==entry.Identity,"generated ingress output replaced");
+                        using var stream=new FileStream(handle,FileAccess.Read);
+                        ExactAcl(stream.GetAccessControl(),parentStage.owner,false);
+                        Check(Hash(stream)==entry.File.Sha256,"generated ingress output changed");
+                        MarkDelete(stream.SafeFileHandle);
+                    }
+                }
+                using(var batchDelete=parentStage.OpenVerifiedDeleteDirectory(exact.Batch.Path,exact.Batch.Identity))
+                {
+                    Check(!Directory.EnumerateFileSystemEntries(exact.Batch.Path).Any(),"generated ingress batch not empty");
+                    MarkDelete(batchDelete);
+                }
+            }
+            using(var rootDelete=parentStage.OpenVerifiedDeleteDirectory(root.RootPath,root.RootIdentity))
+            {
+                Check(!Directory.EnumerateFileSystemEntries(root.RootPath).Any(),"generated ingress session not empty");
+                MarkDelete(rootDelete);
+            }
+            Check(NativeAbsent(exact.Batch.Path)&&NativeAbsent(root.RootPath),"generated ingress native absence not proven");
+            var ticket=ledger.BeginCleanup(reservation,exact.Manifest);
+            Check(ticket!=null&&ledger.CompleteCleanup(ticket,R.CleanupOutcome.ExactCacheAbsent),"generated ingress explicit absence accounting");
+            parentStage.CleanupSynthetic(parentStage.ExactReceipt);
+            check(parentStage.AbsenceProven()&&ledger.Usage==new R.Capacity(0,0),"generated destination cleaned and only exact charge released");
+        }
+        byte[] chunked=Enumerable.Range(0,65537).Select(i=>(byte)(i%251)).ToArray();
+        using(var source=Create([new("chunked.bin",chunked),new("zero.bin",[])]))
+        using(var parentStage=Create([new("anchor.bin",[])]))
+        {
+            var sourceManifest=source.ExactReceipt.Manifest;
+            var ledger=new R();using var root=OwnedCacheRootLease.CreateNew(parentStage.Root,ledger);
+            var reserved=ledger.Reserve(sourceManifest.WireFiles.Select(f=>f.Bytes).ToArray())!;
+            var batch=root.TryCreateBatch(ledger.BeginCreation(reserved)!)!;
+            var explicitSource=new OwnedCacheRootLease.HeldSource(sourceManifest,source.rootHandle,source.handles);
+            var result=root.CopyFromHeld(batch,explicitSource)!;
+            check(result.Owned&&result.Manifest!.BatchId==reserved.BatchId&&result.Manifest.Bytes==chunked.Length&&
+                result.Manifest.WireFiles.Select(f=>(f.Name,f.Bytes,f.Sha256)).SequenceEqual(sourceManifest.WireFiles.Select(f=>(f.Name,f.Bytes,f.Sha256)))&&
+                result.Manifest.Entries.Zip(sourceManifest.Entries).All(p=>p.First.Identity!=p.Second.Identity)&&
+                ledger.Inspect(reserved)?.State==R.Phase.Owned&&ledger.Usage.Bytes==chunked.Length,
+                "actual chunked and zero-byte source files copied into exact new held cache identities, digests and accounting");
+            check(!root.VerifyCreation(batch)&&root.CopyFromHeld(batch,explicitSource)==null&&source.Fresh(source.ExactReceipt).Count==2,
+                "successful ingress retires writer and leaves exact source untouched");
+            foreach(var entry in result.Manifest!.Entries)
+            {
+                using var competing=CreateFileW(entry.Path,0x40000000,7,IntPtr.Zero,3,0x00200000,IntPtr.Zero);
+                int error=Marshal.GetLastWin32Error();
+                check(competing.IsInvalid&&error==32,"actual committed output read handle denies competing write");
+            }
+            CleanGeneratedDestination(parentStage,root,result,ledger,reserved);
+            source.CleanupSynthetic(source.ExactReceipt);
+            check(source.AbsenceProven(),"explicit generated source owner cleaned its own unchanged data");
+        }
+        using(var source=Create([new("first.bin",[1,2,3]),new("second.bin",[4,5,6,7,8,9,10])]))
+        using(var parentStage=Create([new("anchor.bin",[])]))
+        using(var cancellation=new CancellationTokenSource())
+        {
+            var sourceManifest=source.ExactReceipt.Manifest;source.handles[0].Dispose();
+            source.handles[0]=new CancelAtActualEof(sourceManifest.Entries[0].Path,cancellation);
+            Check(source.Fresh(source.ExactReceipt).Count==2,"generated cancellation source exact");
+            var ledger=new R();using var root=OwnedCacheRootLease.CreateNew(parentStage.Root,ledger);
+            using var retireOnCancel=cancellation.Token.Register(root.Dispose);
+            var reserved=ledger.Reserve([3,7])!;var batch=root.TryCreateBatch(ledger.BeginCreation(reserved)!)!;
+            var explicitSource=new OwnedCacheRootLease.HeldSource(sourceManifest,source.rootHandle,source.handles);
+            var result=root.CopyFromHeld(batch,explicitSource,cancellation.Token)!;
+            check(!result.Owned&&cancellation.IsCancellationRequested&&result.KnownCompleted.Count==1&&
+                result.KnownCompleted[0].File.Bytes==3&&File.Exists(result.KnownCompleted[0].Path)&&
+                !File.Exists(Path.Combine(batch.Path,"second.bin"))&&root.Unavailable&&ledger.Inspect(reserved)?.State==R.Phase.Retained&&ledger.Usage==new R.Capacity(1,10),
+                "actual cancellation and reentrant root retirement after first full file retain charge and known bytes");
+            check(root.CopyFromHeld(batch,explicitSource)==null&&source.Fresh(source.ExactReceipt).Count==2&&ledger.Usage.Bytes==10,
+                "partial failure cannot retry or mutate source, no implicit charge release");
+            CleanGeneratedDestination(parentStage,root,result,ledger,reserved);
+            source.CleanupSynthetic(source.ExactReceipt);
+            check(source.AbsenceProven(),"partial-copy generated source owner cleaned own unchanged files");
+        }
+    }
 #endif
     public void Dispose()
     {

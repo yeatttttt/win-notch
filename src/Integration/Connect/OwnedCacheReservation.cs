@@ -43,6 +43,11 @@ internal sealed class OwnedCacheReservation
         internal Creation Creation {get;}
         internal NativeRootClaim(Creation creation)=>Creation=creation;
     }
+    internal sealed class NativeIngressClaim
+    {
+        internal Creation Creation {get;}
+        internal NativeIngressClaim(Creation creation)=>Creation=creation;
+    }
     internal sealed class Cleanup
     {
         internal Reservation Owner {get;}
@@ -58,6 +63,8 @@ internal sealed class OwnedCacheReservation
         internal Creation? Creation;
         internal bool RootClaimed;
         internal NativeRootClaim? RootClaim;
+        internal bool IngressClaimed;
+        internal NativeIngressClaim? IngressClaim;
         internal M.Manifest? Manifest;
         internal Cleanup? Cleanup;
     }
@@ -147,7 +154,29 @@ internal sealed class OwnedCacheReservation
     internal bool IsNativeCreationCurrent(NativeSessionClaim session,Creation exact)
     {
         lock(gate)return session!=null&&ReferenceEquals(nativeSession,session)&&FindCreation(exact,out var e)&&
-            e.RootClaimed&&e.RootClaim==null;
+            e.RootClaimed&&e.RootClaim==null&&!e.IngressClaimed;
+    }
+
+    // One writer operation per completed native-root claim. While the
+    // actual owner copies, no competing Bind/Retain/cleanup may retire it.
+    internal NativeIngressClaim? TryClaimNativeIngress(NativeSessionClaim session,Creation exact)
+    {
+        lock(gate)
+        {
+            if(session==null||!ReferenceEquals(nativeSession,session)||!FindCreation(exact,out var e)||
+               !e.RootClaimed||e.RootClaim!=null||e.IngressClaimed)return null;
+            e.IngressClaimed=true;return e.IngressClaim=new NativeIngressClaim(exact);
+        }
+    }
+    // Only the exact writer may complete. A null/mismatched manifest keeps
+    // the whole charge, including a partial file which cannot be proven safe.
+    internal bool CompleteNativeIngress(NativeIngressClaim exact,M.Manifest? manifest)
+    {
+        lock(gate)
+        {
+            if(exact==null||!FindCreation(exact.Creation,out var e)||!ReferenceEquals(e.IngressClaim,exact))return false;
+            e.IngressClaim=null;return BindCompleted(e,manifest);
+        }
     }
 
     // Adapter calls only AFTER all creation I/O has stopped and the complete
@@ -157,13 +186,19 @@ internal sealed class OwnedCacheReservation
     {
         lock(gate)
         {
-            if(!FindCreation(exact,out var e)||e.RootClaim!=null)return false;
-            e.Creation=null;
-            if(manifest==null||manifest.Kind!=M.StageKind.ProtectedCache||manifest.BatchId!=e.Owner.BatchId||
-               manifest.Bytes!=e.Owner.Bytes||!manifest.WireFiles.Select(f=>f.Bytes).SequenceEqual(e.Owner.FileBytes))
-            {e.State=Phase.Retained;return false;}
-            e.Manifest=manifest;e.State=Phase.Owned;return true;
+            // Legacy pure manifest admission has no native root. A real
+            // root must complete its exact ingress claim instead.
+            if(!FindCreation(exact,out var e)||e.RootClaimed||e.IngressClaim!=null)return false;
+            return BindCompleted(e,manifest);
         }
+    }
+    static bool BindCompleted(Entry e,M.Manifest? manifest)
+    {
+        e.Creation=null;
+        if(manifest==null||manifest.Kind!=M.StageKind.ProtectedCache||manifest.BatchId!=e.Owner.BatchId||
+           manifest.Bytes!=e.Owner.Bytes||!manifest.WireFiles.Select(f=>f.Bytes).SequenceEqual(e.Owner.FileBytes))
+        {e.State=Phase.Retained;return false;}
+        e.Manifest=manifest;e.State=Phase.Owned;return true;
     }
     // A canceled/partial/exceptional creation is charged even if no valid
     // manifest could be built. Owner reports this only after stopping writers.
@@ -171,7 +206,7 @@ internal sealed class OwnedCacheReservation
     {
         lock(gate)
         {
-            if(!FindCreation(exact,out var e)||e.RootClaim!=null)return false;
+            if(!FindCreation(exact,out var e)||e.RootClaim!=null||e.IngressClaim!=null)return false;
             e.Creation=null;e.State=Phase.Retained;return true;
         }
     }

@@ -544,6 +544,12 @@ internal static class Program
         {
 #if CONNECT_SEND_PRIVATE_CANDIDATE
 #if CONNECT_OWNED_CACHE_LIFECYCLE_PROOF
+            if(args.SequenceEqual(["--protected-ingress"]))
+            {
+                ProtectedCandidateStage.ReservationIngressProof(Check);
+                Console.WriteLine($"PASS outbound protected ingress {checks} checks (test-only, no network)");
+                return;
+            }
             if(args.SequenceEqual(["--protected-root-lease"]))
             {
                 ProtectedCandidateStage.ReservationRootLeaseProof(Check);
@@ -585,6 +591,7 @@ internal static class Program
 #if CONNECT_OWNED_CACHE_LIFECYCLE_PROOF
                 ProtectedCandidateStage.ReservationLifecycleProof(Check);
                 ProtectedCandidateStage.ReservationRootLeaseProof(Check);
+                ProtectedCandidateStage.ReservationIngressProof(Check);
 #endif
                 HeldCandidateProof(file);
                 await CandidateRefusals(receiver,sender);

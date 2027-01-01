@@ -18,7 +18,7 @@ namespace WinNotch.Integration.Connect;
 // caller must authorize the parent before calling; future product activation
 // must establish its single session owner and orphan policy. Test callers use
 // generated private scratch only. Same-user/admin adversaries are out of scope.
-internal sealed class OwnedCacheRootLease : IDisposable
+internal sealed partial class OwnedCacheRootLease : IDisposable
 {
     internal sealed class BatchLease
     {
@@ -38,7 +38,7 @@ internal sealed class OwnedCacheRootLease : IDisposable
     readonly M.FileIdentity parentId;
     readonly SafeFileHandle parentHandle,rootHandle;
     readonly Dictionary<Guid,(BatchLease Lease,SafeFileHandle Handle)> batches=new();
-    bool disposed,blocked;
+    bool disposed,blocked,ingressActive,disposeRequested;
     internal string RootPath {get;}
     internal M.FileIdentity RootIdentity {get;}
     internal bool Unavailable {get{lock(gate)return disposed||blocked;}}
@@ -166,7 +166,7 @@ internal sealed class OwnedCacheRootLease : IDisposable
     {
         lock(gate)
         {
-            if(disposed||blocked)return null;
+            if(disposed||blocked||ingressActive)return null;
             var claim=ledger.TryClaimNativeRoot(session,exact);
             if(claim==null)return null;
             SafeFileHandle? hold=null;
@@ -201,16 +201,25 @@ internal sealed class OwnedCacheRootLease : IDisposable
     // owner must hold an operation lease across actual writes.
     internal bool VerifyCreation(BatchLease exact)
     {
-        lock(gate)return exact!=null&&batches.TryGetValue(exact.BatchId,out var stored)&&ReferenceEquals(stored.Lease,exact)&&ledger.IsNativeCreationCurrent(session,exact.Creation)&&RevalidateSession()&&ledger.IsNativeCreationCurrent(session,exact.Creation);
+        lock(gate)return !ingressActive&&exact!=null&&batches.TryGetValue(exact.BatchId,out var stored)&&ReferenceEquals(stored.Lease,exact)&&ledger.IsNativeCreationCurrent(session,exact.Creation)&&RevalidateSession()&&ledger.IsNativeCreationCurrent(session,exact.Creation);
     }
     public void Dispose()
     {
         lock(gate)
         {
-            if(disposed)return;disposed=true;
-            foreach(var b in batches.Values)b.Handle.Dispose();
-            rootHandle.Dispose();parentHandle.Dispose();
-            // No delete, no capacity release, no recovery/adoption.
+            // Monitor locks are reentrant. A caller-owned read stream may
+            // call back on this thread; never close native root handles
+            // while its admitted writer is still unwinding.
+            if(ingressActive){blocked=true;disposeRequested=true;return;}
+            DisposeCore();
         }
+    }
+    void DisposeCore()
+    {
+        if(disposed)return;disposed=true;
+        foreach(var ingress in completedIngress.Values)foreach(var held in ingress.Held)held.Dispose();
+        foreach(var b in batches.Values)b.Handle.Dispose();
+        rootHandle.Dispose();parentHandle.Dispose();
+        // No delete, no capacity release, no recovery/adoption.
     }
 }
