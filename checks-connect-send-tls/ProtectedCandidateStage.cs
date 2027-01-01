@@ -179,26 +179,177 @@ internal sealed class ProtectedCandidateStage : IDisposable
         int deleteError=Marshal.GetLastWin32Error();
         return write.IsInvalid&&writeError==32&&delete.IsInvalid&&deleteError==32;
     }
-    // Explicit synthetic cleanup only. No recursive deletion, no user file adoption.
-    // Validate exact held IDs/bytes and complete tree before closing the handles.
+    // FileDispositionInfo marks the exact verified object for deletion on
+    // handle close. Never fall back to a later path-based delete.
+    [StructLayout(LayoutKind.Sequential)] struct Disposition{internal int DeleteFile;}
+    [DllImport("kernel32.dll",SetLastError=true,ExactSpelling=true)][return:MarshalAs(UnmanagedType.Bool)]
+    static extern bool SetFileInformationByHandle(SafeFileHandle h,int kind,ref Disposition data,uint size);
+    static void MarkDelete(SafeFileHandle h)
+    {
+        var disposition=new Disposition{DeleteFile=1};
+        Check(SetFileInformationByHandle(h,4,ref disposition,(uint)Marshal.SizeOf<Disposition>()),"exact synthetic disposition refused");
+    }
+    static SafeFileHandle OpenDeleteObject(string path,bool directory)
+    {
+        // OPEN_REPARSE_POINT + no write/delete share. DELETE is an explicit
+        // access request, not a privilege/ACL change.
+        uint access=0x10000|0x80|(directory?0x20000u:0x80000000u);
+        var h=CreateFileW(path,access,1,IntPtr.Zero,3,0x00200000|(directory?0x02000000u:0u),IntPtr.Zero);
+        if(h.IsInvalid){h.Dispose();throw new IOException("exact synthetic cleanup handle unavailable");}
+        return h;
+    }
+    SafeFileHandle OpenVerifiedDeleteDirectory(string path,M.FileIdentity expected)
+    {
+        var h=OpenDeleteObject(path,true);
+        try
+        {
+            Check(Identity(h,path,true)==expected,"synthetic cleanup directory identity mismatch");
+            ExactAcl(new DirectoryInfo(path).GetAccessControl(),owner,true);
+            Check(Identity(h,path,true)==expected,"synthetic cleanup directory changed");
+            return h;
+        }
+        catch{h.Dispose();throw;}
+    }
+    FileStream OpenVerifiedDeleteFile(M.Entry entry)
+    {
+        var handle=OpenDeleteObject(entry.Path,false);
+        FileStream? stream=null;
+        try
+        {
+            // Validate no reparse or hard link before constructing a reader.
+            Check(Identity(handle,entry.Path,false,entry.File.Bytes)==entry.Identity,"synthetic cleanup file identity mismatch");
+            stream=new FileStream(handle,FileAccess.Read);
+            var f=Facts(receipt.Manifest.BatchId,root,rootId,stream,entry.Path,owner);
+            Check(f.Identity==entry.Identity&&f.Bytes==entry.File.Bytes&&f.Sha256==entry.File.Sha256,"synthetic cleanup file content mismatch");
+            return stream;
+        }
+        catch{if(stream!=null)stream.Dispose();else handle.Dispose();throw;}
+    }
+    List<FileStream> OpenVerifiedDeleteFiles()
+    {
+        var opened=new List<FileStream>();
+        try
+        {
+            foreach(var entry in receipt.Manifest.Entries)opened.Add(OpenVerifiedDeleteFile(entry));
+            return opened;
+        }
+        catch{foreach(var file in opened)file.Dispose();throw;}
+    }
+    // Explicit synthetic cleanup only. Preflight every exact deletion handle
+    // before marking any file. The held ancestor directories exclude deletion
+    // and replacement of the batch path. A partial failure preserves remaining
+    // entries, never retries a path or guesses cleanup.
     internal void CleanupSynthetic(Receipt exact)
     {
         _=Fresh(exact);Check(Directory.EnumerateFileSystemEntries(outer).SequenceEqual(new[]{root}),"unexpected fixture sibling");
-        Dispose();
-        foreach(var entry in receipt.Manifest.Entries)
+        using var outerDelete=OpenVerifiedDeleteDirectory(outer,outerId);
+        var deletionHandles=new List<FileStream>();
+        try
         {
-            using(var file=new FileStream(entry.Path,FileMode.Open,FileAccess.Read,FileShare.Read))
+            foreach(var file in handles)file.Dispose();
+            deletionHandles=OpenVerifiedDeleteFiles();
+            Check(Identity(rootHandle,root,true)==rootId&&Directory.EnumerateFileSystemEntries(root).Order(StringComparer.Ordinal)
+                .SequenceEqual(receipt.Manifest.Entries.Select(e=>e.Path).Order(StringComparer.Ordinal))&&
+                Directory.EnumerateFileSystemEntries(outer).SequenceEqual(new[]{root}),"synthetic cleanup tree changed");
+            foreach(var file in deletionHandles)
+            {MarkDelete(file.SafeFileHandle);file.Dispose();}
+            Check(!Directory.EnumerateFileSystemEntries(root).Any(),"nonempty synthetic root");
+            rootHandle.Dispose();
+            using(var rootDelete=OpenVerifiedDeleteDirectory(root,rootId))
             {
-                var f=Facts(receipt.Manifest.BatchId,root,rootId,file,entry.Path,owner);
-                Check(f.Identity==entry.Identity&&f.Bytes==entry.File.Bytes&&f.Sha256==entry.File.Sha256,"synthetic cleanup identity mismatch");
+                Check(!Directory.EnumerateFileSystemEntries(root).Any(),"nonempty reopened synthetic root");
+                MarkDelete(rootDelete);
             }
-            File.Delete(entry.Path);
+            Check(!Directory.EnumerateFileSystemEntries(outer).Any(),"nonempty synthetic outer");
+            MarkDelete(outerDelete);
         }
-        Check(!Directory.EnumerateFileSystemEntries(root).Any(),"nonempty synthetic root");
-        using(var h=HoldDirectory(root))Check(Identity(h,root,true)==rootId,"cleanup root mismatch");
-        Directory.Delete(root,false);
-        using(var h=HoldDirectory(outer))Check(Identity(h,outer,true)==outerId,"cleanup outer mismatch");
-        Directory.Delete(outer,false);
+        finally
+        {
+            foreach(var file in deletionHandles)file.Dispose();
+            Dispose();
+        }
+    }
+    // Sole no-network entry point: only files created by this fixture.
+    [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true,ExactSpelling=true)][return:MarshalAs(UnmanagedType.Bool)]
+    static extern bool CreateHardLinkW(string newName,string existingName,IntPtr security);
+    M.Entry GenerateProofEntry(string name,byte[] bytes)
+    {
+        string path=Path.Combine(root,name);
+        var acl=new FileSecurity();Configure(acl,owner,false);
+        using(var output=new FileInfo(path).Create(FileMode.CreateNew,FileSystemRights.FullControl,FileShare.None,4096,FileOptions.WriteThrough,acl))
+        {ExactAcl(output.GetAccessControl(),owner,false);output.Write(bytes);output.Flush(true);}
+        using var stream=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read);
+        var fact=Facts(receipt.Manifest.BatchId,root,rootId,stream,path,owner);
+        return new(path,fact.Identity,new("proof",name,fact.Bytes,"application/octet-stream",fact.Sha256));
+    }
+    void DeleteProofEntry(M.Entry entry)
+    {using var file=OpenVerifiedDeleteFile(entry);MarkDelete(file.SafeFileHandle);}
+    // Only the two adversarial names generated in CleanupProof use this helper.
+    // The production-shaped cleanup above always requires single links and
+    // refuses reparse objects; this is solely disposal of test-created aliases.
+    static void DeleteProofAlias(string path,M.FileIdentity? hardlink)
+    {
+        using var h=OpenDeleteObject(path,false);
+        Check(GetFileInformationByHandleEx(h,9,out Attributes attrs,(uint)Marshal.SizeOf<Attributes>()),"proof alias attributes unavailable");
+        if(hardlink is { } expected)
+        {
+            Check((attrs.Value&(uint)FileAttributes.ReparsePoint)==0&&GetFileInformationByHandleEx(h,18,out NativeId id,(uint)Marshal.SizeOf<NativeId>())&&
+                new M.FileIdentity(id.Volume,id.Low,id.High)==expected,"proof hardlink identity changed");
+        }
+        else Check((attrs.Value&(uint)FileAttributes.ReparsePoint)!=0&&attrs.Tag==0xA000000Cu,"proof symbolic link changed");
+        var final=new StringBuilder(2048);uint length=GetFinalPathNameByHandleW(h,final,(uint)final.Capacity,0);
+        Check(length>0&&length<final.Capacity&&string.Equals(final.ToString(),@"\\?\"+path,StringComparison.OrdinalIgnoreCase),"proof alias path changed");
+        MarkDelete(h);
+    }
+    internal static void CleanupProof(Action<bool,string> check)
+    {
+        byte[] generated=[1,4,9,16];
+        using var stage=Create([new("one.bin",generated),new("two.bin",[])]);
+        var receipt=stage.ExactReceipt;
+        var entries=receipt.Manifest.Entries;
+        bool Refused(Action action)
+        {try{action();return false;}catch(InvalidDataException){return true;}catch(IOException){return true;}}
+        void UnexpectedOpen()
+        {
+            var opened=stage.OpenVerifiedDeleteFiles();
+            foreach(var file in opened)file.Dispose();
+        }
+        check(Refused(()=>stage.CleanupSynthetic(new Receipt(receipt.Manifest)))&&stage.Fresh(receipt).Count==2,"stale cleanup receipt preserves exact scratch files");
+        var extra=stage.GenerateProofEntry("extra.bin",[7]);
+        check(Refused(()=>stage.CleanupSynthetic(receipt))&&File.Exists(extra.Path)&&entries.All(e=>File.Exists(e.Path)),
+            "unexpected entry blocks whole cleanup without changing any scratch file");
+        stage.DeleteProofEntry(extra);
+        // Model the gap between releasing upload handles and obtaining deletion
+        // handles using an exact same-name, same-ACL, same-hash replacement.
+        foreach(var file in stage.handles)file.Dispose();
+        string retained=Path.Combine(stage.root,"retained.bin");
+        File.Move(entries[1].Path,retained);
+        var replacement=stage.GenerateProofEntry(entries[1].File.Name,[]);
+        check(replacement.Identity!=entries[1].Identity&&replacement.File.Sha256==entries[1].File.Sha256&&Refused(UnexpectedOpen)&&
+            File.Exists(entries[0].Path)&&File.Exists(entries[1].Path)&&File.Exists(retained),
+            "replacement identity refuses all deletion handles despite identical content, prior file preserved");
+        stage.DeleteProofEntry(replacement);File.Move(retained,entries[1].Path);
+        string alias=Path.Combine(stage.root,"hardlink.bin");
+        Check(CreateHardLinkW(alias,entries[0].Path,IntPtr.Zero),"synthetic hardlink fixture unavailable");
+        check(Refused(UnexpectedOpen)&&File.Exists(alias)&&File.Exists(entries[0].Path)&&File.Exists(entries[1].Path),
+            "hard link count refuses deletion preflight without mutation");
+        DeleteProofAlias(alias,entries[0].Identity);
+        File.Move(entries[1].Path,retained);
+        bool linked=false;
+        try{File.CreateSymbolicLink(entries[1].Path,retained);linked=true;}
+        catch(Exception ex) when(ex is IOException or UnauthorizedAccessException)
+        {Console.WriteLine("SKIP generated symlink fixture: unavailable without additional OS permission");}
+        if(linked)
+        {
+            check(Refused(UnexpectedOpen)&&File.Exists(retained)&&File.Exists(entries[0].Path),
+                "OPEN_REPARSE_POINT refuses generated symbolic replacement without touching its target");
+            DeleteProofAlias(entries[1].Path,null);
+        }
+        File.Move(retained,entries[1].Path);
+        for(int i=0;i<entries.Count;i++)stage.handles[i]=new FileStream(entries[i].Path,FileMode.Open,FileAccess.Read,FileShare.Read);
+        check(stage.Fresh(receipt).Count==2,"restored exact generated handles revalidate before cleanup");
+        stage.CleanupSynthetic(receipt);
+        check(!Directory.Exists(stage.Root)&&!Directory.Exists(stage.outer),"exact same-handle scratch cleanup removes both files and empty ancestors");
     }
     public void Dispose()
     {
