@@ -90,6 +90,27 @@ static class OwnedCacheReservationChecks
         var explicitAgain=budget.BeginCleanup(full,null)!;
         check(budget.CompleteCleanup(explicitAgain,R.CleanupOutcome.ExactCacheAbsent)&&budget.Usage==new R.Capacity(0,0),"explicit confirmed absence releases held charge");
 
+        // Exact session/root creation authority: active native work keeps
+        // the ledger in Creating until its one-shot completion.
+        var rootBudget=new R();var rootReserved=rootBudget.Reserve([3])!;var creatingRoot=rootBudget.BeginCreation(rootReserved)!;
+        var session=rootBudget.TryClaimNativeSession()!;
+        check(session!=null&&rootBudget.TryClaimNativeSession()==null&&rootBudget.TryClaimNativeRoot(new R.NativeSessionClaim(),creatingRoot)==null,
+            "one exact native session authority per volatile owner");
+        var rootClaim=rootBudget.TryClaimNativeRoot(session!,creatingRoot)!;
+        check(rootClaim!=null&&rootBudget.TryClaimNativeRoot(session!,creatingRoot)==null&&
+            !rootBudget.BindCreated(creatingRoot,Manifest(rootReserved.BatchId,M.StageKind.ProtectedCache,3))&&
+            !rootBudget.RetainIncomplete(creatingRoot)&&rootBudget.BeginCleanup(rootReserved,null)==null&&!rootBudget.IsNativeCreationCurrent(session!,creatingRoot),
+            "active native creation claim blocks all accounting completion and retry");
+        check(!rootBudget.CompleteNativeRootClaim(new R.NativeRootClaim(creatingRoot),true)&&
+            rootBudget.CompleteNativeRootClaim(rootClaim!,true)&&!rootBudget.CompleteNativeRootClaim(rootClaim!,true)&&
+            rootBudget.TryClaimNativeRoot(session!,creatingRoot)==null&&rootBudget.IsNativeCreationCurrent(session!,creatingRoot),"native root result exact one-shot");
+        check(rootBudget.RetainIncomplete(creatingRoot)&&!rootBudget.IsNativeCreationCurrent(session!,creatingRoot)&&rootBudget.Usage==new R.Capacity(1,3),"successful native root without manifest retains charge on incomplete creation");
+        check(rootBudget.CompleteCleanup(rootBudget.BeginCleanup(rootReserved,null)!,R.CleanupOutcome.ExactCacheAbsent),"explicit trusted absent outcome for generated pure failure");
+        var failing=rootBudget.Reserve([4])!;var failedCreation=rootBudget.BeginCreation(failing)!;var failedRoot=rootBudget.TryClaimNativeRoot(session!,failedCreation)!;
+        check(rootBudget.CompleteNativeRootClaim(failedRoot,false)&&rootBudget.Inspect(failing)?.State==R.Phase.Retained&&
+            rootBudget.Usage==new R.Capacity(1,4)&&rootBudget.TryClaimNativeRoot(session!,failedCreation)==null&&
+            !rootBudget.BindCreated(failedCreation,Manifest(failing.BatchId,M.StageKind.ProtectedCache,4)),
+            "ambiguous native root creation retains full bytes and cannot adopt/retry");
         // Simultaneous reservations, including zero-byte entries, share one
         // exact process owner. No filesystem, actual transfer or scheduler.
         var reservations=new ConcurrentBag<R.Reservation>();
