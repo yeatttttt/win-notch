@@ -143,14 +143,15 @@ internal sealed class ParallelConnectSendPage:StackPanel,IDisposable
         var state=shownLocal.State;
         localPanel.Children.Add(Line(T("Передача на телефон недоступна","Phone sending unavailable"),12,true,Parallel.Warning));
         localPanel.Children.Add(Line(state switch {
-            LocalConnectCacheOwner.Phase.Review=>T("Проверьте выбранные файлы. Содержимое будет прочитано только после подтверждения.","Review selected files. Contents are read only after confirmation."),
+            LocalConnectCacheOwner.Phase.Review=>T("Проверьте выбранные файлы. Для кеша телефона содержимое читается только после подтверждения.","Review selected files. For the phone cache, contents are read only after confirmation."),
             LocalConnectCacheOwner.Phase.Preparing=>T("Подготовка локальной копии…","Preparing local copy…"),
             LocalConnectCacheOwner.Phase.Stopping=>T("Остановка подготовки…","Stopping preparation…"),
             LocalConnectCacheOwner.Phase.Cached=>T("Локальная копия готова. Нет подтверждённого телефона, отправки нет.","Local copy ready. No verified phone; nothing sent."),
             LocalConnectCacheOwner.Phase.Retained=>T("Передача отменена. Данные сохранены до проверенной очистки.","Retired. Cache retained pending verified cleanup."),
+            LocalConnectCacheOwner.Phase.ReviewChanged=>T("Файл изменился или недоступен. Закройте раздел и перетащите файлы заново для подтверждения.","A file changed or is unavailable. Close this view and drop the files again to review."),
             LocalConnectCacheOwner.Phase.Cancelled=>T("Отменено. Отправки нет.","Cancelled. Nothing sent."),
             _=>T("Не удалось подготовить копию. Отправки нет.","Could not prepare copy. Nothing sent.")},12,true));
-        foreach(string name in shownLocal.Names)localPanel.Children.Add(Line(name));
+        for(int i=0;i<shownLocal.Names.Count;i++)localPanel.Children.Add(Line(shownLocal.Names[i]+" · "+shownLocal.Sizes[i]+" B"));
         if(shownLocal.ShelfRequested)localPanel.Children.Add(Line(shownLocal.ShelfSaved is int saved&&shownLocal.ShelfFailed is int failed?
             T($"Полка: сохранено {saved}, не сохранено {failed}",$"Shelf: {saved} saved, {failed} not imported"):
             T("Полка: результат пока не подтверждён","Shelf: outcome not yet confirmed")));
@@ -223,5 +224,5 @@ internal sealed class ParallelConnectSendPage:StackPanel,IDisposable
         busy=true;notice.Text="";Sync();try{await work();return true;}catch(Exception){notice.Text=T("Действие не подтверждено. Проверьте состояние очереди.","Action not confirmed. Check queue status.");return false;}
         finally{busy=false;if(!closed)Render(owner.Snapshot);}
     }
-    public void Dispose(){if(closed)return;closed=true;timer.Stop();owner.Changed-=Changed;if(owner is LocalConnectCacheOwner local)local.Retire();}
+    public void Dispose(){if(closed)return;closed=true;timer.Stop();owner.Changed-=Changed;if(owner is LocalConnectCacheOwner local)local.CloseSurface();}
 }

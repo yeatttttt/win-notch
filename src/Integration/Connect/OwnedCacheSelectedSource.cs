@@ -14,7 +14,7 @@ namespace WinNotch.Integration.Connect;
 
 internal sealed partial class OwnedCacheRootLease
 {
-    // Lexical only: no filesystem access until the explicit local-copy action.
+    // Lexical only: no file data read until the explicit local-copy action.
     // The full Windows path is kept only in the pending selection owner.
     internal static string[]? FreezeSelectedPaths(IReadOnlyList<string>? paths)
     {
@@ -38,18 +38,65 @@ internal sealed partial class OwnedCacheRootLease
     // Ordinary selected input is not a cache manifest and must not pretend to
     // have a protected source ACL. Own exact read handles and held no-delete
     // ancestor identities, without listing/reading any unselected siblings.
-    // Activation blockers: the current OLE drop freezes lexical paths only,
-    // not their native IDs. Before real-file activation, capture an authorized
-    // metadata-only selection identity at drop and require exact continuity
-    // at Prepare; a replacement must require renewed review. Also, checking
-    // offline/reparse/recall attributes after CreateFileW is NOT proof that the
-    // open itself cannot recall an offline/cloud placeholder. Prove supported
-    // no-recall open semantics and fail closed before any payload read.
+    // Drop captures metadata only and closes all source handles. Prepare
+    // reopens with NO_RECALL and proves the *whole* snapshot before any payload
+    // read. Offline/cloud/reparse attributes are refused before AND after open.
+    // Generated local files cannot prove a real cloud provider honors NO_RECALL;
+    // production must stay disabled until that no-hydration boundary is proved.
     internal sealed class SelectedSource : IDisposable
     {
         readonly Dictionary<string,(SafeFileHandle Handle,M.FileIdentity Id)> ancestors=new(StringComparer.OrdinalIgnoreCase);
         readonly List<FileStream> files=new();
         readonly List<M.Entry> entries=new();
+        SelectionSnapshot? admitted;
+        const uint NoRecall=0x00100000,NoReparse=0x00200000,BackupSemantics=0x02000000;
+        const uint UnsupportedStorage=(uint)(FileAttributes.ReparsePoint|FileAttributes.Offline)|
+            0x40000u|0x80000u|0x100000u|0x400000u; // recall-on-open, pinned, unpinned, recall-on-data
+        internal static bool SupportedRegularAttributes(uint attrs)=>attrs!=uint.MaxValue&&
+            (attrs&(UnsupportedStorage|(uint)FileAttributes.Directory))==0;
+        [StructLayout(LayoutKind.Sequential)] struct Basic
+        {internal long Created,Accessed,Written,Changed;internal uint Attributes;}
+        [DllImport("kernel32.dll",EntryPoint="GetFileInformationByHandleEx",SetLastError=true,ExactSpelling=true)]
+        [return:MarshalAs(UnmanagedType.Bool)]
+        static extern bool GetFileBasicInformation(SafeFileHandle h,int kind,out Basic basic,uint size);
+        [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true,ExactSpelling=true)]
+        static extern uint GetFileAttributesW(string path);
+        internal sealed record Metadata(string Path,M.FileIdentity Id,long Bytes,long Created,long Written,long Changed,uint Attributes);
+        internal sealed class SelectionSnapshot
+        {
+            internal IReadOnlyList<Metadata> Files {get;}
+            internal IReadOnlyDictionary<string,M.FileIdentity> Ancestors {get;}
+            internal long Bytes {get;}
+            SelectionSnapshot(IEnumerable<Metadata> files,Dictionary<string,M.FileIdentity> ancestors,long bytes)
+            {
+                Files=Array.AsReadOnly(files.ToArray());
+                Ancestors=new System.Collections.ObjectModel.ReadOnlyDictionary<string,M.FileIdentity>(ancestors);
+                Bytes=bytes;
+            }
+            // No content handle or FileStream, no directory enumeration.
+            internal static SelectionSnapshot Capture(string[] authorized)
+            {
+                var paths=FreezeSelectedPaths(authorized)??throw new InvalidDataException("selected source path policy");
+                using var scope=new SelectedSource();
+                var observed=new List<Metadata>();var ids=new HashSet<M.FileIdentity>();long bytes=0;
+                foreach(string path in paths)
+                {
+                    scope.HoldAncestors(path);
+                    var item=scope.ReadMetadata(path);
+                    Check(item.Bytes<=W.MaximumFileBytes&&item.Bytes<=W.MaximumTotalBytes-bytes&&ids.Add(item.Id),
+                        "selected source drop bounds/duplicate identity");
+                    bytes+=item.Bytes;observed.Add(item);
+                }
+                // Validate full metadata/ancestry once more before releasing the
+                // temporary holds. A subsequent change must fail Prepare.
+                scope.VerifyAncestors();
+                foreach(var item in observed)
+                    Check(scope.ReadMetadata(item.Path)==item,"selected source changed during metadata snapshot");
+                return new(observed,scope.ancestors.ToDictionary(a=>a.Key,a=>a.Value.Id,StringComparer.OrdinalIgnoreCase),bytes);
+            }
+        }
+        internal sealed class SelectionChanged : IOException
+        {internal SelectionChanged():base("selected file identity or metadata changed; review again"){}}
         bool disposed;
         internal IReadOnlyList<FileStream> Files=>files;
         internal IReadOnlyList<M.Entry> Entries=>entries;
@@ -57,7 +104,7 @@ internal sealed partial class OwnedCacheRootLease
         static M.FileIdentity DirectoryId(SafeFileHandle h,string path)
         {
             Check(!h.IsClosed&&!h.IsInvalid&&GetFileInformationByHandleEx(h,9,out Attributes attrs,(uint)Marshal.SizeOf<Attributes>())&&
-                (attrs.Value&((uint)FileAttributes.Directory|(uint)FileAttributes.ReparsePoint))==(uint)FileAttributes.Directory,
+                (attrs.Value&((uint)FileAttributes.Directory|UnsupportedStorage))==(uint)FileAttributes.Directory,
                 "selected source ancestor reparse/type refusal");
             Check(GetFileInformationByHandleEx(h,18,out NativeId id,(uint)Marshal.SizeOf<NativeId>())&&id.Volume!=0&&(id.Low!=0||id.High!=0),
                 "selected source ancestor identity");
@@ -77,16 +124,50 @@ internal sealed partial class OwnedCacheRootLease
                 if(ancestors.ContainsKey(p))continue;
                 // Participate in share arbitration; allow ordinary modifications
                 // inside unrelated ancestors, but not rename/delete this object.
-                var handle=CreateFileW(p,0x81,3,IntPtr.Zero,3,0x02000000|0x00200000,IntPtr.Zero);
+                uint attrs=GetFileAttributesW(p);
+                Check(attrs!=uint.MaxValue&&(attrs&((uint)FileAttributes.Directory|UnsupportedStorage))==(uint)FileAttributes.Directory,
+                    "selected source ancestor unsupported before open");
+                var handle=CreateFileW(p,0x81,3,IntPtr.Zero,3,BackupSemantics|NoReparse|NoRecall,IntPtr.Zero);
                 try{ancestors.Add(p,(handle,DirectoryId(handle,p)));}
                 catch{handle.Dispose();throw;}
             }
         }
-        static void CheckOnlineRegular(SafeFileHandle handle)
+        static Metadata MetadataOnHandle(SafeFileHandle handle,string path)
         {
-            const uint unavailable=(uint)(FileAttributes.Directory|FileAttributes.ReparsePoint|FileAttributes.Offline)|0x40000|0x400000;
-            Check(GetFileInformationByHandleEx(handle,9,out Attributes attrs,(uint)Marshal.SizeOf<Attributes>())&&
-                (attrs.Value&unavailable)==0,"selected file offline/reparse/type refusal");
+            Check(!handle.IsInvalid&&!handle.IsClosed&&GetFileInformationByHandleEx(handle,9,out Attributes attrs,(uint)Marshal.SizeOf<Attributes>())&&
+                SupportedRegularAttributes(attrs.Value),"selected file offline/reparse/type refused after open");
+            Check(GetFileBasicInformation(handle,0,out Basic basic,(uint)Marshal.SizeOf<Basic>())&&
+                SupportedRegularAttributes(basic.Attributes),"selected file basic metadata unavailable");
+            Check(GetFileInformationByHandleEx(handle,1,out FileStandard standard,(uint)Marshal.SizeOf<FileStandard>())&&
+                standard.Directory==0&&standard.Deleted==0&&standard.Links==1&&standard.End>=0&&standard.End<=W.MaximumFileBytes,
+                "selected file regular single-link/length refusal");
+            var id=FileIdentity(handle,path,standard.End);
+            return new(path,id,standard.End,basic.Created,basic.Written,basic.Changed,basic.Attributes);
+        }
+        void VerifyAncestors()
+        {
+            foreach(var ancestor in ancestors)
+                Check(DirectoryId(ancestor.Value.Handle,ancestor.Key)==ancestor.Value.Id,"selected source ancestor replaced");
+        }
+        Metadata ReadMetadata(string path)
+        {
+            VerifyAncestors();
+            // The path attribute query and READ_ATTRIBUTES handle are
+            // metadata only. Refuse unsupported flags before any open.
+            Check(SupportedRegularAttributes(GetFileAttributesW(path)),"selected file unsupported before metadata open");
+            using var handle=CreateFileW(path,0x80,7,IntPtr.Zero,3,NoReparse|NoRecall,IntPtr.Zero);
+            var result=MetadataOnHandle(handle,path);
+            Check(result.Id.VolumeSerial==ancestors[Path.GetDirectoryName(path)!].Id.VolumeSerial,"selected source volume changed");
+            return result;
+        }
+        void VerifySnapshot(SelectionSnapshot exact)
+        {
+            VerifyAncestors();
+            Check(ancestors.Count==exact.Ancestors.Count&&ancestors.All(a=>exact.Ancestors.TryGetValue(a.Key,out var id)&&id==a.Value.Id),
+                "selected source ancestors differ from drop");
+            Check(files.Count==exact.Files.Count,"selected source read leases incomplete");
+            for(int i=0;i<files.Count;i++)
+                Check(MetadataOnHandle(files[i].SafeFileHandle,exact.Files[i].Path)==exact.Files[i],"selected source differs from drop");
         }
         static string HashSelected(FileStream file,long bytes,CancellationToken cancel)
         {
@@ -101,47 +182,66 @@ internal sealed partial class OwnedCacheRootLease
             cancel.ThrowIfCancellationRequested();Check(file.ReadByte()==-1,"selected file grew");
             file.Position=0;return Convert.ToHexString(hash.GetHashAndReset());
         }
-        internal static SelectedSource Open(string[] authorized,CancellationToken cancel)
+        internal static SelectedSource Open(SelectionSnapshot exact,CancellationToken cancel)
         {
-            var paths=FreezeSelectedPaths(authorized)??throw new InvalidDataException("selected source path policy");
-            var source=new SelectedSource();long total=0;var ids=new HashSet<M.FileIdentity>();
+            var source=new SelectedSource();
             try
             {
-                for(int i=0;i<paths.Length;i++)
+                // Capture all native ancestors, then all exact read handles.
+                // Do not hash file one while file two is still unverified.
+                try
                 {
-                    cancel.ThrowIfCancellationRequested();string path=paths[i];source.HoldAncestors(path);
-                    var handle=CreateFileW(path,0x80000000,1,IntPtr.Zero,3,0x00200000,IntPtr.Zero);
-                    FileStream stream;
-                    try{Check(!handle.IsInvalid,"selected file read lease refused");CheckOnlineRegular(handle);stream=new FileStream(handle,FileAccess.Read);}
-                    catch{handle.Dispose();throw;}
-                    source.files.Add(stream);
-                    long bytes=stream.Length;Check(bytes>=0&&bytes<=W.MaximumFileBytes&&bytes<=W.MaximumTotalBytes-total,"selected file byte bound");
-                    var id=FileIdentity(stream.SafeFileHandle,path,bytes);
-                    var parent=source.ancestors[Path.GetDirectoryName(path)!].Id;
-                    Check(id.VolumeSerial==parent.VolumeSerial&&ids.Add(id),"selected file identity collision/volume");
-                    foreach(var ancestor in source.ancestors)
-                        Check(DirectoryId(ancestor.Value.Handle,ancestor.Key)==ancestor.Value.Id,"selected source ancestor changed before payload read");
-                    var hash=HashSelected(stream,bytes,cancel);
-                    Check(FileIdentity(stream.SafeFileHandle,path,bytes)==id,"selected file identity changed");
-                    source.entries.Add(new(path,id,new($"selected-{i:D2}",Path.GetFileName(path),bytes,"application/octet-stream",hash)));
-                    total+=bytes;
+                    foreach(var item in exact.Files)
+                    {
+                        cancel.ThrowIfCancellationRequested();source.HoldAncestors(item.Path);
+                    }
+                    source.VerifyAncestors();
+                    Check(source.ancestors.Count==exact.Ancestors.Count&&source.ancestors.All(a=>
+                        exact.Ancestors.TryGetValue(a.Key,out var id)&&id==a.Value.Id),"selected source ancestors differ from drop");
+                    foreach(var item in exact.Files)
+                    {
+                        cancel.ThrowIfCancellationRequested();
+                        Check(source.ReadMetadata(item.Path)==item,"selected source changed since drop");
+                        // Even after the metadata check, the path may be replaced
+                        // before this open. NO_RECALL plus held-object reproof,
+                        // *before* any payload read, is mandatory.
+                        Check(SupportedRegularAttributes(GetFileAttributesW(item.Path)),"selected source unsupported before read open");
+                        var handle=CreateFileW(item.Path,0x80000000,1,IntPtr.Zero,3,NoReparse|NoRecall,IntPtr.Zero);
+                        FileStream stream;
+                        try
+                        {
+                            Check(MetadataOnHandle(handle,item.Path)==item,"selected source changed at read open");
+                            stream=new FileStream(handle,FileAccess.Read);
+                        }
+                        catch{handle.Dispose();throw;}
+                        source.files.Add(stream);
+                    }
+                    source.VerifySnapshot(exact);
                 }
-                cancel.ThrowIfCancellationRequested();return source;
+                catch(Exception ex) when(ex is IOException or InvalidDataException or UnauthorizedAccessException or System.Security.SecurityException)
+                {throw new SelectionChanged();}
+                cancel.ThrowIfCancellationRequested();
+                source.admitted=exact;
+                for(int i=0;i<exact.Files.Count;i++)
+                {
+                    var item=exact.Files[i];var stream=source.files[i];
+                    var hash=HashSelected(stream,item.Bytes,cancel);
+                    Check(MetadataOnHandle(stream.SafeFileHandle,item.Path)==item,"selected source changed during payload read");
+                    source.entries.Add(new(item.Path,item.Id,new($"selected-{i:D2}",Path.GetFileName(item.Path),item.Bytes,"application/octet-stream",hash)));
+                }
+                source.VerifySnapshot(exact);cancel.ThrowIfCancellationRequested();return source;
             }
             catch{source.Dispose();throw;}
         }
         internal void Verify(BatchLease batch)
         {
-            Check(!disposed&&entries.Count==files.Count&&
+            Check(!disposed&&admitted!=null&&entries.Count==files.Count&&
                 entries.Select(e=>e.File.Bytes).SequenceEqual(batch.Creation.Owner.FileBytes),"selected source reservation mismatch");
-            foreach(var ancestor in ancestors)
-                Check(DirectoryId(ancestor.Value.Handle,ancestor.Key)==ancestor.Value.Id,"selected source ancestor replaced");
+            VerifySnapshot(admitted!);
             for(int i=0;i<entries.Count;i++)
             {
                 var e=entries[i];var stream=files[i];
                 Check(e.Identity!=batch.Identity&&stream.CanRead&&!stream.CanWrite&&stream.CanSeek,"selected source handle refused");
-                CheckOnlineRegular(stream.SafeFileHandle);
-                Check(FileIdentity(stream.SafeFileHandle,e.Path,e.File.Bytes)==e.Identity,"selected source identity changed");
             }
         }
         public void Dispose()

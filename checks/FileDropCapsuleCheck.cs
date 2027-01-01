@@ -235,7 +235,7 @@ internal static class FileDropCapsuleCheck
     }
     // Same actual Capsule/drop/page path as the ordinary check. Only explicitly
     // generated files and a disposable private parent are supplied, no window.
-    static void RunLocalCandidate(Zone zone,bool cancelBeforeCopy,bool closeBeforeCopy=false)
+    static void RunLocalCandidate(Zone zone,bool cancelBeforeCopy,bool closeBeforeCopy=false,bool replaceBeforeCopy=false,bool offlineBeforeDrop=false,bool offlineBeforePrepare=false)
     {
 
         using var id=System.Security.Principal.WindowsIdentity.GetCurrent();
@@ -264,7 +264,7 @@ internal static class FileDropCapsuleCheck
         new DirectoryInfo(anchor).Create(acl);
         using var owner=new WinNotch.Integration.Connect.LocalConnectCacheOwner(anchor,shelfDir.FullName);
         var shell=new Capsule(shelfDir.FullName,dismissOnOutsideClick:false){LocalPhoneCacheCandidate=owner};
-        string tag=zone+"-"+(closeBeforeCopy?"close":cancelBeforeCopy?"lock":"prepare");
+        string tag=zone+"-"+(offlineBeforeDrop?"offline":offlineBeforePrepare?"offline-prepare":replaceBeforeCopy?"replace":closeBeforeCopy?"close":cancelBeforeCopy?"lock":"prepare");
         try
         {
             shell.Configure(new Preferences(SectionFirst:true,SectionHiddenTabs:0,AutoClipboard:false,English:true,Accent:6));
@@ -275,9 +275,30 @@ internal static class FileDropCapsuleCheck
             var hit=Center(shell.FileDropZoneBounds(zone)!.Value);
             Check(shell.PreviewFileDrop(true,true,hit).Feedback==Feedback.PrepareLocalCopy,"candidate "+tag+" local review not send");
             int reads=0;string[] paths=[first,second];
+            if(offlineBeforeDrop)
+            {
+                // A generated local file marked OFFLINE simulates unsupported
+                // storage metadata, not a real cloud provider. No recall test
+                // or provider traffic is attempted. Restore our own flag only.
+                var original=File.GetAttributes(first);
+                try
+                {
+                    File.SetAttributes(first,original|FileAttributes.Offline);
+                    Check((File.GetAttributes(first)&FileAttributes.Offline)!=0,"generated offline metadata simulation verified");
+                    var rejected=shell.CommitFileDrop(true,true,hit,()=>{reads++;return paths;});
+                    Check(!rejected.Decision.Accepted&&reads==1&&owner.Local.State==WinNotch.Integration.Connect.LocalConnectCacheOwner.Phase.Empty&&
+                        owner.InspectLocal().Usage.Bytes==0&&!Directory.EnumerateFileSystemEntries(anchor).Any(),
+                        "candidate offline metadata rejected at drop before payload/cache");
+                }
+                finally{File.SetAttributes(first,original);}
+                foreach(uint flag in new[]{(uint)FileAttributes.Offline,(uint)FileAttributes.ReparsePoint,0x40000u,0x80000u,0x100000u,0x400000u})
+                    Check(!WinNotch.Integration.Connect.OwnedCacheRootLease.SelectedSource.SupportedRegularAttributes(flag),
+                        "simulated offline/reparse/recall storage bit rejected before open");
+                return;
+            }
             var drop=shell.CommitFileDrop(true,true,hit,()=>{reads++;return paths;});
             Check(drop.Decision.RequiresPhoneConsent&&reads==1&&owner.Local.State==WinNotch.Integration.Connect.LocalConnectCacheOwner.Phase.Review&&
-                owner.Local.Names.SequenceEqual(new[]{"one.txt","two.txt"})&&!Directory.EnumerateFileSystemEntries(anchor).Any(),
+                owner.Local.Names.SequenceEqual(new[]{"one.txt","two.txt"})&&owner.Local.Sizes.SequenceEqual(new long[]{5,6})&&!Directory.EnumerateFileSystemEntries(anchor).Any(),
                 "candidate "+tag+" exact OLE selection reviewed before any cache creation");
             paths[0]=sibling; // mutate the source array, must not rebind the frozen selection
             var page=Field<ScrollViewer>(shell,"PageScroll").Content as ParallelConnectSendPage;
@@ -291,7 +312,59 @@ internal static class FileDropCapsuleCheck
                 Pump();
             }
             else Check(!Directory.EnumerateFileSystemEntries(shelfDir.FullName).Any(),"candidate "+tag+" right does not copy Shelf");
-            if(closeBeforeCopy)
+            if(offlineBeforePrepare)
+            {
+                var original=File.GetAttributes(second);
+                try
+                {
+                    File.SetAttributes(second,original|FileAttributes.Offline);
+                    Check((File.GetAttributes(second)&FileAttributes.Offline)!=0,"generated second file marked offline only after metadata drop");
+                    page!.PrepareLocal.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                    Await(()=>owner.Local.State is WinNotch.Integration.Connect.LocalConnectCacheOwner.Phase.ReviewChanged or
+                        WinNotch.Integration.Connect.LocalConnectCacheOwner.Phase.Failed or WinNotch.Integration.Connect.LocalConnectCacheOwner.Phase.Cached,
+                        "candidate post-drop offline terminal");
+                    Check(owner.Local.State==WinNotch.Integration.Connect.LocalConnectCacheOwner.Phase.ReviewChanged&&
+                        owner.InspectLocal().Usage.Batches==0&&!Directory.EnumerateFileSystemEntries(anchor).Any()&&owner.Snapshot.Draft==null,
+                        "candidate post-drop offline file requires new review, no cache or approved send");
+                }
+                finally{File.SetAttributes(second,original);}
+            }
+            else if(replaceBeforeCopy)
+            {
+                // Preserve both exact generated objects. Same name, same bytes,
+                // same length; the original is renamed, not deleted.
+                var old=owner.Local;string moved=Path.Combine(firstDir.FullName,"previous.txt");
+                File.Move(first,moved);File.WriteAllText(first,"first");
+                page!.PrepareLocal.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                Await(()=>owner.Local.State is WinNotch.Integration.Connect.LocalConnectCacheOwner.Phase.ReviewChanged or
+                    WinNotch.Integration.Connect.LocalConnectCacheOwner.Phase.Failed or WinNotch.Integration.Connect.LocalConnectCacheOwner.Phase.Cached,
+                    "candidate changed-source terminal");
+                Pump();
+                Check(owner.Local.State==WinNotch.Integration.Connect.LocalConnectCacheOwner.Phase.ReviewChanged&&
+                    owner.InspectLocal().Usage.Batches==0&&!Directory.EnumerateFileSystemEntries(anchor).Any()&&
+                    !page.PrepareLocal.IsEnabled&&owner.Snapshot.Draft==null&&
+                    Field<StackPanel>(page,"localPanel").Children.OfType<TextBlock>().Any(t=>t.Text.Contains("drop the files again",StringComparison.Ordinal)),
+                    "candidate same-byte replacement rejected before any cache and renewed review displayed");
+                Check(File.ReadAllText(moved)=="first"&&File.ReadAllText(first)=="first"&&File.ReadAllText(second)=="second",
+                    "candidate replacement and original generated objects untouched");
+                shell.ClosePage();
+                Check(owner.CanOffer&&!page.PrepareLocalAsync().GetAwaiter().GetResult(),"retired old view cannot confirm replacement; new drag permitted");
+                shell.ShowDropTarget();shell.AdvancePresentationFrame(2);
+                capture.Invoke(null,[shell,"local-connect-"+tag+"-renewed-drop",false,1.0,1024]);
+                hit=Center(shell.FileDropZoneBounds(zone)!.Value);
+                var fresh=shell.CommitFileDrop(true,true,hit,()=>[first,second]);
+                var renewed=Field<ScrollViewer>(shell,"PageScroll").Content as ParallelConnectSendPage;
+                Check(fresh.Decision.RequiresPhoneConsent&&owner.Local.Nonce!=old.Nonce&&owner.Local.State==WinNotch.Integration.Connect.LocalConnectCacheOwner.Phase.Review&&
+                    renewed?.PrepareLocal.IsEnabled==true&&!Directory.EnumerateFileSystemEntries(anchor).Any(),
+                    "candidate renewed exact drop requires separate explicit confirmation");
+                renewed!.PrepareLocal.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                Await(()=>owner.Local.State is WinNotch.Integration.Connect.LocalConnectCacheOwner.Phase.Cached or
+                    WinNotch.Integration.Connect.LocalConnectCacheOwner.Phase.Failed or WinNotch.Integration.Connect.LocalConnectCacheOwner.Phase.ReviewChanged,
+                    "candidate renewed source terminal");
+                Check(owner.Local.State==WinNotch.Integration.Connect.LocalConnectCacheOwner.Phase.Cached&&owner.InspectLocal().Usage.Bytes==11&&
+                    owner.InspectLocal().Result?.Manifest?.Entries.Count==2,"candidate new identity copied only after renewed drop and consent");
+            }
+            else if(closeBeforeCopy)
             {
                 shell.ClosePage();
                 Check(!page!.PrepareLocalAsync().GetAwaiter().GetResult()&&
@@ -309,7 +382,7 @@ internal static class FileDropCapsuleCheck
             {
                 page!.PrepareLocal.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
                 Await(()=>owner.Local.State is WinNotch.Integration.Connect.LocalConnectCacheOwner.Phase.Cached or
-                    WinNotch.Integration.Connect.LocalConnectCacheOwner.Phase.Failed or WinNotch.Integration.Connect.LocalConnectCacheOwner.Phase.Retained,
+                    WinNotch.Integration.Connect.LocalConnectCacheOwner.Phase.Failed or WinNotch.Integration.Connect.LocalConnectCacheOwner.Phase.Retained or WinNotch.Integration.Connect.LocalConnectCacheOwner.Phase.ReviewChanged,
                     "candidate "+tag+" actual cache worker terminal");
                 Pump();
                 var proof=owner.InspectLocal();
@@ -342,7 +415,7 @@ internal static class FileDropCapsuleCheck
     internal static void RunLocal()
     {
         checks=0;var prior=SynchronizationContext.Current;SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
-        try{RunLocalCandidate(Zone.Phone,false);RunLocalCandidate(Zone.ShelfAndPhone,false);RunLocalCandidate(Zone.Phone,true);RunLocalCandidate(Zone.Phone,false,true);
+        try{RunLocalCandidate(Zone.Phone,false);RunLocalCandidate(Zone.ShelfAndPhone,false);RunLocalCandidate(Zone.Phone,true);RunLocalCandidate(Zone.Phone,false,true);RunLocalCandidate(Zone.Phone,false,replaceBeforeCopy:true);RunLocalCandidate(Zone.Phone,false,offlineBeforeDrop:true);RunLocalCandidate(Zone.Phone,false,offlineBeforePrepare:true);
             Console.WriteLine($"Local phone cache capsule: {checks} checks passed (generated only; no network)");}
         finally{SynchronizationContext.SetSynchronizationContext(prior);}
     }
