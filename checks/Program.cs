@@ -98,6 +98,19 @@ class Checks
     [STAThread] static int Main(string[] args)
     {
         System.IO.Directory.CreateDirectory("artifacts");
+        if(args.Contains("--connect-receive-ui")){ParallelConnectReceiveCheck.Run();return 0;}
+        if(args.Contains("--connect-capsule-route")){ConnectCapsuleRouteCheck.Run();return 0;}
+        if(args.Contains("--connect-queue-capsule")){ConnectQueueCapsuleCheck.Run();return 0;}
+        if(args.Contains("--file-drop-capsule")){FileDropCapsuleCheck.Run();return 0;}
+        if(args.Contains("--connect-send-view")){ConnectSendViewCheck.Run();return 0;}
+        if(args.Contains("--flight-recorder-view")){FlightRecorderViewCheck.Run();return 0;}
+        if(args.Contains("--flight-recorder-capsule")){FlightRecorderCapsuleCheck.Run();return 0;}
+#if FLIGHT_RECORDER_CANDIDATE
+        if(args.Contains("--flight-recorder-candidate-route")){FlightRecorderCandidateRouteCheck.Run();return 0;}
+#endif
+        if(args.Contains("--phone-receive-protocol")){PhoneReceiveProtocolCheck.Run();return 0;}
+        if(args.Contains("--phone-receive-stage")){PhoneReceiveStageCheck.Run();return 0;}
+        if(args.Length==2&&args[0]=="--phone-receive-stage-reparse"){PhoneReceiveStageCheck.RunReparse(args[1]);return 0;}
         if(args.Contains("--onboarding-state")){OnboardingStateCheck.Run();return 0;}
         if(args.Contains("--onboarding-ui")){ParallelOnboardingCheck.Run();return 0;}
         if(args.Contains("--onboarding-view-adapter")){OnboardingGuideAdapterCheck.Run();return 0;}
@@ -111,10 +124,14 @@ class Checks
         if (args.Contains("--keyboard-input-core")) { KeyboardInputCheck.Run(); return 0; }
         if (args.Contains("--color-sampler")) { ColorSamplerCheck.Run(); return 0; }
         if (args.Contains("--clipboard-search-ui")) { ClipboardSearchCheck.Run(); return 0; }
+        if (args.Contains("--clipboard-template-ui")) { ClipboardTemplateCheck.Run(); return 0; }
+        if (args.Contains("--codex-recovery-ui")) { CodexRecoveryCheck.Run(); return 0; }
         if (args.Contains("--clipboard-cloud-policy")) { ClipboardCloudPolicyCheck.Run(); return 0; }
         if (args.Contains("--keyboard-native-opt-in")) return KeyboardNativeOptInCheck.Run();
         if (args.Contains("--mixer-target")) { MixerTargetCheck.Run(); return 0; }
+        if(args.Contains("--microphone-candidate")){SectionCoreCheck.Run(MicrophoneCheck.Run);return 0;}
         if(args.Contains("--settings-patch")){SettingsPatchCheck.Run();return 0;}
+        if(args.Contains("--settings-transition-ui")){SettingsTransitionCheck.Run();return 0;}
         if(args.Contains("--settings-destinations-ui")){SectionShellCheck.RunSettingsDestinations();return 0;}
         if(args.Contains("--media-metadata")){MediaMetadataCheck.Run();return 0;}
         if(args.Contains("--startup-appearance-ui")){ParallelLivePolishCheck.FirstAppearance();return 0;}
@@ -145,7 +162,7 @@ class Checks
         if (args.Contains("--navigation-mode-ui")) { NavigationModeCheck.Run(); return 0; }
         if (args.Contains("--ocr-input-boundary")) { ParallelOcrInputBoundaryCheck.Run(); return 0; }
         if (args.Contains("--section-core")) { SectionCoreCheck.Run(); return 0; }
-        if (args.Contains("--section-ui")) { SectionCoreCheck.Run(SectionShellCheck.Run,SectionOptionsCheck.Run,SectionPlayerCheck.Run,ClipboardGroupMetadataCheck.RunUi,ClipboardCloudPolicyCheck.Run,ClipboardSearchCheck.Run,ParallelInboxCheck.Run,CalendarPresentationCheck.Run,ParallelQrCheck.Run,ParallelOcrCheck.Run,ParallelColorCheck.Run,ParallelSonyCheck.Run,ParallelToolsCheck.Run,PinnedLifecycleCheck.Run,ParallelDictationCheck.Run,DictationNavigationCheck.Run,ParallelNotesCheck.Run,ParallelMonitorLayoutCheck.Run,ParallelRecordingCheck.Run,ParallelControlCheck.Run,ParallelLivePolishCheck.Run,PreciseTimerCheck.Run,ParallelWeatherDetailCheck.Run,SectionShellCheck.RunCollapsedQuotaAlignment,SectionShellCheck.RunCollapsedSpacing,SectionShellCheck.RunCanonicalMode,ParallelGameOverlayCheck.Run,NavigationModeCheck.Run,KeyboardInputCheck.Run,MediaMetadataCheck.Run,ColorSamplerCheck.Run,CapsuleStyleMotionCheck.Run,OnboardingStateCheck.Run,ParallelOnboardingCheck.Run,OnboardingGuideAdapterCheck.Run,OnboardingRuntimeCheck.Run); return 0; }
+        if (args.Contains("--section-ui")) { SectionCoreCheck.Run(SectionShellCheck.Run,SectionOptionsCheck.Run,SettingsTransitionCheck.Run,SectionPlayerCheck.Run,ClipboardGroupMetadataCheck.RunUi,ClipboardCloudPolicyCheck.Run,ClipboardSearchCheck.Run,ClipboardTemplateCheck.Run,CodexRecoveryCheck.Run,MicrophoneCheck.Run,ParallelInboxCheck.Run,CalendarPresentationCheck.Run,ParallelQrCheck.Run,ParallelOcrCheck.Run,ParallelColorCheck.Run,ParallelSonyCheck.Run,ParallelToolsCheck.Run,PinnedLifecycleCheck.Run,ParallelDictationCheck.Run,DictationNavigationCheck.Run,ParallelNotesCheck.Run,ParallelMonitorLayoutCheck.Run,ParallelRecordingCheck.Run,ParallelControlCheck.Run,ParallelLivePolishCheck.Run,PreciseTimerCheck.Run,ParallelWeatherDetailCheck.Run,SectionShellCheck.RunCollapsedQuotaAlignment,SectionShellCheck.RunCollapsedSpacing,SectionShellCheck.RunCanonicalMode,ParallelGameOverlayCheck.Run,NavigationModeCheck.Run,KeyboardInputCheck.Run,MediaMetadataCheck.Run,ColorSamplerCheck.Run,CapsuleStyleMotionCheck.Run,OnboardingStateCheck.Run,ParallelOnboardingCheck.Run,OnboardingGuideAdapterCheck.Run,OnboardingRuntimeCheck.Run); return 0; }
         if(args.Contains("--monitor-profiles-ui")){SectionCoreCheck.Run(ParallelMonitorLayoutCheck.RunNamedProfiles);return 0;}
         if(args.Contains("--monitor-layout")){MonitorLayoutCheck.Run();return 0;}
         if(args.Contains("--monitor-discover")){MonitorLayoutCheck.Discover();return 0;}

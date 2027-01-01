@@ -12,10 +12,11 @@ internal sealed class TransferPage : DockPanel
     readonly StackPanel options = new() { Orientation = Orientation.Horizontal };
     readonly Border divider = new() { Width = 1, Margin = new(0,7,0,3) };
     bool filesSelected;
+    readonly Button? connectButton;
     readonly bool showClipboard,parallel;
     internal bool SplitColumns { get; private set; }
 
-    internal TransferPage(ClipBoardPage clipboard, FileShelf files, bool showClipboard,bool impulse=false,bool parallel=false)
+    internal TransferPage(ClipBoardPage clipboard, FileShelf files, bool showClipboard,bool impulse=false,bool parallel=false,Action? openConnect=null,Action? openQueueStatus=null)
     {
         Clipboard = clipboard;
         Files = files;
@@ -30,6 +31,27 @@ internal sealed class TransferPage : DockPanel
         }
         SetDock(options,Dock.Top);
         Children.Add(options);
+        // No route in shipped mode: only a local controller factory can
+        // supply this explicit receive entry point.
+        if(parallel&&openConnect!=null)
+        {
+            var connect=connectButton=new Button{Tag="connect-receive-route",Content=Ui.Pick("Получение с телефона","Receive from phone"),
+                MinHeight=30,Margin=new(0,0,0,6),Padding=new(10,4,10,4),
+                Background=Parallel.Fill,Foreground=Parallel.Ink,BorderBrush=Brushes.Transparent};
+            connect.SetResourceReference(FocusVisualStyleProperty,"SectionNavFocus");
+            System.Windows.Automation.AutomationProperties.SetName(connect,connect.Content.ToString());
+            connect.Click+=(_,_)=>openConnect();SetDock(connect,Dock.Top);Children.Add(connect);
+        }
+        // Only a detached status fixture can expose this additional route.
+        if(parallel&&openQueueStatus!=null)
+        {
+            var queue=new Button{Tag="connect-queue-status-route",Content=Ui.Pick("Передача на телефон","Phone transfers"),
+                MinHeight=30,Margin=new(0,0,0,6),Padding=new(10,4,10,4),
+                Background=Parallel.Fill,Foreground=Parallel.Ink,BorderBrush=Brushes.Transparent};
+            queue.SetResourceReference(FocusVisualStyleProperty,"SectionNavFocus");
+            System.Windows.Automation.AutomationProperties.SetName(queue,queue.Content.ToString());
+            queue.Click+=(_,_)=>openQueueStatus();SetDock(queue,Dock.Top);Children.Add(queue);
+        }
         Children.Add(columns);
         columns.ColumnDefinitions.Add(new());
         columns.ColumnDefinitions.Add(new());
@@ -65,6 +87,13 @@ internal sealed class TransferPage : DockPanel
         if(filesSelected!=show){Clipboard.CancelClear();Clipboard.TryCloseSearch();}
         filesSelected = show;
         LayoutPanes();
+    }
+
+    internal void SetConnectAvailable(bool available)
+    {
+        if(connectButton==null)return;
+        connectButton.IsEnabled=available;
+        connectButton.ToolTip=available?null:Ui.Pick("Остановка предыдущего сеанса…","Stopping the previous receive session…");
     }
 
     internal void RestoreSearchAfterPage(){if(clipboardPane.Visibility==Visibility.Visible)Clipboard.EnterSearchSurface();}

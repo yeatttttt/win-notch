@@ -16,6 +16,19 @@ internal sealed class LiveData : IDisposable
     readonly Func<bool,MonitorDetails.Snapshot> readMonitor;
     readonly Func<VideoMemory.Measurement> readVideoMemory;
     readonly Func<Task<PeripheralCharge.Summary>> readCharge;
+    readonly FlightRecorderFeed? flightRecorderProof;
+#if FLIGHT_RECORDER_CANDIDATE
+    FlightRecorderFeed? flightRecorderCandidate;
+    internal FlightRecorderFeed? AttachFlightRecorderCandidate(Func<long>? clock=null)
+    {
+        if(disposed||flightRecorderProof!=null||flightRecorderCandidate!=null)return null;
+        var feed=new FlightRecorderFeed(clock??(()=>Environment.TickCount64));
+        if(!feed.Attach()){feed.Dispose();return null;}return flightRecorderCandidate=feed;
+    }
+    FlightRecorderFeed? AttachedRecorder=>flightRecorderProof??flightRecorderCandidate;
+#else
+    FlightRecorderFeed? AttachedRecorder=>flightRecorderProof;
+#endif
     GameMetrics gameDemand;
     long gameRevision,nextGameVram;
     internal GameOverlaySnapshot GameOverlay {get;private set;}
@@ -111,6 +124,32 @@ internal sealed class LiveData : IDisposable
     long weatherRevision;
     readonly Func<string,CancellationToken,Task<Forecast>> readForecast;
     readonly AiUsageProviderRegistry aiUsage;
+    readonly CodexRecoveryWatch codexRecovery=new(initialEnabled:true);
+    internal CodexRecoveryWatch.Presentation CodexWatch=>codexRecovery.Snapshot;
+    internal event Action? CodexWatchChanged;
+    internal event Action<CodexRecoveryWatch.Notice>? CodexRecoveryReady;
+    internal void SetCodexWatch(bool enable)
+    {
+        if(disposed)return;
+        codexRecovery.SetEnabled(enable);CodexWatchChanged?.Invoke();
+        // Preference changes never schedule work. Only the next otherwise eligible quota read observes it.
+    }
+    internal void CodexWatchSessionChanged(Microsoft.Win32.SessionSwitchReason reason)
+    {
+        if(reason==Microsoft.Win32.SessionSwitchReason.SessionLock)codexRecovery.SessionEvent(true);
+        else if(reason is Microsoft.Win32.SessionSwitchReason.SessionLogoff or Microsoft.Win32.SessionSwitchReason.ConsoleDisconnect or Microsoft.Win32.SessionSwitchReason.RemoteDisconnect)codexRecovery.SessionLost();
+        else if(reason==Microsoft.Win32.SessionSwitchReason.SessionUnlock)codexRecovery.SessionEvent(false);
+    }
+    internal void ApplyCodexWatchSessionState(bool locked)
+    {codexRecovery.ApplySessionState(locked);if(!disposed)CodexWatchChanged?.Invoke();}
+    internal void PublishCodexWatch(CodexRecoveryWatch.Notice? notice)
+    {
+        if(disposed)return;
+        if(notice!=null&&codexRecovery.AdmitNotice(notice))CodexRecoveryReady?.Invoke(notice);
+        CodexWatchChanged?.Invoke();
+    }
+    void InvalidateCodexWatch(bool unavailable=false)
+    {codexRecovery.Invalidate(unavailable);if(!disposed&&CodexWatch.Enabled)CodexWatchChanged?.Invoke();}
     internal IReadOnlyList<AiUsageProviderState> AiUsage=>aiUsage.Snapshots;
     internal event Action? AiUsageChanged{add=>aiUsage.Changed+=value;remove=>aiUsage.Changed-=value;}
     internal void SetAiUsageVisible(string providerId,bool visible)=>aiUsage.SetVisible(providerId,visible);
@@ -122,7 +161,7 @@ internal sealed class LiveData : IDisposable
     public DateTime? Updated { get; private set; }
     internal string QuotaHint => Limits.Length == 0 ? Ui.Pick("Лимиты Codex недоступны", "Codex limits unavailable")
         : "Codex · " + string.Join(" / ", Array.ConvertAll(Limits, w => $"{w.Remaining}%")) + Ui.Pick(" осталось", " left") +
-          (DisplayLimit?.Reset is { } reset ? Ui.Pick(" · сброс ", " · resets ") + reset.ToString("dd.MM HH:mm") : "");
+          (DisplayLimit?.Reset is { } reset ? Ui.Pick(" · сброс ", " · resets ") + reset.ToString("dd.MM HH:mm")+Ui.Pick(" (оценка сброса периода)"," (window reset estimate)") : "");
     public bool LimitsFailed { get; private set; }
     public Forecast? Weather { get; private set; }
     public string City { get; private set; } = "";
@@ -162,8 +201,14 @@ internal sealed class LiveData : IDisposable
     internal Func<bool>? NeedMetrics, NeedCharge;
     internal LiveData(Func<string,CancellationToken,Task<Forecast>>? readForecast=null,
         Func<GameMetrics,PerformanceSample.Values>? readMetrics=null,Func<bool,MonitorDetails.Snapshot>? readMonitor=null,
-        Func<VideoMemory.Measurement>? readVideoMemory=null,Func<Task<PeripheralCharge.Summary>>? readCharge=null)
+        Func<VideoMemory.Measurement>? readVideoMemory=null,Func<Task<PeripheralCharge.Summary>>? readCharge=null,
+        FlightRecorderFeed? flightRecorderProof=null)
     {
+        // A recorder owner is admitted ONLY by an explicit detached test
+        // construction supplying all producers. Production constructs none.
+        if(flightRecorderProof!=null&&(readForecast==null||readMetrics==null||readMonitor==null||readVideoMemory==null||readCharge==null||!flightRecorderProof.Attach()))
+            throw new InvalidOperationException("Flight recorder proof requires one detached producer set");
+        this.flightRecorderProof=flightRecorderProof;
         this.readForecast=readForecast??Forecast.Read;
         this.readMetrics=readMetrics??metrics.Read;
         this.readMonitor=readMonitor??monitorDetails.Read;
@@ -176,6 +221,7 @@ internal sealed class LiveData : IDisposable
     internal void SetActive(bool visible)
     {
         if(disposed)return;
+        if(flightRecorderProof!=null)throw new InvalidOperationException("Detached recorder proof cannot start shared timer");
         bool first=!timer.IsEnabled;
         if(!first&&active==visible)return;
         active=visible;
@@ -185,7 +231,7 @@ internal sealed class LiveData : IDisposable
         // while the capsule is hidden. Network and peripheral feeds stay paused.
         if(first)timer.Start();
         if(visible && limitsVisible)nextLimits=0;
-        if(!visible)limitsRequest?.Cancel();
+        if(!visible){InvalidateCodexWatch();limitsRequest?.Cancel();}
         Tick(null,EventArgs.Empty);
     }
 
@@ -206,7 +252,7 @@ internal sealed class LiveData : IDisposable
         if (disposed || limitsVisible == visible) return;
         limitsVisible = visible;
         if (visible && !LimitsFailed) nextLimits = 0;
-        if (!visible) limitsRequest?.Cancel();
+        if (!visible&&limitsRequest!=null){InvalidateCodexWatch();limitsRequest.Cancel();}
         if (visible && active && limitsRequest == null && Environment.TickCount64 >= nextLimits)
             _ = FetchLimits();
     }
@@ -242,7 +288,12 @@ internal sealed class LiveData : IDisposable
         if(disposed)return;
         bool normal=NeedMetrics?.Invoke()==true;
         var demand=GameOverlayDemand.For(normal,active,gameDemand,active&&NeedCharge?.Invoke()==true,BatteryThreshold);
-        if(demand.SampleMetrics!=0&&!sampling&&now>=nextSample)_=Sample(demand.SampleMetrics,normal);
+        if(!sampling&&now>=nextSample)
+        {
+            var recorderAdmission=AttachedRecorder?.CaptureAdmission();
+            var flags=demand.SampleMetrics|(recorderAdmission!=null?GameOverlayDemand.Basic:GameMetrics.None);
+            if(flags!=0)_=Sample(flags,normal,recorderAdmission);
+        }
         if(!detailSampling)
         {
             if(demand.NormalDetails&&now>=nextDetail)_=SampleMonitor();
@@ -271,6 +322,7 @@ internal sealed class LiveData : IDisposable
         Pets.SetAutomaticRefresh(active&&installed);
         if (!installed)
         {
+            InvalidateCodexWatch(unavailable:true);
             Limits = [];
             Updated = null;
             LimitsFailed = false;
@@ -307,7 +359,7 @@ internal sealed class LiveData : IDisposable
             var executable = await Task.Run(CodexLimits.FindExecutable);
             if (request.IsCancellationRequested) return;
             SetCodexInstalled(executable != null);
-            if (executable == null) return;
+            if (executable == null){if(CodexWatch.Enabled)InvalidateCodexWatch(unavailable:true);return;}
 
             live = limitsVisible;
             var progress = live ? new Progress<CodexLimits.Window[]>(snapshot =>
@@ -315,12 +367,19 @@ internal sealed class LiveData : IDisposable
                 if (limitsRequest == request && !request.IsCancellationRequested)
                     PublishLimits(snapshot);
             }) : null;
-            var result = await Task.Run(() => CodexLimits.Read(request.Token,executable,progress));
+            var watchProgress=new Progress<CodexRecoveryWatch.Notice?>(notice=>
+            {
+                // The watch admission is independently generation-scoped; an
+                // ordinary one-shot may finish before the queued UI callback.
+                if(!request.IsCancellationRequested)PublishCodexWatch(notice);
+            });
+            var result = await Task.Run(() => CodexLimits.Read(request.Token,executable,progress,codexRecovery,watchProgress));
             if (!request.IsCancellationRequested) PublishLimits(result);
         }
-        catch (Exception) when (request.IsCancellationRequested) { }
+        catch (Exception) when (request.IsCancellationRequested) { InvalidateCodexWatch(); }
         catch
         {
+            InvalidateCodexWatch(unavailable:true);
             LimitsFailed = true;
             nextLimits = Environment.TickCount64 + 60000;
             LimitsChanged?.Invoke();
@@ -397,19 +456,22 @@ internal sealed class LiveData : IDisposable
         }
     }
 
-    async Task Sample(GameMetrics flags,bool normal)
+    async Task Sample(GameMetrics flags,bool normal,FlightRecorderTimeline.Generation? recorderAdmission)
     {
         sampling=true;
         long revision=gameRevision;
         nextSample=Environment.TickCount64+950;
+        bool observed=false;
         try
         {
-            var sample=await Task.Run(()=>readMetrics(flags));
+            var sample=await Task.Run(()=>readMetrics(flags));observed=true;
+            AttachedRecorder?.Publish(recorderAdmission,sample);
             if(normal)RecordMetrics(sample);
             if(CurrentGame(revision))PublishGame(GameOverlay.WithLoad(sample));
         }
         catch(Exception ex)
         {
+            if(!observed)AttachedRecorder?.Publish(recorderAdmission,default);
             if(CurrentGame(revision))PublishGame(GameOverlay.WithLoad(default));
             Trace.TraceWarning(ex.GetType().Name);
         }
@@ -420,6 +482,8 @@ internal sealed class LiveData : IDisposable
     {
         if (disposed) return;
         disposed = true;
+        codexRecovery.Dispose();
+        AttachedRecorder?.Dispose();
         Pets.SetAutomaticRefresh(false);
         aiUsage.Dispose();
         timer.Stop();

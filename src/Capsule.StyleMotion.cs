@@ -29,8 +29,13 @@ public partial class Capsule
 
     bool AdvanceShapeSprings(double seconds)
     {
-        bool moving=width.Advance(seconds)|height.Advance(seconds)|radius.Advance(seconds)|
-            reveal.Advance(seconds)|compact.Advance(seconds)|attachment.Advance(seconds);
+        // File drop uses the same critically damped non-linear spring with
+        // a faster initial travel and smooth settling. Normal capsule motion
+        // keeps its original frequency; reduced motion still jumps to rest.
+        double dropFrequency=fileDropShapeTransition?44:26;
+        bool moving=width.Advance(seconds,dropFrequency)|height.Advance(seconds,dropFrequency)|radius.Advance(seconds)|
+            reveal.Advance(seconds,dropFrequency)|compact.Advance(seconds)|attachment.Advance(seconds);
+        if(fileDropShapeTransition&&width.Value==width.Target&&height.Value==height.Target&&reveal.Value==reveal.Target)fileDropShapeTransition=false;
         double before=StyleGap;moving|=styleGap.Advance(seconds);
         if(before!=StyleGap)ApplyStyleOffsets();
         return moving;

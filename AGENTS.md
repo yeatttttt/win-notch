@@ -13,3 +13,9 @@
 
 ## Active visual direction
 For the Parallel WPF branch, use DESIGN.md and the active Parallel C section in docs/DESIGN_SYSTEM.md. Historical visual specifications are no longer implementation instructions. Do not reintroduce old visual directions, alter approved rollback branches, or treat design mockups as WPF baselines. Preserve all safety and verification rules above.
+
+## Active Git workflow
+This section supersedes historical checkout-per-experiment and branch/PR routing in docs/TEAM_WORKFLOW.md.
+- Use one canonical repository and at most one shared feature worktree plus one optional independent review worktree. Reuse them across atomic commits; coordinate disjoint files and serialize shared index/build access. Do not create a clone or worktree per agent.
+- Verify the exact commit and relevant checks, then promptly fast-forward-push only to the currently authorized private development branch; verify the remote SHA. Stop on divergence or changed authorization; never force-push, push main/tags/archives, or publish a release as part of this workflow.
+- Retire a worktree only after owners have stopped its processes, commits are reachable through retained local refs (and the authorized remote if applicable), unique dirty/untracked state and acceptance receipts/packages are preserved and verified, and status is clean. Preview cleanup with exact ignored paths and confirm no tracked files/reparse points; remove only identified regenerable outputs, never broad clean/reset/prune or shared SDKs. Use native `git worktree remove` without force; leave refs intact.

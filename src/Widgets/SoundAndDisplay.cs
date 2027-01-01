@@ -22,10 +22,10 @@ internal sealed partial class SoundAndDisplay : Grid
     internal bool HasSnapshot {get;private set;}
     internal bool HasSessions {get;private set;}
     internal SoundAndDisplay(bool embedded=false,bool parallel=false,Headphones.SonyHeadphoneProvider? sony=null,Action? openSony=null,Action? contentChanged=null,
-        Func<List<AppMixer.Row>>? readMixer=null,Func<AppMixer.WriteTarget,int,bool>? writeMixer=null)
+        Func<List<AppMixer.Row>>? readMixer=null,Func<AppMixer.WriteTarget,int,bool>? writeMixer=null,MicrophoneController? microphone=null,Func<bool>? microphoneRouteSafe=null)
     {
         this.embedded=embedded;this.parallel=parallel;this.contentChanged=contentChanged;this.readMixer=readMixer??AppMixer.Read;this.writeMixer=writeMixer??AppMixer.Write;
-        if(parallel){BuildParallelSound(sony,openSony);}
+        if(parallel){BuildParallelSound(sony,openSony,microphone,microphoneRouteSafe);}
         else
         {
         Margin = new(7,4,7,6);

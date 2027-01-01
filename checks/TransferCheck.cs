@@ -102,7 +102,13 @@ internal static class TransferCheck
             using(var locked=new System.IO.FileStream(busy,System.IO.FileMode.Open,
                 System.IO.FileAccess.ReadWrite,System.IO.FileShare.None))
             {
-                AwaitImport(shelf.SaveFiles([busy,missing,good]));
+                var import=shelf.SaveFiles([busy,missing,good]);
+                AwaitImport(import);
+                var receipt=import.Result;
+                Check(receipt is {Saved:1,Failed:2}&&receipt.BatchId!=Guid.Empty&&
+                    receipt.Items[0].SavedPath==null&&receipt.Items[1].SavedPath==null&&
+                    receipt.Items[2].SavedPath==System.IO.Path.Combine(target,"good.txt"),
+                    "actual asynchronous shelf receipt keeps only successful committed destination");
             }
             Layout(view,280,210);
             var feedback=shelf.Children.OfType<TextBlock>().First();
@@ -139,6 +145,9 @@ internal static class TransferCheck
                     FileShelf.CopyOutcome.Unsupported,FileShelf.CopyOutcome.Unsupported,FileShelf.CopyOutcome.Missing,
                     FileShelf.CopyOutcome.Saved})&&report.Saved==1&&report.Failed==6,
                     "typed report preserves exact input order and separates real sharing/missing/unsupported failures");
+                Check(report.Items.Take(6).All(item=>item.SavedPath==null)&&
+                    report.Items[6].SavedPath==System.IO.Path.Combine(target,"good (2).txt"),
+                    "receipt records exact collision-resolved destination, not guessed original basename");
                 Check(report.Items[5].Label.Length<=65&&!report.Items[5].Label.Contains('\u202E')
                     &&!report.Items.Any(item=>item.Label.Contains(source,StringComparison.OrdinalIgnoreCase)),
                     "selected file labels are bounded, basename-only and stripped of directional formatting controls");
@@ -154,7 +163,7 @@ internal static class TransferCheck
             var unavailableTarget=System.IO.Path.Combine(fixture.FullName,"not-a-directory");
             System.IO.File.WriteAllText(unavailableTarget,"preserve");
             var unavailable=FileShelf.CopyFilesDetailed(unavailableTarget,[good,busy]);
-            Check(unavailable.Saved==0&&unavailable.Failed==2&&unavailable.Items.All(item=>
+            Check(unavailable.Saved==0&&unavailable.Failed==2&&unavailable.Items.All(item=>item.SavedPath==null)&&unavailable.Items.All(item=>
                 item.Outcome is FileShelf.CopyOutcome.Failed or FileShelf.CopyOutcome.AccessDenied)
                 &&System.IO.File.ReadAllText(unavailableTarget)=="preserve"
                 &&System.IO.File.ReadAllText(unowned)=="foreign fixture",
@@ -168,6 +177,12 @@ internal static class TransferCheck
                 &&FileShelf.ClassifyCopyFailure(new System.IO.DirectoryNotFoundException())==FileShelf.CopyOutcome.Failed,
                 "failure classifier relies on Win32/type evidence, not wording or assumed source ownership");
 
+            FileShelf.CopyItem[] mutable=[new("first.txt",FileShelf.CopyOutcome.Missing)];
+            var immutable=new FileShelf.CopyReport(mutable);
+            mutable[0]=new("changed.txt",FileShelf.CopyOutcome.Saved,"C:/synthetic/changed.txt");
+            Check(immutable.Items[0].Label=="first.txt"&&immutable.Items[0].SavedPath==null&&
+                immutable.BatchId!=new FileShelf.CopyReport(mutable).BatchId,
+                "receipt snapshots mutable input and creates unique batch identity");
             var fake=new FileShelf.CopyReport([
                 new("held.txt",FileShelf.CopyOutcome.InUse),
                 new("denied.docx",FileShelf.CopyOutcome.AccessDenied),
@@ -218,10 +233,13 @@ internal static class TransferCheck
             try
             {
                 Check(entered.Wait(TimeSpan.FromSeconds(5)),"held synthetic import enters owned worker");
+                var rejected=heldShelf.SaveFiles(["C:/synthetic/unused.txt"]);
+                Check(rejected.IsCompletedSuccessfully&&rejected.Result==null,"busy shelf refuses second batch without invented receipt");
                 heldShelf.ResetSelectionOnLeave();
             }
             finally{release.Set();}
             AwaitImport(heldTask);
+            Check(ReferenceEquals(heldTask.Result,fake),"completed batch receipt remains available after UI route left; no transfer is performed");
             var closedFeedback=heldShelf.Children.OfType<TextBlock>().First();
             Check(!closedFeedback.Text.Contains("held.txt",StringComparison.Ordinal)&&closedFeedback.ToolTip==null
                 &&!heldShelf.DialogOpen,"late copy completion after leaving cannot republish failed-source labels");

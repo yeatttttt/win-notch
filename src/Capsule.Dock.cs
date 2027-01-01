@@ -68,6 +68,7 @@ public partial class Capsule
     internal void SetDock(DockPosition position)
     {
         bool changed = Position.Edge != position.Edge;
+        if(changed)EndFirstAppearance();
         Position = position;
         if (changed)
         {

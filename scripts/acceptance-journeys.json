@@ -298,6 +298,43 @@
       ]
     },
     {
+      "id": "codex-ordinary-recovery-default",
+      "scope": "ai,quota,private-identity,notification,session",
+      "suite": "section-ui",
+      "markers": [
+        "actual Exchange emits only authorized RPC methods on existing pipe",
+        "same-identity false to true commits exactly one notice",
+        "account updated mid-RPC invalidates identity proof and notification",
+        "abnormal one-shot teardown suppresses notice and retires watch arm",
+        "pre-timeout ignores late old identity ID on same pipe",
+        "optional identity post-timeout preserves ordinary windows and invalidates watch",
+        "pre identity EOF cannot revive broken pipe or invent ordinary snapshot",
+        "real caller cancellation propagates, never an optional fallback post-cancel",
+        "default recovery notifications need no header button or additional collector",
+        "centralized Settings Behavior displays branded default-on Codex notification toggle",
+        "explicit opt-out persists and unrelated stale settings save cannot re-enable it",
+        "near reset highlights only its window, not blocked weekly quota or recovery notice",
+        "actual collapsed countdown highlights trusted selected reset without adding a timer",
+        "expired or stale reset clears highlight without recovery event",
+        "declared invalid or missing Codex map preserves legacy percentages but never trusts reset estimate",
+        "real local Inbox receives exactly one recovery notice with no identity data",
+        "physical lock before queued UI commit suppresses pending actual Inbox notice",
+        "disconnect immediately retires pending Codex notice without shared UI callback",
+        "confirmed unlock after disconnect resumes fresh watch, never stale false-to-true notice",
+        "unknown protocol status exposed honestly",
+        "hidden AI Usage does not repaint but distinct same-title local notice works",
+        "existing real quota values fit actual scroller before/after watch header",
+        "distinct same-timestamp recovery identities retained, repeated token rejected"
+      ],
+      "frames": [
+        "section-shell-codex-watch-en-portrait-150-unavailable.png",
+        "section-shell-codex-watch-ru-portrait-125-blocked.png",
+        "section-shell-codex-watch-ru-wide-100-allowed.png",
+        "section-shell-codex-watch-en-portrait-150-near-reset.png",
+        "section-shell-codex-watch-ru-wide-100-settings.png"
+      ]
+    },
+    {
       "id": "timer-precise",
       "scope": "timer,tools",
       "suite": "section-ui",
@@ -714,17 +751,47 @@
       "frames": []
     },
     {
+      "id": "settings-category-motion",
+      "scope": "settings,appearance,navigation,layout",
+      "suite": "section-ui",
+      "markers": [
+        "real category action synchronously swaps content and selected rail before motion",
+        "ease-out advances most motion early without layout, scroll or selection jump",
+        "complete transition detaches both clocks and restores exact content",
+        "same category does not replay motion or reset scroll",
+        "same narrow category preserves nonzero scroll and does not replay",
+        "actual cancel action retires motion before ordinary cancellation callback",
+        "programmatic restoration remains instant even with motion available",
+        "rapid category replacement retires old panel and stale clock cannot reset new entry",
+        "actual first preview input cancels transition without consuming input",
+        "reduced motion selection immediately shows final content",
+        "actual settings close retires current transition before removing content"
+      ],
+      "frames": [
+        "section-shell-settings-motion-ru-wide-100-first.png",
+        "section-shell-settings-motion-ru-wide-100-early.png",
+        "section-shell-settings-motion-ru-wide-100-final.png",
+        "section-shell-settings-motion-en-portrait-150-final.png"
+      ]
+    },
+    {
       "id": "first-render-appearance",
       "scope": "shell,startup,animation",
       "suite": "section-ui",
       "markers": [
         "first appearance waits visibly at its initial opacity until the first rendering frame",
         "actual first-frame fade has distinct initial, intermediate and fully visible pixels",
+        "edge-facing anchor stays fixed while capsule grows inward at actual DPI",
+        "completed native timeline detaches all clocks and restores exact scale and opacity",
+        "first real preview input cancels pending or active motion without consuming input or rearming",
         "reduced motion paints fully opaque immediately and never starts clock",
-        "hide cancels fade to full opacity without rearming first appearance"
+        "ordinary hidden workspace warmup does not cancel the one startup animation",
+        "hide cancels fade to full opacity without rearming first appearance",
+        "window close detaches startup animation clocks and cannot rearm"
       ],
       "frames": [
         "live-polish-startup-ru-Top-100-first.png",
+        "live-polish-startup-ru-Top-100-early.png",
         "live-polish-startup-ru-Top-100-middle.png",
         "live-polish-startup-ru-Top-100-final.png"
       ]
@@ -775,6 +842,50 @@
         "section-shell-clipboard-search-en-portrait-150-results.png",
         "section-shell-clipboard-search-ru-portrait-125-empty.png",
         "section-shell-clipboard-search-ru-wide-100-results.png"
+      ]
+    },
+    {
+      "id": "clipboard-template-session",
+      "scope": "clipboard,private-copy,session,layout",
+      "suite": "section-ui",
+      "markers": [
+        "actual Clipboard route opens inline session template list",
+        "actual repeated-name preview before explicit copy",
+        "explicit copy uses BOTH verified private OLE DWORD-zero flags, then clears fields without history insertion",
+        "session lock retires editor and releases scoped focus",
+        "pending copy is single flight and disables inputs plus destructive actions",
+        "pre-dispatch lock blocks queued private OLE writer",
+        "admitted irreversible writer owns slot; cancel cannot admit a second writer",
+        "leaving Clipboard route scrubs all ephemeral values and revokes queued writer",
+        "return retains original clipboard and favorites"
+      ],
+      "frames": [
+        "section-shell-clipboard-template-en-portrait-150-filled.png",
+        "section-shell-clipboard-template-ru-portrait-125-filled.png",
+        "section-shell-clipboard-template-ru-wide-100-filled.png"
+      ]
+    },
+    {
+      "id": "microphone-communications-candidate",
+      "scope": "audio,communication,route,session,layout",
+      "suite": "section-ui",
+      "markers": [
+        "microphone same-ID reconnect needs fresh revision",
+        "microphone explicit mute and same-endpoint readback",
+        "microphone explicit unmute and same-endpoint readback",
+        "microphone changed native default without notification refuses old target",
+        "microphone failed readback disables; no retry or false success",
+        "microphone route ABA during setter cannot restore stale reading",
+        "microphone accepted file drag revokes queued unmute before hiding Mixer",
+        "microphone drag end never rearms or writes automatically",
+        "microphone actual route leave revokes queued unmute",
+        "microphone actual session event pre-dispatch revokes queued unmute",
+        "microphone action and privacy disclosure fit visible compact geometry"
+      ],
+      "frames": [
+        "section-shell-microphone-ru-wide-100-muted.png",
+        "section-shell-microphone-en-portrait-150-unmuted.png",
+        "section-shell-microphone-ru-portrait-125-muted.png"
       ]
     },
     {

@@ -140,7 +140,16 @@ public partial class Capsule : Window
     }
     internal bool Playing { get; set; }
     internal bool SystemNotice => toast.IsEnabled && MiniIcon.Text != "\uE8D6";
-    internal bool Expanded { get; private set; }
+    bool expanded;
+    internal bool Expanded
+    {
+        get=>expanded;
+        private set
+        {
+            if(!value&&expanded&&CurrentWidget is Widgets.SoundAndDisplay sound)sound.RetireMicrophone();
+            expanded=value;
+        }
+    }
     internal bool OutsideHookActive => outside.Active;
     internal event Action? ModeChanged;
     internal Widgets.Player Player { get; } = new();
@@ -155,14 +164,15 @@ public partial class Capsule : Window
         recordingVisible=recordingVisibility??(()=>IsVisible);
         this.shelfStorage = shelfStorage;
         agenda = new(shelfStorage == null ? null : System.IO.Path.Combine(shelfStorage, "calendar.json"));
-        InitializeComponent();
+        InitializeComponent();InitializeFileDropZones();
+        data.CodexRecoveryReady+=NotifyCodexRecovery;
         Player.SectionHeightChanged+=()=>{if(SectionFirstMode&&Expanded&&SelectedTab==CompactTab.Player)UpdateShape();};
         Player.SectionMetadataChanged+=()=>{if(SectionFirstMode&&SelectedTab==CompactTab.Player)UpdateCompactContext();};
         Caption.SizeChanged+=(_,e)=>{if(e.WidthChanged)QueueCollapsedResize();};
         MiniMeter.SizeChanged+=(_,e)=>{if(e.WidthChanged)QueueCollapsedResize();};
         Ui.Apply(Resources, false);
         GameHost.Content = gameStrip;gameStrip.LayoutChanged+=QueueCollapsedResize;
-        Body.RenderTransform = new TransformGroup { Children = { edgeShift, placement } };
+        Body.RenderTransform = new TransformGroup { Children = { firstAppearanceScale, edgeShift, placement } };
         outside = new(this, p => Body.Clip.FillContains(TranslatePoint(p, Body)),()=>HasPopup(Panel)||HasPopup(Page));
         if (dismissOnOutsideClick) outside.Outside += CloseFromOutside;
 
@@ -172,8 +182,11 @@ public partial class Capsule : Window
             if(ReferenceEquals(e.OriginalSource,PageScroll) && Math.Abs(e.ExtentHeightChange)>.5)
                 RefitInlineTool();
         };
+        PreviewMouseWheel += (_,_)=>EndFirstAppearance();
+        PreviewTouchDown += (_,_)=>EndFirstAppearance();
         PreviewMouseDown += (_,e) =>
         {
+            EndFirstAppearance();
             if(CurrentWidget is Widgets.AgendaPage{IsDialogOpen:true} calendar&&!calendar.IsDialogSource(e.OriginalSource as DependencyObject)){e.Handled=true;return;}
             if(shelf?.DialogOpen==true && !shelf.IsConfirmationSource(e.OriginalSource as DependencyObject))
             { e.Handled=true;shelf.CancelDeletion(); }
@@ -185,6 +198,8 @@ public partial class Capsule : Window
         };
         PreviewKeyDown += (_, e) =>
         {
+            EndFirstAppearance();
+            if(dragging&&e.Key==Key.Escape){e.Handled=true;CancelFileDragGesture();return;}
             if(CurrentWidget is Widgets.AgendaPage{IsDialogOpen:true} calendar)
             {if(e.Key==Key.Escape){e.Handled=true;calendar.TryCloseDialog();}else if(!calendar.IsDialogSource(e.OriginalSource as DependencyObject))e.Handled=true;return;}
             if(shelf?.DialogOpen==true)
@@ -226,7 +241,7 @@ public partial class Capsule : Window
         IsVisibleChanged += (_,_)=>SyncRecordingClock();
         Closed+=(_,_)=>{recordingTick.Stop();ClearSavedClip();};
         RecordingStop.MouseEnter += (_,_) => dwell.Stop();
-        dragLeave.Tick += (_,_) => { dragLeave.Stop(); EndFileDrag(false); };
+        dragLeave.Tick += (_,_) => { dragLeave.Stop(); CancelFileDragGesture(); };
         SourceInitialized += (_,_) => { Host.Configure(this); ConfigureClipboard(); SyncInput(); };
         Deactivated+=(_,_)=>{ReleaseAllKeyboardInput();transfer?.Clipboard.ResetSearchOnDeactivation();};
         toast.Tick += (_,_) => { toast.Stop(); UpdateShape(); };
@@ -244,6 +259,7 @@ public partial class Capsule : Window
             }
             EnsureWorkspace();
             if (!IsVisible || dockStart != null || Expanded) return;
+            EndFirstAppearance();
             preview = Expanded = true;
             OpenStartupSection();
             UpdateShape();
@@ -259,7 +275,7 @@ public partial class Capsule : Window
         {
             if (IsVisible)
             {
-                BeginFirstAppearance(SectionFirstMode&&SystemParameters.ClientAreaAnimation);
+                BeginFirstAppearance(SectionFirstMode&&SystemParameters.ClientAreaAnimation&&!sliding&&!gameActive);
                 SyncInput();UpdateShape();return;
             }
             ReleaseAllKeyboardInput();transfer?.Clipboard.RetireSearchSurface();
@@ -280,7 +296,7 @@ public partial class Capsule : Window
             RestorePageHost();
             EndFrames();
         };
-        Closed += (_,_) => { EndFirstAppearance();ReleaseAllKeyboardInput();EndDock(); StopDockMotion(); EndFrames(); StopFeeds(); dragLeave.Stop(); gameStrip.Dispose(); devices?.Dispose(); inbox.Dispose(); outside.Dispose(); (PageScroll.Content as IDisposable)?.Dispose(); tools?.Dispose(); };
+        Closed += (_,_) => { if(PageScroll.Content is Options settingsView)settingsView.CancelCategoryTransition();EndFirstAppearance();ReleaseAllKeyboardInput();EndDock(); StopDockMotion(); EndFrames(); StopFeeds(); dragLeave.Stop(); gameStrip.Dispose(); devices?.Dispose(); inbox.Dispose(); outside.Dispose(); (PageScroll.Content as IDisposable)?.Dispose(); tools?.Dispose(); };
     }
 
     private void Enter(object sender, MouseEventArgs e)
@@ -326,9 +342,11 @@ public partial class Capsule : Window
     internal void OpenCollapsedSection(CompactTab tab)=>ToggleCore(tab);
     void ToggleCore(CompactTab? explicitTab)
     {
-        if(Expanded&&(CurrentWidget is Widgets.AgendaPage{IsDialogOpen:true}||PageScroll.Content is Options{BlocksNavigation:true}))return;
+        if(dragging){CancelFileDragGesture();return;}
+        if(Expanded&&(ConnectChoosingPath||CurrentWidget is Widgets.AgendaPage{IsDialogOpen:true}||PageScroll.Content is Options{BlocksNavigation:true}))return;
         if(Expanded&&!AllowDictationNavigation(()=>ToggleCore(explicitTab)))return;
-        if(Expanded)ReleaseAllKeyboardInput(restorePrevious:true);
+        EndFirstAppearance();
+        if(Expanded){InvalidateFileDropReceipt();ReleaseAllKeyboardInput(restorePrevious:true);}
         if (Expanded && PageOpen) ClosePage();
         if (Expanded){shelf?.CancelDeletion();transfer?.Clipboard.CancelClear();transfer?.Clipboard.RetireSearchSurface();tools?.SuspendPinnedView();if(CurrentWidget is Widgets.WeatherPage weatherPage)weatherPage.TryCloseParallelDetailOrEdit();}
         toast.Stop();
@@ -356,7 +374,7 @@ public partial class Capsule : Window
     bool InlineMonitor=>inlineTool&&PageScroll.Content is Widgets.ParallelMonitorLayout;
     bool InlineGuide=>inlineTool&&PageScroll.Content is Widgets.ParallelOnboardingPage;
     bool InlineSectionDetail=>InlineSony||InlineSettings||InlineNotes||InlineMonitor||InlineGuide;
-    bool ParallelUtility(object? content)=>sectionFirst&&content is Widgets.ParallelQrPage or Widgets.ParallelImageReader or Widgets.PickerPreview or Widgets.SonyPage{ParallelPresentation:true} or Options{ParallelPresentation:true} or Voice.VoiceNote{ParallelPresentation:true} or Widgets.NoteBook{ParallelPresentation:true} or Widgets.ParallelCleanLinkPage or Widgets.ParallelMonitorLayout or Widgets.RecordingSetup{ParallelPresentation:true} or Widgets.ToolsPanel.TimerDetail or Widgets.ParallelOnboardingPage;
+    bool ParallelUtility(object? content)=>sectionFirst&&content is Widgets.ParallelQrPage or Widgets.ParallelImageReader or Widgets.PickerPreview or Widgets.SonyPage{ParallelPresentation:true} or Options{ParallelPresentation:true} or Voice.VoiceNote{ParallelPresentation:true} or Widgets.NoteBook{ParallelPresentation:true} or Widgets.ParallelCleanLinkPage or Widgets.ParallelMonitorLayout or Widgets.RecordingSetup{ParallelPresentation:true} or Widgets.ToolsPanel.TimerDetail or Widgets.ParallelOnboardingPage or Widgets.ParallelConnectReceivePage or Widgets.ParallelConnectQueueStatusPage or Widgets.ParallelFlightRecorderPage;
     bool SizeInlineUtility(object? content) =>
         content is Widgets.NoteBook or Widgets.Toolbox.QrContent or Voice.VoiceNote || ParallelUtility(content);
     Style? oldPageButtonStyle;
@@ -392,12 +410,16 @@ public partial class Capsule : Window
     {
         if(ReferenceEquals(PageScroll.Content,content)&&PageOpen)return;
         void Abandon(){if(content is IDisposable disposable)disposable.Dispose();}
+        if(dragging){CancelFileDragGesture();Abandon();return;}
         if (gameActive || sliding || CurrentWidget is Widgets.AgendaPage{IsDialogOpen:true} || PageScroll.Content is Options{BlocksNavigation:true}) {Abandon();return;}
         if(!AllowDictationNavigation(()=>OpenContent(title,content,utility,keyboardAdmission),Abandon))return;
+        EndFirstAppearance();
+        InvalidateFileDropReceipt();
         using var keyboardTransfer=BeginKeyboardRouteTransfer();
         if (PageOpen) ClosePage();
         if (!Expanded) Toggle();
         tools?.SuspendPinnedView();
+        if(CurrentWidget is Widgets.SoundAndDisplay soundLeaving)soundLeaving.RetireMicrophone();
         if(CurrentWidget is Widgets.TransferPage clipboardPage)clipboardPage.Clipboard.ResetSearchOnDeactivation();
         if(CurrentWidget is Widgets.WeatherPage weatherPage)weatherPage.TryCloseParallelDetailOrEdit();
         preview = false;
@@ -412,9 +434,13 @@ public partial class Capsule : Window
         bool parallelMonitor=sectionFirst&&content is Widgets.ParallelMonitorLayout&&compactTab==CompactTab.Brightness;
         bool parallelRecording=sectionFirst&&content is Widgets.RecordingSetup{ParallelPresentation:true}&&compactTab==CompactTab.Tools;
         bool parallelGuide=sectionFirst&&content is Widgets.ParallelOnboardingPage;
+        bool parallelConnect=sectionFirst&&content is (Widgets.ParallelConnectReceivePage or Widgets.ParallelConnectQueueStatusPage)&&compactTab==CompactTab.Files;
+        bool parallelRecorder=sectionFirst&&content is Widgets.ParallelFlightRecorderPage&&compactTab==CompactTab.System;
         if(parallelNotes&&content is Widgets.NoteBook note){note.AttachBack(ClosePage);note.SectionHeightChanged+=RefitInlineTool;}
-        inlineTool = compactMode && compactContent!=null && (utility && compactTab==CompactTab.Tools||sonyDetail||parallelSettings||parallelMonitor||parallelGuide);
+        inlineTool = compactMode && compactContent!=null && (utility && compactTab==CompactTab.Tools||sonyDetail||parallelSettings||parallelMonitor||parallelGuide||parallelConnect||parallelRecorder);
         if(parallelGuide&&content is Widgets.ParallelOnboardingPage guide)guide.SectionHeightChanged+=RefitInlineTool;
+        if(parallelRecorder&&content is Widgets.ParallelFlightRecorderPage recorder)recorder.SectionHeightChanged+=()=>{if(ReferenceEquals(PageScroll.Content,recorder))RefitInlineTool();};
+        if(parallelConnect&&content is Widgets.ParallelConnectReceivePage connect)connect.SectionHeightChanged+=()=>{if(ReferenceEquals(PageScroll.Content,connect)){RefitInlineTool();QueueDeferredDictationTransitions();}};
         if(parallelSettings&&content is Options draft){draft.SectionHeightChanged+=RefitInlineTool;draft.DraftChanged+=QueueDeferredDictationTransitions;}
         if(parallelMonitor&&content is Widgets.ParallelMonitorLayout monitor)
         {
@@ -549,9 +575,11 @@ public partial class Capsule : Window
 
     internal void ClosePage()
     {
-        if (!PageOpen || PageScroll.Content is Options{BlocksNavigation:true}) return;
+        if (!PageOpen || ConnectChoosingPath || PageScroll.Content is Options{BlocksNavigation:true}) return;
         if(!AllowDictationNavigation(ClosePage))return;
+        if(PageScroll.Content is Options settingsView)settingsView.CancelCategoryTransition();
         if (PageScroll.Content is IDisposable disposable) disposable.Dispose();
+        if(PageScroll.Content is Widgets.ParallelConnectReceivePage connect)RetainConnectClose(connect.CloseCompletion);
         bool wide=PageScroll.Content is Widgets.SonyPage;
         bool settings=InlineSettings;
         PageScroll.Content = null;
@@ -729,6 +757,7 @@ public partial class Capsule : Window
         EnsureWorkspace();
         if (compactMode) { ShowCompactTab(files ? CompactTab.Files : CompactTab.Tools); return; }
         bool changed = filesSelected != files;
+        if(changed)InvalidateFileDropReceipt();
         filesSelected = files;
         workspaceContent!.Content = files
             ? shelf ??= new Widgets.FileShelf(shelfStorage)
@@ -740,63 +769,6 @@ public partial class Capsule : Window
         inactive.Foreground = Brushes.Silver;
         active.Background = Widgets.Oled.BrushFrom("#242427");
         active.Foreground = Brushes.White;
-    }
-
-    void DragFiles(object sender, DragEventArgs e)
-    {
-        if (PageScroll.Content is Widgets.ImageReader || shelf?.Exporting == true || ProtectedPageBlocksImplicitClose) return;
-        if (gameActive || sliding || !e.Data.GetDataPresent(DataFormats.FileDrop)) return;
-        dragLeave.Stop();
-        ShowDropTarget();
-        e.Effects = (e.AllowedEffects & DragDropEffects.Copy) != 0 ? DragDropEffects.Copy : DragDropEffects.None;
-        e.Handled = true;
-    }
-
-    internal void ShowDropTarget()
-    {
-        if (dragging||ProtectedPageBlocksImplicitClose) return;
-        openedForDrop = !Expanded;
-        dragging = true;
-        dwell.Stop();
-        leave.Stop();
-        toast.Stop();
-        Expanded = true;
-        DropZone.Visibility = Visibility.Visible;
-        Page.Opacity = 0;
-        UpdateShape();
-    }
-
-    void DragFilesLeave(object sender, DragEventArgs e)
-    {
-        if (dragging) dragLeave.Start();
-    }
-
-    async void DropFiles(object sender, DragEventArgs e)
-    {
-        if (!dragging || e.Data.GetData(DataFormats.FileDrop) is not string[] paths) return;
-        var effect = (e.AllowedEffects & DragDropEffects.Copy) != 0 ? DragDropEffects.Copy : DragDropEffects.None;
-        e.Effects = effect;
-        e.Handled = true;
-        EndFileDrag(effect == DragDropEffects.Copy);
-        if (effect == DragDropEffects.Copy) await shelf!.SaveFiles(paths);
-    }
-
-    internal void EndFileDrag(bool accepted)
-    {
-        if (!dragging) return;
-        dragLeave.Stop();
-        dragging = false;
-        DropZone.Visibility = Visibility.Collapsed;
-        Page.Opacity = 1;
-        if (accepted)
-        {
-            if (PageOpen) ClosePage();
-            preview = false;
-            SyncInput();
-            ShowWorkspaceTab(true);
-        }
-        else if (openedForDrop || preview && !hovering) { preview = false; Expanded = false; }
-        UpdateShape();
     }
 
     internal void Notify(string caption, string icon, bool inInbox = false)
@@ -974,9 +946,9 @@ public partial class Capsule : Window
         }
         var extra = hovering && !Expanded;
         var panelSize = compactMode ? FitCompact() : (Width: 942d, Height: 298d);
-        DropZone.Width = compactMode ? 450 : 910;
-        width.Target = Expanded ? (dragging ? (compactMode ? 478 : 942) : PageOpen && !inlineTool ? 460 : panelSize.Width) : game ? GameOverlayLayout.WidthFor(gameStrip.StripWidth,showRecording) : bar ? stripWidth : (toast.IsEnabled ? 268 : live ? (details ? 352 : 144) : details ? 246 : style == CapsuleStyle.Notch ? 190 : 104) + (extra ? 12 : 0);
-        height.Target = Expanded ? (PageOpen && !inlineTool ? 342 : panelSize.Height) : game ? GameOverlayLayout.Height : (toast.IsEnabled ? 48 : bar || live || details ? 42 : 30) + (extra ? 4 : 0);
+        var dropSize=dragging?FileDropDimensions():default;
+        width.Target = Expanded ? (dragging ? dropSize.Width : PageOpen && !inlineTool ? 460 : panelSize.Width) : game ? GameOverlayLayout.WidthFor(gameStrip.StripWidth,showRecording) : bar ? stripWidth : (toast.IsEnabled ? 268 : live ? (details ? 352 : 144) : details ? 246 : style == CapsuleStyle.Notch ? 190 : 104) + (extra ? 12 : 0);
+        height.Target = Expanded ? (dragging ? dropSize.Height : PageOpen && !inlineTool ? 342 : panelSize.Height) : game ? GameOverlayLayout.Height : (toast.IsEnabled ? 48 : bar || live || details ? 42 : 30) + (extra ? 4 : 0);
         if(Expanded&&!dragging&&PageOpen&&!inlineTool&&PageScroll.Content is Widgets.SonyPage)
         {
             width.Target=Page.Width+44;
@@ -1104,7 +1076,7 @@ public partial class Capsule : Window
             Mask.Rect=new((Body.Width-w)/2,GameOverlayLayout.Inset,w,h);Mask.RadiusX=Mask.RadiusY=r;
             Body.Clip=Mask;GameFrame.Width=w;GameFrame.Height=h;GameFrame.CornerRadius=new CornerRadius(r);
             GameFrame.Visibility=w>1?Visibility.Visible:Visibility.Collapsed;
-            UpdateParallelAmbientInk();return;
+            AnchorFirstAppearance();UpdateParallelAmbientInk();return;
         }
         GameFrame.Visibility=Visibility.Collapsed;
         double gap=StyleGap;
@@ -1113,6 +1085,7 @@ public partial class Capsule : Window
         if (attachment.Value <= .001)
         {
             Body.Clip = Mask;
+            AnchorFirstAppearance();
             UpdateParallelAmbientInk();
             return;
         }
@@ -1131,6 +1104,7 @@ public partial class Capsule : Window
             edge.Freeze();Body.Clip=edge;
         }
         else Body.Clip = OffsetAttached(AttachedNotch(x,w,h,r,reveal.Value,attachment.Value),gap);
+        AnchorFirstAppearance();
         UpdateParallelAmbientInk();
     }
 

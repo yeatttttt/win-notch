@@ -184,10 +184,10 @@ internal sealed partial class ClipBoardPage : DockPanel
     // passes the single catalog loaded from its authorized metadata location.
     internal ClipBoardPage(List<Snippet> storage,bool automatic,List<string> custom,bool impulse=false)
         :this(storage,automatic,ClipboardGroupCatalog.Memory(custom),impulse){}
-    internal ClipBoardPage(List<Snippet> storage,bool automatic,ClipboardGroupCatalog catalog,bool impulse=false,bool parallel=false)
+    internal ClipBoardPage(List<Snippet> storage,bool automatic,ClipboardGroupCatalog catalog,bool impulse=false,bool parallel=false,ClipboardTemplateSession? templates=null)
     {
         clips = storage;
-        groups=catalog;
+        groups=catalog;templateSession=templates??new();
         this.automatic = automatic;this.impulse=impulse;this.parallel=parallel;
         if(parallel){Parallel.ApplySystem(Resources);if(impulse)Oled.ApplyImpulse(Resources,true);System.Windows.Documents.TextElement.SetFontFamily(this,Parallel.Font);}
         Margin = new(0);
@@ -243,7 +243,7 @@ internal sealed partial class ClipBoardPage : DockPanel
         if(!parallel){SetDock(cancelClear,Dock.Right); footer.Children.Add(cancelClear);SetDock(clearCategory,Dock.Right); footer.Children.Add(clearCategory);}
         footer.Children.Add(status);
         SetDock(footer,Dock.Bottom); Children.Add(footer);
-        if(parallel)BuildParallelBody(footer);else Children.Add(Oled.Scroll(rows));
+        if(parallel){BuildParallelBody(footer);BuildTemplateSurface(footer);}else Children.Add(Oled.Scroll(rows));
         add.Click += async (_,_) =>
         {
             add.IsEnabled = false;
@@ -503,6 +503,7 @@ internal sealed partial class ClipBoardPage : DockPanel
         RefreshClear();
         // An asynchronous metadata/capture continuation may arrive after
         // Unloaded. Keep state, but do not rebuild hidden payload rows.
+        if(TemplateOpen){UpdateTemplateFooter();return;}
         if(detached||parallel&&searchRetired)return;
         var projection=CurrentProjection();
         if(projection!=null&&metadataError==null)status.Text=projection.Status is ClipboardSearchStatus.Results or ClipboardSearchStatus.NoMatches?SearchStatus(projection):"";

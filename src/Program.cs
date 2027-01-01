@@ -11,6 +11,19 @@ internal static class Program
         if (!first) return 0;
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         using var core = new Core();
+#if CONNECT_LOCAL_CANDIDATE
+        var connectCandidate=Integration.Connect.ConnectReceiveController.FromExplicitEnvironment();
+        if(connectCandidate!=null)
+        {
+            core.Window.ConnectReceiveControllerFactory=()=>connectCandidate;
+            app.Exit+=(_,_)=>{
+                // Backend operations never require the Dispatcher to complete; release the
+                // exact child before Dispatcher teardown, and bound shutdown even on IO failure.
+                try{connectCandidate.DisposeAsync().AsTask().Wait(TimeSpan.FromSeconds(25));}
+                catch(Exception){ }
+            };
+        }
+#endif
         Settings.OnboardingStartupAdmission? admission=null;
         try
         {

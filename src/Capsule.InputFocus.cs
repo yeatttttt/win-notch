@@ -81,6 +81,12 @@ public partial class Capsule
             return new(utility,utility is ParallelImageReader&&!control?utility:null);
         }
         if(root is ParallelOnboardingPage&&Within(source,root))return new(root,null);
+        if(root is ParallelConnectReceivePage or ParallelFlightRecorderPage)
+        {
+            for(var node=source;node!=null&&!ReferenceEquals(node,root);node=InputTree.Parent(node))
+                if(node is ButtonBase{IsEnabled:true} or ComboBox{IsEnabled:true} or TextBoxBase{IsEnabled:true})return new(root,null);
+            return null;
+        }
         if(root is AgendaPage{IsDialogOpen:true} calendar&&calendar.IsDialogSource(source))return new(calendar,null);
         for(var node=source;node!=null;node=InputTree.Parent(node))
         {

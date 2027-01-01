@@ -538,9 +538,14 @@ internal sealed class FileShelf : DockPanel
     }
 
     internal enum CopyOutcome { Saved, Missing, Unavailable, Unsupported, InUse, AccessDenied, Failed }
-    internal readonly record struct CopyItem(string Label, CopyOutcome Outcome);
-    internal sealed record CopyReport(IReadOnlyList<CopyItem> Items)
+    // SavedPath is an exact internal shelf selection candidate, not proof of
+    // a file's current identity and never a source path or transfer approval.
+    internal readonly record struct CopyItem(string Label, CopyOutcome Outcome, string? SavedPath=null);
+    internal sealed class CopyReport
     {
+        internal Guid BatchId { get; } = Guid.NewGuid();
+        internal IReadOnlyList<CopyItem> Items { get; }
+        internal CopyReport(IReadOnlyList<CopyItem> items) => Items=Array.AsReadOnly(items.ToArray());
         internal int Saved => Items.Count(item=>item.Outcome==CopyOutcome.Saved);
         internal int Failed => Items.Count-Saved;
     }
@@ -618,27 +623,30 @@ internal sealed class FileShelf : DockPanel
         message.ClearValue(System.Windows.Automation.AutomationProperties.NameProperty);
     }
 
-    internal async Task SaveFiles(string[] paths)
+    internal async Task<CopyReport?> SaveFiles(string[] paths)
     {
-        if (busy) { message.Text = Ui.Pick("Дождитесь окончания текущего копирования.", "Wait for copying to finish."); return; }
+        if (busy) { message.Text = Ui.Pick("Дождитесь окончания текущего копирования.", "Wait for copying to finish."); return null; }
         ClearImportFeedback();
         long generation=importFeedbackGeneration;
         busy = true;
         message.Text = Ui.Pick("Копирование файлов…", "Copying files…");
         try
         {
-            var result = await Task.Run(() => importFiles(directory, paths));
+            var captured = paths.ToArray();
+            var result = await Task.Run(() => importFiles(directory, captured));
             await Refresh();
             // The import owns only its originating visible shelf generation.
             // Copying may finish safely after close, but failure labels cannot
             // reappear on another route or a later shelf session.
             if (result.Failed > 0&&generation==importFeedbackGeneration)
                 ShowImportFeedback(result);
+            return result;
         }
         catch (Exception ex) when (CopyError(ex))
         {
             if(generation==importFeedbackGeneration)
                 message.Text = Ui.Pick("Не удалось сохранить файлы.", "Could not save files.");
+            return null;
         }
         finally { busy = false; }
     }
@@ -670,7 +678,7 @@ internal sealed class FileShelf : DockPanel
         foreach (var path in paths)
         {
             string label=CopyLabel(path);
-            string? temporary=null;
+            string? temporary=null,savedPath=null;
             bool checkingSource=true,copying=false;
             CopyOutcome outcome;
             try
@@ -705,7 +713,11 @@ internal sealed class FileShelf : DockPanel
                     {Trace.TraceWarning("Shelf copy metadata: "+ex.GetType().Name);}
                     for(int suffix=2;File.Exists(destination);suffix++)
                         destination=Path.Combine(directory,$"{Path.GetFileNameWithoutExtension(name)} ({suffix}){Path.GetExtension(name)}");
+                    // Canonicalize before the atomic non-overwrite commit. Only
+                    // record the destination after the exact move succeeded.
+                    destination=Path.GetFullPath(destination);
                     File.Move(temporary,destination);
+                    savedPath=destination;
                     outcome=CopyOutcome.Saved;
                 }
             }
@@ -725,7 +737,7 @@ internal sealed class FileShelf : DockPanel
                     {Trace.TraceWarning("Shelf copy cleanup: "+ex.GetType().Name);}
                 }
             }
-            items.Add(new(label,outcome));
+            items.Add(new(label,outcome,savedPath));
         }
         return new(items.ToArray());
     }

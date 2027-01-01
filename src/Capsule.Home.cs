@@ -81,6 +81,13 @@ public partial class Capsule
 
     void FeedVisibilityChanged(object sender, DependencyPropertyChangedEventArgs args) => data.SetActive(IsVisible);
 
+    void NotifyCodexRecovery(CodexRecoveryWatch.Notice notice)
+    {
+        string caption=Ui.Pick("Codex: сервер подтвердил доступность обычной квоты","Codex: server reported ordinary usage allowed")+
+            " · "+notice.Observed.ToLocalTime().ToString("HH:mm:ss");
+        if(inbox.AddConfirmedCodexRecovery(notice,caption))Notify(caption,"\uE91F");
+    }
+
     void RefreshCodex()
     {
         readings?.Configure(AvailableStrip,sectionPreferences);
@@ -113,6 +120,7 @@ public partial class Capsule
     {
         IsVisibleChanged -= FeedVisibilityChanged;
         data.CodexInstallationChanged -= RefreshCodex;
+        data.CodexRecoveryReady-=NotifyCodexRecovery;
         data.GameOverlayChanged-=RenderGameOverlay;
         clipboard?.Dispose();
         clipboard = null;

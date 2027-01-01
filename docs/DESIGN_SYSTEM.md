@@ -88,3 +88,7 @@ Parallel Calendar is a 760x330 DIP measured month+agenda with 42 day cells, true
 - Критерий продукта: экономить реальные действия пользователя в Windows (например, режим Sony на созвоне или смена ориентации монитора), не копировать конкурента и не наполнять интерфейс функциями без пользы. Снимки WPF только кандидаты, визуальное утверждение остаётся за владельцем.
 ## Dark Precision — пилот Home
 Принятое название направления для пилота Home: Dark Precision. Montserrat, чёрная плоскость, нейтральные шкалы, оранжевая реакция текста/иконок коротких фактов без фоновой заливки. Play/Pause сохраняет позицию; треугольник оптически центрируется. Метрики CPU/GPU/RAM остаются в разделе «Система», не в закреплениях Home. Управление наушниками появляется только при наличии распознанной поддерживаемой модели; прежний бит закрепления сохраняется. Поддержка других моделей не подразумевается.
+
+### Local notifications
+
+Important already-authorized local events notify by default and have a centralized Settings opt-out, not a per-event CTA in a capsule section. A predicted reset is a quiet estimate, not a confirmed recovery notice; unavailable or stale data never claims recovery. New permissions, external side effects or private telemetry still require explicit user consent.

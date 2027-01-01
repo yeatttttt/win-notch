@@ -13,6 +13,9 @@ internal sealed class Desktop : IDisposable
     readonly Capsule window;
     readonly WinEvent callback;
     readonly SessionPrivacySubscription sessionPrivacy;
+#if FLIGHT_RECORDER_CANDIDATE
+    readonly Integration.FlightRecorderCandidatePrivacy? flightRecorderPrivacy;
+#endif
     readonly nint foregroundHook, boundsHook;
     readonly DispatcherTimer debounce = new() { Interval = TimeSpan.FromMilliseconds(95) };
     static readonly HashSet<string> VideoHosts = new(StringComparer.OrdinalIgnoreCase)
@@ -31,9 +34,16 @@ internal sealed class Desktop : IDisposable
     internal bool GameActive => gameWindow != 0;
     internal event Action? Resumed;
 
-    internal Desktop(Capsule window)
+    internal Desktop(Capsule window
+#if FLIGHT_RECORDER_CANDIDATE
+        ,Integration.FlightRecorderCandidatePrivacy? flightRecorderPrivacy=null
+#endif
+        )
     {
         this.window = window;
+#if FLIGHT_RECORDER_CANDIDATE
+        this.flightRecorderPrivacy=flightRecorderPrivacy;
+#endif
         shortcut.Pressed += ToggleGame;
 
         callback = OnEvent;
@@ -42,7 +52,14 @@ internal sealed class Desktop : IDisposable
         SystemEvents.DisplaySettingsChanged += ScreensChanged;
         SystemEvents.PowerModeChanged += Power;
         sessionPrivacy=new(handler=>SystemEvents.SessionSwitch+=handler,handler=>SystemEvents.SessionSwitch-=handler,
-            action=>window.Dispatcher.InvokeAsync(action,DispatcherPriority.Send),window.SetClipboardSessionLocked);
+            action=>window.Dispatcher.InvokeAsync(action,DispatcherPriority.Send),window.SetClipboardSessionLocked,
+            reason=>
+            {
+                window.ClipboardTemplateSessionChanged(reason);
+#if FLIGHT_RECORDER_CANDIDATE
+                this.flightRecorderPrivacy?.SessionChanged(reason);
+#endif
+            });
         window.DpiChanged += Dpi;
         debounce.Tick += (_,_) => { debounce.Stop(); Refresh(); };
     }
@@ -173,6 +190,11 @@ internal sealed class Desktop : IDisposable
     void Dpi(object sender, DpiChangedEventArgs e) => debounce.Start();
     void Power(object sender, PowerModeChangedEventArgs e)
     {
+#if FLIGHT_RECORDER_CANDIDATE
+        if(e.Mode==PowerModes.Suspend)flightRecorderPrivacy?.Suspend();
+        else if(e.Mode==PowerModes.Resume)flightRecorderPrivacy?.Resume();
+#endif
+        if(e.Mode is PowerModes.Suspend or PowerModes.Resume)window.MicrophoneCandidate?.InvalidateRoute();
         if (e.Mode != PowerModes.Resume) return;
         Widgets.MonitorBrightness.InvalidateTopology();
         window.Dispatcher.InvokeAsync(() =>
@@ -199,6 +221,9 @@ internal sealed class Desktop : IDisposable
     public void Dispose()
     {
         disposed = true;
+#if FLIGHT_RECORDER_CANDIDATE
+        flightRecorderPrivacy?.Dispose();
+#endif
         shortcut.Pressed -= ToggleGame;
 
         shortcut.Dispose();

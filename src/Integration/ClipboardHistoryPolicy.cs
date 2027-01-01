@@ -66,11 +66,20 @@ internal static class ClipboardHistoryPublication
 
     // Inspect the actual WPF OLE payload in memory. GetData is on our
     // private data object; it does not read or write the Windows clipboard.
-    internal static bool HasNoCloudDword(DataObject data)
+    internal static bool HasNoCloudDword(DataObject data)=>HasZeroDword(data,ClipboardHistoryPolicy.CloudFormat);
+    internal static bool HasNoHistoryDword(DataObject data)=>HasZeroDword(data,ClipboardHistoryPolicy.HistoryFormat);
+    internal static void CopyTemplate(string filled,Action<DataObject> writer)
     {
-        if(!data.GetDataPresent(ClipboardHistoryPolicy.CloudFormat,false)||
-            data.GetData(ClipboardHistoryPolicy.CloudFormat,false) is not MemoryStream {Length:4})return false;
-        int id=DataFormats.GetDataFormat(ClipboardHistoryPolicy.CloudFormat).Id;
+        var data=new DataObject();data.SetText(filled);
+        foreach(string format in new[]{ClipboardHistoryPolicy.CloudFormat,ClipboardHistoryPolicy.HistoryFormat})
+            data.SetData(format,new MemoryStream(new byte[4],0,4,writable:false,publiclyVisible:true),false);
+        if(!HasNoCloudDword(data)||!HasNoHistoryDword(data))throw new InvalidOperationException("Clipboard privacy restrictions unavailable.");
+        writer(data); // No unmarked fallback, no automatic history entry.
+    }
+    static bool HasZeroDword(DataObject data,string name)
+    {
+        if(!data.GetDataPresent(name,false)||data.GetData(name,false) is not MemoryStream {Length:4})return false;
+        int id=DataFormats.GetDataFormat(name).Id;
         if(id<=0||id>ushort.MaxValue||data is not System.Runtime.InteropServices.ComTypes.IDataObject ole)return false;
         var format=new FORMATETC
         {

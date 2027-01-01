@@ -8,13 +8,18 @@ namespace WinNotch.Integration;
 
 internal static class CodexLimits
 {
-    internal record Window(int Remaining, int? Minutes, DateTimeOffset? Reset);
+    internal record Window(int Remaining, int? Minutes, DateTimeOffset? Reset, bool ResetEstimateTrusted=false);
 
     internal static Window[] Parse(JsonElement result)
     {
         var limits = result.GetProperty("rateLimits");
-        if (result.TryGetProperty("rateLimitsByLimitId", out var all) && all.ValueKind == JsonValueKind.Object &&
-            all.TryGetProperty("codex", out var codex)) limits = codex;
+        bool mapped=false,validMap=false;
+        bool mapDeclared=result.TryGetProperty("rateLimitsByLimitId",out var all)&&all.ValueKind!=JsonValueKind.Null;
+        if (mapDeclared && all.ValueKind == JsonValueKind.Object &&
+            all.TryGetProperty("codex", out var codex)) {limits=codex;mapped=true;validMap=UniqueObject(all);}
+        bool trustedBucket=UniqueObject(result)&&UniqueObject(limits)&&(!mapDeclared||mapped&&validMap)&&
+            (limits.TryGetProperty("limitId",out var id)&&id.ValueKind!=JsonValueKind.Null
+                ?id.ValueKind==JsonValueKind.String&&id.GetString()=="codex":mapped);
         var rows = new List<Window>();
         foreach (string key in new[] { "primary", "secondary" })
         {
@@ -24,9 +29,23 @@ internal static class CodexLimits
                 ? duration.GetInt32() : null;
             DateTimeOffset? reset = item.TryGetProperty("resetsAt", out var time) && time.ValueKind == JsonValueKind.Number
                 ? DateTimeOffset.FromUnixTimeSeconds(time.GetInt64()).ToLocalTime() : null;
-            rows.Add(new(100 - Math.Clamp(used, 0, 100), minutes, reset));
+            rows.Add(new(100 - Math.Clamp(used, 0, 100), minutes, reset,
+                trustedBucket&&UniqueObject(item)&&used is >=0 and <=100&&minutes is >0&&reset.HasValue));
         }
         return rows.ToArray();
+    }
+
+    static bool UniqueObject(JsonElement value)=>value.ValueKind==JsonValueKind.Object&&
+        value.EnumerateObject().GroupBy(p=>p.Name,StringComparer.Ordinal).All(group=>group.Count()==1);
+
+    // Estimate, never a recovery claim. The ordinary percentage projection
+    // remains unchanged even if bucket identity or reset metadata is unknown.
+    internal static bool ResetImminent(DateTimeOffset? reset,bool trusted,DateTime? updated,bool ready,DateTimeOffset now)
+    {
+        if(!trusted||!ready||reset is not {} at||updated is not {} observed)return false;
+        var age=now-new DateTimeOffset(observed);
+        var remaining=at-now;
+        return age>=TimeSpan.Zero&&age<=TimeSpan.FromMinutes(2)&&remaining>TimeSpan.Zero&&remaining<=TimeSpan.FromMinutes(5);
     }
 
     internal static Window? DisplayWindow(Window[] limits)
@@ -76,7 +95,7 @@ internal static class CodexLimits
 
     // Only the installed CLI handles sign-in. Never read credentials, session logs or conversations.
     internal static async Task<Window[]> Read(CancellationToken token, string? executable = null,
-        IProgress<Window[]>? live = null)
+        IProgress<Window[]>? live = null,CodexRecoveryWatch? watch=null,IProgress<CodexRecoveryWatch.Notice?>? watchProgress=null)
     {
         executable ??= FindExecutable() ?? throw new FileNotFoundException();
         token.ThrowIfCancellationRequested();
@@ -86,57 +105,154 @@ internal static class CodexLimits
             RedirectStandardError = true, WorkingDirectory = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)
         }};
         process.Start();
+        bool oneShot=live==null&&watch!=null,reported=false,exchangeCompleted=false,cleanExit=false;
+        CodexRecoveryWatch.Notice? buffered=null;
+        IProgress<CodexRecoveryWatch.Notice?>? progress=oneShot?new InlineProgress<CodexRecoveryWatch.Notice?>(notice=>{reported=true;buffered=notice;}):watchProgress;
         try
         {
             process.BeginErrorReadLine();
-            return await Exchange(process.StandardOutput,process.StandardInput,token,live);
+            var limits=await Exchange(process.StandardOutput,process.StandardInput,token,live,watch,progress);
+            exchangeCompleted=true;return limits;
         }
         finally
         {
-            process.StandardInput.Close();
-            if (!process.WaitForExit(500)) process.Kill();
+            try
+            {
+                process.StandardInput.Close();
+                // Preserve the existing teardown deadline. An abnormal or
+                // forced exit cannot establish a clean watch rotation.
+                if (!process.WaitForExit(500)) process.Kill();
+                else cleanExit=process.ExitCode==0;
+            }
+            finally
+            {
+                if(oneShot)CompleteOneShotWatch(watch!,watchProgress,reported,buffered,exchangeCompleted&&cleanExit&&!token.IsCancellationRequested);
+            }
         }
+    }
+
+    sealed class InlineProgress<T>(Action<T> report):IProgress<T>
+    {public void Report(T value)=>report(value);}
+    internal static void CompleteOneShotWatch(CodexRecoveryWatch watch,IProgress<CodexRecoveryWatch.Notice?>? progress,bool reported,CodexRecoveryWatch.Notice? notice,bool clean)
+    {
+        if(!clean){watch.Invalidate(unavailable:true);if(watch.Snapshot.Enabled)progress?.Report(null);}
+        else if(reported)progress?.Report(notice);
     }
 
     // One outstanding read across timer and notification wake-ups. Only a full snapshot
     // replaces the current limits, since rateLimits/updated can omit one of the windows.
-    internal static async Task<Window[]> Exchange(TextReader output, TextWriter input,
-        CancellationToken token, IProgress<Window[]>? live)
+    internal static async Task<Window[]> Exchange(TextReader output,TextWriter input,CancellationToken token,IProgress<Window[]>? live,
+        CodexRecoveryWatch? watch=null,IProgress<CodexRecoveryWatch.Notice?>? watchProgress=null,TimeSpan? optionalDeadlineFixture=null)
     {
+        try{return await ExchangeCore(output,input,token,live,watch,watchProgress,optionalDeadlineFixture);}
+        catch
+        {
+            if(watch?.Snapshot.Enabled==true){watch.Invalidate(unavailable:!token.IsCancellationRequested);watchProgress?.Report(null);}
+            throw;
+        }
+    }
+    static async Task<Window[]> ExchangeCore(TextReader output,TextWriter input,CancellationToken token,IProgress<Window[]>? live,
+        CodexRecoveryWatch? watch,IProgress<CodexRecoveryWatch.Notice?>? watchProgress,TimeSpan? optionalDeadlineFixture)
+    {
+        using var watchCancellation=token.Register(()=>watch?.Invalidate());
+        token.ThrowIfCancellationRequested();
         await input.WriteLineAsync("""{"id":1,"method":"initialize","params":{"clientInfo":{"name":"winnotch","version":"1.0"}}}""");
         int id = 1;
         Task<string?>? pending = null;
-        async Task<JsonElement> Receive()
+        async Task<JsonElement> Receive(CancellationToken waitToken)
         {
+            // Single outstanding pipe read. An optional wait deadline only
+            // stops this wait, never cancels/replaces the parent-owned read.
             pending ??= output.ReadLineAsync(token).AsTask();
-            var line = await pending.WaitAsync(token) ?? throw new EndOfStreamException();
+            var line = await pending.WaitAsync(waitToken);
             pending = null;
+            if(line==null)throw new EndOfStreamException();
             using var json = JsonDocument.Parse(line);
-            return json.RootElement.Clone();
+            var message=json.RootElement.Clone();
+            if(watch?.Snapshot.Enabled==true&&(message.ValueKind!=JsonValueKind.Object||message.EnumerateObject().GroupBy(property=>property.Name,StringComparer.Ordinal).Any(group=>group.Count()!=1)))
+            {
+                watch.Invalidate(unavailable:true);watchProgress?.Report(null);
+                // An unrelated duplicate envelope cannot prove identity, but
+                // must not erase a later valid ordinary quota response.
+                // Response still rejects duplicates on the actual matching ID.
+                if(message.ValueKind!=JsonValueKind.Object)throw new InvalidDataException("Invalid watch message envelope");
+            }
+            // Sparse limit updates only wake the existing read. Account updates
+            // invalidate an in-flight identity proof and any uncommitted notice.
+            if(watch!=null&&message.TryGetProperty("method",out var notification)&&notification.ValueKind==JsonValueKind.String&&
+                notification.GetString()=="account/updated")
+            {watch.Invalidate(unavailable:true);watchProgress?.Report(null);}
+            return message;
         }
 
-        async Task<JsonElement> Response()
+        async Task<JsonElement?> Response(bool optionalAccountRead=false)
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
-            timeout.CancelAfter(TimeSpan.FromSeconds(15));
-            while (true)
+            timeout.CancelAfter(optionalAccountRead?optionalDeadlineFixture??TimeSpan.FromSeconds(2):TimeSpan.FromSeconds(15));
+            try
             {
-                var message = await Receive().WaitAsync(timeout.Token);
-                if (!message.TryGetProperty("id",out var key) || key.ValueKind != JsonValueKind.Number ||
-                    !key.TryGetInt32(out int received) || received != id) continue;
-                if (message.TryGetProperty("error",out _)) throw new InvalidOperationException();
-                return message.GetProperty("result");
+                while (true)
+                {
+                    var message = await Receive(timeout.Token);
+                    // A notification is never a full RPC response, even if a
+                    // malformed sender includes a matching numeric ID.
+                    if(message.TryGetProperty("method",out _))continue;
+                    if (!message.TryGetProperty("id",out var key) || key.ValueKind != JsonValueKind.Number ||
+                        !key.TryGetInt32(out int received) || received != id) continue;
+                    // Duplicate response envelope keys are not a valid identity proof.
+                    if(message.EnumerateObject().GroupBy(property=>property.Name,StringComparer.Ordinal).Any(group=>group.Count()!=1))
+                        throw new InvalidDataException("Invalid response envelope");
+                    if (message.TryGetProperty("error",out _))
+                    {if(optionalAccountRead)return null;throw new InvalidOperationException();}
+                    if(message.TryGetProperty("result",out var result))return result;
+                    if(optionalAccountRead)return null;
+                    throw new InvalidDataException("Missing response result");
+                }
             }
+            // Optional identity failure is unknown, not ordinary quota failure.
+            // Never swallow the real caller cancellation or a broken pipe.
+            catch(OperationCanceledException) when(optionalAccountRead&&!token.IsCancellationRequested&&timeout.IsCancellationRequested){return null;}
+            catch(Exception ex) when(optionalAccountRead&&!token.IsCancellationRequested&&ex is (JsonException or InvalidDataException or InvalidOperationException)&&ex is not ObjectDisposedException)
+            {return null;}
         }
 
+        async Task<CodexOrdinaryProtocol.AccountProof?> ReadWatchAccount()
+        {
+            token.ThrowIfCancellationRequested();id++;
+            await input.WriteLineAsync($$$"""{"id":{{{id}}},"method":"account/read","params":{"refreshToken":false}}""");
+            var account=await Response(optionalAccountRead:true);
+            return account is {} value?CodexOrdinaryProtocol.Account(value):null;
+        }
         await Response();
         await input.WriteLineAsync("""{"method":"initialized"}""");
         while (true)
         {
             token.ThrowIfCancellationRequested();
-            id++;
+            // No new timer or process. When notifications are enabled, sandwich this
+            // already scheduled full read with two non-refreshing identity reads.
+            long? ticket=watch?.Begin();
+            CodexOrdinaryProtocol.AccountProof? before=null;
+            if(ticket is long first&&watch!.IsCurrent(first))before=await ReadWatchAccount();
+            token.ThrowIfCancellationRequested();id++;
             await input.WriteLineAsync($$$"""{"id":{{{id}}},"method":"account/rateLimits/read","params":{"excludeResetCreditDetails":true}}""");
-            var snapshot = Parse(await Response());
+            var result=await Response()??throw new InvalidDataException();
+            var snapshot=Parse(result);
+            if(ticket is long current&&watch!.IsCurrent(current))
+            {
+                CodexOrdinaryProtocol.AccountProof? after=null;
+                try{if(before!=null&&snapshot.Length>0&&CodexOrdinaryProtocol.Rate(result,before,before)!=null)after=await ReadWatchAccount();}
+                catch(Exception ex) when(!token.IsCancellationRequested&&ex is (IOException or ObjectDisposedException))
+                {
+                    // The ordinary snapshot was already parsed from the one
+                    // full valid rate read. Keep it, retire the watch, and stop
+                    // this broken pipe rather than issuing another request.
+                    watch.Invalidate(unavailable:true);watchProgress?.Report(null);return snapshot;
+                }
+                token.ThrowIfCancellationRequested();
+                var observation=snapshot.Length==0?null:CodexOrdinaryProtocol.Rate(result,before,after);
+                var notice=watch.Observe(current,observation,DateTimeOffset.UtcNow);
+                watchProgress?.Report(notice);
+            }
             if (live == null) return snapshot;
             if (snapshot.Length == 0) throw new InvalidDataException();
             live.Report(snapshot);
@@ -154,7 +270,7 @@ internal static class CodexLimits
             {
                 pending ??= output.ReadLineAsync(token).AsTask();
                 if (await Task.WhenAny(poll,pending) == poll) break;
-                var message = await Receive();
+                var message = await Receive(token);
                 if (!message.TryGetProperty("method",out var method) ||
                     method.GetString() != "account/rateLimits/updated") continue;
                 // Coalesce bursts rather than sending a request for every event.

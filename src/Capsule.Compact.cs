@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Linq;
 
 using WinNotch.Integration;
+using WinNotch.Integration.Connect;
 using WinNotch.Settings;
 using WinNotch.Widgets;
 using WinNotch.Windowing;
@@ -39,6 +40,7 @@ public partial class Capsule
     internal void LoadClipGroups(ClipboardGroupCatalog catalog)=>clipGroups=catalog;
     internal Task FlushClipGroups()=>clipGroups.FlushAsync();
     readonly List<ClipBoardPage.Snippet> clips = [];
+    readonly ClipboardTemplateSession clipboardTemplateSession=new();
     readonly Agenda agenda;
     int hiddenTabs;
     bool showPlayerTab, showCodexTab, sectionFirst;
@@ -145,7 +147,7 @@ public partial class Capsule
                 if(calendar?.Parent is Border calendarHost)calendarHost.Child=null;
                 if(workspaceContent!=null)workspaceContent.Content=null;
                 if(compactContent!=null)compactContent.Child=null;
-                transfer?.DetachShelf();transfer=null;
+                InvalidateFileDropReceipt();transfer?.DetachShelf();transfer=null;
                 Panel.Children.Remove(workspace);
                 workspace=null;workspaceContent=null;compactContent=null;playerHost=null;
             }
@@ -177,6 +179,7 @@ public partial class Capsule
             2=>new LinearGradientBrush(Color.FromRgb(11,39,51),Color.FromRgb(6,13,22),65),
             _=>Brushes.Black
         };
+        data.SetCodexWatch(preferences.CodexRecoveryNotifications);
         data.SetBatteryThreshold(preferences.LowBatteryThreshold);
         readings?.Configure(AvailableStrip,sectionPreferences);
         if(!StripPlayer&&!SystemNotice)toast.Stop();
@@ -219,6 +222,7 @@ public partial class Capsule
         if(ProtectedPageBlocksImplicitClose){deferredDictationGame=active;return;}
         deferredDictationGame=null;
         if (gameActive == active) return;
+        EndFirstAppearance();
         gameActive = active;
         if (active)
         {
@@ -501,7 +505,7 @@ public partial class Capsule
         double availableHeight = dockScreen is { } screen ? screen.WorkArea.Height / dpi.DpiScaleY - 64 : 540;
         if(sectionFirst&&Side)availableHeight=Math.Max(136,availableHeight-24);
         if(sectionFirst&&inlineTool&&PageOpen&&ParallelUtility(PageScroll.Content))
-        {double nativeWidth=PageScroll.Content is Options settings?settings.SettingsWidth:PageScroll.Content is SonyPage sonyDetail?sonyDetail.ConnectedSnapshot?760:620:PageScroll.Content is ParallelQrPage or ParallelCleanLinkPage?520:PageScroll.Content is ParallelImageReader or NoteBook or ParallelMonitorLayout or RecordingSetup or ParallelOnboardingPage?620:460;availableWidth=Math.Min(availableWidth,nativeWidth-(Side?0:24));}
+        {double nativeWidth=PageScroll.Content is Options settings?settings.SettingsWidth:PageScroll.Content is SonyPage sonyDetail?sonyDetail.ConnectedSnapshot?760:620:PageScroll.Content is ParallelQrPage or ParallelCleanLinkPage?520:PageScroll.Content is ParallelImageReader or NoteBook or ParallelMonitorLayout or RecordingSetup or ParallelOnboardingPage or ParallelConnectReceivePage or ParallelConnectQueueStatusPage or ParallelFlightRecorderPage?620:460;availableWidth=Math.Min(availableWidth,nativeWidth-(Side?0:24));}
         if(sectionFirst&&!InlineSettings&&!InlineGuide&&compactTab==CompactTab.Player)availableWidth=Math.Min(availableWidth,Side?440:416);
         if(sectionFirst&&!InlineSettings&&!InlineGuide&&compactTab==CompactTab.Notifications)availableWidth=Math.Min(availableWidth,Side?620:596);
         if(sectionFirst&&!PageOpen&&compactTab==CompactTab.Brightness)availableWidth=Math.Min(availableWidth,Side?460:436);
@@ -564,7 +568,7 @@ public partial class Capsule
             h=Math.Min(availableHeight,240+extraHeader+(contentWidth<620&&VisibleTab(CompactTab.Clipboard)?30:0));
         if(sectionFirst&&compactTab==CompactTab.Notifications)h=Math.Min(availableHeight,contentWidth<430&&compactContent?.Child is InboxPage notifications?notifications.HasDetailBody?400:notifications.HasVisibleDetail?300:250:250);
         if(sectionFirst&&compactTab==CompactTab.Mixer&&compactContent?.Child is SoundAndDisplay soundHeight)
-            h=Math.Min(availableHeight,(soundHeight.HasSony?contentWidth<590?Math.Min(470,Math.Max(390,Math.Ceiling(soundHeight.HeightAt(contentWidth))+headerHeight+10)):240:soundHeight.HasSnapshot&&!soundHeight.HasSessions?180:230)+extraHeader);
+            h=Math.Min(availableHeight,(soundHeight.HasMicrophone?Math.Min(470,Math.Max(240,Math.Ceiling(soundHeight.HeightAt(contentWidth))+headerHeight+10)):soundHeight.HasSony?contentWidth<590?Math.Min(470,Math.Max(390,Math.Ceiling(soundHeight.HeightAt(contentWidth))+headerHeight+10)):240:soundHeight.HasSnapshot&&!soundHeight.HasSessions?180:230)+extraHeader);
         if(sectionFirst&&compactTab==CompactTab.Calendar&&compactContent?.Child is AgendaPage planner)
         {
             double chrome=headerHeight+extraHeader+12;
@@ -627,9 +631,11 @@ public partial class Capsule
     internal void ShowCompactTab(CompactTab tab, bool animate = true, bool explicitRoute=false, bool remember=true)
     {
         if (retiringWorkspace || !compactMode || !VisibleTab(tab) && !(sectionFirst && explicitRoute && SectionNavigation.IsRoute(tab))) return;
+        if(dragging){CancelFileDragGesture();return;}
         if(sectionFirst&&tab!=CompactTab.Calendar&&CurrentWidget is AgendaPage{IsDialogOpen:true})return;
         if(tab==CompactTab.Tools&&compactTab==tab&&!PageOpen&&compactContent?.Child==tools)return;
         if(!AllowDictationNavigation(()=>ShowCompactTab(tab,animate,explicitRoute,remember)))return;
+        if(Expanded||explicitRoute)EndFirstAppearance();
         bool focusFiles = tab == CompactTab.Files;
         if (tab == CompactTab.Clipboard) tab = CompactTab.Files;
         if(PageScroll.Content is Options{BlocksNavigation:true})return;
@@ -640,7 +646,7 @@ public partial class Capsule
         if(host==null||!CurrentCompactHeader(header)||!VisibleTab(tab)&&!(sectionFirst&&explicitRoute&&SectionNavigation.IsRoute(tab)))return;
         if (tab == compactTab && host.Child != null)
         {
-            if (tab == CompactTab.Files) { filesSelected = focusFiles; transfer?.SelectFiles(focusFiles); }
+            if (tab == CompactTab.Files) { if(filesSelected!=focusFiles)InvalidateFileDropReceipt();filesSelected = focusFiles; transfer?.SelectFiles(focusFiles); }
             if(remember)RememberSection(tab);
             return;
         }
@@ -651,9 +657,11 @@ public partial class Capsule
         if(compactTab==CompactTab.Tools)tools?.SuspendPinnedView();
         if(CurrentWidget is WeatherPage weatherLeaving)weatherLeaving.TryCloseParallelDetailOrEdit();
         if(!CurrentCompactHeader(header)||!ReferenceEquals(compactContent,host))return;
+        if(CurrentWidget is SoundAndDisplay retiringSound)retiringSound.RetireMicrophone();
         host.Child = null;
         if(!CurrentCompactHeader(header)||!ReferenceEquals(compactContent,host))return;
         int direction = Math.Sign(Order(tab) - Order(compactTab));
+        InvalidateFileDropReceipt();
         compactTab = tab;
         RefreshScopedPalette();
         filesSelected = focusFiles;
@@ -666,7 +674,8 @@ public partial class Capsule
             CompactTab.Brightness => CreateBrightnessPage(),
             CompactTab.Player => playerHost = new Viewbox { Child = Player, StretchDirection = StretchDirection.DownOnly },
             CompactTab.Calendar => CreateAgendaPage(),
-            CompactTab.System => new PerformancePage(data,sectionFirst,ImpulsePaletteActive,parallel:sectionFirst),
+            CompactTab.System => new PerformancePage(data,sectionFirst,ImpulsePaletteActive,parallel:sectionFirst,
+                openFlightRecorder:sectionFirst&&FlightRecorderViewFactory!=null?OpenFlightRecorderProof:null),
             CompactTab.Codex => usage ??= CreateUsagePage(),
             CompactTab.Devices => devicesView ??= Oled.Scroll(devices = new Batteries(Sony, OpenSony, () =>
             {
@@ -676,17 +685,54 @@ public partial class Capsule
             },parallel:sectionFirst)),
             CompactTab.Weather => weather ??= CreateWeatherPage(),
             CompactTab.Tools => tools,
-            CompactTab.Files => transfer ??= new TransferPage(new ClipBoardPage(clips, captureText, clipGroups,ImpulsePaletteActive,parallel:sectionFirst),
-                shelf ??= new FileShelf(shelfStorage), VisibleTab(CompactTab.Clipboard),ImpulsePaletteActive,parallel:sectionFirst),
+            CompactTab.Files => transfer ??= new TransferPage(new ClipBoardPage(clips, captureText, clipGroups,ImpulsePaletteActive,parallel:sectionFirst,templates:clipboardTemplateSession),
+                shelf ??= new FileShelf(shelfStorage), VisibleTab(CompactTab.Clipboard),ImpulsePaletteActive,parallel:sectionFirst,openConnect:sectionFirst&&ConnectReceiveControllerFactory!=null?OpenConnectReceive:null,openQueueStatus:sectionFirst&&PhoneQueueStatusProof!=null?OpenPhoneQueueStatusProof:null),
             CompactTab.Mixer => CreateSoundPage(),
             _ => CreateInboxPage()
         };
         if(tab==CompactTab.Home && compactCustomize!=null) compactCustomize.ContextMenu=home?.WidgetMenu;
-        if (tab == CompactTab.Files) transfer!.SelectFiles(focusFiles);
+        if (tab == CompactTab.Files){transfer!.SelectFiles(focusFiles);transfer.SetConnectAvailable(connectCloseCompletion.IsCompletedSuccessfully);}
         if(remember)RememberSection(tab);
         if(!CurrentCompactHeader(header)||!ReferenceEquals(compactContent,host))return;
         if (animate && host.Child is FrameworkElement view) Transition(view, direction * 24);
         UpdateShape();
+    }
+    // Null in shipped mode; explicitly injected local candidate/fixture only.
+    // Test-only Flight Recorder UI owner; ordinary startup never assigns it.
+    internal Func<IFlightRecorderViewOwner>? FlightRecorderViewFactory {get;set;}
+    void OpenFlightRecorderProof()
+    {
+        if(!Expanded||PageOpen||!sectionFirst||compactTab!=CompactTab.System||gameActive||sliding||FlightRecorderViewFactory is not {} factory)return;
+        var page=new ParallelFlightRecorderPage(factory(),inlineHeader:true);OpenPage(Ui.Pick("Бортовой журнал","Flight Recorder"),page);
+    }
+    // Detached route fixture only; no ordinary runtime owner assigns it.
+    internal PhoneQueueStatusFixture? PhoneQueueStatusProof {get;set;}
+    void OpenPhoneQueueStatusProof()
+    {
+        if(!Expanded||PageOpen||!sectionFirst||compactTab!=CompactTab.Files||gameActive||sliding||dragging||FileDropExcluded||shelf?.DialogOpen==true||PhoneQueueStatusProof is not {} status)return;
+        OpenPage(Ui.Pick("Передача на телефон","Phone transfers"),new ParallelConnectQueueStatusPage(status));
+    }
+    internal Func<IConnectReceiveController>? ConnectReceiveControllerFactory {get;set;}
+    internal Func<ConnectFile,string?>? ConnectSavePathFixture {get;set;}
+    Task connectCloseCompletion=Task.CompletedTask;
+    void RetainConnectClose(Task completion)
+    {
+        connectCloseCompletion=completion;transfer?.SetConnectAvailable(completion.IsCompletedSuccessfully);
+        if(!completion.IsCompletedSuccessfully)_=EnableConnectWhenClosedAsync(completion);
+    }
+    async Task EnableConnectWhenClosedAsync(Task completion)
+    {
+        try{await completion;}catch(Exception){return;}
+        if(ReferenceEquals(connectCloseCompletion,completion))transfer?.SetConnectAvailable(true);
+    }
+    void OpenConnectReceive()
+    {
+        if(!Expanded||PageOpen||!sectionFirst||compactTab!=CompactTab.Files||gameActive||sliding||!connectCloseCompletion.IsCompletedSuccessfully||ConnectReceiveControllerFactory is not {} factory)return;
+        var controller=factory();
+        if(controller.Snapshot.State==ConnectReceiveState.Stopping)
+        {RetainConnectClose(ParallelConnectReceivePage.WaitForTerminalAsync(controller));return;}
+        var page=new ParallelConnectReceivePage(controller,ConnectSavePathFixture);
+        OpenPage(Ui.Pick("Connect", "Connect"),page);
     }
     internal Func<bool,Task<List<MonitorBrightness.Entry>>>? ReadBrightness {get;set;}
     internal Func<MonitorLayoutController>? MonitorControllerFactory {get;set;}
@@ -704,7 +750,18 @@ public partial class Capsule
         var page=new ParallelMonitorLayout(MonitorControllerFactory?.Invoke()??MonitorLayoutController.Shared,profiles);
         OpenPage(Ui.Pick("Яркость","Brightness"),page);
     }
-    SoundAndDisplay CreateSoundPage()=>new(parallel:sectionFirst,sony:sectionFirst?Sony:null,openSony:OpenSony,contentChanged:()=>{if(Expanded&&!PageOpen&&SelectedTab==CompactTab.Mixer)UpdateShape();});
+    internal Audio.MicrophoneController? MicrophoneCandidate {get;set;}
+    internal Func<bool>? MicrophoneRouteProof {get;set;}
+    SoundAndDisplay CreateSoundPage()
+    {
+        SoundAndDisplay? page=null;
+        page=new(parallel:sectionFirst,sony:sectionFirst?Sony:null,openSony:OpenSony,
+            contentChanged:()=>{if(Expanded&&!PageOpen&&SelectedTab==CompactTab.Mixer)UpdateShape();},
+            microphone:sectionFirst?MicrophoneCandidate:null,
+            microphoneRouteSafe:()=>page!=null&&ReferenceEquals(CurrentWidget,page)&&
+                (MicrophoneRouteProof?.Invoke()??(IsVisible&&Expanded&&!PageOpen&&!preview&&!gameActive&&!sliding&&!dragging&&!ClipboardSessionLocked&&SelectedTab==CompactTab.Mixer)));
+        return page;
+    }
     InboxPage CreateInboxPage()
     {
         var page=new InboxPage(inbox,sectionFirst);
