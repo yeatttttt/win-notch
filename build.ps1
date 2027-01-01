@@ -36,9 +36,9 @@ try {
         if (Test-Path -LiteralPath "artifacts/acceptance-$AcceptanceRunId") { throw 'Acceptance run ID already exists; choose a fresh one.' }
     }
     $config = @('-c','Release','-r','win-x64')
-    Invoke-BuildStep dotnet (@('build','checks') + $config)
+    Invoke-BuildStep dotnet (@('build','tests/checks') + $config)
     if (!$SkipChecks) {
-        $checks = '.\checks\bin\Release\net10.0-windows10.0.22621.0\win-x64\Checks.exe'
+        $checks = '.\tests\checks\bin\Release\net10.0-windows10.0.22621.0\win-x64\Checks.exe'
         if ($Package) {
             # All mandatory package suites, risk journeys and the existing
             # strict visual evidence lists must pass in a fresh isolated run
@@ -74,7 +74,28 @@ try {
         if (!(Test-Path $wix)) {
             Invoke-BuildStep dotnet @('tool','install','wix','--version','4.0.6','--tool-path','.tools/wix')
         }
-        Invoke-BuildStep $wix @('build','installer/WinNotch.wxs','-arch','x64','-d',"AppVersion=$version",'-o','artifacts/WinNotch-x64.msi')
+        # Exact official NuGet package 4.0.6; never load an unverified extension
+        # from a machine/global cache or an arbitrary configured package source.
+        $uiPackage = "$PWD/artifacts/WixToolset.UI.wixext.4.0.6.nupkg"
+        $uiHash = 'E92C4DDAC5D17F5360291AB856C676E19FD92AF14DAFFB5D5D4B8E1E9C716B47'
+        if (!(Test-Path -LiteralPath $uiPackage)) {
+            Invoke-WebRequest -Uri 'https://api.nuget.org/v3-flatcontainer/wixtoolset.ui.wixext/4.0.6/wixtoolset.ui.wixext.4.0.6.nupkg' -OutFile $uiPackage
+        }
+        if ((Get-FileHash -LiteralPath $uiPackage -Algorithm SHA256).Hash -cne $uiHash) {
+            throw 'Unexpected WiX UI package digest; do not load this extension.'
+        }
+        $uiArchive = [IO.Compression.ZipFile]::OpenRead($uiPackage)
+        try {
+            $uiEntry = $uiArchive.GetEntry('wixext4/WixToolset.UI.wixext.dll')
+            if ($null -eq $uiEntry) { throw 'WiX UI extension DLL missing.' }
+            $uiExtension = "$PWD/artifacts/WixToolset.UI.wixext.dll"
+            [IO.Compression.ZipFileExtensions]::ExtractToFile($uiEntry,$uiExtension,$true)
+        } finally { $uiArchive.Dispose() }
+        $terms = & './scripts/Get-MicrosoftRedistributableTerms.ps1' -NoticePath "$out/NOTICE.txt" -RtfPath "$PWD/artifacts/MicrosoftRedistributableTerms.rtf"
+        Invoke-BuildStep $wix @('build','installer/WinNotch.wxs','-arch','x64','-ext',$uiExtension,
+            '-d',"AppVersion=$version",'-d',"MicrosoftTermsVersion=$($terms.Version)",
+            '-bindvariable',"WixUILicenseRtf=$($terms.RtfPath)",'-o','artifacts/WinNotch-x64.msi')
+        & './scripts/Test-MicrosoftRedistributableTerms.ps1' -MsiPath 'artifacts/WinNotch-x64.msi'
         Compress-Archive -LiteralPath $files.FullName -DestinationPath artifacts/WinNotch-x64.zip -Force
         $extract = "artifacts/verify-$([Guid]::NewGuid().ToString('N'))"
         Invoke-BuildStep $wix @('msi','decompile','artifacts/WinNotch-x64.msi','-x',$extract,'-o',"$extract/package.wxs")

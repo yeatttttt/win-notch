@@ -15,6 +15,8 @@ jobs:
   build:
     runs-on: windows-2025
     timeout-minutes: 20
+    outputs:
+      binary_distribution_approved: ${{ steps.distribution_policy.outputs.approved }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -50,6 +52,16 @@ jobs:
         shell: pwsh
         run: |
           ./scripts/PureContractGate.ps1 -ExpectedSha $env:WINNOTCH_SOURCE_SHA
+      - name: Verify binary distribution policy
+        shell: pwsh
+        run: ./scripts/Test-BinaryDistributionPolicy.ps1
+      - name: Determine binary distribution permission
+        id: distribution_policy
+        shell: pwsh
+        env:
+          WINNOTCH_BINARY_DISTRIBUTION_APPROVED: ${{ vars.WINNOTCH_BINARY_DISTRIBUTION_APPROVED }}
+        run: |
+          ./scripts/BinaryDistributionPolicy.ps1 -EventPath $env:GITHUB_EVENT_PATH -Approval $env:WINNOTCH_BINARY_DISTRIBUTION_APPROVED -RefType $env:GITHUB_REF_TYPE -OutputPath $env:GITHUB_OUTPUT
       - name: Select Rust for Windows x64
         shell: pwsh
         run: |
@@ -73,8 +85,9 @@ jobs:
       - name: Verify exact synthetic acceptance receipt
         shell: pwsh
         run: |
-          ./scripts/AcceptanceGate.ps1 -Mode Verify -ExpectedSha $env:WINNOTCH_SOURCE_SHA -RunId $env:WINNOTCH_ACCEPTANCE_RUN_ID -ChecksPath './checks/bin/Release/net10.0-windows10.0.22621.0/win-x64/Checks.exe'
+          ./scripts/AcceptanceGate.ps1 -Mode Verify -ExpectedSha $env:WINNOTCH_SOURCE_SHA -RunId $env:WINNOTCH_ACCEPTANCE_RUN_ID -ChecksPath './tests/checks/bin/Release/net10.0-windows10.0.22621.0/win-x64/Checks.exe'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.distribution_policy.outputs.approved == 'true'
         with:
           name: WinNotch-synthetic-ui-evidence
           retention-days: ${{ (github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && github.ref_type == 'branch' && github.ref_name != 'main')) && 1 || 7 }}
@@ -85,6 +98,7 @@ jobs:
             artifacts/acceptance-${{ env.WINNOTCH_ACCEPTANCE_RUN_ID }}/artifacts/**/*.png
             artifacts/acceptance-${{ env.WINNOTCH_ACCEPTANCE_RUN_ID }}/review/index.html
       - name: Package the TinyASR helper source
+        if: steps.distribution_policy.outputs.approved == 'true'
         shell: pwsh
         run: |
           $metadata = cargo metadata --format-version 1 --offline --locked --manifest-path voice-worker/Cargo.toml
@@ -102,6 +116,7 @@ jobs:
           "$((Get-FileHash artifacts/WinNotch-Voice-Source.zip).Hash.ToLowerInvariant())  WinNotch-Voice-Source.zip" |
             Add-Content artifacts/SHA256SUMS.txt -Encoding ascii
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.distribution_policy.outputs.approved == 'true'
         with:
           name: WinNotch-x64
           retention-days: ${{ (github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && github.ref_type == 'branch' && github.ref_name != 'main')) && 1 || 7 }}
@@ -113,7 +128,7 @@ jobs:
             artifacts/SHA256SUMS.txt
 
   release:
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && needs.build.outputs.binary_distribution_approved == 'true'
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 10

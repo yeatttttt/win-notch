@@ -194,7 +194,9 @@ public partial class Options
         Toggle(behavior,Hover);Toggle(behavior,LockPosition);Toggle(behavior,Startup);Toggle(behavior,Fullscreen);Toggle(behavior,Alerts);Toggle(behavior,CodexRecoveryNotifications);Toggle(behavior,Visualizer);
         var dockCaption=Parallel.Text((position??new()).Edge switch{DockEdge.Top=>Ui.Pick("Сверху","Top"),DockEdge.Left=>Ui.Pick("Слева","Left"),DockEdge.Right=>Ui.Pick("Справа","Right"),_=>Ui.Pick("Снизу","Bottom")},12,Parallel.Muted);
         AddRow(behavior,Ui.Pick("Положение капсулы","Capsule position"),dockCaption);
-        behavior.Children.Add(Caption(Ui.Pick("Разблокируйте положение, завершите изменения и закройте настройки. Затем перетащите капсулу за свободную область.","Unlock the position, finish any edits and close Settings. Then drag an empty area of the capsule.")));
+        var dragHint=Caption(Ui.Pick("Разблокируйте положение, завершите изменения и закройте настройки. Затем перетащите капсулу за свободную область.","Unlock the position, finish any edits and close Settings. Then drag an empty area of the capsule."));
+        dragHint.TextWrapping=TextWrapping.Wrap;dragHint.TextTrimming=TextTrimming.None;
+        behavior.Children.Add(dragHint);
 
         var game=CategoryPanel(Category.Game);
         GameOverlay.Content=Ui.Pick("Показывать в играх","Show in games");Toggle(game,GameOverlay);

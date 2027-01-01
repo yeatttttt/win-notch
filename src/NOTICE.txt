@@ -1,5 +1,26 @@
 WinNotch third-party notices
 
+--- BEGIN MICROSOFT REDISTRIBUTABLE AGREEMENT ---
+MICROSOFT REDISTRIBUTABLE COMPONENTS - AGREEMENT WN-MS-REDIST-2027-01-01-v1
+These conditions apply only to the separately licensed Microsoft redistributable object-code components included with this Windows application. They do not change the GPL-3.0-or-later license for original WinNotch code or the existing licenses of independent open-source components.
+
+Applicable Microsoft terms (read before accepting):
+.NET Library License Terms:
+https://dotnet.microsoft.com/en-us/dotnet_library_license.htm
+Windows SDK License Terms:
+https://learn.microsoft.com/en-us/legal/windows-sdk/license
+Windows SDK package terms:
+https://aka.ms/WinSDKLicenseURL
+Windows SDK REDIST list:
+https://learn.microsoft.com/en-us/legal/windows-sdk/redist
+
+By accepting, you agree to comply with those applicable Microsoft terms for the bundled Microsoft components and to protect them at least as much as the applicable agreements require. Use Microsoft redistributables only as permitted. Do not separately redistribute them, alter their notices or imply Microsoft endorsement. If you redistribute an application containing these components, comply with the applicable distribution requirements, including requiring agreement from your distributors and external end users, preserving notices and complying with applicable export laws. The Microsoft terms govern the actual component-specific rights and obligations; this scope statement does not replace them.
+
+This agreement does not limit rights granted under the GPL or any other independent open-source license for code governed by those licenses. If you decline these Microsoft terms, do not install or use this bundled package. You retain your independent open-source rights. WinNotch is not endorsed by Microsoft.
+
+Portable package: read these terms and accept them before using the bundled Microsoft components. If you do not accept, do not use that package. Merely receiving or extracting the ZIP is not evidence that you agreed.
+--- END MICROSOFT REDISTRIBUTABLE AGREEMENT ---
+
 NAudio.Core and NAudio.Wasapi 2.3.0: the NuGet package metadata gives
 copyright c Mark Heath 2026; the exact upstream MIT notice at the
 package's source commit (Copyright 2020 Mark Heath) is reproduced below.

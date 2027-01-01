@@ -73,10 +73,20 @@ From the repository root on Windows 11 x64, use PowerShell with the .NET 10 SDK,
 .\build.ps1 -Headless -Package
 ```
 
-The script uses a local SDK in `.tools\dotnet` when present. See [TinyASR helper build notes](voice-worker/README.md). Checked packages require a clean revision and fresh exact [synthetic acceptance receipt](docs/acceptance-gate.md); `-SkipChecks -Package` is refused. The gate checks safe suites, required journeys, rendered evidence, and MSI/ZIP payload hashes. Native focus, real sensors, actual recording/devices and clean-system upgrade/rollback remain separate tests; synthetic success does not establish physical compatibility. See [PLAN.md](PLAN.md) for measurements and limitations.
+All test projects and source checks live under `tests/`. The script uses a local SDK in `.tools\dotnet` when present. See [TinyASR helper build notes](voice-worker/README.md). Checked packages require a clean revision and fresh exact [synthetic acceptance receipt](docs/acceptance-gate.md); `-SkipChecks -Package` is refused. The gate checks safe suites, required journeys, rendered evidence, and MSI/ZIP payload hashes. Native focus, real sensors, actual recording/devices and clean-system upgrade/rollback remain separate tests; synthetic success does not establish physical compatibility. See [PLAN.md](PLAN.md) for measurements and limitations.
 
 ## Releases
 
 Update the single Version property in [WinNotch.csproj](src/WinNotch.csproj). A stable `vMAJOR.MINOR.PATCH` tag must match the project version, point to the exact checked-out event commit, and belong to the fetched history of main. Only after the checked build and package verification succeed does GitHub Actions publish WinNotch-x64.msi, WinNotch-x64.zip, WinNotch-Voice-Source.zip, and SHA256SUMS.txt.
 
 The current voice helper is GPL-3.0-or-later; its source archive and companion license/notice files are part of the distribution. Do not remove them. A free private release does not establish permission for future commercial closed-source distribution.
+
+## Source license
+
+The original WinNotch source code for which the project owner has the right to grant a license is provided under the GNU General Public License, version 3 or (at your option) any later version (**SPDX: GPL-3.0-or-later**). See [LICENSE](LICENSE). Contributions are accepted under the same license only where contributors have the right to grant it; identify any third-party material and its applicable license.
+
+Third-party material retains its applicable terms. The [voice worker](voice-worker/LICENSE) is already GPL-3.0-or-later and uses TinyASR at its pinned revision. See [third-party notices](src/NOTICE.txt), [ZXing.Net's Apache-2.0 license](src/ZXING-LICENSE.txt) and [Montserrat's SIL OFL 1.1](src/Fonts/Montserrat-OFL.txt) for component-specific terms, including MIT-licensed references. Keep the corresponding worker source archive and companion license/notice files with distributed packages as applicable.
+
+The GPL grant does not grant rights to third-party artwork, fonts, icons, logos, the contents of screenshots, model weights, or other independently licensed material; it does not imply endorsement. Model weights are not distributed in this repository. The application obtains them on demand from the pinned upstream location; their separate provenance and distribution/use terms require review before redistribution. The source license is not a blanket clearance for previous or future binary packages, which may contain components subject to other conditions. See [release licensing notes](docs/RELEASE_LICENSES.md).
+
+Public or unknown-visibility repositories run the existing build and tests on the runner, but binary, synthetic evidence and release uploads are locked unless the owner explicitly sets WINNOTCH_BINARY_DISTRIBUTION_APPROVED to true after distribution-rights review. A locked tag fails rather than publishing an empty release. Private-repository workflows retain their existing behavior. Previously uploaded artifacts and releases are not changed by this gate. Do not set that variable before the distribution-rights review is complete. Before changing visibility to public, resolve retained artifacts and active runs and prevent dispatching or rerunning older ungated workflow revisions (or temporarily disable Actions); this gate cannot retroactively protect them.
