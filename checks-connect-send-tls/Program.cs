@@ -543,6 +543,14 @@ internal static class Program
         if(args.Length>0)
         {
 #if CONNECT_SEND_PRIVATE_CANDIDATE
+#if CONNECT_OWNED_CACHE_LIFECYCLE_PROOF
+            if(args.SequenceEqual(["--protected-reservation-lifecycle"]))
+            {
+                ProtectedCandidateStage.ReservationLifecycleProof(Check);
+                Console.WriteLine($"PASS outbound protected reservation lifecycle {checks} checks (test-only, no network)");
+                return;
+            }
+#endif
             if(args.SequenceEqual(["--protected-stage-cleanup"]))
             {
                 ProtectedCandidateStage.CleanupProof(Check);
@@ -568,6 +576,9 @@ internal static class Program
                 SmokeInputProof();
                 NlmIdentityProof();
                 ProtectedCandidateStage.CleanupProof(Check);
+#if CONNECT_OWNED_CACHE_LIFECYCLE_PROOF
+                ProtectedCandidateStage.ReservationLifecycleProof(Check);
+#endif
                 HeldCandidateProof(file);
                 await CandidateRefusals(receiver,sender);
                 await ProtectedOwnerProof(receiver,sender);
