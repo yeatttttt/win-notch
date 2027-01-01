@@ -19,6 +19,7 @@ internal static class SectionOptionsCheck
     internal static void Run()
     {
         Directory.CreateDirectory("artifacts");
+        RunBehaviorHint();
         CheckSaveDraft();
         int Bit(Capsule.CompactTab page)=>1<<(int)page;
         foreach(bool english in new[]{false,true})
@@ -108,6 +109,45 @@ internal static class SectionOptionsCheck
             }
             root.Child=null;
         }
+    }
+    internal static void RunBehaviorHint()
+    {
+        bool originalEnglish=Ui.English;
+        try
+        {
+            foreach(bool en in new[]{false,true}) foreach(double width in new[]{372d,620d}) foreach(double dpi in new[]{1d,1.25,1.5})
+            {
+                var preferences=new Preferences(SectionFirst:true,AutoClipboard:false,English:en,Accent:6);
+                var root=new Border{Background=System.Windows.Media.Brushes.Black,UseLayoutRounding=true};
+                root.Resources.MergedDictionaries.Add(new ResourceDictionary{Source=new Uri("/WinNotch;component/Widgets/Oled.xaml",UriKind.Relative)});
+                Ui.Apply(root.Resources,en);Oled.Apply(root.Resources,6);
+                var view=new Options(preferences,startupReader:()=>Task.FromResult(false),
+                    persist:(_,_,_)=>throw new InvalidOperationException("Detached fixture must not save"),canonicalUserMode:true);
+                root.Child=view;
+                VisualTreeHelper.SetRootDpi(root,new DpiScale(dpi,dpi));
+                void Layout(){root.Measure(new Size(width,286));root.Arrange(new Rect(0,0,width,286));root.UpdateLayout();}
+                view.PrepareLayout(width);Layout();view.SelectCategory(Options.Category.Behavior);Layout();
+                var expected=en?"Unlock the position, finish any edits and close Settings. Then drag an empty area of the capsule.":
+                    "Разблокируйте положение, завершите изменения и закройте настройки. Затем перетащите капсулу за свободную область.";
+                var hint=Descendants<TextBlock>(view).Single(t=>t.Text==expected);
+                var scroll=Descendants<ScrollViewer>(view).Single(s=>s.Content is Border b&&b.Child is StackPanel&&Descendants<TextBlock>(b).Contains(hint));
+                var footerHeight=view.Footer.ActualHeight;
+                var id=$"{(en?"en":"ru")}/{width:0}/{dpi*100:0}%";
+                Check(hint.TextWrapping==TextWrapping.Wrap&&hint.TextTrimming==TextTrimming.None,
+                    "full drag instruction wraps without ellipsis "+id);
+                var measure=new FormattedText(expected,System.Globalization.CultureInfo.CurrentUICulture,System.Windows.FlowDirection.LeftToRight,
+                    new Typeface(hint.FontFamily,hint.FontStyle,hint.FontWeight,hint.FontStretch),hint.FontSize,hint.Foreground,VisualTreeHelper.GetDpi(hint).PixelsPerDip)
+                    {MaxTextWidth=hint.ActualWidth};
+                Check(hint.ActualWidth>0&&hint.ActualHeight>=measure.Height-1,"wrapped drag instruction height fits all lines "+id);
+                if(scroll.ScrollableHeight>0)scroll.ScrollToEnd();Layout();
+                var top=hint.TranslatePoint(new Point(),scroll).Y;
+                Check(top>=-1&&top+hint.ActualHeight<=scroll.ViewportHeight+2,"complete instruction reachable through actual settings scroller "+id);
+                Check(view.Footer.ActualHeight==footerHeight&&view.Footer.ActualHeight>0&&PresentationSource.FromVisual(root)==null&&!view.HasChanges,
+                    "pinned footer unchanged; detached settings draft untouched "+id);
+                root.Child=null;
+            }
+        }
+        finally{Ui.Apply(new ResourceDictionary(),originalEnglish);}
     }
     static void CheckSaveDraft()
     {

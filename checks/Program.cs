@@ -131,6 +131,7 @@ class Checks
         if (args.Contains("--mixer-target")) { MixerTargetCheck.Run(); return 0; }
         if(args.Contains("--microphone-candidate")){SectionCoreCheck.Run(MicrophoneCheck.Run);return 0;}
         if(args.Contains("--settings-patch")){SettingsPatchCheck.Run();return 0;}
+        if(args.Contains("--settings-behavior-hint")){SectionOptionsCheck.RunBehaviorHint();return 0;}
         if(args.Contains("--settings-transition-ui")){SettingsTransitionCheck.Run();return 0;}
         if(args.Contains("--settings-destinations-ui")){SectionShellCheck.RunSettingsDestinations();return 0;}
         if(args.Contains("--media-metadata")){MediaMetadataCheck.Run();return 0;}
