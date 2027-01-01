@@ -102,6 +102,36 @@ internal static class FileDropCapsuleCheck
             Check(shell.FileDropZoneAccepted(Zone.Shelf)&&shell.FileDropZoneAccepted(Zone.ShelfAndPhone)&&!shell.FileDropZoneAccepted(Zone.Phone)&&
                 shell.FileDropZoneLabel(Zone.ShelfAndPhone).Contains(en?"Shelf only":"Только полка")&&shell.FileDropZoneLabel(Zone.Phone).Contains(en?"Unavailable":"Недоступно"),
                 tag+" center explicitly Shelf-only and phone disabled");
+            // Exercise the actual mounted drop tiles with synthetic future
+            // availability facts. Production FileDropState remains Unavailable;
+            // this is not a phone route and never reads the OLE payload.
+            var zones=Field<ParallelFileDropZones>(shell,"fileDropZones");
+            foreach(var phone in new[]{PhoneAvailability.ChooseRecipient,PhoneAvailability.SelectedRecipient})
+            {
+                bool choosing=phone==PhoneAvailability.ChooseRecipient;
+                string hint=choosing?(en?"Choose phone":"Выбрать телефон"):(en?"Review phone":"Проверить телефон");
+                var pending=new State(true,true,false,false,phone);
+                zones.Present(pending,Zone.ShelfAndPhone); Layout("pending-"+phone+"-center");
+                Check(shell.FileDropZoneAccepted(Zone.Shelf)&&shell.FileDropZoneAccepted(Zone.ShelfAndPhone)&&shell.FileDropZoneAccepted(Zone.Phone)&&
+                    shell.FileDropZoneLabel(Zone.ShelfAndPhone).EndsWith(hint,StringComparison.Ordinal)&&shell.FileDropZoneLabel(Zone.Phone).EndsWith(hint,StringComparison.Ordinal),
+                    tag+" synthetic "+phone+" both pending tiles describe the next review action");
+                string middleFeedback=choosing?(en?"Shelf + choose phone, no send yet.":"Полка + выбор телефона, без отправки."):
+                    (en?"Shelf + review phone, no send yet.":"Полка + проверка телефона, без отправки.");
+                Check(shell.FileDropFeedback==middleFeedback&&shell.FileDropHover==Zone.ShelfAndPhone&&Bounds(Zone.Shelf)==left&&Bounds(Zone.ShelfAndPhone)==middle&&Bounds(Zone.Phone)==right,
+                    tag+" synthetic "+phone+" center distinguishes Shelf plus phone review without changing hit regions");
+                zones.Present(pending,Zone.Phone); Layout("pending-"+phone+"-right");
+                string phoneFeedback=choosing?(en?"Choose a phone, no send yet.":"Выберите телефон, без отправки."):
+                    (en?"Review phone, no send yet.":"Проверьте телефон, без отправки.");
+                Check(shell.FileDropFeedback==phoneFeedback&&shell.FileDropHover==Zone.Phone&&zones.Hit(Center(right),shell.Body)==Zone.Phone,
+                    tag+" synthetic "+phone+" right explicitly review only, no send");
+                zones.Present(pending with{ShelfBusy=true},Zone.ShelfAndPhone);
+                Check(!shell.FileDropZoneAccepted(Zone.Shelf)&&!shell.FileDropZoneAccepted(Zone.ShelfAndPhone)&&shell.FileDropZoneAccepted(Zone.Phone)&&
+                    shell.FileDropFeedback==(en?"Wait for the Shelf operation to finish.":"Дождитесь завершения операции на полке."),
+                    tag+" synthetic "+phone+" busy Shelf blocks both but not separate phone review");
+            }
+            var restored=shell.PreviewFileDrop(true,true,Center(middle));
+            Check(restored.Route==Route.ShelfOnly&&restored.Feedback==Feedback.ShelfPhoneUnavailable&&!shell.FileDropZoneAccepted(Zone.Phone),
+                tag+" actual route restores unavailable phone, center only local Shelf copy");
             var d=shell.PreviewFileDrop(true,true,Center(left));
             Check(d.Route==Route.ShelfOnly&&shell.FileDropHover==Zone.Shelf,tag+" left actual hit accepts local copy");Layout("left");
             d=shell.PreviewFileDrop(true,true,Center(middle));Layout("center");
