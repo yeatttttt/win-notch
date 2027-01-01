@@ -7,7 +7,7 @@
     <DefineConstants>$(DefineConstants);CONNECT_SEND_LOOPBACK_PROOF</DefineConstants>
   </PropertyGroup>
   <PropertyGroup Condition="'$(ConnectPrivateSendCandidate)'=='true'">
-    <DefineConstants>$(DefineConstants);CONNECT_SEND_PRIVATE_CANDIDATE</DefineConstants>
+    <DefineConstants>$(DefineConstants);CONNECT_SEND_PRIVATE_CANDIDATE;CONNECT_OWNED_CACHE_LIFECYCLE_PROOF</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
