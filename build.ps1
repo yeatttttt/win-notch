@@ -36,9 +36,9 @@ try {
         if (Test-Path -LiteralPath "artifacts/acceptance-$AcceptanceRunId") { throw 'Acceptance run ID already exists; choose a fresh one.' }
     }
     $config = @('-c','Release','-r','win-x64')
-    Invoke-BuildStep dotnet (@('build','checks') + $config)
+    Invoke-BuildStep dotnet (@('build','tests/checks') + $config)
     if (!$SkipChecks) {
-        $checks = '.\checks\bin\Release\net10.0-windows10.0.22621.0\win-x64\Checks.exe'
+        $checks = '.\tests\checks\bin\Release\net10.0-windows10.0.22621.0\win-x64\Checks.exe'
         if ($Package) {
             # All mandatory package suites, risk journeys and the existing
             # strict visual evidence lists must pass in a fresh isolated run

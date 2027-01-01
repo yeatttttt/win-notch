@@ -24,6 +24,12 @@ function Git-Read([string[]]$Arguments) {
 $resolved = @(Git-Read @('rev-parse','--verify','--end-of-options',"$ExpectedSha^{commit}"))
 if ($resolved.Count -ne 1 -or $resolved[0] -cne $ExpectedSha) { throw 'Expected exact commit could not be resolved' }
 $tree = @(Git-Read @('ls-tree','-r','--name-only',$ExpectedSha))
+# Preserve exact historical-commit checks without checking them out. Only one
+# complete layout may be present; a mixed/missing layout is never accepted.
+$legacyLayout = @($tree | Where-Object { $_ -cmatch '^checks(?:-[^/]+)?/' }).Count -gt 0
+$nestedLayout = @($tree | Where-Object { $_ -cmatch '^tests/checks(?:-[^/]+)?/' }).Count -gt 0
+if ($legacyLayout -eq $nestedLayout) { throw 'Missing or mixed committed test directory layout' }
+$testPrefix = if ($nestedLayout) { 'tests/' } else { '' }
 $required = @(
     @{Id='nic-policy'; Project='checks-connect-nic/Checks.Connect.Nic.csproj'; Marker='^PASS [1-9][0-9]* synthetic NIC/discovery lease checks; no OS NIC read, socket or firewall operation\.$'},
     @{Id='firewall-policy'; Project='checks-connect-firewall/Checks.Connect.Firewall.csproj'; Marker='^PASS pure Connect firewall policy [1-9][0-9]* checks; no operating-system firewall API called$'},
@@ -40,7 +46,8 @@ $required = @(
     @{Id='flight-recorder-export'; Project='checks-flight-recorder-export/Checks.FlightRecorder.Export.csproj'; Marker='^PASS [1-9][0-9]* pure flight recorder export checks\. Frozen synthetic snapshots only; in-memory JSON, no file/network/UI\. Maximum fixture [1-9][0-9]* bytes\.$'},
     @{Id='flight-recorder-export-gate'; Project='checks-flight-recorder-export-gate/Checks.FlightRecorder.ExportGate.csproj'; Marker='^PASS [1-9][0-9]* pure flight recorder export gate checks\. Synthetic frozen snapshots and cancellation barriers only; in-memory bytes, no file/network/UI\.$'}
 )
-$settings = 'checks-settings-regression/ExtraDetailsContract.ps1'
+foreach ($suite in $required) { $suite.Project = $testPrefix + $suite.Project }
+$settings = $testPrefix + 'checks-settings-regression/ExtraDetailsContract.ps1'
 # Explicit suite IDs, never glob-discovery. Missing required paths fail before
 # any compilation. A new suite is only admitted by reviewed list modification.
 $export = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
@@ -51,8 +58,12 @@ function Require-Path([string]$Path) {
 Require-Path 'global.json'
 Require-Path $settings
 # Do not silently omit new shared build logic or package-source configuration.
-foreach ($path in @('Directory.Build.props','Directory.Build.targets','Directory.Packages.props','NuGet.Config','nuget.config')) {
-    if ($path -in $tree) { throw "Review new shared build/config file before running pure gate: $path" }
+$sharedRoots = if ($nestedLayout) { @('', 'tests/') } else { @('') }
+foreach ($sharedRoot in $sharedRoots) {
+    foreach ($name in @('Directory.Build.props','Directory.Build.targets','Directory.Packages.props','NuGet.Config','nuget.config','MSBuild.rsp')) {
+        $path = $sharedRoot + $name
+        if ($path -in $tree) { throw "Review new shared build/config file before running pure gate: $path" }
+    }
 }
 foreach ($suite in $required) {
     Require-Path $suite.Project
