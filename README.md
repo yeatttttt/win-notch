@@ -80,3 +80,11 @@ The script uses a local SDK in `.tools\dotnet` when present. See [TinyASR helper
 Update the single Version property in [WinNotch.csproj](src/WinNotch.csproj). A stable `vMAJOR.MINOR.PATCH` tag must match the project version, point to the exact checked-out event commit, and belong to the fetched history of main. Only after the checked build and package verification succeed does GitHub Actions publish WinNotch-x64.msi, WinNotch-x64.zip, WinNotch-Voice-Source.zip, and SHA256SUMS.txt.
 
 The current voice helper is GPL-3.0-or-later; its source archive and companion license/notice files are part of the distribution. Do not remove them. A free private release does not establish permission for future commercial closed-source distribution.
+
+## Source license
+
+The original WinNotch source code for which the project owner has the right to grant a license is provided under the GNU General Public License, version 3 or (at your option) any later version (**SPDX: GPL-3.0-or-later**). See [LICENSE](LICENSE). Contributions are accepted under the same license only where contributors have the right to grant it; identify any third-party material and its applicable license.
+
+Third-party material retains its applicable terms. The [voice worker](voice-worker/LICENSE) is already GPL-3.0-or-later and uses TinyASR at its pinned revision. See [third-party notices](src/NOTICE.txt), [ZXing.Net's Apache-2.0 license](src/ZXING-LICENSE.txt) and [Montserrat's SIL OFL 1.1](src/Fonts/Montserrat-OFL.txt) for component-specific terms, including MIT-licensed references. Keep the corresponding worker source archive and companion license/notice files with distributed packages as applicable.
+
+The GPL grant does not grant rights to third-party artwork, fonts, icons, logos, the contents of screenshots, model weights, or other independently licensed material; it does not imply endorsement. Model weights are not distributed in this repository. The application obtains them on demand from the pinned upstream location; their separate provenance and distribution/use terms require review before redistribution. The source license is not a blanket clearance for previous or future binary packages, which may contain components subject to other conditions. See [release licensing notes](docs/RELEASE_LICENSES.md).
