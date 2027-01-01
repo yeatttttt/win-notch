@@ -331,34 +331,12 @@ internal static class FileDropCapsuleCheck
         finally
         {
             shell.StopFeeds();shell.Close();owner.Dispose();
-            // Disposable fixture cleanup only. Never recurse/adopt unknown files.
-            // Retained cache bytes are not product cleanup evidence; preserve any
-            // ambiguous fixture output for later exact inspection.
-            var proof=owner.InspectLocal();
-            if(proof.Root is {} root&&proof.Result is {} receipt)
-            {
-                var entries=receipt.KnownCompleted;
-                if(Path.GetDirectoryName(root.RootPath)==anchor&&Path.GetDirectoryName(receipt.Batch.Path)==root.RootPath&&
-                    Directory.Exists(root.RootPath)&&Directory.Exists(receipt.Batch.Path)&&
-                    (File.GetAttributes(root.RootPath)&FileAttributes.ReparsePoint)==0&&
-                    (File.GetAttributes(receipt.Batch.Path)&FileAttributes.ReparsePoint)==0&&
-                    Directory.EnumerateFileSystemEntries(receipt.Batch.Path).Order(StringComparer.Ordinal)
-                    .SequenceEqual(entries.Select(e=>e.Path).Order(StringComparer.Ordinal))&&
-                    entries.All(e=>Path.GetDirectoryName(e.Path)==receipt.Batch.Path&&
-                        (File.GetAttributes(e.Path)&FileAttributes.ReparsePoint)==0&&
-                        Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(e.Path)))==e.File.Sha256))
-                {
-                    foreach(var e in entries)File.Delete(e.Path);
-                    Directory.Delete(receipt.Batch.Path);
-                    if(!Directory.EnumerateFileSystemEntries(root.RootPath).Any())Directory.Delete(root.RootPath);
-                }
-            }
-            foreach(string path in new[]{first,second,sibling,Path.Combine(shelfDir.FullName,"one.txt"),Path.Combine(shelfDir.FullName,"two.txt")})
-                if(File.Exists(path))File.Delete(path);
-            var incoming=Path.Combine(shelfDir.FullName,".incoming");
-            if(Directory.Exists(incoming)&&!Directory.EnumerateFileSystemEntries(incoming).Any())Directory.Delete(incoming);
-            foreach(string folder in new[]{firstDir.FullName,secondDir.FullName,shelfDir.FullName,anchor,fixture.FullName})
-                if(Directory.Exists(folder)&&!Directory.EnumerateFileSystemEntries(folder).Any())Directory.Delete(folder);
+            // Do not guess deletion authority from a path, receipt or matching
+            // digest. A same-byte replacement or re-bound ancestor is possible
+            // once handles retire. Preserve these tiny generated fixtures until
+            // separately verified exact-handle cleanup, even after cancellation.
+            // This path is diagnostic only and never a recovery/delete permit.
+            Console.WriteLine("Preserved generated local-cache fixture: "+fixture.FullName);
         }
     }
     internal static void RunLocal()

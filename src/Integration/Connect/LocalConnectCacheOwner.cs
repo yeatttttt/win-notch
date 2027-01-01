@@ -11,6 +11,10 @@ namespace WinNotch.Integration.Connect;
 // Candidate session owner: no production construction, startup path creation,
 // peer admission, transport, or recovery. A dropped selection is a local-copy
 // proposal, not authority to touch bytes until the exact displayed action.
+// Do not attach this owner to ordinary startup: actual drop-to-Prepare native
+// identity continuity, no-recall opening, exact normal cleanup/orphan policy,
+// and physically verified peer/transport consent are not implemented.
+// Current candidate retains and charges cache until separate exact proof.
 internal sealed class LocalConnectCacheOwner : IConnectSendViewOwner,IDisposable
 {
     internal enum Phase { Empty,Review,Preparing,Stopping,Cached,Cancelled,Retained,Failed }

@@ -38,6 +38,13 @@ internal sealed partial class OwnedCacheRootLease
     // Ordinary selected input is not a cache manifest and must not pretend to
     // have a protected source ACL. Own exact read handles and held no-delete
     // ancestor identities, without listing/reading any unselected siblings.
+    // Activation blockers: the current OLE drop freezes lexical paths only,
+    // not their native IDs. Before real-file activation, capture an authorized
+    // metadata-only selection identity at drop and require exact continuity
+    // at Prepare; a replacement must require renewed review. Also, checking
+    // offline/reparse/recall attributes after CreateFileW is NOT proof that the
+    // open itself cannot recall an offline/cloud placeholder. Prove supported
+    // no-recall open semantics and fail closed before any payload read.
     internal sealed class SelectedSource : IDisposable
     {
         readonly Dictionary<string,(SafeFileHandle Handle,M.FileIdentity Id)> ancestors=new(StringComparer.OrdinalIgnoreCase);
