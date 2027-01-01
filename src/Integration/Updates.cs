@@ -165,7 +165,7 @@ internal sealed class Updates
             portable = !IsInstalled(target);
             var prompt = portable
                 ? Ui.Pick($"Доступна версия {update.ToString(3)}. Скачать и проверить полный портативный ZIP? Распаковка вручную; текущая версия останется запущенной.", $"Download and verify the complete portable ZIP for {update.ToString(3)}? Manual extraction is required; the current version stays running.")
-                : Ui.Pick($"Доступна версия {update.ToString(3)}. Скачать и установить её? WinNotch перезапустится после загрузки.", $"Download and install version {update.ToString(3)}? WinNotch will restart after the download.");
+                : Ui.Pick($"Доступна версия {update.ToString(3)}. Скачать и открыть установщик? После безопасного завершения WinNotch подтвердите условия в окне установщика.", $"Download and open the installer for version {update.ToString(3)}? After WinNotch shuts down safely, review and accept the installer terms.");
             if (MessageBox.Show(prompt,
                 Ui.Pick("Обновление WinNotch", "WinNotch update"), MessageBoxButton.YesNo, MessageBoxImage.Information) != MessageBoxResult.Yes)
             {
@@ -375,7 +375,7 @@ internal sealed class Updates
                     using var msi = Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "msiexec.exe"))
                     {
                         UseShellExecute = false,
-                        ArgumentList = { "/i", physicalPayload, "/qn", "/norestart", "/L*v", log }
+                        ArgumentList = { "/i", physicalPayload, "/qf", "/norestart", "/L*v", log }
                     }) ?? throw new IOException(Ui.Pick("Установщик недоступен.", "Installer unavailable."));
                     msi.WaitForExit();
                     if (msi.ExitCode != 0 && msi.ExitCode != 3010)
